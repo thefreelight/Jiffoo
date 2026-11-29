@@ -122,10 +122,11 @@ function takeCrawlRateLimitBudget(key: string, now: number): boolean {
   return bucket.count <= CRAWL_RATE_LIMIT_MAX_REQUESTS;
 }
 
-/** Test hook: forget the cached switch, the rules and the rate-limit buckets. */
+/** Test hook: forget the cached switch, the rules, the plugins' tokens and the rate-limit buckets. */
 export function resetTrafficCaches(): void {
   enabledCache = null;
   rulesCache = null;
+  crawlerTokensCache = null;
   rateBuckets.clear();
   crawlRateBuckets.clear();
 }
@@ -209,6 +210,58 @@ export async function cachedTrafficRules(): Promise<TrafficChannelRules> {
   const rules = (await loadTrafficRules()).rules;
   rulesCache = { at: now, rules };
   return rules;
+}
+
+// ── the crawlers an installed plugin keeps ──────────────────────────────────
+
+/**
+ * Names the crawlers whose page requests an installed plugin wants kept when a
+ * storefront reports one: the same tokens the rules name as `crawlerBots`,
+ * lower-case words matched as whole words in a user agent. Asked when a report
+ * is judged. A plugin that answers nothing, or fails, changes nothing — the
+ * rules alone decide then. The tokens are the plugin's own: the core names no
+ * crawler, and a crawler can be added by a plugin without a core release.
+ */
+export type TrafficCrawlerTokenProvider = () => Promise<readonly string[]>;
+
+const crawlerTokenProviders = new Map<string, TrafficCrawlerTokenProvider>();
+let crawlerTokensCache: { at: number; tokens: string[] } | null = null;
+
+/** What one installed plugin keeps; a later registration under the same owner replaces the earlier one. */
+export function registerTrafficCrawlerTokens(owner: string, provider: TrafficCrawlerTokenProvider): void {
+  crawlerTokenProviders.set(owner, provider);
+  crawlerTokensCache = null;
+}
+
+/** Forgets what one installed plugin keeps (it was disabled, removed or reloaded). */
+export function clearTrafficCrawlerTokens(owner: string): void {
+  crawlerTokenProviders.delete(owner);
+  crawlerTokensCache = null;
+}
+
+/** Every token the installed plugins name, each once; a plugin that fails is left out. */
+async function pluginCrawlerTokens(): Promise<string[]> {
+  const tokens: string[] = [];
+  for (const provider of crawlerTokenProviders.values()) {
+    try {
+      for (const token of await provider()) {
+        const value = typeof token === 'string' ? token.trim().toLowerCase() : '';
+        if (value !== '' && !tokens.includes(value)) tokens.push(value);
+      }
+    } catch {
+      // The plugin's own logging says why; the rules alone decide for now.
+    }
+  }
+  return tokens;
+}
+
+/** The tokens the installed plugins name, asked once per cache window. */
+export async function cachedPluginCrawlerTokens(): Promise<string[]> {
+  const now = Date.now();
+  if (crawlerTokensCache && now - crawlerTokensCache.at < ENABLED_CACHE_MS) return crawlerTokensCache.tokens;
+  const tokens = await pluginCrawlerTokens();
+  crawlerTokensCache = { at: now, tokens };
+  return tokens;
 }
 
 /**

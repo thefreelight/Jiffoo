@@ -2,6 +2,8 @@ import { createHash } from 'crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '@/config/database';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
+import { cachedTrafficRules, registerTrafficCrawlerTokens, clearTrafficCrawlerTokens } from '@/core/traffic/service';
+import { classifyTraffic, type TrafficAcquisition } from '@/core/traffic/traffic-core';
 
 type JsonObject = Record<string, unknown>;
 
@@ -44,6 +46,11 @@ const services = new Map<string, unknown>();
 type EventHandler = (payload: unknown) => Promise<unknown> | unknown;
 const eventHandlers = new Map<string, Map<string, Set<EventHandler>>>();
 
+/** What an installation keeps when a storefront reports a crawler's page request (see the traffic service). */
+type CrawlerTokenProvider = () => Promise<readonly string[]>;
+const crawlerTokenProviders = new Map<string, CrawlerTokenProvider>();
+const crawlerTokensOwner = (installationId: string): string => `plugin:${installationId}`;
+
 export async function dispatchContractV1Event(
   installationId: string,
   eventType: string,
@@ -57,6 +64,8 @@ export async function dispatchContractV1Event(
 
 export function clearContractV1EventHandlers(installationId: string): void {
   eventHandlers.delete(installationId);
+  // What the installation kept crawlers as goes with it.
+  if (crawlerTokenProviders.delete(installationId)) clearTrafficCrawlerTokens(crawlerTokensOwner(installationId));
 }
 
 function checksum(sql: string): string {
@@ -223,12 +232,32 @@ export async function registerContractV1Runtime(
     registerDriver: (kind: string, driver: PaymentDriver) => {
       if (kind === 'payment') registerPaymentDriver(app, driver, options.slug);
     },
+    // The crawlers whose page requests the plugin wants kept when a storefront reports one; asked
+    // when a report is judged. A plugin that answers nothing, or fails, changes nothing.
+    registerCrawlerTokens: (provider: CrawlerTokenProvider) => {
+      crawlerTokenProviders.set(options.installationId, provider);
+      registerTrafficCrawlerTokens(crawlerTokensOwner(options.installationId), provider);
+    },
     registerJob: () => undefined,
     registerAdminUI: () => undefined,
     registerStorefrontSlot: () => undefined,
     exposeService: (name: string, service: unknown) => services.set(name, service),
     useService: (name: string) => services.get(name),
-    core: {},
+    core: {
+      // The core's own decision on which channel a visit came from, by the rules in force — the
+      // decision its traffic report makes, offered to a plugin that reports on traffic.
+      traffic: {
+        channelOf: async (visit: Partial<TrafficAcquisition>): Promise<string> =>
+          classifyTraffic({
+            referrerHost: visit.referrerHost ?? null,
+            utmSource: visit.utmSource ?? null,
+            utmMedium: visit.utmMedium ?? null,
+            utmCampaign: visit.utmCampaign ?? null,
+            clickIds: visit.clickIds ?? [],
+            ...(visit.landingPath === undefined ? {} : { landingPath: visit.landingPath }),
+          }, await cachedTrafficRules()),
+      },
+    },
   };
 
   runtime.register(context);
