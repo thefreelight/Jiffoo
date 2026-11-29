@@ -1525,6 +1525,386 @@ body[data-theme='bokmoo'] ::selection {
 }
 /* <<< Home stage end */
 
+/* >>> Home hardware (the two cards the home page offers, and the table that sets them side by side). Keep this
+   block byte-identical in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+.bokmoo-hardware {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  scroll-margin-top: 5rem;
+}
+
+.bokmoo-hardware-head {
+  max-width: 42rem;
+  margin: 0 auto 3.25rem;
+  text-align: center;
+}
+
+.bokmoo-hardware-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.85rem;
+  border: 1px solid rgba(229, 195, 101, 0.4);
+  border-radius: 999px;
+  background: rgba(30, 28, 20, 0.9);
+  color: #e5c365;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.bokmoo-hardware-title {
+  margin: 0.85rem 0 0;
+  color: #fff;
+  font-size: 2.1rem;
+  font-weight: 300;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.bokmoo-hardware-lead {
+  max-width: 34rem;
+  margin: 0.9rem auto 0;
+  color: var(--bokmoo-copy);
+  font-size: 1rem;
+  font-weight: 300;
+  line-height: 1.6;
+}
+
+.bokmoo-hardware-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.bokmoo-hardware-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(201, 169, 106, 0.22);
+  border-radius: 1.25rem;
+  background: linear-gradient(180deg, rgba(24, 23, 20, 0.96) 0%, rgba(15, 15, 16, 0.98) 100%);
+  box-shadow: 0 28px 64px -28px rgba(0, 0, 0, 0.95);
+  transition: transform 0.3s ease, border-color 0.3s ease;
+}
+
+.bokmoo-hardware-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(229, 195, 101, 0.5);
+}
+
+.bokmoo-hardware-card[data-kind="bluetooth"] {
+  border-color: rgba(229, 195, 101, 0.42);
+}
+
+/* The picture is the product render cut out of its set, as the hero's card is; the panel only holds the light. */
+.bokmoo-hardware-stage {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  overflow: hidden;
+  height: 17rem;
+  margin: 1rem 1rem 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 1rem;
+  background: radial-gradient(ellipse 70% 55% at 50% 66%, rgba(212, 175, 55, 0.14), transparent 72%), #0b0b0d;
+  isolation: isolate;
+}
+
+.bokmoo-hardware-stage::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  width: 120%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.16) 0%, rgba(212, 175, 55, 0.06) 38%, transparent 66%);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+.bokmoo-hardware-picture {
+  position: relative;
+  display: block;
+  width: auto;
+  max-width: 92%;
+  height: 88%;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.bokmoo-hardware-card[data-state="loading"] .bokmoo-hardware-stage::after {
+  content: "";
+  width: 46%;
+  height: 74%;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bokmoo-hardware-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 1.4rem 1.5rem 1.5rem;
+}
+
+.bokmoo-hardware-kind {
+  align-self: flex-start;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  color: #e5c365;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.bokmoo-hardware-name {
+  margin: 0.9rem 0 0;
+  color: var(--bokmoo-ink);
+  font-size: 1.55rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.bokmoo-hardware-summary {
+  margin: 0.6rem 0 0;
+  color: var(--bokmoo-copy);
+  font-size: 0.95rem;
+  font-weight: 300;
+  line-height: 1.6;
+}
+
+.bokmoo-hardware-points {
+  display: grid;
+  gap: 0.55rem;
+  margin: 1.1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bokmoo-hardware-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: #d6d3cc;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.bokmoo-hardware-point svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  color: #e5c365;
+}
+
+.bokmoo-hardware-card[data-state="loading"] .bokmoo-hardware-summary,
+.bokmoo-hardware-card[data-state="loading"] .bokmoo-hardware-name {
+  width: 60%;
+  height: 1.1rem;
+  margin-top: 1rem;
+  border-radius: 0.4rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: transparent;
+  overflow: hidden;
+}
+
+.bokmoo-hardware-buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.3rem;
+  padding-top: 1.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.bokmoo-hardware-price {
+  color: var(--bokmoo-ink);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.bokmoo-hardware-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 1.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #f0d984, #e5c365 60%, #d4af37);
+  box-shadow: 0 2px 14px rgba(229, 195, 101, 0.25);
+  color: #111113;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.bokmoo-hardware-order:hover {
+  box-shadow: 0 4px 18px rgba(229, 195, 101, 0.45);
+}
+
+.bokmoo-hardware-order:active {
+  transform: scale(0.98);
+}
+
+.bokmoo-hardware-order:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.bokmoo-hardware-order svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.bokmoo-hardware-detail {
+  align-self: flex-start;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bokmoo-copy);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.bokmoo-hardware-detail:hover {
+  color: #fff;
+}
+
+.bokmoo-hardware-fallback {
+  margin: 0;
+  color: var(--bokmoo-copy);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.bokmoo-hardware-fallback a {
+  color: #e5c365;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.bokmoo-hardware-table-wrap {
+  margin-top: 2.5rem;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 1rem;
+  background: rgba(18, 18, 19, 0.9);
+}
+
+.bokmoo-hardware-table {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+  color: #d6d3cc;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.bokmoo-hardware-table caption {
+  padding: 1.1rem 1.4rem 0.9rem;
+  color: var(--bokmoo-ink);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.bokmoo-hardware-table th,
+.bokmoo-hardware-table td {
+  padding: 0.85rem 1.4rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-weight: 400;
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.bokmoo-hardware-table thead th {
+  color: var(--bokmoo-ink);
+  font-weight: 600;
+}
+
+.bokmoo-hardware-table thead th:first-child,
+.bokmoo-hardware-table tbody th {
+  color: var(--bokmoo-copy-soft);
+  font-size: 0.8rem;
+}
+
+.bokmoo-hardware-table tbody th {
+  white-space: nowrap;
+}
+
+.bokmoo-hardware-mall {
+  margin: 1.6rem 0 0;
+  color: var(--bokmoo-copy);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.bokmoo-hardware-mall a {
+  color: #e5c365;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.bokmoo-hardware-mall a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+@media (min-width: 768px) {
+  .bokmoo-hardware {
+    padding-top: 5rem;
+    padding-bottom: 5rem;
+  }
+
+  .bokmoo-hardware-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bokmoo-hardware-stage {
+    height: 19rem;
+  }
+
+  .bokmoo-hardware-title {
+    font-size: 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bokmoo-hardware-card,
+  .bokmoo-hardware-order {
+    transition: none;
+  }
+
+  .bokmoo-hardware-card:hover {
+    transform: none;
+  }
+}
+/* <<< Home hardware end */
+
 
 
 

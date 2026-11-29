@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import type { HomePageProps } from 'shared/src/types/theme';
 import { PromoFilm } from './PromoFilm';
+import { HardwareSection } from './HardwareSection';
+import { goToHardware, useHardwareHash } from '../lib/hardware';
 import { HomeStage } from './HomeStage';
 import { PhoneCardPage } from './PhoneCardPage';
 import { isExternalHref, pickCopy, resolveBokmooSiteConfig } from '../site';
@@ -34,7 +36,8 @@ function PlayIcon() {
 
 const HAIRLINE = 'border-[color:rgba(255,255,255,0.08)]';
 
-export const HomePage = React.memo(function HomePage({ locale, config, onNavigate }: HomePageProps) {
+export const HomePage = React.memo(function HomePage({ locale, config, onNavigate, onAddToCart }: HomePageProps) {
+  useHardwareHash();
   const site = resolveBokmooSiteConfig(config, locale);
   const t = (copy: { en: string; hans: string; hant: string; ja?: string; ko?: string; fr?: string; de?: string }) => pickCopy(locale, copy);
 
@@ -89,7 +92,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             </p>
             <div className="pt-2">
               <button
-                onClick={() => openHref('/products')}
+                onClick={() => goToHardware(onNavigate)}
                 className="inline-flex items-center gap-3 rounded-full bg-[#E5C365] px-6 py-3.5 text-sm font-semibold text-[#111113] shadow-[0_2px_20px_rgba(229,195,101,0.25)] transition-all duration-200 hover:gap-4 hover:bg-[#F3D482]"
                 type="button"
               >
@@ -172,6 +175,9 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             </div>
           </div>
       </section>
+
+      {/* The two cards, offered here: "Get BOKMOO" brings this section into view */}
+      <HardwareSection config={config} locale={locale} onAddToCart={onAddToCart} onNavigate={onNavigate} />
 
       {/* Feature strip */}
       <section className="mx-auto border-t border-neutral-800/60 px-6 py-12" data-purpose="features-summary">
