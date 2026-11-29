@@ -1,0 +1,61 @@
+# Article portal reading site — https://gf.jiffoo.com
+# One worker: the storefront pinned to the article-portal theme, served from the theme
+# asset library. Build-time variables live in the package script (workers:build:gf).
+# Kept out of search indexes.
+name = "gf-production-shop"
+main = "cloudflare-entry.ts"
+compatibility_date = "2026-07-13"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[vars]
+NEXT_PUBLIC_API_URL = "/api"
+# The site's own core API instance; the storefront
+# worker differs from other deployments by theme pin, data and CSP only.
+API_SERVICE_URL = "https://gf-api.jiffoo.com"
+SERVER_STORE_CONTEXT_TIMEOUT_MS = "2000"
+THEME_APP_PROXY_DISABLED = "1"
+THEME_APP_PROXY_TIMEOUT_MS = "1000"
+# Deployment theme pin: serve the article-portal theme from the theme asset
+# library regardless of the instance's themes/active row.
+THEME_SLUG_PIN = "article-portal"
+THEME_VERSION_PIN = "0.0.1"
+# Outage fallback keeps the same theme so a core API blip cannot flip the
+# storefront to another look. The site is Chinese only.
+NEXT_PUBLIC_FALLBACK_STORE_NAME = "GF Articles"
+NEXT_PUBLIC_FALLBACK_THEME_SLUG = "article-portal"
+NEXT_PUBLIC_FALLBACK_THEME_VERSION = "0.0.1"
+NEXT_PUBLIC_FALLBACK_DEFAULT_LOCALE = "zh-Hans"
+NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES = "zh-Hans"
+NEXT_PUBLIC_FALLBACK_POWERED_BY_JIFFOO = "0"
+# The theme's x-jiffoo-seo declaration, copied from its theme.json by the
+# deployer: the theme is served as a packaged runtime and is not part of this
+# build, so its manifest cannot be imported for metadata.
+SHOP_THEME_SEO = '{"slug":"article-portal","default":{"en":{"title":"Articles","description":"{brand}: every article in full, by category and by search."},"zh-Hans":{"title":"文章阅读","description":"{brand}：全文阅读、分类浏览与搜索。"}},"pages":{"home":{"en":{"title":"Every article, in full","description":"Browse {brand} by category, search by title or full text, and read at your own pace."},"zh-Hans":{"title":"全文阅读","description":"按分类浏览 {brand}，按标题或全文搜索，按自己的节奏阅读。"}},"articles":{"en":{"title":"All articles","description":"Every article on {brand}, with category filters, title and full-text search."},"zh-Hans":{"title":"全部文章","description":"{brand} 的全部文章，支持分类筛选、标题与全文搜索。"}},"credits":{"en":{"title":"Sources and credits","description":"Where the articles on {brand} come from, and the terms they are read under."},"zh-Hans":{"title":"来源与致谢","description":"{brand} 收录的文章从哪里来，以及依据什么条款阅读。"}},"help":{"en":{"title":"Help","description":"How to find and read an article on {brand}."},"zh-Hans":{"title":"使用帮助","description":"如何在 {brand} 找到并阅读文章。"}},"contact":{"en":{"title":"Contact us","description":"Reach the people behind {brand}."},"zh-Hans":{"title":"联系我们","description":"联系 {brand}。"}},"privacy":{"en":{"title":"Privacy","description":"What {brand} keeps in your browser, and what it sends nowhere."},"zh-Hans":{"title":"隐私","description":"{brand} 在你的浏览器里保存什么，以及什么都不会上传。"}},"terms":{"en":{"title":"Terms","description":"The terms of reading {brand}."},"zh-Hans":{"title":"条款","description":"使用 {brand} 的条款。"}}},"dynamicPages":[{"path":"/articles/:id","sources":["/extensions/themes/shop/article-portal/data/articles.json"],"items":"articles","idField":"id","titleField":"title","descriptionField":"summary","changeFrequency":"monthly","priority":0.5}]}'
+SHOP_NOINDEX = "1"
+
+[[services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "gf-production-shop"
+
+[[r2_buckets]]
+binding = "THEME_ASSETS"
+bucket_name = "gf-production-theme-assets"
+
+# Custom domain on the jiffoo.com zone (DNS record and certificate are
+# provisioned by Workers custom domains on first deploy).
+[[routes]]
+pattern = "gf.jiffoo.com"
+custom_domain = true
+
+# The site is private: the passphrase is a secret in the account's Secrets Store, bound by name
+# (see lib/cloudflare/private-storefront.ts). Set, and nothing is served before the gate is open.
+[[secrets_store_secrets]]
+binding = "SHOP_ACCESS_PASSWORD"
+store_id = "5a0c62abb59f4c1b892d1c15f723e528"
+secret_name = "gf_shop_access_password"

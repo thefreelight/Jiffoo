@@ -22,6 +22,7 @@ const CONTEXT = { storeName: 'PLAYGROUND', theme: { slug: 'test-portal' } } as n
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   delete (DECLARED_THEME_DYNAMIC_PAGES as Record<string, unknown>)['test-portal'];
 });
 
@@ -44,6 +45,33 @@ describe('generateThemeRouteMetadata', () => {
     expect(metadata.openGraph?.url).toBeUndefined();
     expect(metadata.openGraph?.images).toMatchObject([{ url: 'https://shop.example/icon-512x512.png', width: 512 }]);
   });
+
+  it("takes the active theme's declaration for the articles route, filling in the brand", async () => {
+    // A theme served as a packaged runtime declares its page copy as data in the worker variables.
+    vi.stubEnv(
+      'SHOP_THEME_SEO',
+      JSON.stringify({
+        slug: 'test-portal',
+        pages: {
+          articles: {
+            en: { title: 'All articles', description: 'Everything {brand} has published.' },
+            'zh-Hans': { title: '全部文章', description: '{brand} 发布的全部文章。' },
+          },
+        },
+      }),
+    );
+    const metadata = await generateThemeRouteMetadata({
+      route: 'articles',
+      path: '/articles',
+      locale: 'zh-Hans',
+      context: CONTEXT,
+      origin: 'https://shop.example',
+      fallback: { title: 'Articles', description: 'Every article on this site.' },
+    });
+    expect(metadata.title).toBe('全部文章');
+    expect(metadata.description).toBe('PLAYGROUND 发布的全部文章。');
+    expect(metadata.alternates?.canonical).toBe('https://shop.example/zh-Hans/articles');
+  });
 });
 
 describe('generateDynamicItemMetadata', () => {
@@ -61,6 +89,20 @@ describe('generateDynamicItemMetadata', () => {
     stubFeed();
     const metadata = await generateDynamicItemMetadata({ page: PAGE, id: 'missing', locale: 'zh-Hans', context: CONTEXT, origin: 'https://shop.example', fallbackTitle: 'Game' });
     expect(metadata).toEqual({ title: 'Game', robots: { index: false, follow: false }, alternates: { canonical: 'https://shop.example/zh-Hans/games/missing' } });
+  });
+
+  it('serves an article feed the same way: its own description and canonical URL', async () => {
+    // An article feed keeps its items under a key and names the fields it uses.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ articles: [{ id: '532', title: 'One hundred days', summary: 'What a hundred days of writing brought.' }] }), { status: 200 })),
+    );
+    const page: ThemeDynamicPage = { path: '/articles/:id', sources: ['https://feed.example/articles.json'], items: 'articles', idField: 'id', titleField: 'title', descriptionField: 'summary' };
+    const metadata = await generateDynamicItemMetadata({ page, id: '532', locale: 'zh-Hans', context: CONTEXT, origin: 'https://shop.example', fallbackTitle: 'Article' });
+    expect(metadata.title).toBe('One hundred days');
+    expect(metadata.description).toBe('What a hundred days of writing brought.');
+    expect(metadata.alternates?.canonical).toBe('https://shop.example/zh-Hans/articles/532');
+    expect(metadata.robots).toBeUndefined();
   });
 
   it('still answers with the fallback when the feed cannot be read', async () => {
