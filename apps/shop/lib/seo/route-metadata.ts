@@ -28,7 +28,7 @@ function socialCards(origin: string, title: string, description: string, brandNa
 
 /**
  * Metadata for a route the host renders on behalf of the theme beyond the
- * marketing pages every storefront has (`/games`, `/credits`). The copy is the
+ * marketing pages every storefront has (`/games`, `/articles`, `/credits`). The copy is the
  * theme's declaration for the route and locale, else its English source; a
  * theme that declares none gets `fallback`.
  */
@@ -40,7 +40,7 @@ export async function generateThemeRouteMetadata({
   origin,
   fallback,
 }: {
-  route: 'games' | 'credits';
+  route: 'games' | 'articles' | 'credits';
   path: string;
   locale: string;
   context: StoreContext;

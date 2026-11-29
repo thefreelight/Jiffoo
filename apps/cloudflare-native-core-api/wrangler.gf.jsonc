@@ -1,0 +1,55 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "gf-production-core-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-29",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "account_id": "b2da93ccbca8c78973eb85e536a1d51f",
+  "routes": [
+    {
+      "pattern": "gf-api.jiffoo.com",
+      "custom_domain": true
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/1 * * * *"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gf-production",
+      "database_id": "8ed61e49-4d2c-42f1-8129-163fb15097ef",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "d8bdd0a2680a49f1ae98baf28aabf5e0"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ASSETS",
+      "bucket_name": "gf-production-assets"
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "JWT_SECRET",
+      "store_id": "5a0c62abb59f4c1b892d1c15f723e528",
+      "secret_name": "gf_jwt_secret"
+    }
+  ],
+  "vars": {
+    "CORE_ORIGIN": "https://gf-api.jiffoo.com",
+    "EXPECTED_D1_SCHEMA_VERSION": "0090",
+    "PUBLIC_API_BASE_URL": "https://gf-api.jiffoo.com",
+    "RUNTIME_VERSION": "gf-native-1",
+    "SITE_NAME": "GF Articles"
+  }
+}

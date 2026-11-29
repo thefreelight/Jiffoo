@@ -183,6 +183,10 @@ export interface ThemePackage {
     GamesPage?: React.ComponentType<GamesPageProps>;
     /** One item of that catalogue, at `/games/[id]`. */
     GameDetailPage?: React.ComponentType<GameDetailPageProps>;
+    /** An article catalogue the theme feeds itself, at `/articles`. */
+    ArticlesPage?: React.ComponentType<ArticlesPageProps>;
+    /** One article of that catalogue, at `/articles/[id]`. */
+    ArticleDetailPage?: React.ComponentType<ArticleDetailPageProps>;
     /** Acknowledgements page at `/credits` (sources, licences, thanks). */
     CreditsPage?: React.ComponentType<CreditsPageProps>;
     PrivacyPage: React.ComponentType<PrivacyPageProps>;
@@ -656,6 +660,19 @@ export interface GamesPageProps extends ThemeI18nProps {
 export interface GameDetailPageProps extends ThemeI18nProps {
   config?: ThemeConfig;
   gameId?: string;
+  onNavigate?: (path: string) => void;
+}
+
+/** An article catalogue the theme feeds from its own data; the host passes only the route. */
+export interface ArticlesPageProps extends ThemeI18nProps {
+  config?: ThemeConfig;
+  onNavigate?: (path: string) => void;
+}
+
+/** One article of the theme's own catalogue; `articleId` is the `id` segment of `/articles/[id]`. */
+export interface ArticleDetailPageProps extends ThemeI18nProps {
+  config?: ThemeConfig;
+  articleId?: string;
   onNavigate?: (path: string) => void;
 }
 
