@@ -66,6 +66,7 @@ import {
   type TrafficReportQuery,
 } from './traffic-core';
 import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+import { nativePluginModuleCrawlerTokens } from './native-plugin-modules/runtime';
 
 type TrafficEnv = NativeAuthEnv & { DB: D1Database };
 
@@ -167,7 +168,7 @@ function crawlRateLimitBudget(key: string, now: number): boolean {
 /** Test hook: forget the cached switch, the rules and the rate-limit buckets. */
 export function resetNativeTrafficCaches(): void {
   enabledCache = null;
-  rulesCache = null;
+  judgedBy = null;
   rateBuckets.clear();
   crawlRateBuckets.clear();
 }
@@ -326,7 +327,8 @@ async function crawl(
   }
   const hit = parseTrafficCrawl(body, storefrontHost);
   if (hit === null) return failure(400, 'VALIDATION_ERROR', 'The report is not a crawler hit');
-  const token = trafficCrawlerToken(hit.userAgent, (await cachedRules(env)).crawlerBots);
+  const { rules, moduleTokens } = await judgedByNow(env);
+  const token = trafficCrawlerToken(hit.userAgent, [...rules.crawlerBots, ...moduleTokens]);
   // Not a crawler the rules name: nothing to keep.
   if (token === null) return accepted();
   const now = Date.now();
@@ -439,8 +441,6 @@ interface RulesRow { rules_json: string; updated_at: string }
 
 interface StoredRules { rules: TrafficChannelRules; updatedAt: string | null }
 
-let rulesCache: { at: number; rules: TrafficChannelRules } | null = null;
-
 /** The stored rules, or the built-in defaults when nothing valid was ever stored. */
 async function loadRules(env: TrafficEnv): Promise<StoredRules> {
   const row = await env.DB.prepare('SELECT rules_json, updated_at FROM native_traffic_rules WHERE id = 1')
@@ -453,13 +453,25 @@ async function loadRules(env: TrafficEnv): Promise<StoredRules> {
   }
 }
 
-/** The rule list a storefront report is judged by, read from the database once per cache window. */
-async function cachedRules(env: TrafficEnv): Promise<TrafficChannelRules> {
+interface JudgedBy {
+  at: number;
+  rules: TrafficChannelRules;
+  /** The crawlers the compiled-in modules name, beside the rules' own list. */
+  moduleTokens: string[];
+}
+
+let judgedBy: JudgedBy | null = null;
+
+/**
+ * What a storefront report is judged by — the rule list, and the crawlers the
+ * compiled-in modules name — read once per cache window.
+ */
+async function judgedByNow(env: TrafficEnv): Promise<JudgedBy> {
   const now = Date.now();
-  if (rulesCache && now - rulesCache.at < ENABLED_CACHE_MS) return rulesCache.rules;
-  const rules = (await loadRules(env)).rules;
-  rulesCache = { at: now, rules };
-  return rules;
+  if (judgedBy && now - judgedBy.at < ENABLED_CACHE_MS) return judgedBy;
+  const judged = { at: now, rules: (await loadRules(env)).rules, moduleTokens: await nativePluginModuleCrawlerTokens(env) };
+  judgedBy = judged;
+  return judged;
 }
 
 async function replaceRules(request: Request, env: TrafficEnv): Promise<Response> {
@@ -479,7 +491,7 @@ async function replaceRules(request: Request, env: TrafficEnv): Promise<Response
      ON CONFLICT(id) DO UPDATE SET rules_json = excluded.rules_json, updated_at = excluded.updated_at`,
   ).bind(JSON.stringify(rules), updatedAt).run();
   // Reports arriving here are judged by the new list from now on.
-  rulesCache = null;
+  judgedBy = null;
   return success({ rules, updatedAt, channels: TRAFFIC_CHANNELS });
 }
 

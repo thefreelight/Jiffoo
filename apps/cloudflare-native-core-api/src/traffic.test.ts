@@ -12,6 +12,9 @@ const { authenticateNativeAdmin, getNativeJwtSecret } = vi.hoisted(() => ({
   getNativeJwtSecret: vi.fn(),
 }));
 vi.mock('./auth', () => ({ authenticateNativeAdmin, getNativeJwtSecret }));
+// The build compiled no modules in; a test that needs one lists it here.
+const { modules } = vi.hoisted(() => ({ modules: [] as Array<Record<string, unknown>> }));
+vi.mock('./native-plugin-modules/registry', () => ({ NATIVE_PLUGIN_MODULES: modules }));
 
 import { TRAFFIC_SESSION_GAP_MS, TRAFFIC_CHANNELS } from './traffic-core';
 import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
@@ -180,7 +183,10 @@ beforeEach(() => {
   getNativeJwtSecret.mockResolvedValue('unit-test-secret');
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  modules.length = 0;
+});
 
 describe('native traffic: schema', () => {
   it('applies migrations 0089 and 0090: five tables and the schema marker', () => {
@@ -805,6 +811,22 @@ describe('native traffic: crawler hits', () => {
     expect((await hit(h))?.status).toBe(204);
     expect(rows(h).find((row) => (row as { bot: string }).bot === 'gptbot' && (row as { host: string }).host === 'www.bokmoo.com'))
       .toMatchObject({ hits: 1001 });
+  });
+
+  it('keeps a crawler a compiled-in module names, beside the ones the rules name', async () => {
+    const h = open();
+    listRules(h, ['bingbot']);
+    modules.push({ id: 'traffic-analytics', crawlerTokens: async () => ['GPTBot', 'perplexitybot'] });
+    expect((await hit(h))?.status).toBe(204);
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)' }))?.status).toBe(204);
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)' }))?.status).toBe(204);
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)' }))?.status).toBe(204);
+    expect((await rows(h)).map((row) => (row as { bot: string }).bot).sort()).toEqual(['bingbot', 'gptbot', 'perplexitybot']);
+    // A module that fails leaves the rules alone to decide.
+    modules[0] = { id: 'traffic-analytics', crawlerTokens: async () => { throw new Error('platform unreachable'); } };
+    resetNativeTrafficCaches();
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)' }))?.status).toBe(204);
+    expect((await rows(h)).map((row) => (row as { bot: string }).bot).sort()).toEqual(['bingbot', 'gptbot', 'perplexitybot']);
   });
 
   it('judges new reports by the rules as they were just replaced', async () => {

@@ -8,6 +8,7 @@ vi.mock('./auth', () => ({ authenticateNativeAdmin }));
 
 const {
   compiledNativePluginModules,
+  nativePluginModuleCrawlerTokens,
   notifyNativePluginModules,
   runNativePluginModuleWork,
   tryNativePluginModuleRoutes,
@@ -83,6 +84,17 @@ describe('native plugin modules', () => {
 
     expect(await runNativePluginModuleWork(env)).toEqual({ a: { tried: 2 }, b: { error: 'network' }, c: 'done' });
     expect(ran).toEqual(['a', 'b', 'c']);
+  });
+
+  it('name the crawlers their modules keep: each once, lower-cased; a module that fails is left out', async () => {
+    reset();
+    expect(await nativePluginModuleCrawlerTokens(env)).toEqual([]);
+    modules.push({ id: 'no-tokens' });
+    modules.push({ id: 'first', crawlerTokens: async () => [' GPTBot ', 'claudebot', ''] });
+    modules.push({ id: 'broken', crawlerTokens: async () => { throw new Error('table missing'); } });
+    modules.push({ id: 'later', crawlerTokens: async () => ['gptbot', 'Perplexity-Bot', 42 as never] });
+
+    expect(await nativePluginModuleCrawlerTokens(env)).toEqual(['gptbot', 'claudebot', 'perplexity-bot']);
   });
 
   it('name the compiled-in modules by slug for the health report', () => {
