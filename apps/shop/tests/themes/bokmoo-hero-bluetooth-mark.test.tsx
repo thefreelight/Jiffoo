@@ -41,14 +41,19 @@ function outlineIconsWithoutStroke(source: string): string[] {
   return offenders;
 }
 
-describe('bokmoo hero card Bluetooth mark', () => {
-  it('paints the mark in the top-right corner of the hero card', () => {
+describe('bokmoo hero card', () => {
+  it('is one picture of the Bluetooth card, with the mark on it and words for what it shows', () => {
+    // Since 1.1.76 the hero's card is not drawn: it is the product render, cut out and embedded, so the
+    // card keeps its true proportions. The mark that was once drawn (and once shipped invisible, #604)
+    // is in the picture; what a reader gets is the picture's alt.
     const { container } = render(<HomePage locale="en" />);
-    const heroCard = container.querySelector('.sim-metallic-body');
-    const mark = heroCard?.querySelector<SVGSVGElement>(`path[d="${BLUETOOTH_MARK}"]`)?.ownerSVGElement;
+    const picture = container.querySelector<HTMLImageElement>('[data-purpose="hero-card"] img.bokmoo-stage-card');
 
-    expect(mark, 'the hero card carries the Bluetooth mark').toBeTruthy();
-    expect(hasStrokeColour(`className="${mark?.getAttribute('class') ?? ''}"`, mark?.innerHTML ?? '')).toBe(true);
+    expect(picture, 'the hero carries the card picture').toBeTruthy();
+    expect(picture?.getAttribute('src')?.startsWith('data:image/webp;base64,UklGR'), 'an embedded WebP').toBe(true);
+    expect(picture?.alt).toMatch(/Bluetooth eSIM card/);
+    expect(picture?.getAttribute('width')).toBe('967');
+    expect(picture?.getAttribute('height')).toBe('955');
   });
 
   it('gives every outline icon in the theme a stroke colour', () => {

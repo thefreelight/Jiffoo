@@ -39,13 +39,13 @@
   var useState = React.useState;
   var useTransition = React.useTransition;
 
-  // ../../../node_modules/lucide-react/dist/esm/shared/src/utils.js
+  // node_modules/lucide-react/dist/esm/shared/src/utils.js
   var toKebabCase = (string) => string.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
   var mergeClasses = (...classes) => classes.filter((className, index, array) => {
     return Boolean(className) && className.trim() !== "" && array.indexOf(className) === index;
   }).join(" ").trim();
 
-  // ../../../node_modules/lucide-react/dist/esm/defaultAttributes.js
+  // node_modules/lucide-react/dist/esm/defaultAttributes.js
   var defaultAttributes = {
     xmlns: "http://www.w3.org/2000/svg",
     width: 24,
@@ -58,7 +58,7 @@
     strokeLinejoin: "round"
   };
 
-  // ../../../node_modules/lucide-react/dist/esm/Icon.js
+  // node_modules/lucide-react/dist/esm/Icon.js
   var Icon = forwardRef(
     ({
       color: color2 = "currentColor",
@@ -90,7 +90,7 @@
     }
   );
 
-  // ../../../node_modules/lucide-react/dist/esm/createLucideIcon.js
+  // node_modules/lucide-react/dist/esm/createLucideIcon.js
   var createLucideIcon = (iconName, iconNode) => {
     const Component2 = forwardRef(
       ({ className, ...props }, ref) => createElement(Icon, {
@@ -104,7 +104,7 @@
     return Component2;
   };
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/apple.js
+  // node_modules/lucide-react/dist/esm/icons/apple.js
   var Apple = createLucideIcon("Apple", [
     [
       "path",
@@ -116,19 +116,19 @@
     ["path", { d: "M10 2c1 .5 2 2 2 5", key: "fcco2y" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/arrow-left.js
+  // node_modules/lucide-react/dist/esm/icons/arrow-left.js
   var ArrowLeft = createLucideIcon("ArrowLeft", [
     ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
     ["path", { d: "M19 12H5", key: "x3x0zl" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/arrow-right.js
+  // node_modules/lucide-react/dist/esm/icons/arrow-right.js
   var ArrowRight = createLucideIcon("ArrowRight", [
     ["path", { d: "M5 12h14", key: "1ays0h" }],
     ["path", { d: "m12 5 7 7-7 7", key: "xquz4c" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/book-open.js
+  // node_modules/lucide-react/dist/esm/icons/book-open.js
   var BookOpen = createLucideIcon("BookOpen", [
     ["path", { d: "M12 7v14", key: "1akyts" }],
     [
@@ -140,7 +140,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/calendar-days.js
+  // node_modules/lucide-react/dist/esm/icons/calendar-days.js
   var CalendarDays = createLucideIcon("CalendarDays", [
     ["path", { d: "M8 2v4", key: "1cmpym" }],
     ["path", { d: "M16 2v4", key: "4m81vk" }],
@@ -154,25 +154,25 @@
     ["path", { d: "M16 18h.01", key: "kzsmim" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/check.js
+  // node_modules/lucide-react/dist/esm/icons/check.js
   var Check = createLucideIcon("Check", [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/chevron-down.js
+  // node_modules/lucide-react/dist/esm/icons/chevron-down.js
   var ChevronDown = createLucideIcon("ChevronDown", [
     ["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/chevron-left.js
+  // node_modules/lucide-react/dist/esm/icons/chevron-left.js
   var ChevronLeft = createLucideIcon("ChevronLeft", [
     ["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/chevron-right.js
+  // node_modules/lucide-react/dist/esm/icons/chevron-right.js
   var ChevronRight = createLucideIcon("ChevronRight", [
     ["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/chrome.js
+  // node_modules/lucide-react/dist/esm/icons/chrome.js
   var Chrome = createLucideIcon("Chrome", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["circle", { cx: "12", cy: "12", r: "4", key: "4exip2" }],
@@ -181,45 +181,45 @@
     ["line", { x1: "10.88", x2: "15.46", y1: "21.94", y2: "14", key: "1ymyh8" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/circle-check.js
+  // node_modules/lucide-react/dist/esm/icons/circle-check.js
   var CircleCheck = createLucideIcon("CircleCheck", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/circle-help.js
+  // node_modules/lucide-react/dist/esm/icons/circle-help.js
   var CircleHelp = createLucideIcon("CircleHelp", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", key: "1u773s" }],
     ["path", { d: "M12 17h.01", key: "p32p05" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/circle-x.js
+  // node_modules/lucide-react/dist/esm/icons/circle-x.js
   var CircleX = createLucideIcon("CircleX", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "m15 9-6 6", key: "1uzhvr" }],
     ["path", { d: "m9 9 6 6", key: "z0biqf" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/clock-3.js
+  // node_modules/lucide-react/dist/esm/icons/clock-3.js
   var Clock3 = createLucideIcon("Clock3", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["polyline", { points: "12 6 12 12 16.5 12", key: "1aq6pp" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/copy.js
+  // node_modules/lucide-react/dist/esm/icons/copy.js
   var Copy = createLucideIcon("Copy", [
     ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2", key: "17jyea" }],
     ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2", key: "zix9uf" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/credit-card.js
+  // node_modules/lucide-react/dist/esm/icons/credit-card.js
   var CreditCard = createLucideIcon("CreditCard", [
     ["rect", { width: "20", height: "14", x: "2", y: "5", rx: "2", key: "ynyp8z" }],
     ["line", { x1: "2", x2: "22", y1: "10", y2: "10", key: "1b3vmo" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/crown.js
+  // node_modules/lucide-react/dist/esm/icons/crown.js
   var Crown = createLucideIcon("Crown", [
     [
       "path",
@@ -231,7 +231,7 @@
     ["path", { d: "M5 21h14", key: "11awu3" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/earth.js
+  // node_modules/lucide-react/dist/esm/icons/earth.js
   var Earth = createLucideIcon("Earth", [
     ["path", { d: "M21.54 15H17a2 2 0 0 0-2 2v4.54", key: "1djwo0" }],
     [
@@ -245,14 +245,14 @@
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/external-link.js
+  // node_modules/lucide-react/dist/esm/icons/external-link.js
   var ExternalLink = createLucideIcon("ExternalLink", [
     ["path", { d: "M15 3h6v6", key: "1q9fwt" }],
     ["path", { d: "M10 14 21 3", key: "gplh6r" }],
     ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", key: "a6xqqp" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/eye-off.js
+  // node_modules/lucide-react/dist/esm/icons/eye-off.js
   var EyeOff = createLucideIcon("EyeOff", [
     [
       "path",
@@ -272,7 +272,7 @@
     ["path", { d: "m2 2 20 20", key: "1ooewy" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/eye.js
+  // node_modules/lucide-react/dist/esm/icons/eye.js
   var Eye = createLucideIcon("Eye", [
     [
       "path",
@@ -284,7 +284,7 @@
     ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/facebook.js
+  // node_modules/lucide-react/dist/esm/icons/facebook.js
   var Facebook = createLucideIcon("Facebook", [
     [
       "path",
@@ -292,7 +292,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/grid-3x3.js
+  // node_modules/lucide-react/dist/esm/icons/grid-3x3.js
   var Grid3x3 = createLucideIcon("Grid3x3", [
     ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
     ["path", { d: "M3 9h18", key: "1pudct" }],
@@ -301,7 +301,7 @@
     ["path", { d: "M15 3v18", key: "14nvp0" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/headphones.js
+  // node_modules/lucide-react/dist/esm/icons/headphones.js
   var Headphones = createLucideIcon("Headphones", [
     [
       "path",
@@ -312,7 +312,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/house.js
+  // node_modules/lucide-react/dist/esm/icons/house.js
   var House = createLucideIcon("House", [
     ["path", { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", key: "5wwlr5" }],
     [
@@ -324,7 +324,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/key-round.js
+  // node_modules/lucide-react/dist/esm/icons/key-round.js
   var KeyRound = createLucideIcon("KeyRound", [
     [
       "path",
@@ -336,7 +336,7 @@
     ["circle", { cx: "16.5", cy: "7.5", r: ".5", fill: "currentColor", key: "w0ekpg" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/layout-grid.js
+  // node_modules/lucide-react/dist/esm/icons/layout-grid.js
   var LayoutGrid = createLucideIcon("LayoutGrid", [
     ["rect", { width: "7", height: "7", x: "3", y: "3", rx: "1", key: "1g98yp" }],
     ["rect", { width: "7", height: "7", x: "14", y: "3", rx: "1", key: "6d4xhi" }],
@@ -344,7 +344,7 @@
     ["rect", { width: "7", height: "7", x: "3", y: "14", rx: "1", key: "1bb6yr" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/life-buoy.js
+  // node_modules/lucide-react/dist/esm/icons/life-buoy.js
   var LifeBuoy = createLucideIcon("LifeBuoy", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "m4.93 4.93 4.24 4.24", key: "1ymg45" }],
@@ -354,14 +354,14 @@
     ["circle", { cx: "12", cy: "12", r: "4", key: "4exip2" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/link-2.js
+  // node_modules/lucide-react/dist/esm/icons/link-2.js
   var Link2 = createLucideIcon("Link2", [
     ["path", { d: "M9 17H7A5 5 0 0 1 7 7h2", key: "8i5ue5" }],
     ["path", { d: "M15 7h2a5 5 0 1 1 0 10h-2", key: "1b9ql8" }],
     ["line", { x1: "8", x2: "16", y1: "12", y2: "12", key: "1jonct" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/list.js
+  // node_modules/lucide-react/dist/esm/icons/list.js
   var List = createLucideIcon("List", [
     ["path", { d: "M3 12h.01", key: "nlz23k" }],
     ["path", { d: "M3 18h.01", key: "1tta3j" }],
@@ -371,25 +371,25 @@
     ["path", { d: "M8 6h13", key: "ik3vkj" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/loader-circle.js
+  // node_modules/lucide-react/dist/esm/icons/loader-circle.js
   var LoaderCircle = createLucideIcon("LoaderCircle", [
     ["path", { d: "M21 12a9 9 0 1 1-6.219-8.56", key: "13zald" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/lock-keyhole.js
+  // node_modules/lucide-react/dist/esm/icons/lock-keyhole.js
   var LockKeyhole = createLucideIcon("LockKeyhole", [
     ["circle", { cx: "12", cy: "16", r: "1", key: "1au0dj" }],
     ["rect", { x: "3", y: "10", width: "18", height: "12", rx: "2", key: "6s8ecr" }],
     ["path", { d: "M7 10V7a5 5 0 0 1 10 0v3", key: "1pqi11" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/mail.js
+  // node_modules/lucide-react/dist/esm/icons/mail.js
   var Mail = createLucideIcon("Mail", [
     ["rect", { width: "20", height: "16", x: "2", y: "4", rx: "2", key: "18n3k1" }],
     ["path", { d: "m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7", key: "1ocrg3" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/map-pin.js
+  // node_modules/lucide-react/dist/esm/icons/map-pin.js
   var MapPin = createLucideIcon("MapPin", [
     [
       "path",
@@ -401,24 +401,24 @@
     ["circle", { cx: "12", cy: "10", r: "3", key: "ilqhr7" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/menu.js
+  // node_modules/lucide-react/dist/esm/icons/menu.js
   var Menu = createLucideIcon("Menu", [
     ["line", { x1: "4", x2: "20", y1: "12", y2: "12", key: "1e0a9i" }],
     ["line", { x1: "4", x2: "20", y1: "6", y2: "6", key: "1owob3" }],
     ["line", { x1: "4", x2: "20", y1: "18", y2: "18", key: "yk5zj1" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/minus.js
+  // node_modules/lucide-react/dist/esm/icons/minus.js
   var Minus = createLucideIcon("Minus", [["path", { d: "M5 12h14", key: "1ays0h" }]]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/package-2.js
+  // node_modules/lucide-react/dist/esm/icons/package-2.js
   var Package2 = createLucideIcon("Package2", [
     ["path", { d: "M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z", key: "1ront0" }],
     ["path", { d: "m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9", key: "19h2x1" }],
     ["path", { d: "M12 3v6", key: "1holv5" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/package-check.js
+  // node_modules/lucide-react/dist/esm/icons/package-check.js
   var PackageCheck = createLucideIcon("PackageCheck", [
     ["path", { d: "m16 16 2 2 4-4", key: "gfu2re" }],
     [
@@ -433,7 +433,7 @@
     ["line", { x1: "12", x2: "12", y1: "22", y2: "12", key: "a4e8g8" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/package.js
+  // node_modules/lucide-react/dist/esm/icons/package.js
   var Package = createLucideIcon("Package", [
     [
       "path",
@@ -447,7 +447,7 @@
     ["path", { d: "m7.5 4.27 9 5.15", key: "1c824w" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/pencil-line.js
+  // node_modules/lucide-react/dist/esm/icons/pencil-line.js
   var PencilLine = createLucideIcon("PencilLine", [
     ["path", { d: "M12 20h9", key: "t2du7b" }],
     [
@@ -460,7 +460,7 @@
     ["path", { d: "m15 5 3 3", key: "1w25hb" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/phone.js
+  // node_modules/lucide-react/dist/esm/icons/phone.js
   var Phone = createLucideIcon("Phone", [
     [
       "path",
@@ -471,7 +471,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/plane.js
+  // node_modules/lucide-react/dist/esm/icons/plane.js
   var Plane = createLucideIcon("Plane", [
     [
       "path",
@@ -482,13 +482,13 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/plus.js
+  // node_modules/lucide-react/dist/esm/icons/plus.js
   var Plus = createLucideIcon("Plus", [
     ["path", { d: "M5 12h14", key: "1ays0h" }],
     ["path", { d: "M12 5v14", key: "s699le" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/qr-code.js
+  // node_modules/lucide-react/dist/esm/icons/qr-code.js
   var QrCode = createLucideIcon("QrCode", [
     ["rect", { width: "5", height: "5", x: "3", y: "3", rx: "1", key: "1tu5fj" }],
     ["rect", { width: "5", height: "5", x: "16", y: "3", rx: "1", key: "1v8r4q" }],
@@ -504,7 +504,7 @@
     ["path", { d: "M12 21v-1", key: "1880an" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/receipt-text.js
+  // node_modules/lucide-react/dist/esm/icons/receipt-text.js
   var ReceiptText = createLucideIcon("ReceiptText", [
     [
       "path",
@@ -515,7 +515,7 @@
     ["path", { d: "M13 16H8", key: "wsln4y" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/refresh-cw.js
+  // node_modules/lucide-react/dist/esm/icons/refresh-cw.js
   var RefreshCw = createLucideIcon("RefreshCw", [
     ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
     ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
@@ -523,7 +523,7 @@
     ["path", { d: "M8 16H3v5", key: "1cv678" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/save.js
+  // node_modules/lucide-react/dist/esm/icons/save.js
   var Save = createLucideIcon("Save", [
     [
       "path",
@@ -536,13 +536,13 @@
     ["path", { d: "M7 3v4a1 1 0 0 0 1 1h7", key: "t51u73" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/search.js
+  // node_modules/lucide-react/dist/esm/icons/search.js
   var Search = createLucideIcon("Search", [
     ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }],
     ["path", { d: "m21 21-4.3-4.3", key: "1qie3q" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/settings.js
+  // node_modules/lucide-react/dist/esm/icons/settings.js
   var Settings = createLucideIcon("Settings", [
     [
       "path",
@@ -554,7 +554,7 @@
     ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/shield-check.js
+  // node_modules/lucide-react/dist/esm/icons/shield-check.js
   var ShieldCheck = createLucideIcon("ShieldCheck", [
     [
       "path",
@@ -566,14 +566,14 @@
     ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/shopping-bag.js
+  // node_modules/lucide-react/dist/esm/icons/shopping-bag.js
   var ShoppingBag = createLucideIcon("ShoppingBag", [
     ["path", { d: "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z", key: "hou9p0" }],
     ["path", { d: "M3 6h18", key: "d0wm0j" }],
     ["path", { d: "M16 10a4 4 0 0 1-8 0", key: "1ltviw" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/shopping-cart.js
+  // node_modules/lucide-react/dist/esm/icons/shopping-cart.js
   var ShoppingCart = createLucideIcon("ShoppingCart", [
     ["circle", { cx: "8", cy: "21", r: "1", key: "jimo8o" }],
     ["circle", { cx: "19", cy: "21", r: "1", key: "13723u" }],
@@ -586,7 +586,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/signal.js
+  // node_modules/lucide-react/dist/esm/icons/signal.js
   var Signal = createLucideIcon("Signal", [
     ["path", { d: "M2 20h.01", key: "4haj6o" }],
     ["path", { d: "M7 20v-4", key: "j294jx" }],
@@ -595,13 +595,13 @@
     ["path", { d: "M22 4v16", key: "sih9yq" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/smartphone.js
+  // node_modules/lucide-react/dist/esm/icons/smartphone.js
   var Smartphone = createLucideIcon("Smartphone", [
     ["rect", { width: "14", height: "20", x: "5", y: "2", rx: "2", ry: "2", key: "1yt0o3" }],
     ["path", { d: "M12 18h.01", key: "mhygvu" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/star.js
+  // node_modules/lucide-react/dist/esm/icons/star.js
   var Star = createLucideIcon("Star", [
     [
       "path",
@@ -612,7 +612,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/trash-2.js
+  // node_modules/lucide-react/dist/esm/icons/trash-2.js
   var Trash2 = createLucideIcon("Trash2", [
     ["path", { d: "M3 6h18", key: "d0wm0j" }],
     ["path", { d: "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6", key: "4alrt4" }],
@@ -621,7 +621,7 @@
     ["line", { x1: "14", x2: "14", y1: "11", y2: "17", key: "xtxkd" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/triangle-alert.js
+  // node_modules/lucide-react/dist/esm/icons/triangle-alert.js
   var TriangleAlert = createLucideIcon("TriangleAlert", [
     [
       "path",
@@ -634,7 +634,7 @@
     ["path", { d: "M12 17h.01", key: "p32p05" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/unlink.js
+  // node_modules/lucide-react/dist/esm/icons/unlink.js
   var Unlink = createLucideIcon("Unlink", [
     [
       "path",
@@ -656,7 +656,7 @@
     ["line", { x1: "19", x2: "22", y1: "16", y2: "16", key: "ox905f" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/user-plus.js
+  // node_modules/lucide-react/dist/esm/icons/user-plus.js
   var UserPlus = createLucideIcon("UserPlus", [
     ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", key: "1yyitq" }],
     ["circle", { cx: "9", cy: "7", r: "4", key: "nufk8" }],
@@ -664,20 +664,20 @@
     ["line", { x1: "22", x2: "16", y1: "11", y2: "11", key: "1shjgl" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/user-round.js
+  // node_modules/lucide-react/dist/esm/icons/user-round.js
   var UserRound = createLucideIcon("UserRound", [
     ["circle", { cx: "12", cy: "8", r: "5", key: "1hypcn" }],
     ["path", { d: "M20 21a8 8 0 0 0-16 0", key: "rfgkzh" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/users-round.js
+  // node_modules/lucide-react/dist/esm/icons/users-round.js
   var UsersRound = createLucideIcon("UsersRound", [
     ["path", { d: "M18 21a8 8 0 0 0-16 0", key: "3ypg7q" }],
     ["circle", { cx: "10", cy: "8", r: "5", key: "o932ke" }],
     ["path", { d: "M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3", key: "10s06x" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/users.js
+  // node_modules/lucide-react/dist/esm/icons/users.js
   var Users = createLucideIcon("Users", [
     ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", key: "1yyitq" }],
     ["circle", { cx: "9", cy: "7", r: "4", key: "nufk8" }],
@@ -685,7 +685,7 @@
     ["path", { d: "M16 3.13a4 4 0 0 1 0 7.75", key: "1da9ce" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/volume-2.js
+  // node_modules/lucide-react/dist/esm/icons/volume-2.js
   var Volume2 = createLucideIcon("Volume2", [
     [
       "path",
@@ -698,7 +698,7 @@
     ["path", { d: "M19.364 18.364a9 9 0 0 0 0-12.728", key: "ijwkga" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/wallet-cards.js
+  // node_modules/lucide-react/dist/esm/icons/wallet-cards.js
   var WalletCards = createLucideIcon("WalletCards", [
     ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
     ["path", { d: "M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2", key: "4125el" }],
@@ -711,7 +711,7 @@
     ]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/wallet.js
+  // node_modules/lucide-react/dist/esm/icons/wallet.js
   var Wallet = createLucideIcon("Wallet", [
     [
       "path",
@@ -723,7 +723,7 @@
     ["path", { d: "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4", key: "xoc0q4" }]
   ]);
 
-  // ../../../node_modules/lucide-react/dist/esm/icons/x.js
+  // node_modules/lucide-react/dist/esm/icons/x.js
   var X = createLucideIcon("X", [
     ["path", { d: "M18 6 6 18", key: "1bl5f8" }],
     ["path", { d: "m6 6 12 12", key: "d8bk6v" }]
@@ -739,10 +739,10 @@
   var jsxs = runtime.jsxs;
   var jsxDEV = runtime.jsxDEV;
 
-  // ../../../node_modules/framer-motion/dist/es/context/LayoutGroupContext.mjs
+  // node_modules/framer-motion/dist/es/context/LayoutGroupContext.mjs
   var LayoutGroupContext = createContext({});
 
-  // ../../../node_modules/framer-motion/dist/es/utils/use-constant.mjs
+  // node_modules/framer-motion/dist/es/utils/use-constant.mjs
   function useConstant(init) {
     const ref = useRef(null);
     if (ref.current === null) {
@@ -751,17 +751,17 @@
     return ref.current;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/context/PresenceContext.mjs
+  // node_modules/framer-motion/dist/es/context/PresenceContext.mjs
   var PresenceContext = createContext(null);
 
-  // ../../../node_modules/framer-motion/dist/es/context/MotionConfigContext.mjs
+  // node_modules/framer-motion/dist/es/context/MotionConfigContext.mjs
   var MotionConfigContext = createContext({
     transformPagePoint: (p) => p,
     isStatic: false,
     reducedMotion: "never"
   });
 
-  // ../../../node_modules/framer-motion/dist/es/components/AnimatePresence/PopChild.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/PopChild.mjs
   var PopChildMeasure = class extends Component {
     getSnapshotBeforeUpdate(prevProps) {
       const element = this.props.childRef.current;
@@ -820,7 +820,7 @@
     return jsx(PopChildMeasure, { isPresent, childRef: ref, sizeRef: size, children: cloneElement(children, { ref }) });
   }
 
-  // ../../../node_modules/framer-motion/dist/es/components/AnimatePresence/PresenceChild.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/PresenceChild.mjs
   var PresenceChild = ({ children, initial, isPresent, onExitComplete, custom, presenceAffectsLayout, mode }) => {
     const presenceChildren = useConstant(newChildrenMap);
     const id3 = useId();
@@ -866,7 +866,7 @@
     return /* @__PURE__ */ new Map();
   }
 
-  // ../../../node_modules/framer-motion/dist/es/components/AnimatePresence/use-presence.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/use-presence.mjs
   function usePresence(subscribe = true) {
     const context = useContext(PresenceContext);
     if (context === null)
@@ -881,7 +881,7 @@
     return !isPresent && onExitComplete ? [false, safeToRemove] : [true];
   }
 
-  // ../../../node_modules/framer-motion/dist/es/components/AnimatePresence/utils.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/utils.mjs
   var getChildKey = (child) => child.key || "";
   function onlyElements(children) {
     const filtered = [];
@@ -892,13 +892,13 @@
     return filtered;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/is-browser.mjs
+  // node_modules/framer-motion/dist/es/utils/is-browser.mjs
   var isBrowser = typeof window !== "undefined";
 
-  // ../../../node_modules/framer-motion/dist/es/utils/use-isomorphic-effect.mjs
+  // node_modules/framer-motion/dist/es/utils/use-isomorphic-effect.mjs
   var useIsomorphicLayoutEffect = isBrowser ? useLayoutEffect : useEffect;
 
-  // ../../../node_modules/framer-motion/dist/es/components/AnimatePresence/index.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/index.mjs
   var AnimatePresence = ({ children, custom, initial = true, onExitComplete, presenceAffectsLayout = true, mode = "sync", propagate = false }) => {
     const [isParentPresent, safeToRemove] = usePresence(propagate);
     const presentChildren = useMemo(() => onlyElements(children), [children]);
@@ -969,10 +969,10 @@
     }) });
   };
 
-  // ../../../node_modules/motion-utils/dist/es/noop.mjs
+  // node_modules/motion-utils/dist/es/noop.mjs
   var noop = /* @__NO_SIDE_EFFECTS__ */ (any) => any;
 
-  // ../../../node_modules/motion-utils/dist/es/errors.mjs
+  // node_modules/motion-utils/dist/es/errors.mjs
   var warning = noop;
   var invariant = noop;
   if (true) {
@@ -988,7 +988,7 @@
     };
   }
 
-  // ../../../node_modules/motion-utils/dist/es/memo.mjs
+  // node_modules/motion-utils/dist/es/memo.mjs
   // @__NO_SIDE_EFFECTS__
   function memo2(callback) {
     let result;
@@ -999,23 +999,23 @@
     };
   }
 
-  // ../../../node_modules/motion-utils/dist/es/progress.mjs
+  // node_modules/motion-utils/dist/es/progress.mjs
   var progress = /* @__NO_SIDE_EFFECTS__ */ (from, to, value) => {
     const toFromDifference = to - from;
     return toFromDifference === 0 ? 1 : (value - from) / toFromDifference;
   };
 
-  // ../../../node_modules/motion-utils/dist/es/time-conversion.mjs
+  // node_modules/motion-utils/dist/es/time-conversion.mjs
   var secondsToMilliseconds = /* @__NO_SIDE_EFFECTS__ */ (seconds) => seconds * 1e3;
   var millisecondsToSeconds = /* @__NO_SIDE_EFFECTS__ */ (milliseconds) => milliseconds / 1e3;
 
-  // ../../../node_modules/framer-motion/dist/es/utils/GlobalConfig.mjs
+  // node_modules/framer-motion/dist/es/utils/GlobalConfig.mjs
   var MotionGlobalConfig = {
     skipAnimations: false,
     useManualTiming: false
   };
 
-  // ../../../node_modules/framer-motion/dist/es/frameloop/render-step.mjs
+  // node_modules/framer-motion/dist/es/frameloop/render-step.mjs
   function createRenderStep(runNextFrame) {
     let thisFrame = /* @__PURE__ */ new Set();
     let nextFrame = /* @__PURE__ */ new Set();
@@ -1077,7 +1077,7 @@
     return step;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/frameloop/batcher.mjs
+  // node_modules/framer-motion/dist/es/frameloop/batcher.mjs
   var stepsOrder = [
     "read",
     // Read
@@ -1149,13 +1149,13 @@
     return { schedule, cancel, state, steps };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/frameloop/frame.mjs
+  // node_modules/framer-motion/dist/es/frameloop/frame.mjs
   var { schedule: frame, cancel: cancelFrame, state: frameData, steps: frameSteps } = createRenderBatcher(typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : noop, true);
 
-  // ../../../node_modules/framer-motion/dist/es/context/LazyContext.mjs
+  // node_modules/framer-motion/dist/es/context/LazyContext.mjs
   var LazyContext = createContext({ strict: false });
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/definitions.mjs
+  // node_modules/framer-motion/dist/es/motion/features/definitions.mjs
   var featureProps = {
     animation: [
       "animate",
@@ -1183,7 +1183,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/load-features.mjs
+  // node_modules/framer-motion/dist/es/motion/features/load-features.mjs
   function loadFeatures(features) {
     for (const key in features) {
       featureDefinitions[key] = {
@@ -1193,7 +1193,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/utils/valid-prop.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/valid-prop.mjs
   var validMotionProps = /* @__PURE__ */ new Set([
     "animate",
     "exit",
@@ -1230,7 +1230,7 @@
     return key.startsWith("while") || key.startsWith("drag") && key !== "draggable" || key.startsWith("layout") || key.startsWith("onTap") || key.startsWith("onPan") || key.startsWith("onLayout") || validMotionProps.has(key);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/filter-props.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/filter-props.mjs
   var shouldForward = (key) => !isValidMotionProp(key);
   function loadExternalIsValidProp(isValidProp) {
     if (!isValidProp)
@@ -1254,7 +1254,7 @@
     return filteredProps;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/warn-once.mjs
+  // node_modules/framer-motion/dist/es/utils/warn-once.mjs
   var warned = /* @__PURE__ */ new Set();
   function warnOnce(condition, message, element) {
     if (condition || warned.has(message))
@@ -1265,7 +1265,7 @@
     warned.add(message);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/components/create-proxy.mjs
+  // node_modules/framer-motion/dist/es/render/components/create-proxy.mjs
   function createDOMMotionComponentProxy(componentFactory) {
     if (typeof Proxy === "undefined") {
       return componentFactory;
@@ -1294,20 +1294,20 @@
     });
   }
 
-  // ../../../node_modules/framer-motion/dist/es/context/MotionContext/index.mjs
+  // node_modules/framer-motion/dist/es/context/MotionContext/index.mjs
   var MotionContext = createContext({});
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/is-variant-label.mjs
+  // node_modules/framer-motion/dist/es/render/utils/is-variant-label.mjs
   function isVariantLabel(v) {
     return typeof v === "string" || Array.isArray(v);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/utils/is-animation-controls.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-animation-controls.mjs
   function isAnimationControls(v) {
     return v !== null && typeof v === "object" && typeof v.start === "function";
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/variant-props.mjs
+  // node_modules/framer-motion/dist/es/render/utils/variant-props.mjs
   var variantPriorityOrder = [
     "animate",
     "whileInView",
@@ -1319,7 +1319,7 @@
   ];
   var variantProps = ["initial", ...variantPriorityOrder];
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/is-controlling-variants.mjs
+  // node_modules/framer-motion/dist/es/render/utils/is-controlling-variants.mjs
   function isControllingVariants(props) {
     return isAnimationControls(props.animate) || variantProps.some((name) => isVariantLabel(props[name]));
   }
@@ -1327,7 +1327,7 @@
     return Boolean(isControllingVariants(props) || props.variants);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/context/MotionContext/utils.mjs
+  // node_modules/framer-motion/dist/es/context/MotionContext/utils.mjs
   function getCurrentTreeVariants(props, context) {
     if (isControllingVariants(props)) {
       const { initial, animate } = props;
@@ -1339,7 +1339,7 @@
     return props.inherit !== false ? context : {};
   }
 
-  // ../../../node_modules/framer-motion/dist/es/context/MotionContext/create.mjs
+  // node_modules/framer-motion/dist/es/context/MotionContext/create.mjs
   function useCreateMotionContext(props) {
     const { initial, animate } = getCurrentTreeVariants(props, useContext(MotionContext));
     return useMemo(() => ({ initial, animate }), [variantLabelsAsDependency(initial), variantLabelsAsDependency(animate)]);
@@ -1348,15 +1348,15 @@
     return Array.isArray(prop) ? prop.join(" ") : prop;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/utils/symbol.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/symbol.mjs
   var motionComponentSymbol = /* @__PURE__ */ Symbol.for("motionComponentSymbol");
 
-  // ../../../node_modules/framer-motion/dist/es/utils/is-ref-object.mjs
+  // node_modules/framer-motion/dist/es/utils/is-ref-object.mjs
   function isRefObject(ref) {
     return ref && typeof ref === "object" && Object.prototype.hasOwnProperty.call(ref, "current");
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/utils/use-motion-ref.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/use-motion-ref.mjs
   function useMotionRef(visualState, visualElement, externalRef) {
     return useCallback(
       (instance) => {
@@ -1387,20 +1387,20 @@
     );
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/camel-to-dash.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/camel-to-dash.mjs
   var camelToDash = (str) => str.replace(/([a-z])([A-Z])/gu, "$1-$2").toLowerCase();
 
-  // ../../../node_modules/framer-motion/dist/es/animation/optimized-appear/data-id.mjs
+  // node_modules/framer-motion/dist/es/animation/optimized-appear/data-id.mjs
   var optimizedAppearDataId = "framerAppearId";
   var optimizedAppearDataAttribute = "data-" + camelToDash(optimizedAppearDataId);
 
-  // ../../../node_modules/framer-motion/dist/es/frameloop/microtask.mjs
+  // node_modules/framer-motion/dist/es/frameloop/microtask.mjs
   var { schedule: microtask, cancel: cancelMicrotask } = createRenderBatcher(queueMicrotask, false);
 
-  // ../../../node_modules/framer-motion/dist/es/context/SwitchLayoutGroupContext.mjs
+  // node_modules/framer-motion/dist/es/context/SwitchLayoutGroupContext.mjs
   var SwitchLayoutGroupContext = createContext({});
 
-  // ../../../node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
   function useVisualElement(Component2, visualState, props, createVisualElement, ProjectionNodeConstructor) {
     var _a, _b;
     const { visualElement: parent } = useContext(MotionContext);
@@ -1486,7 +1486,7 @@
     return visualElement.options.allowProjection !== false ? visualElement.projection : getClosestProjectingNode(visualElement.parent);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/index.mjs
+  // node_modules/framer-motion/dist/es/motion/index.mjs
   function createRendererMotionComponent({ preloadedFeatures, createVisualElement, useRender, useVisualState, Component: Component2 }) {
     var _a, _b;
     preloadedFeatures && loadFeatures(preloadedFeatures);
@@ -1535,7 +1535,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/lowercase-elements.mjs
+  // node_modules/framer-motion/dist/es/render/svg/lowercase-elements.mjs
   var lowercaseSVGElements = [
     "animate",
     "circle",
@@ -1564,7 +1564,7 @@
     "view"
   ];
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/is-svg-component.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/is-svg-component.mjs
   function isSVGComponent(Component2) {
     if (
       /**
@@ -1591,7 +1591,7 @@
     return false;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/resolve-variants.mjs
+  // node_modules/framer-motion/dist/es/render/utils/resolve-variants.mjs
   function getValueState(visualElement) {
     const state = [{}, {}];
     visualElement === null || visualElement === void 0 ? void 0 : visualElement.values.forEach((value, key) => {
@@ -1615,12 +1615,12 @@
     return definition;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/utils/is-keyframes-target.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-keyframes-target.mjs
   var isKeyframesTarget = (v) => {
     return Array.isArray(v);
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/resolve-value.mjs
+  // node_modules/framer-motion/dist/es/utils/resolve-value.mjs
   var isCustomValue = (v) => {
     return Boolean(v && typeof v === "object" && v.mix && v.toValue);
   };
@@ -1628,16 +1628,16 @@
     return isKeyframesTarget(v) ? v[v.length - 1] || 0 : v;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/utils/is-motion-value.mjs
+  // node_modules/framer-motion/dist/es/value/utils/is-motion-value.mjs
   var isMotionValue = (value) => Boolean(value && value.getVelocity);
 
-  // ../../../node_modules/framer-motion/dist/es/value/utils/resolve-motion-value.mjs
+  // node_modules/framer-motion/dist/es/value/utils/resolve-motion-value.mjs
   function resolveMotionValue(value) {
     const unwrappedValue = isMotionValue(value) ? value.get() : value;
     return isCustomValue(unwrappedValue) ? unwrappedValue.toValue() : unwrappedValue;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/utils/use-visual-state.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/use-visual-state.mjs
   function makeState({ scrapeMotionValuesFromProps: scrapeMotionValuesFromProps3, createRenderState, onUpdate }, props, context, presenceContext) {
     const state = {
       latestValues: makeLatestValues(props, context, presenceContext, scrapeMotionValuesFromProps3),
@@ -1698,7 +1698,7 @@
     return values;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/keys-transform.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/keys-transform.mjs
   var transformPropOrder = [
     "transformPerspective",
     "x",
@@ -1720,7 +1720,7 @@
   ];
   var transformProps = new Set(transformPropOrder);
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/is-css-variable.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/is-css-variable.mjs
   var checkStringStartsWith = (token) => (key) => typeof key === "string" && key.startsWith(token);
   var isCSSVariableName = /* @__PURE__ */ checkStringStartsWith("--");
   var startsAsVariableToken = /* @__PURE__ */ checkStringStartsWith("var(--");
@@ -1732,12 +1732,12 @@
   };
   var singleCssVariableRegex = /var\(--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)$/iu;
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/get-as-type.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/get-as-type.mjs
   var getValueAsType = (value, type) => {
     return type && typeof value === "number" ? type.transform(value) : value;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/clamp.mjs
+  // node_modules/framer-motion/dist/es/utils/clamp.mjs
   var clamp = (min, max, v) => {
     if (v > max)
       return max;
@@ -1746,7 +1746,7 @@
     return v;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/numbers/index.mjs
+  // node_modules/framer-motion/dist/es/value/types/numbers/index.mjs
   var number = {
     test: (v) => typeof v === "number",
     parse: parseFloat,
@@ -1761,7 +1761,7 @@
     default: 1
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/numbers/units.mjs
+  // node_modules/framer-motion/dist/es/value/types/numbers/units.mjs
   var createUnitType = (unit) => ({
     test: (v) => typeof v === "string" && v.endsWith(unit) && v.split(" ").length === 1,
     parse: parseFloat,
@@ -1778,7 +1778,7 @@
     transform: (v) => percent.transform(v * 100)
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/number-browser.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/number-browser.mjs
   var browserNumberValueTypes = {
     // Border props
     borderWidth: px,
@@ -1817,7 +1817,7 @@
     backgroundPositionY: px
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/transform.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/transform.mjs
   var transformValueTypes = {
     rotate: degrees,
     rotateX: degrees,
@@ -1845,13 +1845,13 @@
     originZ: px
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/type-int.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/type-int.mjs
   var int = {
     ...number,
     transform: Math.round
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/number.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/number.mjs
   var numberValueTypes = {
     ...browserNumberValueTypes,
     ...transformValueTypes,
@@ -1863,7 +1863,7 @@
     numOctaves: int
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/build-transform.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/build-transform.mjs
   var translateAlias = {
     x: "translateX",
     y: "translateY",
@@ -1906,7 +1906,7 @@
     return transformString;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/build-styles.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/build-styles.mjs
   function buildHTMLStyles(state, latestValues, transformTemplate) {
     const { style, vars, transformOrigin } = state;
     let hasTransform2 = false;
@@ -1942,7 +1942,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/path.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/path.mjs
   var dashKeys = {
     offset: "stroke-dashoffset",
     array: "stroke-dasharray"
@@ -1960,7 +1960,7 @@
     attrs[keys.array] = `${pathLength} ${pathSpacing}`;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/transform-origin.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/transform-origin.mjs
   function calcOrigin(origin, offset, size) {
     return typeof origin === "string" ? origin : px.transform(offset + size * origin);
   }
@@ -1970,7 +1970,7 @@
     return `${pxOriginX} ${pxOriginY}`;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/build-attrs.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/build-attrs.mjs
   function buildSVGAttrs(state, {
     attrX,
     attrY,
@@ -2012,7 +2012,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/create-render-state.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/create-render-state.mjs
   var createHtmlRenderState = () => ({
     style: {},
     transform: {},
@@ -2020,16 +2020,16 @@
     vars: {}
   });
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/create-render-state.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/create-render-state.mjs
   var createSvgRenderState = () => ({
     ...createHtmlRenderState(),
     attrs: {}
   });
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/is-svg-tag.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/is-svg-tag.mjs
   var isSVGTag = (tag) => typeof tag === "string" && tag.toLowerCase() === "svg";
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/render.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/render.mjs
   function renderHTML(element, { style, vars }, styleProp, projection) {
     Object.assign(element.style, style, projection && projection.getProjectionStyles(styleProp));
     for (const key in vars) {
@@ -2037,7 +2037,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/camel-case-attrs.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/camel-case-attrs.mjs
   var camelCaseAttributes = /* @__PURE__ */ new Set([
     "baseFrequency",
     "diffuseConstant",
@@ -2064,7 +2064,7 @@
     "lengthAdjust"
   ]);
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/render.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/render.mjs
   function renderSVG(element, renderState, _styleProp, projection) {
     renderHTML(element, renderState, void 0, projection);
     for (const key in renderState.attrs) {
@@ -2072,18 +2072,18 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/styles/scale-correction.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/scale-correction.mjs
   var scaleCorrectors = {};
   function addScaleCorrector(correctors) {
     Object.assign(scaleCorrectors, correctors);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/utils/is-forced-motion-value.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/is-forced-motion-value.mjs
   function isForcedMotionValue(key, { layout: layout2, layoutId }) {
     return transformProps.has(key) || key.startsWith("origin") || (layout2 || layoutId !== void 0) && (!!scaleCorrectors[key] || key === "opacity");
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/scrape-motion-values.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/scrape-motion-values.mjs
   function scrapeMotionValuesFromProps(props, prevProps, visualElement) {
     var _a;
     const { style } = props;
@@ -2096,7 +2096,7 @@
     return newValues;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/utils/scrape-motion-values.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/scrape-motion-values.mjs
   function scrapeMotionValuesFromProps2(props, prevProps, visualElement) {
     const newValues = scrapeMotionValuesFromProps(props, prevProps, visualElement);
     for (const key in props) {
@@ -2108,7 +2108,7 @@
     return newValues;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/config-motion.mjs
+  // node_modules/framer-motion/dist/es/render/svg/config-motion.mjs
   function updateSVGDimensions(instance, renderState) {
     try {
       renderState.dimensions = typeof instance.getBBox === "function" ? instance.getBBox() : instance.getBoundingClientRect();
@@ -2162,7 +2162,7 @@
     })
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/config-motion.mjs
+  // node_modules/framer-motion/dist/es/render/html/config-motion.mjs
   var htmlMotionConfig = {
     useVisualState: makeUseVisualState({
       scrapeMotionValuesFromProps,
@@ -2170,7 +2170,7 @@
     })
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/use-props.mjs
+  // node_modules/framer-motion/dist/es/render/html/use-props.mjs
   function copyRawValuesOnly(target, source, props) {
     for (const key in source) {
       if (!isMotionValue(source[key]) && !isForcedMotionValue(key, props)) {
@@ -2207,7 +2207,7 @@
     return htmlProps;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/use-props.mjs
+  // node_modules/framer-motion/dist/es/render/svg/use-props.mjs
   function useSVGProps(props, visualState, _isStatic, Component2) {
     const visualProps = useMemo(() => {
       const state = createSvgRenderState();
@@ -2225,7 +2225,7 @@
     return visualProps;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/use-render.mjs
+  // node_modules/framer-motion/dist/es/render/dom/use-render.mjs
   function createUseRender(forwardMotionProps = false) {
     const useRender = (Component2, props, ref, { latestValues }, isStatic) => {
       const useVisualProps = isSVGComponent(Component2) ? useSVGProps : useHTMLProps;
@@ -2242,7 +2242,7 @@
     return useRender;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/components/create-factory.mjs
+  // node_modules/framer-motion/dist/es/render/components/create-factory.mjs
   function createMotionComponentFactory(preloadedFeatures, createVisualElement) {
     return function createMotionComponent2(Component2, { forwardMotionProps } = { forwardMotionProps: false }) {
       const baseConfig = isSVGComponent(Component2) ? svgMotionConfig : htmlMotionConfig;
@@ -2257,7 +2257,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/shallow-compare.mjs
+  // node_modules/framer-motion/dist/es/utils/shallow-compare.mjs
   function shallowCompare(next, prev) {
     if (!Array.isArray(prev))
       return false;
@@ -2271,16 +2271,16 @@
     return true;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/resolve-dynamic-variants.mjs
+  // node_modules/framer-motion/dist/es/render/utils/resolve-dynamic-variants.mjs
   function resolveVariant(visualElement, definition, custom) {
     const props = visualElement.getProps();
     return resolveVariantFromProps(props, definition, custom !== void 0 ? custom : props.custom, visualElement);
   }
 
-  // ../../../node_modules/motion-dom/dist/es/utils/supports/scroll-timeline.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/scroll-timeline.mjs
   var supportsScrollTimeline = memo2(() => window.ScrollTimeline !== void 0);
 
-  // ../../../node_modules/motion-dom/dist/es/animation/controls/BaseGroup.mjs
+  // node_modules/motion-dom/dist/es/animation/controls/BaseGroup.mjs
   var BaseGroupPlaybackControls = class {
     constructor(animations2) {
       this.stop = () => this.runAll("stop");
@@ -2357,19 +2357,19 @@
     }
   };
 
-  // ../../../node_modules/motion-dom/dist/es/animation/controls/Group.mjs
+  // node_modules/motion-dom/dist/es/animation/controls/Group.mjs
   var GroupPlaybackControls = class extends BaseGroupPlaybackControls {
     then(onResolve, onReject) {
       return Promise.all(this.animations).then(onResolve).catch(onReject);
     }
   };
 
-  // ../../../node_modules/motion-dom/dist/es/animation/utils/get-value-transition.mjs
+  // node_modules/motion-dom/dist/es/animation/utils/get-value-transition.mjs
   function getValueTransition(transition, key) {
     return transition ? transition[key] || transition["default"] || transition : void 0;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/animation/generators/utils/calc-duration.mjs
+  // node_modules/motion-dom/dist/es/animation/generators/utils/calc-duration.mjs
   var maxGeneratorDuration = 2e4;
   function calcGeneratorDuration(generator) {
     let duration = 0;
@@ -2382,26 +2382,26 @@
     return duration >= maxGeneratorDuration ? Infinity : duration;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/animation/generators/utils/is-generator.mjs
+  // node_modules/motion-dom/dist/es/animation/generators/utils/is-generator.mjs
   function isGenerator(type) {
     return typeof type === "function";
   }
 
-  // ../../../node_modules/motion-dom/dist/es/animation/waapi/utils/attach-timeline.mjs
+  // node_modules/motion-dom/dist/es/animation/waapi/utils/attach-timeline.mjs
   function attachTimeline(animation3, timeline) {
     animation3.timeline = timeline;
     animation3.onfinish = null;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/utils/is-bezier-definition.mjs
+  // node_modules/motion-dom/dist/es/utils/is-bezier-definition.mjs
   var isBezierDefinition = (easing) => Array.isArray(easing) && typeof easing[0] === "number";
 
-  // ../../../node_modules/motion-dom/dist/es/utils/supports/flags.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/flags.mjs
   var supportsFlags = {
     linearEasing: void 0
   };
 
-  // ../../../node_modules/motion-dom/dist/es/utils/supports/memo.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/memo.mjs
   function memoSupports(callback, supportsFlag) {
     const memoized = memo2(callback);
     return () => {
@@ -2410,7 +2410,7 @@
     };
   }
 
-  // ../../../node_modules/motion-dom/dist/es/utils/supports/linear-easing.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/linear-easing.mjs
   var supportsLinearEasing = /* @__PURE__ */ memoSupports(() => {
     try {
       document.createElement("div").animate({ opacity: 0 }, { easing: "linear(0, 1)" });
@@ -2420,7 +2420,7 @@
     return true;
   }, "linearEasing");
 
-  // ../../../node_modules/motion-dom/dist/es/animation/waapi/utils/linear.mjs
+  // node_modules/motion-dom/dist/es/animation/waapi/utils/linear.mjs
   var generateLinearEasing = (easing, duration, resolution = 10) => {
     let points = "";
     const numPoints = Math.max(Math.round(duration / resolution), 2);
@@ -2430,7 +2430,7 @@
     return `linear(${points.substring(0, points.length - 2)})`;
   };
 
-  // ../../../node_modules/motion-dom/dist/es/animation/waapi/utils/easing.mjs
+  // node_modules/motion-dom/dist/es/animation/waapi/utils/easing.mjs
   function isWaapiSupportedEasing(easing) {
     return Boolean(typeof easing === "function" && supportsLinearEasing() || !easing || typeof easing === "string" && (easing in supportedWaapiEasing || supportsLinearEasing()) || isBezierDefinition(easing) || Array.isArray(easing) && easing.every(isWaapiSupportedEasing));
   }
@@ -2460,7 +2460,7 @@
     }
   }
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/drag/state/is-active.mjs
+  // node_modules/motion-dom/dist/es/gestures/drag/state/is-active.mjs
   var isDragging = {
     x: false,
     y: false
@@ -2469,7 +2469,7 @@
     return isDragging.x || isDragging.y;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/utils/resolve-elements.mjs
+  // node_modules/motion-dom/dist/es/utils/resolve-elements.mjs
   function resolveElements(elementOrSelector, scope, selectorCache) {
     var _a;
     if (elementOrSelector instanceof Element) {
@@ -2485,7 +2485,7 @@
     return Array.from(elementOrSelector);
   }
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/utils/setup.mjs
+  // node_modules/motion-dom/dist/es/gestures/utils/setup.mjs
   function setupGesture(elementOrSelector, options) {
     const elements = resolveElements(elementOrSelector);
     const gestureAbortController = new AbortController();
@@ -2498,7 +2498,7 @@
     return [elements, eventOptions, cancel];
   }
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/hover.mjs
+  // node_modules/motion-dom/dist/es/gestures/hover.mjs
   function filterEvents(callback) {
     return (event) => {
       if (event.pointerType === "touch" || isDragActive())
@@ -2525,7 +2525,7 @@
     return cancel;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/utils/is-node-or-child.mjs
+  // node_modules/motion-dom/dist/es/gestures/utils/is-node-or-child.mjs
   var isNodeOrChild = (parent, child) => {
     if (!child) {
       return false;
@@ -2536,7 +2536,7 @@
     }
   };
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/utils/is-primary-pointer.mjs
+  // node_modules/motion-dom/dist/es/gestures/utils/is-primary-pointer.mjs
   var isPrimaryPointer = (event) => {
     if (event.pointerType === "mouse") {
       return typeof event.button !== "number" || event.button <= 0;
@@ -2545,7 +2545,7 @@
     }
   };
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible.mjs
   var focusableElements = /* @__PURE__ */ new Set([
     "BUTTON",
     "INPUT",
@@ -2557,10 +2557,10 @@
     return focusableElements.has(element.tagName) || element.tabIndex !== -1;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/press/utils/state.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/utils/state.mjs
   var isPressing = /* @__PURE__ */ new WeakSet();
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/press/utils/keyboard.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/utils/keyboard.mjs
   function filterEvents2(callback) {
     return (event) => {
       if (event.key !== "Enter")
@@ -2590,7 +2590,7 @@
     element.addEventListener("blur", () => element.removeEventListener("keydown", handleKeydown), eventOptions);
   };
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/press/index.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/index.mjs
   function isValidPressEvent(event) {
     return isPrimaryPointer(event) && !isDragActive();
   }
@@ -2633,7 +2633,7 @@
     return cancelEvents;
   }
 
-  // ../../../node_modules/motion-dom/dist/es/gestures/drag/state/set-active.mjs
+  // node_modules/motion-dom/dist/es/gestures/drag/state/set-active.mjs
   function setDragLock(axis) {
     if (axis === "x" || axis === "y") {
       if (isDragging[axis]) {
@@ -2656,7 +2656,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/keys-position.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/keys-position.mjs
   var positionalKeys = /* @__PURE__ */ new Set([
     "width",
     "height",
@@ -2667,7 +2667,7 @@
     ...transformPropOrder
   ]);
 
-  // ../../../node_modules/framer-motion/dist/es/frameloop/sync-time.mjs
+  // node_modules/framer-motion/dist/es/frameloop/sync-time.mjs
   var now;
   function clearTime() {
     now = void 0;
@@ -2685,7 +2685,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/array.mjs
+  // node_modules/framer-motion/dist/es/utils/array.mjs
   function addUniqueItem(arr, item) {
     if (arr.indexOf(item) === -1)
       arr.push(item);
@@ -2696,7 +2696,7 @@
       arr.splice(index, 1);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/subscription-manager.mjs
+  // node_modules/framer-motion/dist/es/utils/subscription-manager.mjs
   var SubscriptionManager = class {
     constructor() {
       this.subscriptions = [];
@@ -2726,12 +2726,12 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/velocity-per-second.mjs
+  // node_modules/framer-motion/dist/es/utils/velocity-per-second.mjs
   function velocityPerSecond(velocity, frameDuration) {
     return frameDuration ? velocity * (1e3 / frameDuration) : 0;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/value/index.mjs
+  // node_modules/framer-motion/dist/es/value/index.mjs
   var MAX_VELOCITY_DELTA = 30;
   var isFloat = (value) => {
     return !isNaN(parseFloat(value));
@@ -3005,7 +3005,7 @@
     return new MotionValue(init, options);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/setters.mjs
+  // node_modules/framer-motion/dist/es/render/utils/setters.mjs
   function setMotionValue(visualElement, key, value) {
     if (visualElement.hasValue(key)) {
       visualElement.getValue(key).set(value);
@@ -3023,12 +3023,12 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/value/use-will-change/is.mjs
+  // node_modules/framer-motion/dist/es/value/use-will-change/is.mjs
   function isWillChangeMotionValue(value) {
     return Boolean(isMotionValue(value) && value.add);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/value/use-will-change/add-will-change.mjs
+  // node_modules/framer-motion/dist/es/value/use-will-change/add-will-change.mjs
   function addValueToWillChange(visualElement, key) {
     const willChange = visualElement.getValue("willChange");
     if (isWillChangeMotionValue(willChange)) {
@@ -3036,17 +3036,17 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/optimized-appear/get-appear-id.mjs
+  // node_modules/framer-motion/dist/es/animation/optimized-appear/get-appear-id.mjs
   function getOptimisedAppearId(visualElement) {
     return visualElement.props[optimizedAppearDataAttribute];
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/use-instant-transition-state.mjs
+  // node_modules/framer-motion/dist/es/utils/use-instant-transition-state.mjs
   var instantAnimationState = {
     current: false
   };
 
-  // ../../../node_modules/framer-motion/dist/es/easing/cubic-bezier.mjs
+  // node_modules/framer-motion/dist/es/easing/cubic-bezier.mjs
   var calcBezier = (t, a1, a2) => (((1 - 3 * a2 + 3 * a1) * t + (3 * a2 - 6 * a1)) * t + 3 * a1) * t;
   var subdivisionPrecision = 1e-7;
   var subdivisionMaxIterations = 12;
@@ -3072,29 +3072,29 @@
     return (t) => t === 0 || t === 1 ? t : calcBezier(getTForX(t), mY1, mY2);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/easing/modifiers/mirror.mjs
+  // node_modules/framer-motion/dist/es/easing/modifiers/mirror.mjs
   var mirrorEasing = (easing) => (p) => p <= 0.5 ? easing(2 * p) / 2 : (2 - easing(2 * (1 - p))) / 2;
 
-  // ../../../node_modules/framer-motion/dist/es/easing/modifiers/reverse.mjs
+  // node_modules/framer-motion/dist/es/easing/modifiers/reverse.mjs
   var reverseEasing = (easing) => (p) => 1 - easing(1 - p);
 
-  // ../../../node_modules/framer-motion/dist/es/easing/back.mjs
+  // node_modules/framer-motion/dist/es/easing/back.mjs
   var backOut = /* @__PURE__ */ cubicBezier(0.33, 1.53, 0.69, 0.99);
   var backIn = /* @__PURE__ */ reverseEasing(backOut);
   var backInOut = /* @__PURE__ */ mirrorEasing(backIn);
 
-  // ../../../node_modules/framer-motion/dist/es/easing/anticipate.mjs
+  // node_modules/framer-motion/dist/es/easing/anticipate.mjs
   var anticipate = (p) => (p *= 2) < 1 ? 0.5 * backIn(p) : 0.5 * (2 - Math.pow(2, -10 * (p - 1)));
 
-  // ../../../node_modules/framer-motion/dist/es/easing/circ.mjs
+  // node_modules/framer-motion/dist/es/easing/circ.mjs
   var circIn = (p) => 1 - Math.sin(Math.acos(p));
   var circOut = reverseEasing(circIn);
   var circInOut = mirrorEasing(circIn);
 
-  // ../../../node_modules/framer-motion/dist/es/utils/is-zero-value-string.mjs
+  // node_modules/framer-motion/dist/es/utils/is-zero-value-string.mjs
   var isZeroValueString = (v) => /^0[^.\s]+$/u.test(v);
 
-  // ../../../node_modules/framer-motion/dist/es/animation/utils/is-none.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-none.mjs
   function isNone(value) {
     if (typeof value === "number") {
       return value === 0;
@@ -3105,21 +3105,21 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/utils/sanitize.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/sanitize.mjs
   var sanitize = (v) => Math.round(v * 1e5) / 1e5;
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/utils/float-regex.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/float-regex.mjs
   var floatRegex = /-?(?:\d+(?:\.\d+)?|\.\d+)/gu;
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/utils/is-nullish.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/is-nullish.mjs
   function isNullish(v) {
     return v == null;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/utils/single-color-regex.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/single-color-regex.mjs
   var singleColorRegex = /^(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\))$/iu;
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/color/utils.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/utils.mjs
   var isColorString = (type, testProp) => (v) => {
     return Boolean(typeof v === "string" && singleColorRegex.test(v) && v.startsWith(type) || testProp && !isNullish(v) && Object.prototype.hasOwnProperty.call(v, testProp));
   };
@@ -3135,7 +3135,7 @@
     };
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/color/rgba.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/rgba.mjs
   var clampRgbUnit = (v) => clamp(0, 255, v);
   var rgbUnit = {
     ...number,
@@ -3147,7 +3147,7 @@
     transform: ({ red, green, blue, alpha: alpha$1 = 1 }) => "rgba(" + rgbUnit.transform(red) + ", " + rgbUnit.transform(green) + ", " + rgbUnit.transform(blue) + ", " + sanitize(alpha.transform(alpha$1)) + ")"
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/color/hex.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/hex.mjs
   function parseHex(v) {
     let r2 = "";
     let g = "";
@@ -3181,7 +3181,7 @@
     transform: rgba.transform
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/color/hsla.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/hsla.mjs
   var hsla = {
     test: /* @__PURE__ */ isColorString("hsl", "hue"),
     parse: /* @__PURE__ */ splitColor("hue", "saturation", "lightness"),
@@ -3190,7 +3190,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/color/index.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/index.mjs
   var color = {
     test: (v) => rgba.test(v) || hex.test(v) || hsla.test(v),
     parse: (v) => {
@@ -3207,10 +3207,10 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/utils/color-regex.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/color-regex.mjs
   var colorRegex = /(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\))/giu;
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/complex/index.mjs
+  // node_modules/framer-motion/dist/es/value/types/complex/index.mjs
   function test(v) {
     var _a, _b;
     return isNaN(v) && typeof v === "string" && (((_a = v.match(floatRegex)) === null || _a === void 0 ? void 0 : _a.length) || 0) + (((_b = v.match(colorRegex)) === null || _b === void 0 ? void 0 : _b.length) || 0) > 0;
@@ -3288,7 +3288,7 @@
     getAnimatableNone
   };
 
-  // ../../../node_modules/framer-motion/dist/es/value/types/complex/filter.mjs
+  // node_modules/framer-motion/dist/es/value/types/complex/filter.mjs
   var maxDefaults = /* @__PURE__ */ new Set(["brightness", "contrast", "saturate", "opacity"]);
   function applyDefaultFilter(v) {
     const [name, value] = v.slice(0, -1).split("(");
@@ -3312,7 +3312,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/defaults.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/defaults.mjs
   var defaultValueTypes = {
     ...numberValueTypes,
     // Color props
@@ -3332,7 +3332,7 @@
   };
   var getDefaultValueType = (key) => defaultValueTypes[key];
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/animatable-none.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/animatable-none.mjs
   function getAnimatableNone2(key, value) {
     let defaultValueType = getDefaultValueType(key);
     if (defaultValueType !== filter)
@@ -3340,7 +3340,7 @@
     return defaultValueType.getAnimatableNone ? defaultValueType.getAnimatableNone(value) : void 0;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/utils/make-none-animatable.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/make-none-animatable.mjs
   var invalidTemplates = /* @__PURE__ */ new Set(["auto", "none", "0"]);
   function makeNoneKeyframesAnimatable(unresolvedKeyframes, noneKeyframeIndexes, name) {
     let i = 0;
@@ -3359,7 +3359,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/unit-conversion.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/unit-conversion.mjs
   var isNumOrPxType = (v) => v === number || v === px;
   var getPosFromMatrix = (matrix, pos) => parseFloat(matrix.split(", ")[pos]);
   var getTranslateFromMatrix = (pos2, pos3) => (_bbox, { transform }) => {
@@ -3405,7 +3405,7 @@
   positionalValues.translateX = positionalValues.x;
   positionalValues.translateY = positionalValues.y;
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/KeyframesResolver.mjs
+  // node_modules/framer-motion/dist/es/render/utils/KeyframesResolver.mjs
   var toResolve = /* @__PURE__ */ new Set();
   var isScheduled = false;
   var anyNeedsMeasurement = false;
@@ -3535,10 +3535,10 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/is-numerical-string.mjs
+  // node_modules/framer-motion/dist/es/utils/is-numerical-string.mjs
   var isNumericalString = (v) => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/u.test(v);
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/css-variables-conversion.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/css-variables-conversion.mjs
   var splitCSSVariableRegex = (
     // eslint-disable-next-line redos-detector/no-unsafe-regex -- false positive, as it can match a lot of words
     /^var\(--(?:([\w-]+)|([\w-]+), ?([a-zA-Z\d ()%#.,-]+))\)/u
@@ -3564,20 +3564,20 @@
     return isCSSVariableToken(fallback) ? getVariableValue(fallback, element, depth + 1) : fallback;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/test.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/test.mjs
   var testValueType = (v) => (type) => type.test(v);
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/type-auto.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/type-auto.mjs
   var auto = {
     test: (v) => v === "auto",
     parse: (v) => v
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/dimensions.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/dimensions.mjs
   var dimensionValueTypes = [number, px, percent, degrees, vw, vh, auto];
   var findDimensionValueType = (v) => dimensionValueTypes.find(testValueType(v));
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/DOMKeyframesResolver.mjs
+  // node_modules/framer-motion/dist/es/render/dom/DOMKeyframesResolver.mjs
   var DOMKeyframesResolver = class extends KeyframeResolver {
     constructor(unresolvedKeyframes, onComplete, name, motionValue2, element) {
       super(unresolvedKeyframes, onComplete, name, motionValue2, element, true);
@@ -3670,7 +3670,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/utils/is-animatable.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-animatable.mjs
   var isAnimatable = (value, name) => {
     if (name === "zIndex")
       return false;
@@ -3684,7 +3684,7 @@
     return false;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/utils/can-animate.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/utils/can-animate.mjs
   function hasKeyframesChanged(keyframes2) {
     const current = keyframes2[0];
     if (keyframes2.length === 1)
@@ -3710,7 +3710,7 @@
     return hasKeyframesChanged(keyframes2) || (type === "spring" || isGenerator(type)) && velocity;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/waapi/utils/get-final-keyframe.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/waapi/utils/get-final-keyframe.mjs
   var isNotNull = (value) => value !== null;
   function getFinalKeyframe(keyframes2, { repeat, repeatType = "loop" }, finalKeyframe) {
     const resolvedKeyframes = keyframes2.filter(isNotNull);
@@ -3718,7 +3718,7 @@
     return !index || finalKeyframe === void 0 ? resolvedKeyframes[index] : finalKeyframe;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/BaseAnimation.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/BaseAnimation.mjs
   var MAX_RESOLVE_DELAY = 40;
   var BaseAnimation = class {
     constructor({ autoplay = true, delay: delay2 = 0, type = "keyframes", repeat = 0, repeatDelay = 0, repeatType = "loop", ...options }) {
@@ -3812,12 +3812,12 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/mix/number.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/number.mjs
   var mixNumber = (from, to, progress2) => {
     return from + (to - from) * progress2;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/hsla-to-rgba.mjs
+  // node_modules/framer-motion/dist/es/utils/hsla-to-rgba.mjs
   function hueToRgb(p, q, t) {
     if (t < 0)
       t += 1;
@@ -3855,12 +3855,12 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/mix/immediate.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/immediate.mjs
   function mixImmediate(a, b) {
     return (p) => p > 0 ? b : a;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/mix/color.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/color.mjs
   var mixLinearColor = (from, to, v) => {
     const fromExpo = from * from;
     const expo = v * (to * to - fromExpo) + fromExpo;
@@ -3895,11 +3895,11 @@
     };
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/pipe.mjs
+  // node_modules/framer-motion/dist/es/utils/pipe.mjs
   var combineFunctions = (a, b) => (v) => b(a(v));
   var pipe = (...transformers) => transformers.reduce(combineFunctions);
 
-  // ../../../node_modules/framer-motion/dist/es/utils/mix/visibility.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/visibility.mjs
   var invisibleValues = /* @__PURE__ */ new Set(["none", "hidden"]);
   function mixVisibility(origin, target) {
     if (invisibleValues.has(origin)) {
@@ -3909,7 +3909,7 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/mix/complex.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/complex.mjs
   function mixNumber2(a, b) {
     return (p) => mixNumber(a, b, p);
   }
@@ -3980,7 +3980,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/mix/index.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/index.mjs
   function mix(from, to, p) {
     if (typeof from === "number" && typeof to === "number" && typeof p === "number") {
       return mixNumber(from, to, p);
@@ -3989,14 +3989,14 @@
     return mixer(from, to);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/generators/utils/velocity.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/utils/velocity.mjs
   var velocitySampleDuration = 5;
   function calcGeneratorVelocity(resolveValue, t, current) {
     const prevT = Math.max(t - velocitySampleDuration, 0);
     return velocityPerSecond(current - resolveValue(prevT), t - prevT);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/generators/spring/defaults.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/spring/defaults.mjs
   var springDefaults = {
     // Default spring physics
     stiffness: 100,
@@ -4027,7 +4027,7 @@
     maxDamping: 1
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/generators/spring/find.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/spring/find.mjs
   var safeMin = 1e-3;
   function findSpring({ duration = springDefaults.duration, bounce = springDefaults.bounce, velocity = springDefaults.velocity, mass = springDefaults.mass }) {
     let envelope;
@@ -4097,7 +4097,7 @@
     return undampedFreq * Math.sqrt(1 - dampingRatio * dampingRatio);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/generators/spring/index.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/spring/index.mjs
   var durationKeys = ["duration", "bounce"];
   var physicsKeys = ["stiffness", "damping", "mass"];
   function isSpringType(options, keys) {
@@ -4201,7 +4201,7 @@
     return generator;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/generators/inertia.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/inertia.mjs
   function inertia({ keyframes: keyframes2, velocity = 0, power = 0.8, timeConstant = 325, bounceDamping = 10, bounceStiffness = 500, modifyTarget, min, max, restDelta = 0.5, restSpeed }) {
     const origin = keyframes2[0];
     const state = {
@@ -4265,17 +4265,17 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/easing/ease.mjs
+  // node_modules/framer-motion/dist/es/easing/ease.mjs
   var easeIn = /* @__PURE__ */ cubicBezier(0.42, 0, 1, 1);
   var easeOut = /* @__PURE__ */ cubicBezier(0, 0, 0.58, 1);
   var easeInOut = /* @__PURE__ */ cubicBezier(0.42, 0, 0.58, 1);
 
-  // ../../../node_modules/framer-motion/dist/es/easing/utils/is-easing-array.mjs
+  // node_modules/framer-motion/dist/es/easing/utils/is-easing-array.mjs
   var isEasingArray = (ease2) => {
     return Array.isArray(ease2) && typeof ease2[0] !== "number";
   };
 
-  // ../../../node_modules/framer-motion/dist/es/easing/utils/map.mjs
+  // node_modules/framer-motion/dist/es/easing/utils/map.mjs
   var easingLookup = {
     linear: noop,
     easeIn,
@@ -4301,7 +4301,7 @@
     return definition;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/interpolate.mjs
+  // node_modules/framer-motion/dist/es/utils/interpolate.mjs
   function createMixers(output, ease2, customMixer) {
     const mixers = [];
     const mixerFactory = customMixer || mix;
@@ -4346,7 +4346,7 @@
     return isClamp ? (v) => interpolator(clamp(input[0], input[inputLength - 1], v)) : interpolator;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/offsets/fill.mjs
+  // node_modules/framer-motion/dist/es/utils/offsets/fill.mjs
   function fillOffset(offset, remaining) {
     const min = offset[offset.length - 1];
     for (let i = 1; i <= remaining; i++) {
@@ -4355,19 +4355,19 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/offsets/default.mjs
+  // node_modules/framer-motion/dist/es/utils/offsets/default.mjs
   function defaultOffset(arr) {
     const offset = [0];
     fillOffset(offset, arr.length - 1);
     return offset;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/offsets/time.mjs
+  // node_modules/framer-motion/dist/es/utils/offsets/time.mjs
   function convertOffsetToTimes(offset, duration) {
     return offset.map((o) => o * duration);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/generators/keyframes.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/keyframes.mjs
   function defaultEasing(values, easing) {
     return values.map(() => easing || easeInOut).splice(0, values.length - 1);
   }
@@ -4396,7 +4396,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/drivers/driver-frameloop.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/drivers/driver-frameloop.mjs
   var frameloopDriver = (update) => {
     const passTimestamp = ({ timestamp }) => update(timestamp);
     return {
@@ -4410,7 +4410,7 @@
     };
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/MainThreadAnimation.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/MainThreadAnimation.mjs
   var generators = {
     decay: inertia,
     inertia,
@@ -4672,7 +4672,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/utils/accelerated-values.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/utils/accelerated-values.mjs
   var acceleratedValues = /* @__PURE__ */ new Set([
     "opacity",
     "clipPath",
@@ -4683,7 +4683,7 @@
     // "background-color"
   ]);
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/waapi/index.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/waapi/index.mjs
   function startWaapiAnimation(element, valueName, keyframes2, { delay: delay2 = 0, duration = 300, repeat = 0, repeatType = "loop", ease: ease2 = "easeInOut", times } = {}) {
     const keyframeOptions = { [valueName]: keyframes2 };
     if (times)
@@ -4701,10 +4701,10 @@
     });
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/waapi/utils/supports-waapi.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/waapi/utils/supports-waapi.mjs
   var supportsWaapi = /* @__PURE__ */ memo2(() => Object.hasOwnProperty.call(Element.prototype, "animate"));
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animators/AcceleratedAnimation.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/AcceleratedAnimation.mjs
   var sampleDelta = 10;
   var maxDuration = 2e4;
   function requiresPregeneratedKeyframes(options) {
@@ -4933,7 +4933,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/utils/default-transitions.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/default-transitions.mjs
   var underDampedSpring = {
     type: "spring",
     stiffness: 500,
@@ -4964,12 +4964,12 @@
     return ease;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/utils/is-transition-defined.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-transition-defined.mjs
   function isTransitionDefined({ when, delay: _delay, delayChildren, staggerChildren, staggerDirection, repeat, repeatType, repeatDelay, from, elapsed, ...transition }) {
     return !!Object.keys(transition).length;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/interfaces/motion-value.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/motion-value.mjs
   var animateMotionValue = (name, value, target, transition = {}, element, isHandoff) => (onComplete) => {
     const valueTransition = getValueTransition(transition, name) || {};
     const delay2 = valueTransition.delay || transition.delay || 0;
@@ -5037,7 +5037,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/interfaces/visual-element-target.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/visual-element-target.mjs
   function shouldBlockAnimation({ protectedKeys, needsAnimating }, key) {
     const shouldBlock = protectedKeys.hasOwnProperty(key) && needsAnimating[key] !== true;
     needsAnimating[key] = false;
@@ -5088,7 +5088,7 @@
     return animations2;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/interfaces/visual-element-variant.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/visual-element-variant.mjs
   function animateVariant(visualElement, variant, options = {}) {
     var _a;
     const resolved = resolveVariant(visualElement, variant, options.type === "exit" ? (_a = visualElement.presenceContext) === null || _a === void 0 ? void 0 : _a.custom : void 0);
@@ -5126,7 +5126,7 @@
     return a.sortNodePosition(b);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/animation/interfaces/visual-element.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/visual-element.mjs
   function animateVisualElement(visualElement, definition, options = {}) {
     visualElement.notify("AnimationStart", definition);
     let animation3;
@@ -5144,7 +5144,7 @@
     });
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/get-variant-context.mjs
+  // node_modules/framer-motion/dist/es/render/utils/get-variant-context.mjs
   var numVariantProps = variantProps.length;
   function getVariantContext(visualElement) {
     if (!visualElement)
@@ -5167,7 +5167,7 @@
     return context;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/animation-state.mjs
+  // node_modules/framer-motion/dist/es/render/utils/animation-state.mjs
   var reversePriorityOrder = [...variantPriorityOrder].reverse();
   var numAnimationTypes = variantPriorityOrder.length;
   function animateList(visualElement) {
@@ -5354,7 +5354,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/Feature.mjs
+  // node_modules/framer-motion/dist/es/motion/features/Feature.mjs
   var Feature = class {
     constructor(node) {
       this.isMounted = false;
@@ -5364,7 +5364,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/animation/index.mjs
+  // node_modules/framer-motion/dist/es/motion/features/animation/index.mjs
   var AnimationFeature = class extends Feature {
     /**
      * We dynamically generate the AnimationState manager as it contains a reference
@@ -5401,7 +5401,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/animation/exit.mjs
+  // node_modules/framer-motion/dist/es/motion/features/animation/exit.mjs
   var id = 0;
   var ExitAnimationFeature = class extends Feature {
     constructor() {
@@ -5431,7 +5431,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/animations.mjs
+  // node_modules/framer-motion/dist/es/motion/features/animations.mjs
   var animations = {
     animation: {
       Feature: AnimationFeature
@@ -5441,13 +5441,13 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/events/add-dom-event.mjs
+  // node_modules/framer-motion/dist/es/events/add-dom-event.mjs
   function addDomEvent(target, eventName, handler, options = { passive: true }) {
     target.addEventListener(eventName, handler, options);
     return () => target.removeEventListener(eventName, handler);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/events/event-info.mjs
+  // node_modules/framer-motion/dist/es/events/event-info.mjs
   function extractEventInfo(event) {
     return {
       point: {
@@ -5460,12 +5460,12 @@
     return (event) => isPrimaryPointer(event) && handler(event, extractEventInfo(event));
   };
 
-  // ../../../node_modules/framer-motion/dist/es/events/add-pointer-event.mjs
+  // node_modules/framer-motion/dist/es/events/add-pointer-event.mjs
   function addPointerEvent(target, eventName, handler, options) {
     return addDomEvent(target, eventName, addPointerInfo(handler), options);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/distance.mjs
+  // node_modules/framer-motion/dist/es/utils/distance.mjs
   var distance = (a, b) => Math.abs(a - b);
   function distance2D(a, b) {
     const xDelta = distance(a.x, b.x);
@@ -5473,7 +5473,7 @@
     return Math.sqrt(xDelta ** 2 + yDelta ** 2);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/pan/PanSession.mjs
+  // node_modules/framer-motion/dist/es/gestures/pan/PanSession.mjs
   var PanSession = class {
     constructor(event, handlers, { transformPagePoint, contextWindow, dragSnapToOrigin = false } = {}) {
       this.startEvent = null;
@@ -5594,7 +5594,7 @@
     return currentVelocity;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/delta-calc.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/delta-calc.mjs
   var SCALE_PRECISION = 1e-4;
   var SCALE_MIN = 1 - SCALE_PRECISION;
   var SCALE_MAX = 1 + SCALE_PRECISION;
@@ -5640,7 +5640,7 @@
     calcRelativeAxisPosition(target.y, layout2.y, parent.y);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/drag/utils/constraints.mjs
+  // node_modules/framer-motion/dist/es/gestures/drag/utils/constraints.mjs
   function applyConstraints(point, { min, max }, elastic) {
     if (min !== void 0 && point < min) {
       point = elastic ? mixNumber(min, point, elastic.min) : Math.max(point, min);
@@ -5718,7 +5718,7 @@
     return typeof dragElastic === "number" ? dragElastic : dragElastic[label] || 0;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/models.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/models.mjs
   var createAxisDelta = () => ({
     translate: 0,
     scale: 1,
@@ -5735,12 +5735,12 @@
     y: createAxis()
   });
 
-  // ../../../node_modules/framer-motion/dist/es/projection/utils/each-axis.mjs
+  // node_modules/framer-motion/dist/es/projection/utils/each-axis.mjs
   function eachAxis(callback) {
     return [callback("x"), callback("y")];
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/conversion.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/conversion.mjs
   function convertBoundingBoxToBox({ top, left, right, bottom }) {
     return {
       x: { min: left, max: right },
@@ -5763,7 +5763,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/utils/has-transform.mjs
+  // node_modules/framer-motion/dist/es/projection/utils/has-transform.mjs
   function isIdentityScale(scale2) {
     return scale2 === void 0 || scale2 === 1;
   }
@@ -5780,7 +5780,7 @@
     return value && value !== "0%";
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/delta-apply.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/delta-apply.mjs
   function scalePoint(point, scale2, originPoint) {
     const distanceFromOrigin = point - originPoint;
     const scaled = scale2 * distanceFromOrigin;
@@ -5851,7 +5851,7 @@
     transformAxis(box.y, transform.y, transform.scaleY, transform.scale, transform.originY);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/utils/measure.mjs
+  // node_modules/framer-motion/dist/es/projection/utils/measure.mjs
   function measureViewportBox(instance, transformPoint2) {
     return convertBoundingBoxToBox(transformBoxPoints(instance.getBoundingClientRect(), transformPoint2));
   }
@@ -5865,12 +5865,12 @@
     return viewportBox;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/utils/get-context-window.mjs
+  // node_modules/framer-motion/dist/es/utils/get-context-window.mjs
   var getContextWindow = ({ current }) => {
     return current ? current.ownerDocument.defaultView : null;
   };
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/drag/VisualElementDragControls.mjs
+  // node_modules/framer-motion/dist/es/gestures/drag/VisualElementDragControls.mjs
   var elementDragControls = /* @__PURE__ */ new WeakMap();
   var VisualElementDragControls = class {
     constructor(visualElement) {
@@ -6222,7 +6222,7 @@
     return direction;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/drag/index.mjs
+  // node_modules/framer-motion/dist/es/gestures/drag/index.mjs
   var DragGesture = class extends Feature {
     constructor(node) {
       super(node);
@@ -6243,7 +6243,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/pan/index.mjs
+  // node_modules/framer-motion/dist/es/gestures/pan/index.mjs
   var asyncHandler = (handler) => (event, info) => {
     if (handler) {
       frame.postRender(() => handler(event, info));
@@ -6286,7 +6286,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/projection/node/state.mjs
+  // node_modules/framer-motion/dist/es/projection/node/state.mjs
   var globalProjectionState = {
     /**
      * Global flag as to whether the tree has animated since the last time
@@ -6300,7 +6300,7 @@
     hasEverUpdated: false
   };
 
-  // ../../../node_modules/framer-motion/dist/es/projection/styles/scale-border-radius.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/scale-border-radius.mjs
   function pixelsToPercent(pixels, axis) {
     if (axis.max === axis.min)
       return 0;
@@ -6323,7 +6323,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/projection/styles/scale-box-shadow.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/scale-box-shadow.mjs
   var correctBoxShadow = {
     correct: (latest, { treeScale, projectionDelta }) => {
       const original = latest;
@@ -6345,7 +6345,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/layout/MeasureLayout.mjs
+  // node_modules/framer-motion/dist/es/motion/features/layout/MeasureLayout.mjs
   var MeasureLayoutWithContext = class extends Component {
     /**
      * This only mounts projection nodes for components that
@@ -6450,22 +6450,22 @@
     boxShadow: correctBoxShadow
   };
 
-  // ../../../node_modules/framer-motion/dist/es/animation/animate/single-value.mjs
+  // node_modules/framer-motion/dist/es/animation/animate/single-value.mjs
   function animateSingleValue(value, keyframes2, options) {
     const motionValue$1 = isMotionValue(value) ? value : motionValue(value);
     motionValue$1.start(animateMotionValue("", motionValue$1, keyframes2, options));
     return motionValue$1.animation;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/utils/is-svg-element.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/is-svg-element.mjs
   function isSVGElement(element) {
     return element instanceof SVGElement && element.tagName !== "svg";
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/compare-by-depth.mjs
+  // node_modules/framer-motion/dist/es/render/utils/compare-by-depth.mjs
   var compareByDepth = (a, b) => a.depth - b.depth;
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/flat-tree.mjs
+  // node_modules/framer-motion/dist/es/render/utils/flat-tree.mjs
   var FlatTree = class {
     constructor() {
       this.children = [];
@@ -6486,7 +6486,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/delay.mjs
+  // node_modules/framer-motion/dist/es/utils/delay.mjs
   function delay(callback, timeout) {
     const start = time.now();
     const checkElapsed = ({ timestamp }) => {
@@ -6500,7 +6500,7 @@
     return () => cancelFrame(checkElapsed);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/animation/mix-values.mjs
+  // node_modules/framer-motion/dist/es/projection/animation/mix-values.mjs
   var borders = ["TopLeft", "TopRight", "BottomLeft", "BottomRight"];
   var numBorders = borders.length;
   var asNumber = (value) => typeof value === "string" ? parseFloat(value) : value;
@@ -6554,7 +6554,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/copy.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/copy.mjs
   function copyAxisInto(axis, originAxis) {
     axis.min = originAxis.min;
     axis.max = originAxis.max;
@@ -6570,7 +6570,7 @@
     delta.origin = originDelta.origin;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/delta-remove.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/delta-remove.mjs
   function removePointDelta(point, translate, scale2, originPoint, boxScale) {
     point -= translate;
     point = scalePoint(point, 1 / scale2, originPoint);
@@ -6603,7 +6603,7 @@
     removeAxisTransforms(box.y, transforms, yKeys, originBox ? originBox.y : void 0, sourceBox ? sourceBox.y : void 0);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/geometry/utils.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/utils.mjs
   function isAxisDeltaZero(delta) {
     return delta.translate === 0 && delta.scale === 1;
   }
@@ -6629,7 +6629,7 @@
     return a.translate === b.translate && a.scale === b.scale && a.originPoint === b.originPoint;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/shared/stack.mjs
+  // node_modules/framer-motion/dist/es/projection/shared/stack.mjs
   var NodeStack = class {
     constructor() {
       this.members = [];
@@ -6721,7 +6721,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/projection/styles/transform.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/transform.mjs
   function buildProjectionTransform(delta, treeScale, latestTransform) {
     let transform = "";
     const xTranslate = delta.x.translate / treeScale.x;
@@ -6756,7 +6756,7 @@
     return transform || "none";
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/node/create-projection-node.mjs
+  // node_modules/framer-motion/dist/es/projection/node/create-projection-node.mjs
   var metrics = {
     type: "projectionFrame",
     totalNodes: 0,
@@ -7809,7 +7809,7 @@
     return node !== node.root && ((_a = node.scroll) === null || _a === void 0 ? void 0 : _a.wasRoot);
   }
 
-  // ../../../node_modules/framer-motion/dist/es/projection/node/DocumentProjectionNode.mjs
+  // node_modules/framer-motion/dist/es/projection/node/DocumentProjectionNode.mjs
   var DocumentProjectionNode = createProjectionNode2({
     attachResizeListener: (ref, notify) => addDomEvent(ref, "resize", notify),
     measureScroll: () => ({
@@ -7819,7 +7819,7 @@
     checkIsScrollRoot: () => true
   });
 
-  // ../../../node_modules/framer-motion/dist/es/projection/node/HTMLProjectionNode.mjs
+  // node_modules/framer-motion/dist/es/projection/node/HTMLProjectionNode.mjs
   var rootProjectionNode = {
     current: void 0
   };
@@ -7843,7 +7843,7 @@
     checkIsScrollRoot: (instance) => Boolean(window.getComputedStyle(instance).position === "fixed")
   });
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/drag.mjs
+  // node_modules/framer-motion/dist/es/motion/features/drag.mjs
   var drag = {
     pan: {
       Feature: PanGesture
@@ -7855,7 +7855,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/hover.mjs
+  // node_modules/framer-motion/dist/es/gestures/hover.mjs
   function handleHoverEvent(node, event, lifecycle) {
     const { props } = node;
     if (node.animationState && props.whileHover) {
@@ -7881,7 +7881,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/focus.mjs
+  // node_modules/framer-motion/dist/es/gestures/focus.mjs
   var FocusGesture = class extends Feature {
     constructor() {
       super(...arguments);
@@ -7912,7 +7912,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/gestures/press.mjs
+  // node_modules/framer-motion/dist/es/gestures/press.mjs
   function handlePressEvent(node, event, lifecycle) {
     const { props } = node;
     if (node.animationState && props.whileTap) {
@@ -7938,7 +7938,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/viewport/observers.mjs
+  // node_modules/framer-motion/dist/es/motion/features/viewport/observers.mjs
   var observerCallbacks = /* @__PURE__ */ new WeakMap();
   var observers = /* @__PURE__ */ new WeakMap();
   var fireObserverCallback = (entry) => {
@@ -7970,7 +7970,7 @@
     };
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/viewport/index.mjs
+  // node_modules/framer-motion/dist/es/motion/features/viewport/index.mjs
   var thresholdNames = {
     some: 0,
     all: 1
@@ -8028,7 +8028,7 @@
     return (name) => viewport[name] !== prevViewport[name];
   }
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/gestures.mjs
+  // node_modules/framer-motion/dist/es/motion/features/gestures.mjs
   var gestureAnimations = {
     inView: {
       Feature: InViewFeature
@@ -8044,7 +8044,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/motion/features/layout.mjs
+  // node_modules/framer-motion/dist/es/motion/features/layout.mjs
   var layout = {
     layout: {
       ProjectionNode: HTMLProjectionNode,
@@ -8052,11 +8052,11 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/reduced-motion/state.mjs
+  // node_modules/framer-motion/dist/es/utils/reduced-motion/state.mjs
   var prefersReducedMotion = { current: null };
   var hasReducedMotionListener = { current: false };
 
-  // ../../../node_modules/framer-motion/dist/es/utils/reduced-motion/index.mjs
+  // node_modules/framer-motion/dist/es/utils/reduced-motion/index.mjs
   function initPrefersReducedMotion() {
     hasReducedMotionListener.current = true;
     if (!isBrowser)
@@ -8071,14 +8071,14 @@
     }
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/value-types/find.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/find.mjs
   var valueTypes = [...dimensionValueTypes, color, complex];
   var findValueType = (v) => valueTypes.find(testValueType(v));
 
-  // ../../../node_modules/framer-motion/dist/es/render/store.mjs
+  // node_modules/framer-motion/dist/es/render/store.mjs
   var visualElementStore = /* @__PURE__ */ new WeakMap();
 
-  // ../../../node_modules/framer-motion/dist/es/render/utils/motion-values.mjs
+  // node_modules/framer-motion/dist/es/render/utils/motion-values.mjs
   function updateMotionValuesFromProps(element, next, prev) {
     for (const key in next) {
       const nextValue = next[key];
@@ -8111,7 +8111,7 @@
     return next;
   }
 
-  // ../../../node_modules/framer-motion/dist/es/render/VisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/VisualElement.mjs
   var propEventHandlers = [
     "AnimationStart",
     "AnimationComplete",
@@ -8463,7 +8463,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/DOMVisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/dom/DOMVisualElement.mjs
   var DOMVisualElement = class extends VisualElement {
     constructor() {
       super(...arguments);
@@ -8495,7 +8495,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/html/HTMLVisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/html/HTMLVisualElement.mjs
   function getComputedStyle(element) {
     return window.getComputedStyle(element);
   }
@@ -8526,7 +8526,7 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/svg/SVGVisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/svg/SVGVisualElement.mjs
   var SVGVisualElement = class extends DOMVisualElement {
     constructor() {
       super(...arguments);
@@ -8560,14 +8560,14 @@
     }
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/dom/create-visual-element.mjs
+  // node_modules/framer-motion/dist/es/render/dom/create-visual-element.mjs
   var createDomVisualElement = (Component2, options) => {
     return isSVGComponent(Component2) ? new SVGVisualElement(options) : new HTMLVisualElement(options, {
       allowProjection: Component2 !== Fragment
     });
   };
 
-  // ../../../node_modules/framer-motion/dist/es/render/components/motion/create.mjs
+  // node_modules/framer-motion/dist/es/render/components/motion/create.mjs
   var createMotionComponent = /* @__PURE__ */ createMotionComponentFactory({
     ...animations,
     ...gestureAnimations,
@@ -8575,10 +8575,10 @@
     ...layout
   }, createDomVisualElement);
 
-  // ../../../node_modules/framer-motion/dist/es/render/components/motion/proxy.mjs
+  // node_modules/framer-motion/dist/es/render/components/motion/proxy.mjs
   var motion = /* @__PURE__ */ createDOMMotionComponentProxy(createMotionComponent);
 
-  // ../../../node_modules/clsx/dist/clsx.mjs
+  // node_modules/clsx/dist/clsx.mjs
   function r(e) {
     var t, f, n = "";
     if ("string" == typeof e || "number" == typeof e) n += e;
@@ -8593,7 +8593,7 @@
     return n;
   }
 
-  // ../../../node_modules/tailwind-merge/dist/bundle-mjs.mjs
+  // node_modules/tailwind-merge/dist/bundle-mjs.mjs
   var CLASS_PART_SEPARATOR = "-";
   var createClassGroupUtils = (config) => {
     const classMap = createClassMap(config);
@@ -11053,7 +11053,7 @@
   };
   var twMerge = /* @__PURE__ */ createTailwindMerge(getDefaultConfig);
 
-  // ../../ui/dist/index.js
+  // packages/ui/dist/index.js
   function cn(...inputs) {
     return twMerge(clsx(inputs));
   }
@@ -11462,7 +11462,7 @@
   }
   ProductGrid.displayName = "ProductGrid";
 
-  // ../default/src/components/NotFound.tsx
+  // packages/shop-themes/default/src/components/NotFound.tsx
   function NotFound({ route, message, onGoHome }) {
     return /* @__PURE__ */ jsx("div", { className: "min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900 px-4", children: /* @__PURE__ */ jsxs("div", { className: "text-center max-w-md w-full", children: [
       /* @__PURE__ */ jsx("div", { className: "mb-8", children: /* @__PURE__ */ jsx("h1", { className: "text-7xl sm:text-9xl font-bold text-gray-200 dark:text-slate-700", children: "404" }) }),
@@ -11476,7 +11476,7 @@
     ] }) });
   }
 
-  // ../default/src/components/OrderCancelledPage.tsx
+  // packages/shop-themes/default/src/components/OrderCancelledPage.tsx
   function OrderCancelledPage({
     config,
     onReturnToCart,
@@ -11573,7 +11573,7 @@
     ] }) }) });
   }
 
-  // src/site.ts
+  // packages/shop-themes/bokmoo/src/site.ts
   var CATALOG_PRODUCTS = ["cards", "plans", "all"];
   var PROMO_FILM_PATH = "/extensions/media/promo/v3";
   var PROMO_FILM_DEFAULTS = {
@@ -11648,7 +11648,7 @@
     return /^(https?:)?\/\//.test(href);
   }
 
-  // src/components/ProfilePage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProfilePage.tsx
   var SCRIPT_FONT = '"Snell Roundhand", "Savoye LET", "Segoe Script", "Brush Script MT", cursive';
   function svgBackgroundUri(svg) {
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
@@ -12168,7 +12168,7 @@
     ] });
   });
 
-  // src/lib/auth-copy.ts
+  // packages/shop-themes/bokmoo/src/lib/auth-copy.ts
   var authText = (locale, copy) => pickCopy(locale, copy);
   var STOREFRONT_LOCALES = /* @__PURE__ */ new Set(["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de"]);
   function pageLocale(locale) {
@@ -12355,7 +12355,7 @@
     return resolveBokmooSiteConfig(config).brandName;
   }
 
-  // src/components/AuthCallbackPage.tsx
+  // packages/shop-themes/bokmoo/src/components/AuthCallbackPage.tsx
   var FOCUS_VISIBLE_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function AuthCallbackPage({
     isLoading,
@@ -12402,7 +12402,7 @@
     ] });
   }
 
-  // src/components/AuthIdentityFinishPage.tsx
+  // packages/shop-themes/bokmoo/src/components/AuthIdentityFinishPage.tsx
   var FOCUS_VISIBLE_RING2 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function AuthIdentityFinishPage({
     isLoading,
@@ -12466,7 +12466,7 @@
     ] });
   }
 
-  // src/components/ForgotPasswordPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ForgotPasswordPage.tsx
   var FOCUS_VISIBLE_RING3 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   var INPUT_CLASS = "h-12 w-full rounded-[1rem] border border-[color:color-mix(in_oklab,var(--bokmoo-gold)_34%,var(--bokmoo-line))] bg-[color:color-mix(in_oklab,var(--bokmoo-bg)_62%,#1a1720)] py-3 pl-11 pr-4 text-sm font-medium text-[var(--bokmoo-ink)] outline-none placeholder:text-[color:color-mix(in_oklab,var(--bokmoo-copy)_80%,transparent)] transition-colors focus:border-[var(--bokmoo-gold)]";
   var PRIMARY_BUTTON = "inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-[1rem] bg-[linear-gradient(145deg,color-mix(in_oklab,var(--bokmoo-gold)_88%,white),color-mix(in_oklab,var(--bokmoo-gold)_64%,black))] px-5 text-sm font-black uppercase tracking-[0.2em] text-[var(--bokmoo-bg)] shadow-[0_18px_42px_color-mix(in_oklab,var(--bokmoo-gold)_16%,transparent)] transition-transform duration-300 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60";
@@ -12653,7 +12653,7 @@
     ] });
   }
 
-  // src/lib/api.ts
+  // packages/shop-themes/bokmoo/src/lib/api.ts
   var BokmooApiError = class extends Error {
     constructor(status, code, message, requestId) {
       super(message);
@@ -13093,7 +13093,7 @@
     throw new BokmooApiError(response.status, json?.error?.code || "API_ERROR", json?.error?.message || `Request failed with status ${response.status}`, json?.error?.requestId);
   }
 
-  // src/lib/card-copy.ts
+  // packages/shop-themes/bokmoo/src/lib/card-copy.ts
   var CARDS = [
     {
       kind: "bluetooth",
@@ -13166,7 +13166,7 @@
     return cardName({ id: item.productId, sku: item.sku }, locale) ?? String(item.productName ?? "");
   }
 
-  // src/lib/affiliate-copy.ts
+  // packages/shop-themes/bokmoo/src/lib/affiliate-copy.ts
   var affiliateText = (locale, copy) => pickCopy(locale, copy);
   function fill(text, values) {
     let filled = text;
@@ -13354,7 +13354,7 @@
     return text;
   }
 
-  // src/components/AffiliatePage.tsx
+  // packages/shop-themes/bokmoo/src/components/AffiliatePage.tsx
   var EMPTY_APPLICATION = { organizationName: "", contactName: "", email: "", phone: "", website: "", message: "" };
   function money(items) {
     const total = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -13731,18 +13731,18 @@
     ] });
   }
 
-  // ../../ui/src/utils/cn.ts
+  // packages/ui/src/utils/cn.ts
   function cn2(...inputs) {
     return twMerge(clsx(inputs));
   }
 
-  // ../../ui/src/utils/a11y.ts
+  // packages/ui/src/utils/a11y.ts
   function prefersReducedMotion3() {
     if (typeof window === "undefined") return false;
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  // ../../ui/src/components/Button/Button.tsx
+  // packages/ui/src/components/Button/Button.tsx
   var variantStyles2 = {
     primary: "bg-blue-600 text-white hover:bg-blue-700 shadow-brand-sm hover:shadow-brand-md",
     secondary: "bg-slate-100 text-slate-900 hover:bg-slate-200",
@@ -13830,7 +13830,7 @@
   );
   Button2.displayName = "Button";
 
-  // ../../ui/src/components/Card/ProductCard.tsx
+  // packages/ui/src/components/Card/ProductCard.tsx
   var aspectRatioStyles2 = {
     square: "aspect-square",
     portrait: "aspect-[4/5]",
@@ -13942,7 +13942,7 @@
   );
   ProductCard2.displayName = "ProductCard";
 
-  // ../../ui/src/components/Input/Input.tsx
+  // packages/ui/src/components/Input/Input.tsx
   var Input2 = forwardRef(
     ({
       label,
@@ -14025,7 +14025,7 @@
   );
   Input2.displayName = "Input";
 
-  // ../../ui/src/components/Navigation/Navigation.tsx
+  // packages/ui/src/components/Navigation/Navigation.tsx
   function Navigation2({ logo, items, actions, className }) {
     const [scrolled, setScrolled] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -14118,7 +14118,7 @@
   }
   Navigation2.displayName = "Navigation";
 
-  // ../../ui/src/components/Grid/ProductGrid.tsx
+  // packages/ui/src/components/Grid/ProductGrid.tsx
   var gapStyles2 = {
     sm: "gap-4",
     md: "gap-6",
@@ -14152,7 +14152,7 @@
   }
   ProductGrid2.displayName = "ProductGrid";
 
-  // src/lib/sale.ts
+  // packages/shop-themes/bokmoo/src/lib/sale.ts
   var SALE_LOCALES = ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de"];
   var SALE_CACHE_MS = 6e4;
   var CODE_LOOKUP_DELAY_MS = 450;
@@ -14363,7 +14363,7 @@
     return sale?.banner?.title || sale?.name || null;
   }
 
-  // src/components/SalePrice.tsx
+  // packages/shop-themes/bokmoo/src/components/SalePrice.tsx
   var SalePrice = react_default.memo(function SalePrice2({ unitPrice, quantity, sale }) {
     const count = Math.max(1, Math.floor(Number(quantity) || 1));
     const unit = Number(Number.isFinite(unitPrice) ? unitPrice : 0);
@@ -14376,7 +14376,7 @@
     ] });
   });
 
-  // src/components/CartPage.tsx
+  // packages/shop-themes/bokmoo/src/components/CartPage.tsx
   var CartPage = react_default.memo(function CartPage2({
     cart,
     isLoading,
@@ -14619,7 +14619,7 @@
     ] }) });
   });
 
-  // src/components/CategoriesPage.tsx
+  // packages/shop-themes/bokmoo/src/components/CategoriesPage.tsx
   var CategoriesPage = react_default.memo(function CategoriesPage2({
     categories,
     isLoading,
@@ -14673,7 +14673,7 @@
     ] }) });
   });
 
-  // src/lib/address.ts
+  // packages/shop-themes/bokmoo/src/lib/address.ts
   var COUNTRY_CODES = [
     "AF",
     "AX",
@@ -15336,7 +15336,7 @@
     return LANGUAGE_COUNTRY[String(locale || "").toLowerCase()] ?? "";
   }
 
-  // src/components/CheckoutPage.tsx
+  // packages/shop-themes/bokmoo/src/components/CheckoutPage.tsx
   var CheckoutPage = react_default.memo(function CheckoutPage2({
     cart,
     isLoading,
@@ -15795,7 +15795,7 @@
     ] }) });
   });
 
-  // src/lib/digital-fulfillment.ts
+  // packages/shop-themes/bokmoo/src/lib/digital-fulfillment.ts
   function toRecord(input) {
     if (!input) return {};
     if (typeof input === "string") {
@@ -15997,7 +15997,7 @@
     return sections3.codes.length + sections3.credentials.length + sections3.links.length;
   }
 
-  // src/components/ProductsPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProductsPage.tsx
   var PAGE_SIZE = 12;
   var CATALOG_FILTERS = ["All", "Popular", "Local", "Regional", "Global"];
   var FILTER_LABELS = {
@@ -16532,7 +16532,7 @@
     ] }) });
   });
 
-  // src/components/CollectionPages.tsx
+  // packages/shop-themes/bokmoo/src/components/CollectionPages.tsx
   var BestsellersPage = (props) => /* @__PURE__ */ jsx(
     ProductsPage,
     {
@@ -16600,7 +16600,7 @@
     }
   );
 
-  // src/components/ContactPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ContactPage.tsx
   var ContactPage = react_default.memo(function ContactPage2({ config, locale }) {
     const t = (copy) => pickCopy(locale, copy);
     const site = resolveBokmooSiteConfig(config);
@@ -16641,7 +16641,7 @@
     ] }) }) }) });
   });
 
-  // src/components/DownloadAppPage.tsx
+  // packages/shop-themes/bokmoo/src/components/DownloadAppPage.tsx
   var ANDROID_PLAY_URL = "https://play.google.com/store/apps/details?id=com.bokmoo.app";
   var ANDROID_APK_URL = "https://bokmoo.com/extensions/downloads/bokmoo-0.0.12-vc20.apk";
   var ANDROID_APK_VERSION = "0.0.12 (20)";
@@ -16762,13 +16762,13 @@
     ] }) });
   });
 
-  // src/lib/mobile-menu.ts
+  // packages/shop-themes/bokmoo/src/lib/mobile-menu.ts
   var OPEN_MOBILE_MENU_EVENT = "bokmoo:open-mobile-menu";
   function requestOpenMobileMenu() {
     window.dispatchEvent(new CustomEvent(OPEN_MOBILE_MENU_EVENT));
   }
 
-  // src/components/SupportChat.tsx
+  // packages/shop-themes/bokmoo/src/components/SupportChat.tsx
   var VISITOR_TOKEN_STORAGE_KEY = "bokmoo-support-visitor-token";
   var CONFIG_ENDPOINT = "/api/v1/plugins/support-hub/store/config";
   var MESSAGES_ENDPOINT = "/api/v1/plugins/support-hub/store/chat/messages";
@@ -17055,7 +17055,7 @@
     ] });
   });
 
-  // src/components/Footer.tsx
+  // packages/shop-themes/bokmoo/src/components/Footer.tsx
   function BokmooLogoLockup({ className }) {
     return /* @__PURE__ */ jsx("svg", { "aria-label": "BOKMOO", className, role: "img", viewBox: "0 0 750 82", xmlns: "http://www.w3.org/2000/svg", children: /* @__PURE__ */ jsxs("g", { fill: "#e2c26a", children: [
       /* @__PURE__ */ jsxs("g", { transform: "translate(0 0) scale(.08) translate(-49.42 -140.06)", children: [
@@ -17177,7 +17177,7 @@
     return /^(https?:)?\/\//.test(href);
   }
 
-  // src/lib/campaign-bar.ts
+  // packages/shop-themes/bokmoo/src/lib/campaign-bar.ts
   var pad = (value) => String(value).padStart(2, "0");
   function campaignTicks(endsAt, now2 = Date.now()) {
     const target = Date.parse(endsAt || "");
@@ -17311,7 +17311,7 @@
     };
   }
 
-  // src/components/CampaignPromoBar.tsx
+  // packages/shop-themes/bokmoo/src/components/CampaignPromoBar.tsx
   var ArrowRight2 = react_default.memo(function ArrowRight3() {
     return /* @__PURE__ */ jsx("svg", { fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", strokeWidth: "2.5", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M14 5l7 7m0 0l-7 7m7-7H3", strokeLinecap: "round", strokeLinejoin: "round" }) });
   });
@@ -17394,7 +17394,7 @@
     );
   });
 
-  // src/components/PromoBar.tsx
+  // packages/shop-themes/bokmoo/src/components/PromoBar.tsx
   var dismissedKey = (saleId) => `bokmoo:promo-bar-dismissed:${saleId}`;
   function readDismissed(saleId) {
     try {
@@ -17433,7 +17433,7 @@
     ] });
   });
 
-  // src/components/Header.tsx
+  // packages/shop-themes/bokmoo/src/components/Header.tsx
   function BokmooLogoLockup2({ className }) {
     return /* @__PURE__ */ jsx(
       "svg",
@@ -17803,7 +17803,7 @@
     return /^(https?:)?\/\//.test(href);
   }
 
-  // src/components/HelpPage.tsx
+  // packages/shop-themes/bokmoo/src/components/HelpPage.tsx
   var topics = [
     {
       title: { en: "How to install eSIM", hans: "\u5982\u4F55\u5B89\u88C5 eSIM", hant: "\u5982\u4F55\u5B89\u88DD eSIM" },
@@ -17879,7 +17879,7 @@
     ] }) }) });
   });
 
-  // src/components/PromoFilm.tsx
+  // packages/shop-themes/bokmoo/src/components/PromoFilm.tsx
   function attempt(video, refused) {
     let playing;
     try {
@@ -18002,15 +18002,211 @@
     ] });
   });
 
-  // src/components/HomePage.tsx
+  // packages/shop-themes/bokmoo/src/lib/embedded-images.ts
+  var HERO_CARD_IMAGE = `data:image/webp;base64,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`;
+  var APP_READER_IMAGE = `data:image/webp;base64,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`;
+
+  // packages/shop-themes/bokmoo/src/components/HomeStage.tsx
+  var HomeStage = react_default.memo(function HomeStage2({ locale }) {
+    const alt = pickCopy(locale, {
+      en: "The BOKMOO Bluetooth eSIM card standing on a black and gold podium",
+      hans: "BOKMOO \u84DD\u7259 eSIM \u5361\u7ACB\u5728\u9ED1\u91D1\u5706\u53F0\u4E0A",
+      hant: "BOKMOO \u85CD\u7259 eSIM \u5361\u7ACB\u5728\u9ED1\u91D1\u5713\u53F0\u4E0A",
+      ja: "\u9ED2\u3068\u91D1\u306E\u53F0\u5EA7\u306B\u7ACB\u3064 BOKMOO Bluetooth eSIM \u30AB\u30FC\u30C9",
+      ko: "\uBE14\uB799\uACFC \uACE8\uB4DC \uBC1B\uCE68\uB300\uC5D0 \uC138\uC6CC\uC9C4 BOKMOO \uBE14\uB8E8\uD22C\uC2A4 eSIM \uCE74\uB4DC",
+      fr: "La carte eSIM Bluetooth BOKMOO debout sur un podium noir et or",
+      de: "Die BOKMOO Bluetooth-eSIM-Karte auf einem schwarz-goldenen Podest"
+    });
+    return /* @__PURE__ */ jsxs("div", { className: "bokmoo-stage", "data-purpose": "hero-card", children: [
+      /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-stage-glow" }),
+      /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-stage-floor" }),
+      /* @__PURE__ */ jsx(
+        "img",
+        {
+          alt,
+          className: "bokmoo-stage-card",
+          decoding: "async",
+          draggable: false,
+          height: 955,
+          src: HERO_CARD_IMAGE,
+          width: 967
+        }
+      )
+    ] });
+  });
+
+  // packages/shop-themes/bokmoo/src/components/PhoneCardPage.tsx
+  var PHONE_EID = "88888888888888888888888888888888";
+  var PHONE_READER = "eSIM-BLE-000000";
+  var DOWNLOAD_STEPS = [
+    { en: "Prepare the eSIM card", hans: "\u51C6\u5907 eSIM \u5361\u7247", hant: "\u6E96\u5099 eSIM \u5361\u7247", ja: "eSIM\u30AB\u30FC\u30C9\u3092\u6E96\u5099", ko: "eSIM \uCE74\uB4DC \uC900\uBE44", fr: "Pr\xE9parer la carte eSIM", de: "eSIM-Karte vorbereiten" },
+    { en: "Connect to the download server", hans: "\u8FDE\u63A5\u4E0B\u8F7D\u670D\u52A1\u5668", hant: "\u9023\u7DDA\u4E0B\u8F09\u4F3A\u670D\u5668", ja: "\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A", ko: "\uB2E4\uC6B4\uB85C\uB4DC \uC11C\uBC84\uC5D0 \uC5F0\uACB0", fr: "Se connecter au serveur de t\xE9l\xE9chargement", de: "Mit dem Download-Server verbinden" },
+    { en: "Verify the card and server", hans: "\u9A8C\u8BC1\u5361\u7247\u4E0E\u670D\u52A1\u5668", hant: "\u9A57\u8B49\u5361\u7247\u8207\u4F3A\u670D\u5668", ja: "\u30AB\u30FC\u30C9\u3068\u30B5\u30FC\u30D0\u30FC\u3092\u691C\u8A3C", ko: "\uCE74\uB4DC\uC640 \uC11C\uBC84 \uD655\uC778", fr: "V\xE9rifier la carte et le serveur", de: "Karte und Server pr\xFCfen" },
+    { en: "Download the eSIM profile", hans: "\u4E0B\u8F7D eSIM \u914D\u7F6E", hant: "\u4E0B\u8F09 eSIM \u8A2D\u5B9A\u6A94", ja: "eSIM\u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9", ko: "eSIM \uD504\uB85C\uD544 \uB2E4\uC6B4\uB85C\uB4DC", fr: "T\xE9l\xE9charger le profil eSIM", de: "eSIM-Profil herunterladen" },
+    { en: "Write and finish installing", hans: "\u5199\u5165\u5E76\u5B8C\u6210\u5B89\u88C5", hant: "\u5BEB\u5165\u4E26\u5B8C\u6210\u5B89\u88DD", ja: "\u66F8\u304D\u8FBC\u3093\u3067\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3092\u5B8C\u4E86", ko: "\uC4F0\uAE30 \uBC0F \uC124\uCE58 \uC644\uB8CC", fr: "\xC9crire et terminer l\u2019installation", de: "Schreiben und Installation abschlie\xDFen" }
+  ];
+  var PhoneCardPage = react_default.memo(function PhoneCardPage2({ locale }) {
+    const t = (copy) => pickCopy(locale, copy);
+    return /* @__PURE__ */ jsx(
+      "div",
+      {
+        className: "bokmoo-phone",
+        role: "img",
+        "aria-label": t({
+          en: "The BOKMOO app on a phone: the eSIM card page, downloading an eSIM onto the Bluetooth card",
+          hans: "\u624B\u673A\u4E0A\u7684 BOKMOO App\uFF1AeSIM \u5361\u7247\u9875\uFF0C\u6B63\u5728\u628A eSIM \u4E0B\u8F7D\u5230\u84DD\u7259\u5361",
+          hant: "\u624B\u6A5F\u4E0A\u7684 BOKMOO App\uFF1AeSIM \u5361\u7247\u9801\uFF0C\u6B63\u5728\u628A eSIM \u4E0B\u8F09\u5230\u85CD\u7259\u5361",
+          ja: "\u30B9\u30DE\u30FC\u30C8\u30D5\u30A9\u30F3\u306E BOKMOO \u30A2\u30D7\u30EA\uFF1AeSIM\u30AB\u30FC\u30C9\u753B\u9762\u3067\u3001Bluetooth\u30AB\u30FC\u30C9\u306BeSIM\u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3057\u3066\u3044\u308B\u3068\u3053\u308D",
+          ko: "\uD734\uB300\uD3F0\uC758 BOKMOO \uC571: eSIM \uCE74\uB4DC \uD654\uBA74\uC5D0\uC11C \uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC\uB85C eSIM\uC744 \uB2E4\uC6B4\uB85C\uB4DC\uD558\uB294 \uBAA8\uC2B5",
+          fr: "L\u2019application BOKMOO sur un t\xE9l\xE9phone : la page de la carte eSIM, en train de t\xE9l\xE9charger une eSIM sur la carte Bluetooth",
+          de: "Die BOKMOO App auf einem Telefon: die eSIM-Kartenseite l\xE4dt ein eSIM-Profil auf die Bluetooth-Karte"
+        }),
+        children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-screen", children: [
+          /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-phone-island" }),
+          /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-ui", children: [
+            /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-status", children: [
+              /* @__PURE__ */ jsx("span", { children: "9:41" }),
+              /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-status-icons", children: [
+                /* @__PURE__ */ jsxs("svg", { fill: "currentColor", viewBox: "0 0 17 12", "aria-hidden": "true", children: [
+                  /* @__PURE__ */ jsx("rect", { height: "3.5", rx: "0.75", width: "2.5", x: "0.5", y: "8.5" }),
+                  /* @__PURE__ */ jsx("rect", { height: "6", rx: "0.75", width: "2.5", x: "4.5", y: "6" }),
+                  /* @__PURE__ */ jsx("rect", { height: "8.5", rx: "0.75", width: "2.5", x: "8.5", y: "3.5" }),
+                  /* @__PURE__ */ jsx("rect", { height: "11.5", rx: "0.75", width: "2.5", x: "12.5", y: "0.5" })
+                ] }),
+                /* @__PURE__ */ jsx("svg", { fill: "currentColor", viewBox: "0 0 16 12", "aria-hidden": "true", children: /* @__PURE__ */ jsx(
+                  "path",
+                  {
+                    clipRule: "evenodd",
+                    d: "M8 9.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm-3.626-2.54a5.13 5.13 0 017.252 0 .8.8 0 001.132-1.13 6.73 6.73 0 00-9.516 0 .8.8 0 001.132 1.13zm-2.83-2.83a9.13 9.13 0 0112.912 0 .8.8 0 001.132-1.132A10.73 10.73 0 00.412 2.998a.8.8 0 101.132 1.132z",
+                    fillRule: "evenodd"
+                  }
+                ) }),
+                /* @__PURE__ */ jsxs("svg", { fill: "none", stroke: "#fff", viewBox: "0 0 25 12", "aria-hidden": "true", children: [
+                  /* @__PURE__ */ jsx("rect", { height: "11", opacity: "0.5", rx: "3.5", width: "21", x: "0.5", y: "0.5" }),
+                  /* @__PURE__ */ jsx("rect", { fill: "#fff", height: "8", rx: "2", stroke: "none", width: "16", x: "2", y: "2" }),
+                  /* @__PURE__ */ jsx("path", { d: "M23 4v4a2 2 0 000-4z", fill: "#fff", opacity: "0.5", stroke: "none" })
+                ] })
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-nav", children: [
+              /* @__PURE__ */ jsx(
+                "svg",
+                {
+                  className: "bokmoo-phone-back",
+                  fill: "none",
+                  stroke: "currentColor",
+                  strokeLinecap: "round",
+                  strokeLinejoin: "round",
+                  strokeWidth: "2.4",
+                  viewBox: "0 0 24 24",
+                  "aria-hidden": "true",
+                  children: /* @__PURE__ */ jsx("path", { d: "M15 19l-7-7 7-7" })
+                }
+              ),
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-nav-title", children: t({ en: "My eSIM Card", hans: "\u6211\u7684 eSIM \u5361\u7247", hant: "\u6211\u7684 eSIM \u5361\u7247", ja: "\u79C1\u306EeSIM\u30AB\u30FC\u30C9", ko: "\uB0B4 eSIM \uCE74\uB4DC", fr: "Ma carte eSIM", de: "Meine eSIM-Karte" }) })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-panel", children: [
+              /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-panel-copy", children: [
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-tag", children: t({ en: "Bluetooth card", hans: "\u84DD\u7259\u5361\u7247", hant: "\u85CD\u7259\u5361\u7247", ja: "Bluetooth\u30AB\u30FC\u30C9", ko: "\uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC", fr: "Carte Bluetooth", de: "Bluetooth-Karte" }) }),
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-brand", children: "BOKMOO" }),
+                /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-eid", children: [
+                  /* @__PURE__ */ jsxs("span", { children: [
+                    "EID ",
+                    PHONE_EID
+                  ] }),
+                  /* @__PURE__ */ jsxs("svg", { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
+                    /* @__PURE__ */ jsx("rect", { height: "13", rx: "2", ry: "2", width: "13", x: "9", y: "9" }),
+                    /* @__PURE__ */ jsx("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-state", children: t({ en: "Connected", hans: "\u5DF2\u8FDE\u63A5", hant: "\u5DF2\u9023\u7DDA", ja: "\u63A5\u7D9A\u6E08\u307F", ko: "\uC5F0\uACB0\uB428", fr: "Connect\xE9", de: "Verbunden" }) })
+              ] }),
+              /* @__PURE__ */ jsx(
+                "img",
+                {
+                  alt: "",
+                  className: "bokmoo-phone-reader",
+                  decoding: "async",
+                  draggable: false,
+                  height: 414,
+                  src: APP_READER_IMAGE,
+                  width: 416
+                }
+              ),
+              /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-panel-foot", children: [
+                /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-metric", children: [
+                  /* @__PURE__ */ jsxs("svg", { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
+                    /* @__PURE__ */ jsx("path", { d: "M5 17.5a8 8 0 010-11" }),
+                    /* @__PURE__ */ jsx("path", { d: "M8.5 14.6a4 4 0 010-5.2" }),
+                    /* @__PURE__ */ jsx("circle", { cx: "14.5", cy: "12", fill: "currentColor", r: "1.6", stroke: "none" })
+                  ] }),
+                  /* @__PURE__ */ jsxs("div", { children: [
+                    /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-metric-label", children: t({ en: "Reader", hans: "\u8BFB\u5361\u5668", hant: "\u8B80\u5361\u5668", ja: "\u30EA\u30FC\u30C0\u30FC", ko: "\uB9AC\uB354\uAE30", fr: "Lecteur", de: "Leseger\xE4t" }) }),
+                    /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-metric-value", children: PHONE_READER })
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-metric", children: [
+                  /* @__PURE__ */ jsxs("svg", { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
+                    /* @__PURE__ */ jsx("path", { d: "M7 2h7l5 5v13a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2z" }),
+                    /* @__PURE__ */ jsx("path", { d: "M9 13h6v6H9zM9 16h6M12 13v6" })
+                  ] }),
+                  /* @__PURE__ */ jsxs("div", { children: [
+                    /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-metric-label", children: t({ en: "Card plans", hans: "\u5361\u5185\u5957\u9910", hant: "\u5361\u5167\u5957\u9910", ja: "\u30AB\u30FC\u30C9\u5185\u30D7\u30E9\u30F3", ko: "\uCE74\uB4DC \uB0B4 \uD50C\uB79C", fr: "Forfaits de la carte", de: "Karten-Tarife" }) }),
+                    /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-metric-value", children: "5" })
+                  ] })
+                ] })
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-list-head", children: [
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-list-title", children: t({ en: "eSIM list (5)", hans: "eSIM \u5217\u8868\uFF085\uFF09", hant: "eSIM \u5217\u8868\uFF085\uFF09", ja: "eSIM \u30EA\u30B9\u30C8\uFF085\uFF09", ko: "eSIM \uBAA9\uB85D(5)", fr: "Liste eSIM (5)", de: "eSIM-Liste (5)" }) }),
+              /* @__PURE__ */ jsx("svg", { className: "bokmoo-phone-refresh", fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" }) }),
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-add", children: t({ en: "+ Add eSIM", hans: "+ \u6DFB\u52A0 eSIM", hant: "+ \u6DFB\u52A0 eSIM", ja: "+ eSIM\u3092\u8FFD\u52A0", ko: "+ eSIM \uCD94\uAC00", fr: "+ Ajouter une eSIM", de: "+ eSIM hinzuf\xFCgen" }) })
+            ] }),
+            /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-list", children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-row", children: [
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-badge", children: "T" }),
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-row-name", children: "Tigo" }),
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-row-action" })
+            ] }) }),
+            /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-sheet", children: [
+              /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-phone-handle" }),
+              /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-close", children: t({ en: "Close", hans: "\u5173\u95ED", hant: "\u95DC\u9589", ja: "\u9589\u3058\u308B", ko: "\uB2EB\uAE30", fr: "Fermer", de: "Schlie\xDFen" }) }),
+              /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-sheet-title", children: [
+                /* @__PURE__ */ jsxs("svg", { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
+                  /* @__PURE__ */ jsx("path", { d: "M7 2h7l5 5v13a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2z" }),
+                  /* @__PURE__ */ jsx("path", { d: "M9 13h6v6H9zM9 16h6M12 13v6" })
+                ] }),
+                /* @__PURE__ */ jsx("span", { children: t({
+                  en: "Download eSIM to Bluetooth card",
+                  hans: "\u4E0B\u8F7D eSIM \u5230\u84DD\u7259\u5361",
+                  hant: "\u4E0B\u8F09 eSIM \u5230\u85CD\u7259\u5361",
+                  ja: "eSIM\u3092Bluetooth\u30AB\u30FC\u30C9\u306B\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9",
+                  ko: "eSIM\uC744 \uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC\uC5D0 \uB2E4\uC6B4\uB85C\uB4DC",
+                  fr: "T\xE9l\xE9charger l\u2019eSIM sur la carte Bluetooth",
+                  de: "eSIM auf die Bluetooth-Karte laden"
+                }) })
+              ] }),
+              /* @__PURE__ */ jsx("ol", { className: "bokmoo-phone-steps", children: DOWNLOAD_STEPS.map((step, index) => {
+                const active = index === DOWNLOAD_STEPS.length - 1;
+                return /* @__PURE__ */ jsxs("li", { className: "bokmoo-phone-step", "data-state": active ? "active" : "done", children: [
+                  /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-step-dot", children: active ? /* @__PURE__ */ jsx("svg", { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeWidth: "2.6", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" }) }) : /* @__PURE__ */ jsx("svg", { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "3.5", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M5 12l5 5L20 7" }) }) }),
+                  /* @__PURE__ */ jsx("span", { children: t(step) })
+                ] }, step.en);
+              }) }),
+              /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-progress", children: /* @__PURE__ */ jsx("span", {}) })
+            ] })
+          ] })
+        ] })
+      }
+    );
+  });
+
+  // packages/shop-themes/bokmoo/src/components/HomePage.tsx
   function AppleIcon2() {
     return /* @__PURE__ */ jsx("svg", { viewBox: "0 0 24 24", fill: "currentColor", className: "h-5 w-5", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" }) });
   }
   function PlayIcon() {
     return /* @__PURE__ */ jsx("svg", { viewBox: "0 0 24 24", fill: "currentColor", className: "h-5 w-5", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M3.61 1.81L13.79 12 3.61 22.19a1.5 1.5 0 01-.44-1.06V2.87c0-.41.16-.78.44-1.06zm11.6 11.6l2.52 2.52-9.72 5.47 7.2-7.99zm4.99-4.11c.36.34.58.81.58 1.34v2.72c0 .53-.22 1-.58 1.34l-2.88 2.88-2.76-2.76 2.76-2.77-2.76-2.76 2.76-2.76 2.88 2.77zm-12.19-8.8l9.72 5.46-2.52 2.52-7.2-7.98z" }) });
   }
-  var PHONE_ICCIDS = ["894502187391048201", "896648729183847291", "890126048193018472"];
-  var PHONE_EID = "88888888888888888888888888888888";
   var HomePage = react_default.memo(function HomePage2({ locale, config, onNavigate }) {
     const site = resolveBokmooSiteConfig(config, locale);
     const t = (copy) => pickCopy(locale, copy);
@@ -18065,120 +18261,7 @@
               }
             ) })
           ] }),
-          /* @__PURE__ */ jsxs("div", { className: "relative flex flex-col items-center justify-center select-none lg:col-span-6", children: [
-            /* @__PURE__ */ jsx("div", { className: "pointer-events-none absolute left-1/2 top-1/2 z-0 h-[480px] w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-amber-600/10 via-[rgba(212,175,55,0.1)] to-transparent blur-[65px]" }),
-            /* @__PURE__ */ jsxs("div", { className: "relative z-20 flex w-full flex-col items-center pt-4 pb-4", children: [
-              /* @__PURE__ */ jsxs("div", { className: "sim-metallic-body relative z-20 flex h-[390px] w-[310px] flex-col justify-between overflow-hidden rounded-[24px] border border-neutral-800/90 bg-[#0e0e0e] p-6 shadow-[0_24px_50px_rgba(0,0,0,0.95)] transition-all duration-300 select-none sm:w-[340px]", children: [
-                /* @__PURE__ */ jsxs("svg", { className: "pointer-events-none absolute inset-0 z-0 h-full w-full opacity-40", fill: "none", viewBox: "0 0 340 390", "aria-hidden": "true", children: [
-                  /* @__PURE__ */ jsx("circle", { cx: "100", cy: "200", r: "160", stroke: "#262420", strokeWidth: "46" }),
-                  /* @__PURE__ */ jsx("circle", { cx: "240", cy: "280", r: "130", stroke: "#201e1a", strokeWidth: "40" }),
-                  /* @__PURE__ */ jsx("path", { d: "M-20 180 C40 60, 160 30, 240 160", stroke: "#22201b", strokeLinecap: "round", strokeWidth: "36" })
-                ] }),
-                /* @__PURE__ */ jsx("div", { className: "pointer-events-none absolute inset-0 z-10 bg-gradient-to-br from-white/[0.09] via-white/[0.015] to-black/85" }),
-                /* @__PURE__ */ jsx("div", { className: "pointer-events-none absolute inset-0 z-10 rounded-[23px] border border-white/[0.08]" }),
-                /* @__PURE__ */ jsxs("div", { className: "relative z-20 flex w-full items-center justify-center px-2 pt-2", children: [
-                  /* @__PURE__ */ jsx("svg", { "aria-label": "BOKMOO", className: "h-4 w-auto shrink-0 fill-[#e2c26a] drop-shadow-[0_1px_4px_rgba(212,175,55,0.35)] sm:h-[18px]", role: "img", viewBox: "0 0 750 82", children: /* @__PURE__ */ jsxs("g", { fill: "#e2c26a", children: [
-                    /* @__PURE__ */ jsxs("g", { transform: "translate(0 0) scale(.08) translate(-49.42 -140.06)", children: [
-                      /* @__PURE__ */ jsx("path", { d: "M909.71,140.06c-475.11,0-860.29,385.18-860.29,860.67,0,36.3,2.32,71.8,6.95,106.93h404.86c-8.48-34.36-12.72-70.26-12.72-106.93,0-254.71,206.87-461.2,461.2-461.2,255.13,0,461.6,206.49,461.6,461.2,0,36.67-4.24,72.57-12.74,106.93h405.25c4.64-35.13,6.95-70.63,6.95-106.93,0-475.49-385.56-860.67-861.06-860.67Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M1166.39,1000.73c0,38.22-8.12,74.5-23.56,106.93h-465.84c-15.43-32.43-23.54-68.71-23.54-106.93,0-141.64,114.62-256.66,256.66-256.66,141.64,0,256.28,115.01,256.28,256.66Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M2497.53,1000.73c0,38.22-8.1,74.5-23.54,106.93h-466.23c-15.43-32.43-23.56-68.71-23.56-106.93,0-141.64,115.03-256.66,256.67-256.66,141.64,0,256.66,115.01,256.66,256.66Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M2232,140.06c-231.19,0-441.53,91.48-595.91,240.07,93.77,109.6,162.86,240.45,199.53,384.41,80.66-135.08,227.71-225.01,396.37-225.01,254.73,0,461.2,206.49,461.2,461.2,0,36.67-4.24,72.57-12.74,106.93h405.25c4.64-35.13,6.95-70.63,6.95-106.93,0-475.49-385.18-860.67-860.67-860.67Z" })
-                    ] }),
-                    /* @__PURE__ */ jsxs("g", { transform: "translate(270 15) scale(.9) translate(-42.62 -30)", children: [
-                      /* @__PURE__ */ jsx("path", { d: "M42.62,83.03V31.56h25.19c6.36,0,11.78,1.44,16.27,4.31,4.49,2.9,6.73,6.38,6.73,10.43,0,3.62-1.82,6.8-5.44,9.53,3.1,1.36,5.53,3.12,7.29,5.25,1.87,2.18,2.8,4.52,2.8,7.01,0,4.13-2.28,7.64-6.84,10.54-4.53,2.92-9.99,4.39-16.38,4.39h-29.62ZM54.8,53.25h13.01c2.99,0,5.53-.68,7.63-2.05,2.13-1.35,3.2-2.97,3.2-4.89,0-1.92-1.07-3.55-3.2-4.89-2.1-1.37-4.63-2.05-7.63-2.05h-13.01s0,13.88,0,13.88ZM54.8,75.22h17.45c3.03,0,5.63-.7,7.8-2.09,2.13-1.39,3.19-3.06,3.19-5.03,0-1.94-1.06-3.59-3.19-4.96-2.17-1.39-4.77-2.09-7.8-2.09h-17.45s0,14.17,0,14.17Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M112.91,75.83c-8-5.13-12.01-11.31-12.01-18.56,0-7.24,4-13.42,12.01-18.55,8-5.14,17.65-7.7,28.95-7.7,11.29,0,20.94,2.56,28.95,7.7,8,5.13,12.01,11.31,12.01,18.55,0,7.24-4,13.43-12.01,18.56-8,5.14-17.65,7.7-28.95,7.7-11.3,0-20.95-2.56-28.95-7.7ZM121.56,44.26c-5.61,3.59-8.42,7.93-8.42,13.01,0,5.09,2.8,9.43,8.42,13.02,5.61,3.59,12.38,5.39,20.31,5.39,7.93,0,14.7-1.8,20.3-5.39,5.61-3.59,8.42-7.93,8.42-13.02s-2.8-9.42-8.42-13.01c-5.61-3.59-12.38-5.39-20.3-5.39-7.93,0-14.7,1.8-20.31,5.39Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M248.62,31.56l-32.09,25.6,33.21,25.86h-15.82s-25.19-19.64-25.19-19.64l-3.76,2.99v16.65h-12.17V31.56h12.17v22.33s28.05-22.33,28.05-22.33h15.6Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M342.42,31.56v51.46h-12.18v-32.69s-22.32,32.69-22.32,32.69h-13.75s-21.93-32.48-21.93-32.48v32.48h-12.18V31.56h12.74s28.27,42.01,28.27,42.01l28.61-42.01h12.74Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M363.74,75.83c-8-5.13-12.01-11.31-12.01-18.56,0-7.24,4-13.42,12.01-18.55,8-5.14,17.65-7.7,28.95-7.7,11.29,0,20.94,2.56,28.95,7.7,8,5.13,12.01,11.31,12.01,18.55,0,7.24-4,13.43-12.01,18.56-8,5.14-17.65,7.7-28.95,7.7-11.3,0-20.95-2.56-28.95-7.7ZM372.38,44.26c-5.61,3.59-8.42,7.93-8.42,13.01s2.8,9.43,8.42,13.02c5.61,3.59,12.38,5.39,20.31,5.39,7.93,0,14.7-1.8,20.3-5.39,5.61-3.59,8.42-7.93,8.42-13.02,0-5.08-2.8-9.42-8.42-13.01-5.61-3.59-12.38-5.39-20.3-5.39-7.93,0-14.7,1.8-20.31,5.39Z" }),
-                      /* @__PURE__ */ jsx("path", { d: "M450.81,75.83c-8-5.13-12.01-11.31-12.01-18.56,0-7.24,4-13.42,12.01-18.55,8-5.14,17.65-7.7,28.95-7.7,11.29,0,20.94,2.56,28.95,7.7,8,5.13,12.01,11.31,12.01,18.55,0,7.24-4,13.43-12.01,18.56-8,5.14-17.65,7.7-28.95,7.7-11.3,0-20.95-2.56-28.95-7.7ZM459.45,44.26c-5.61,3.59-8.42,7.93-8.42,13.01,0,5.09,2.8,9.43,8.42,13.02,5.61,3.59,12.38,5.39,20.31,5.39,7.93,0,14.7-1.8,20.3-5.39,5.61-3.59,8.42-7.93,8.42-13.02,0-5.08-2.8-9.42-8.42-13.01-5.61-3.59-12.38-5.39-20.3-5.39-7.93,0-14.7,1.8-20.31,5.39Z" })
-                    ] })
-                  ] }) }),
-                  /* @__PURE__ */ jsx("div", { className: "absolute right-2 top-2", children: /* @__PURE__ */ jsx("svg", { className: "h-5 w-5 stroke-[2.2] stroke-current text-[#e5c365] drop-shadow-[0_1px_4px_rgba(212,175,55,0.35)]", fill: "none", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11", strokeLinecap: "round", strokeLinejoin: "round" }) }) })
-                ] }),
-                /* @__PURE__ */ jsx("div", { className: "relative z-20 my-auto mx-auto flex w-full items-center justify-center py-2", children: /* @__PURE__ */ jsx("div", { className: "relative h-[162px] w-[270px]", children: /* @__PURE__ */ jsxs("svg", { className: "h-full w-full drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]", fill: "none", viewBox: "0 0 270 162", "aria-hidden": "true", children: [
-                  /* @__PURE__ */ jsx("path", { d: "M 28 8 H 118", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M 134 8 H 236 A 16 16 0 0 1 252 24 V 68", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M 252 84 V 110 L 224 146 H 134", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M 118 146 H 28 A 16 16 0 0 1 12 130 V 84", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M 12 68 V 24 A 16 16 0 0 1 28 8", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M 46 22 H 178 A 10 10 0 0 1 188 32 V 96 L 168 126 H 46 A 10 10 0 0 1 36 116 V 32 A 10 10 0 0 1 46 22 Z", stroke: "#b5b5b5", strokeDasharray: "6 4", strokeLinecap: "round", strokeWidth: "1.4" }),
-                  /* @__PURE__ */ jsx("path", { d: "M 50 26 H 158 A 8 8 0 0 1 166 34 V 86 L 150 110 H 50 A 8 8 0 0 1 42 102 V 34 A 8 8 0 0 1 50 26 Z", stroke: "#b5b5b5", strokeDasharray: "5 3.5", strokeLinecap: "round", strokeWidth: "1.4" }),
-                  /* @__PURE__ */ jsxs("g", { transform: "translate(54, 34)", children: [
-                    /* @__PURE__ */ jsx("rect", { fill: "url(#goldChipGradHero)", height: "44", rx: "7", stroke: "#7c5e15", strokeWidth: "1", width: "50", x: "0", y: "0" }),
-                    /* @__PURE__ */ jsx("rect", { fill: "none", height: "42", opacity: "0.6", rx: "6", stroke: "#ffe89c", strokeWidth: "0.6", width: "48", x: "1", y: "1" }),
-                    /* @__PURE__ */ jsx("path", { d: "M 0 15 H 18 M 0 29 H 18", stroke: "#694e0e", strokeWidth: "1.1" }),
-                    /* @__PURE__ */ jsx("path", { d: "M 32 15 H 50 M 32 29 H 50", stroke: "#694e0e", strokeWidth: "1.1" }),
-                    /* @__PURE__ */ jsx("path", { d: "M 18 15 C 18 8 32 8 32 15 V 29 C 32 36 18 36 18 29 Z", fill: "none", stroke: "#694e0e", strokeWidth: "1.1" }),
-                    /* @__PURE__ */ jsx("path", { d: "M 25 0 V 10 M 25 34 V 44", stroke: "#694e0e", strokeWidth: "1.1" }),
-                    /* @__PURE__ */ jsx("path", { d: "M 21 19 L 29 25 M 29 19 L 21 25", opacity: "0.5", stroke: "#694e0e", strokeWidth: "0.8" })
-                  ] }),
-                  /* @__PURE__ */ jsx("defs", { children: /* @__PURE__ */ jsxs("linearGradient", { id: "goldChipGradHero", x1: "0%", x2: "100%", y1: "0%", children: [
-                    /* @__PURE__ */ jsx("stop", { offset: "0%", stopColor: "#f7dd88" }),
-                    /* @__PURE__ */ jsx("stop", { offset: "30%", stopColor: "#e4bf5b" }),
-                    /* @__PURE__ */ jsx("stop", { offset: "65%", stopColor: "#c89b2f" }),
-                    /* @__PURE__ */ jsx("stop", { offset: "100%", stopColor: "#e9c669" })
-                  ] }) })
-                ] }) }) }),
-                /* @__PURE__ */ jsxs("div", { className: "relative z-20 flex flex-col items-center justify-center space-y-2 pb-2 text-center", children: [
-                  /* @__PURE__ */ jsx("p", { className: "text-xs font-medium uppercase tracking-[0.22em] text-[#e5c365] drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] sm:text-[13px]", children: "YOUR GLOBAL PARTNER." }),
-                  /* @__PURE__ */ jsx("p", { className: "text-[10px] font-light uppercase tracking-[0.24em] text-[#e5c365]/90", children: "BOKMOO.COM" })
-                ] })
-              ] }),
-              /* @__PURE__ */ jsxs("div", { className: "relative z-10 -mt-6 flex w-full max-w-[420px] flex-col items-center select-none sm:w-[500px]", children: [
-                /* @__PURE__ */ jsx("div", { className: "z-30 -mb-2 h-3.5 w-[320px] rounded-full bg-black opacity-95 blur-[3px] sm:w-[350px]" }),
-                /* @__PURE__ */ jsx("div", { className: "relative z-20 h-[62px] w-full", children: /* @__PURE__ */ jsx(
-                  "div",
-                  {
-                    className: "absolute inset-0 rounded-[50%] p-[3px] shadow-[0_6px_20px_rgba(0,0,0,0.9)]",
-                    style: { background: "linear-gradient(90deg, #44320e 0%, #997828 15%, #f6e29a 45%, #ffd978 52%, #b58d34 78%, #3e2e0c 100%)" },
-                    children: /* @__PURE__ */ jsxs(
-                      "div",
-                      {
-                        className: "relative flex h-full w-full items-center justify-center overflow-hidden rounded-[50%] border border-white/10",
-                        style: { background: "radial-gradient(ellipse at 50% 32%, #222226 0%, #131316 60%, #0a0a0c 100%)" },
-                        children: [
-                          /* @__PURE__ */ jsx("div", { className: "absolute inset-x-12 top-1 h-[2px] bg-gradient-to-r from-transparent via-white/60 to-transparent blur-[1px]" }),
-                          /* @__PURE__ */ jsx("div", { className: "h-[84%] w-[96%] rounded-[50%] border border-white/5" }),
-                          /* @__PURE__ */ jsx("div", { className: "mt-1 h-2 w-[280px] rounded-full bg-black/80 opacity-90 blur-[2px] sm:w-[310px]" })
-                        ]
-                      }
-                    )
-                  }
-                ) }),
-                /* @__PURE__ */ jsxs(
-                  "div",
-                  {
-                    className: "relative z-10 flex h-[50px] w-[99.6%] justify-between overflow-hidden shadow-[0_10px_25px_rgba(0,0,0,0.8)]",
-                    style: {
-                      background: "linear-gradient(90deg, #101013 0%, #1c1c20 16%, #28282e 38%, #1a1a1f 65%, #0e0e11 90%, #08080a 100%)",
-                      borderLeft: "1px solid rgba(229,195,101,0.35)",
-                      borderRight: "1px solid rgba(229,195,101,0.25)"
-                    },
-                    children: [
-                      /* @__PURE__ */ jsx("div", { className: "h-full w-24 bg-gradient-to-r from-white/[0.14] via-white/[0.04] to-transparent" }),
-                      /* @__PURE__ */ jsx("div", { className: "h-full w-20 bg-gradient-to-l from-black/70 to-transparent" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ jsx(
-                  "div",
-                  {
-                    className: "relative z-20 -mt-[31px] h-[62px] w-full rounded-[50%] p-[3px] shadow-[0_20px_40px_rgba(0,0,0,0.95)]",
-                    style: { background: "linear-gradient(90deg, #3d2c0b 0%, #8c6c22 18%, #f3da88 48%, #ffdf8d 55%, #a8832d 80%, #36260a 100%)" },
-                    children: /* @__PURE__ */ jsx(
-                      "div",
-                      {
-                        className: "relative flex h-full w-full items-center justify-center",
-                        style: { background: "linear-gradient(180deg, #19150d 0%, #0c0a06 100%)" },
-                        children: /* @__PURE__ */ jsx("div", { className: "h-full w-full rounded-[50%] border border-white/10" })
-                      }
-                    )
-                  }
-                ),
-                /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "-mt-8 h-14 w-full bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.85),transparent_70%)] opacity-95 blur-xl" })
-              ] })
-            ] })
-          ] })
+          /* @__PURE__ */ jsx("div", { className: "relative flex flex-col items-center justify-center select-none lg:col-span-6", children: /* @__PURE__ */ jsx(HomeStage, { locale }) })
         ] })
       ] }),
       /* @__PURE__ */ jsx(PromoFilm, { locale, config }),
@@ -18188,151 +18271,7 @@
           className: "mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-6 py-16 lg:grid-cols-12 lg:gap-8 lg:py-20",
           id: "products",
           children: [
-            /* @__PURE__ */ jsx("div", { className: "order-2 flex justify-center lg:order-1 lg:col-span-6", "data-purpose": "app-phone-mockup", children: /* @__PURE__ */ jsx("div", { className: "w-[310px] rounded-[48px] border border-neutral-700/80 bg-[#17171c] p-3.5 shadow-2xl sm:w-[340px] relative", children: /* @__PURE__ */ jsxs("div", { className: "phone-glass relative space-y-3.5 overflow-hidden rounded-[38px] border border-white/10 p-4 sm:p-5", children: [
-              /* @__PURE__ */ jsx("div", { className: "absolute left-1/2 top-2 z-20 flex h-4 w-24 -translate-x-1/2 items-center justify-end rounded-full bg-black px-2", children: /* @__PURE__ */ jsx("div", { className: "h-2 w-2 rounded-full border border-neutral-800 bg-neutral-900" }) }),
-              /* @__PURE__ */ jsxs("div", { className: "relative z-30 flex select-none items-center justify-between px-2 pt-0.5 text-[11px] font-semibold tracking-tight text-white/90", children: [
-                /* @__PURE__ */ jsx("span", { className: "font-sans tracking-tight text-white", children: "9:41" }),
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1.5", children: [
-                  /* @__PURE__ */ jsxs("svg", { className: "h-3 w-4 fill-current text-white", fill: "none", viewBox: "0 0 17 12", "aria-hidden": "true", children: [
-                    /* @__PURE__ */ jsx("rect", { height: "3.5", rx: "0.75", width: "2.5", x: "0.5", y: "8.5" }),
-                    /* @__PURE__ */ jsx("rect", { height: "6", rx: "0.75", width: "2.5", x: "4.5", y: "6" }),
-                    /* @__PURE__ */ jsx("rect", { height: "8.5", rx: "0.75", width: "2.5", x: "8.5", y: "3.5" }),
-                    /* @__PURE__ */ jsx("rect", { height: "11.5", rx: "0.75", width: "2.5", x: "12.5", y: "0.5" })
-                  ] }),
-                  /* @__PURE__ */ jsx("svg", { className: "h-3.5 w-3.5 fill-current text-white", fill: "none", viewBox: "0 0 16 12", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { clipRule: "evenodd", d: "M8 9.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm-3.626-2.54a5.13 5.13 0 017.252 0 .8.8 0 001.132-1.13 6.73 6.73 0 00-9.516 0 .8.8 0 001.132 1.13zm-2.83-2.83a9.13 9.13 0 0112.912 0 .8.8 0 001.132-1.132A10.73 10.73 0 00.412 2.998a.8.8 0 101.132 1.132z", fillRule: "evenodd" }) }),
-                  /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-0.5", children: [
-                    /* @__PURE__ */ jsx("div", { className: "flex h-2.5 w-5 items-center rounded-[4px] border border-white/80 p-0.5", children: /* @__PURE__ */ jsx("div", { className: "h-full w-3 rounded-[1.5px] bg-white" }) }),
-                    /* @__PURE__ */ jsx("div", { className: "h-1 w-0.5 rounded-r-[1px] bg-white/60" })
-                  ] })
-                ] })
-              ] }),
-              /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between pt-1", children: [
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-2", children: [
-                  /* @__PURE__ */ jsx("svg", { className: "h-4 w-4 cursor-pointer text-neutral-400", fill: "none", stroke: "currentColor", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M15 19l-7-7 7-7", strokeLinecap: "round", strokeLinejoin: "round" }) }),
-                  /* @__PURE__ */ jsx("span", { className: "text-sm font-semibold tracking-tight text-white", children: t({ en: "My eSIM Card", hans: "\u6211\u7684 eSIM \u5361\u7247", hant: "\u6211\u7684 eSIM \u5361\u7247", ja: "\u79C1\u306EeSIM\u30AB\u30FC\u30C9", ko: "\uB0B4 eSIM \uCE74\uB4DC", fr: "Ma carte eSIM", de: "Meine eSIM-Karte" }) })
-                ] }),
-                /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-[#e5c365]", children: t({ en: "Close", hans: "\u5173\u95ED", hant: "\u95DC\u9589", ja: "\u9589\u3058\u308B", ko: "\uB2EB\uAE30", fr: "Fermer", de: "Schlie\xDFen" }) })
-              ] }),
-              /* @__PURE__ */ jsxs("div", { className: "group relative w-full select-none overflow-hidden rounded-[18px] border border-[#e5c365]/35 bg-gradient-to-br from-[#1d1b17] via-[#131211] to-[#0c0c0d] p-3.5 shadow-[0_10px_28px_rgba(0,0,0,0.85)]", children: [
-                /* @__PURE__ */ jsx("div", { className: "pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#e5c365]/15 blur-2xl" }),
-                /* @__PURE__ */ jsx("div", { className: "pointer-events-none absolute -bottom-8 -left-8 h-28 w-28 rounded-full bg-[#d4af37]/10 blur-xl" }),
-                /* @__PURE__ */ jsxs("div", { className: "relative z-10 flex items-start justify-between gap-2", children: [
-                  /* @__PURE__ */ jsxs("div", { className: "min-w-0 flex-1 space-y-1", children: [
-                    /* @__PURE__ */ jsx("div", { className: "flex items-center gap-1.5", children: /* @__PURE__ */ jsx("span", { className: "text-[9px] font-medium tracking-wide text-neutral-400", children: t({ en: "Bluetooth card", hans: "\u84DD\u7259\u5361\u7247", hant: "\u85CD\u7259\u5361\u7247", ja: "Bluetooth\u30AB\u30FC\u30C9", ko: "\uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC", fr: "Carte Bluetooth", de: "Bluetooth-Karte" }) }) }),
-                    /* @__PURE__ */ jsx("div", { className: "flex items-center gap-1.5", children: /* @__PURE__ */ jsx("span", { className: "text-base font-bold tracking-[0.16em] text-[#e5c365] drop-shadow-[0_1px_3px_rgba(212,175,55,0.4)]", children: "BOKMOO" }) }),
-                    /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1 overflow-hidden whitespace-nowrap pt-0.5", children: [
-                      /* @__PURE__ */ jsxs("span", { className: "select-all truncate font-mono text-[8px] tracking-tight text-[#d0c5af]/80 sm:text-[9px]", children: [
-                        "EID ",
-                        PHONE_EID
-                      ] }),
-                      /* @__PURE__ */ jsx(
-                        "button",
-                        {
-                          className: "shrink-0 text-neutral-500 transition-colors hover:text-[#E5C365]",
-                          title: t({ en: "Copy EID", hans: "\u590D\u5236 EID", hant: "\u8907\u88FD EID", ja: "EID\u3092\u30B3\u30D4\u30FC", ko: "EID \uBCF5\uC0AC", fr: "Copier l\u2019EID", de: "EID kopieren" }),
-                          type: "button",
-                          onClick: () => navigator.clipboard?.writeText(PHONE_EID),
-                          children: /* @__PURE__ */ jsxs("svg", { className: "h-2.5 w-2.5 fill-none stroke-[2] stroke-current", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
-                            /* @__PURE__ */ jsx("rect", { height: "13", rx: "2", ry: "2", width: "13", x: "9", y: "9" }),
-                            /* @__PURE__ */ jsx("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })
-                          ] })
-                        }
-                      )
-                    ] }),
-                    /* @__PURE__ */ jsx("div", { className: "pt-1.5", children: /* @__PURE__ */ jsxs("div", { className: "inline-flex items-center gap-1.5 rounded-full border border-[#2d6a3f]/70 bg-[#1b3323] px-2 py-0.5 text-[10px] font-medium text-[#4ade80]", children: [
-                      /* @__PURE__ */ jsxs("span", { className: "relative flex h-1.5 w-1.5", children: [
-                        /* @__PURE__ */ jsx("span", { className: "absolute inline-flex h-full w-full animate-ping rounded-full bg-[#4ade80] opacity-75" }),
-                        /* @__PURE__ */ jsx("span", { className: "relative inline-flex h-1.5 w-1.5 rounded-full bg-[#4ade80]" })
-                      ] }),
-                      /* @__PURE__ */ jsx("span", { children: t({ en: "Connected", hans: "\u5DF2\u8FDE\u63A5", hant: "\u5DF2\u9023\u7DDA", ja: "\u63A5\u7D9A\u6E08\u307F", ko: "\uC5F0\uACB0\uB428", fr: "Connect\xE9", de: "Verbunden" }) })
-                    ] }) })
-                  ] }),
-                  /* @__PURE__ */ jsxs("div", { className: "relative flex h-20 w-16 shrink-0 flex-col items-center justify-between rounded-xl border border-[#e5c365]/30 bg-gradient-to-b from-[#24211a] via-[#1a1815] to-[#121110] p-1.5 shadow-[inset_0_1px_2px_rgba(255,255,255,0.1),0_4px_12px_rgba(0,0,0,0.6)]", children: [
-                    /* @__PURE__ */ jsxs("div", { className: "flex w-full items-center justify-between px-1", children: [
-                      /* @__PURE__ */ jsx("div", { className: "h-1.5 w-1.5 animate-pulse rounded-full bg-[#38bdf8] shadow-[0_0_6px_#38bdf8]", title: "BLE Active" }),
-                      /* @__PURE__ */ jsx("svg", { className: "h-3 w-3 fill-none stroke-[2] stroke-current text-[#e5c365]", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11", strokeLinecap: "round", strokeLinejoin: "round" }) })
-                    ] }),
-                    /* @__PURE__ */ jsxs("div", { className: "my-auto flex flex-col items-center", children: [
-                      /* @__PURE__ */ jsxs("svg", { className: "h-3 w-auto fill-[#e2c26a]", viewBox: "0 0 750 82", "aria-hidden": "true", children: [
-                        /* @__PURE__ */ jsx("path", { d: "M909.71,140.06c-475.11,0-860.29,385.18-860.29,860.67,0,36.3,2.32,71.8,6.95,106.93h404.86c-8.48-34.36-12.72-70.26-12.72-106.93,0-254.71,206.87-461.2,461.2-461.2,255.13,0,461.6,206.49,461.6,461.2,0,36.67-4.24,72.57-12.74,106.93h405.25c4.64-35.13,6.95-70.63,6.95-106.93,0-475.49-385.56-860.67-861.06-860.67Z" }),
-                        /* @__PURE__ */ jsx("path", { d: "M1166.39,1000.73c0,38.22-8.12,74.5-23.56,106.93h-465.84c-15.43-32.43-23.54-68.71-23.54-106.93,0-141.64,114.62-256.66,256.66-256.66,141.64,0,256.28,115.01,256.28,256.66Z" })
-                      ] }),
-                      /* @__PURE__ */ jsx("span", { className: "mt-0.5 text-[7px] font-bold tracking-widest text-[#e5c365]", children: "BOKMOO" })
-                    ] }),
-                    /* @__PURE__ */ jsx("div", { className: "h-0.5 w-8 rounded-full bg-neutral-700/80" })
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxs("div", { className: "relative z-10 mt-3 flex items-center justify-between border-t border-white/5 pt-2.5 text-[10px]", children: [
-                  /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1.5", children: [
-                    /* @__PURE__ */ jsx("svg", { className: "h-3 w-3 shrink-0 text-neutral-400", fill: "none", stroke: "currentColor", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0", strokeLinecap: "round", strokeLinejoin: "round" }) }),
-                    /* @__PURE__ */ jsxs("div", { className: "flex flex-col", children: [
-                      /* @__PURE__ */ jsx("span", { className: "text-[8px] text-neutral-400", children: t({ en: "Reader", hans: "\u8BFB\u5361\u5668", hant: "\u8B80\u5361\u5668", ja: "\u30EA\u30FC\u30C0\u30FC", ko: "\uB9AC\uB354\uAE30", fr: "Lecteur", de: "Leseger\xE4t" }) }),
-                      /* @__PURE__ */ jsx("span", { className: "font-mono font-medium text-neutral-200", children: "eSIM-BLE-BF4FDA5A" })
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ jsxs("div", { className: "flex flex-col items-end", children: [
-                    /* @__PURE__ */ jsx("span", { className: "text-[8px] text-neutral-400", children: t({ en: "Card plans", hans: "\u5361\u5185\u5957\u9910", hant: "\u5361\u5167\u5957\u9910", ja: "\u30AB\u30FC\u30C9\u5185\u30D7\u30E9\u30F3", ko: "\uCE74\uB4DC \uB0B4 \uD50C\uB79C", fr: "Forfaits de la carte", de: "Karten-Tarife" }) }),
-                    /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1", children: [
-                      /* @__PURE__ */ jsx("span", { className: "font-mono text-xs font-semibold leading-none text-[#e5c365]", children: "5" }),
-                      /* @__PURE__ */ jsx("span", { className: "text-[9px] text-neutral-400", children: t({ en: "plans", hans: "\u4E2A", hant: "\u500B", ja: "\u4EF6", ko: "\uAC1C", fr: "forfaits", de: "Tarife" }) })
-                    ] })
-                  ] })
-                ] })
-              ] }),
-              /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between pt-1", children: [
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1.5", children: [
-                  /* @__PURE__ */ jsx("span", { className: "text-sm font-semibold tracking-tight text-neutral-100", children: t({ en: "eSIM list (5)", hans: "eSIM \u5217\u8868\uFF085\uFF09", hant: "eSIM \u5217\u8868\uFF085\uFF09", ja: "eSIM \u30EA\u30B9\u30C8\uFF085\uFF09", ko: "eSIM \uBAA9\uB85D(5)", fr: "Liste eSIM (5)", de: "eSIM-Liste (5)" }) }),
-                  /* @__PURE__ */ jsx("svg", { className: "h-3.5 w-3.5 cursor-pointer text-neutral-400 transition-colors hover:text-white", fill: "none", stroke: "currentColor", strokeWidth: "2", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15", strokeLinecap: "round", strokeLinejoin: "round" }) })
-                ] }),
-                /* @__PURE__ */ jsxs("button", { className: "flex items-center gap-1 rounded-full border border-[#E5C365]/60 bg-[#242119] px-2.5 py-1 text-[11px] font-medium text-[#E5C365] shadow-sm transition-all hover:border-[#E5C365] hover:bg-[#E5C365]/15", type: "button", children: [
-                  /* @__PURE__ */ jsx("span", { children: "+" }),
-                  " ",
-                  t({ en: "Add eSIM", hans: "\u6DFB\u52A0 eSIM", hant: "\u6DFB\u52A0 eSIM", ja: "eSIM\u3092\u8FFD\u52A0", ko: "eSIM \uCD94\uAC00", fr: "Ajouter une eSIM", de: "eSIM hinzuf\xFCgen" })
-                ] })
-              ] }),
-              /* @__PURE__ */ jsx("div", { className: "space-y-2", children: [
-                {
-                  badge: "T",
-                  badgeClass: "bg-blue-950/80 border-blue-500/40 text-blue-300",
-                  name: { en: "Tigo", hans: "Tigo", hant: "Tigo" },
-                  iccid: PHONE_ICCIDS[0],
-                  active: true
-                },
-                {
-                  badge: "\u2605",
-                  badgeClass: "bg-red-600 text-yellow-300",
-                  name: { en: "China Mobile", hans: "China Mobile", hant: "China Mobile" },
-                  state: { en: "In use", hans: "\u4F7F\u7528\u4E2D", hant: "\u4F7F\u7528\u4E2D", ja: "\u4F7F\u7528\u4E2D", ko: "\uC0AC\uC6A9 \uC911", fr: "Utilis\xE9", de: "In Nutzung" },
-                  iccid: PHONE_ICCIDS[1],
-                  active: true
-                },
-                {
-                  badge: "5G",
-                  badgeClass: "bg-amber-950/60 border-[#E5C365]/40 text-[#E5C365]",
-                  name: { en: "Global Roam 5G", hans: "Global Roam 5G", hant: "Global Roam 5G" },
-                  iccid: PHONE_ICCIDS[2],
-                  active: false
-                }
-              ].map((row) => /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between rounded-xl border border-neutral-700/60 bg-[#202025] px-3 py-2.5 transition-colors hover:bg-[#25252b]", children: [
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-2.5", children: [
-                  /* @__PURE__ */ jsx("div", { className: `flex h-6 w-6 items-center justify-center rounded-md border text-[10px] font-bold ${row.badgeClass}`, children: row.badge }),
-                  /* @__PURE__ */ jsxs("div", { children: [
-                    /* @__PURE__ */ jsxs("p", { className: "flex items-center gap-1.5 text-xs font-medium text-neutral-200", children: [
-                      t(row.name),
-                      row.state ? /* @__PURE__ */ jsx("span", { className: "rounded border border-[#E5C365]/30 bg-[#E5C365]/20 px-1 py-0.2 font-sans text-[9px] text-[#E5C365]", children: t(row.state) }) : null
-                    ] }),
-                    /* @__PURE__ */ jsxs("p", { className: "font-mono text-[9px] tracking-tight text-neutral-400", children: [
-                      "ICCID: ",
-                      row.iccid
-                    ] })
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-2", children: [
-                  /* @__PURE__ */ jsx("div", { className: `flex h-5 w-9 items-center rounded-full p-0.5 shadow-[0_0_8px_rgba(52,199,89,0.4)] ${row.active ? "justify-end bg-[#34C759]" : "justify-start bg-neutral-600"}`, children: /* @__PURE__ */ jsx("div", { className: "h-4 w-4 rounded-full bg-white shadow-md" }) }),
-                  /* @__PURE__ */ jsx("svg", { className: "h-3 w-3 text-neutral-500", fill: "none", stroke: "currentColor", strokeWidth: "2.5", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M9 5l7 7-7 7", strokeLinecap: "round", strokeLinejoin: "round" }) })
-                ] })
-              ] }, row.iccid)) })
-            ] }) }) }),
+            /* @__PURE__ */ jsx("div", { className: "order-2 flex justify-center lg:order-1 lg:col-span-6", "data-purpose": "app-phone-mockup", children: /* @__PURE__ */ jsx(PhoneCardPage, { locale }) }),
             /* @__PURE__ */ jsxs("div", { className: "order-1 space-y-6 text-left lg:order-2 lg:col-span-6", children: [
               /* @__PURE__ */ jsx("h2", { className: "text-3xl font-light leading-tight tracking-tight text-white sm:text-4xl", children: t({
                 en: "Manage Your Connectivity with the BOKMOO App",
@@ -18533,7 +18472,7 @@
     ] });
   });
 
-  // src/components/SocialAuthButtons.tsx
+  // packages/shop-themes/bokmoo/src/components/SocialAuthButtons.tsx
   var PROVIDERS = ["google", "apple", "facebook"];
   function readySocialProviders(status, handlers) {
     if (status?.isLoading) return [];
@@ -18568,7 +18507,7 @@
     ] });
   }
 
-  // src/components/LoginPage.tsx
+  // packages/shop-themes/bokmoo/src/components/LoginPage.tsx
   var FOCUS_VISIBLE_RING5 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function LoginPage({
     isLoading,
@@ -18765,7 +18704,7 @@
     ] });
   }
 
-  // src/components/InstallSessionPanel.tsx
+  // packages/shop-themes/bokmoo/src/components/InstallSessionPanel.tsx
   function copyToClipboard(value) {
     if (!value || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
@@ -18883,7 +18822,7 @@
     );
   });
 
-  // src/components/OrderDetailPage.tsx
+  // packages/shop-themes/bokmoo/src/components/OrderDetailPage.tsx
   function copyToClipboard2(value) {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
@@ -19227,7 +19166,7 @@
     ] }) });
   });
 
-  // src/components/OrdersPage.tsx
+  // packages/shop-themes/bokmoo/src/components/OrdersPage.tsx
   function getStatusTone(status) {
     const normalized = status.toUpperCase();
     if (normalized === "DELIVERED" || normalized === "COMPLETED") return "bg-[color:color-mix(in_oklab,var(--bokmoo-success)_18%,white)] text-[var(--bokmoo-ink)]";
@@ -19417,7 +19356,7 @@
     ] }) });
   });
 
-  // src/components/OrderSuccessPage.tsx
+  // packages/shop-themes/bokmoo/src/components/OrderSuccessPage.tsx
   function copyToClipboard3(value) {
     if (!value || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
@@ -19569,7 +19508,7 @@
     ] }) }) });
   });
 
-  // src/components/PrivacyPage.tsx
+  // packages/shop-themes/bokmoo/src/components/PrivacyPage.tsx
   var sections = [
     {
       en: { title: "Information We Collect", body: "We collect information you provide directly to us, such as when you create an account or make a purchase." },
@@ -19618,7 +19557,7 @@
     ] }) });
   });
 
-  // src/components/ProfileSettingsPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProfileSettingsPage.tsx
   var FOCUS_VISIBLE_RING6 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   var PROVIDER_ICONS = {
     "google-auth": Chrome,
@@ -19882,7 +19821,7 @@
     ] }) });
   });
 
-  // src/components/RegisterPage.tsx
+  // packages/shop-themes/bokmoo/src/components/RegisterPage.tsx
   var FOCUS_VISIBLE_RING7 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function RegisterPage({
     isLoading,
@@ -20094,7 +20033,7 @@
     ] });
   }
 
-  // src/components/ProductDetailPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProductDetailPage.tsx
   function getProductImage2(product) {
     if (!product?.images?.length) return null;
     const primary = product.images.find((image) => image.isMain) || product.images[0];
@@ -20410,7 +20349,7 @@
     ] }) });
   });
 
-  // src/components/TermsPage.tsx
+  // packages/shop-themes/bokmoo/src/components/TermsPage.tsx
   var sections2 = [
     {
       en: { title: "Acceptance of Terms", body: "By accessing or using the BOKMOO website and services, you agree to be bound by these Terms of Service." },
@@ -20459,7 +20398,7 @@
     ] }) });
   });
 
-  // src/runtime.ts
+  // packages/shop-themes/bokmoo/src/runtime.ts
   var theme = {
     components: {
       HomePage,
@@ -20532,7 +20471,7 @@
   };
   var runtime_default = theme;
 
-  // bokmoo-theme-runtime-entry.ts
+  // packages/shop-themes/bokmoo/bokmoo-theme-runtime-entry.ts
   var tokenStyleId = "bokmoo-runtime-tokens";
   var tokenStyle = document.getElementById(tokenStyleId);
   if (!tokenStyle) {
@@ -21565,39 +21504,510 @@ body[data-theme='bokmoo'] ::selection {
   }
 /* <<< Campaign bar end */
 
+/* >>> Home stage (the card on its podium, and the phone's card page). Keep this block byte-identical
+   in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+/* The hero: the Bluetooth card standing on its podium is one picture (cut from the product render);
+   around it only light \u2014 the gold field behind and the shadow the podium casts. */
+.bokmoo-stage {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: 100%;
+  max-width: 35rem;
+  margin: 0 auto;
+  isolation: isolate;
+}
 
+.bokmoo-stage-glow {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 124%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.2) 0%, rgba(212, 175, 55, 0.08) 38%, transparent 66%);
+  filter: blur(26px);
+  pointer-events: none;
+}
 
-/* \u2500\u2500 Landing stage: CSS-rendered SIM card pedestal (Obsidian Aurum hero) \u2500\u2500 */
-.bg-pedestal-top {
-  background: radial-gradient(ellipse at center, #26262b 0%, #151518 70%, #0d0d0f 100%);
+.bokmoo-stage-floor {
+  position: absolute;
+  left: 50%;
+  bottom: -1.4rem;
+  width: 86%;
+  height: 3.2rem;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 44%, transparent 72%);
+  filter: blur(10px);
+  pointer-events: none;
 }
-.pedestal-rim {
-  background: linear-gradient(90deg, #5b4618 0%, #d8b456 25%, #fff2be 50%, #997828 75%, #42320e 100%);
+
+.bokmoo-stage-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
 }
-.sim-metallic-body {
-  background: linear-gradient(145deg, #1c1c1f 0%, #0a0a0c 100%);
-  box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.95), 0 0 40px rgba(229, 195, 101, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+
+/* The phone shows the app's card page \u2014 the Bluetooth card panel, the eSIM list and the sheet that
+   downloads an eSIM onto the card \u2014 laid out to the app's own 393-point screen. --u is one point. */
+.bokmoo-phone {
+  --u: calc(284 / 393 * 1px);
+  width: 310px;
+  padding: 12px;
+  border: 1px solid rgba(120, 120, 128, 0.55);
+  border-radius: 48px;
+  background: linear-gradient(160deg, #232329 0%, #151519 55%, #1c1c21 100%);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.sim-chip-gold {
-  background: linear-gradient(135deg, #ECC869 0%, #B88E28 50%, #876510 100%);
+
+@media (min-width: 640px) {
+  .bokmoo-phone {
+    --u: calc(314 / 393 * 1px);
+    width: 340px;
+  }
 }
-.phone-glass {
-  background: linear-gradient(180deg, #18181b 0%, #0e0e11 100%);
-  box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.95), 0 0 30px rgba(255, 255, 255, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.15);
+
+.bokmoo-phone-screen {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 393 / 852;
+  border-radius: 38px;
+  background: #050507;
+  color: #fff;
+  font-family: var(--bokmoo-sans);
+  line-height: 1.2;
 }
-@keyframes ambientBreathing {
-  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.65; filter: blur(55px); }
-  50% { transform: translate(-50%, -50%) scale(1.15); opacity: 0.95; filter: blur(65px); }
+
+.bokmoo-phone-island {
+  position: absolute;
+  left: 50%;
+  top: calc(11 * var(--u));
+  z-index: 5;
+  width: calc(112 * var(--u));
+  height: calc(32 * var(--u));
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #000;
 }
-@keyframes pedestalGlowBreathing {
-  0%, 100% { transform: translate(-50%, 0) scaleX(1) scaleY(1); opacity: 0.6; }
-  50% { transform: translate(-50%, 0) scaleX(1.18) scaleY(1.22); opacity: 0.92; }
+
+.bokmoo-phone-ui {
+  position: absolute;
+  inset: 0;
 }
-.animate-ambient-breath { animation: ambientBreathing 7s ease-in-out infinite; }
-.animate-pedestal-breath { animation: pedestalGlowBreathing 7s ease-in-out infinite 1s; }
+
+.bokmoo-phone-status {
+  position: absolute;
+  left: calc(30 * var(--u));
+  right: calc(27 * var(--u));
+  top: calc(16 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(20 * var(--u));
+  color: #fff;
+  font-size: calc(15 * var(--u));
+  font-weight: 600;
+}
+
+.bokmoo-phone-status-icons {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+}
+
+.bokmoo-phone-status-icons svg {
+  height: calc(11 * var(--u));
+  width: auto;
+}
+
+.bokmoo-phone-nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(76 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(32 * var(--u));
+}
+
+.bokmoo-phone-nav-title {
+  overflow: hidden;
+  max-width: 62%;
+  color: #f4f4f6;
+  font-size: calc(20 * var(--u));
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bokmoo-phone-back {
+  position: absolute;
+  left: calc(27 * var(--u));
+  top: 50%;
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  transform: translateY(-50%);
+  color: #c9a96a;
+}
+
+.bokmoo-phone-panel {
+  position: absolute;
+  left: calc(20 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(123 * var(--u));
+  overflow: hidden;
+  height: calc(187 * var(--u));
+  border: 1px solid rgba(201, 169, 106, 0.26);
+  border-radius: calc(14 * var(--u));
+  background:
+    radial-gradient(ellipse 62% 72% at 86% 14%, rgba(212, 175, 55, 0.2), transparent 62%),
+    linear-gradient(140deg, #17150f 0%, #0d0d0f 48%, #08080a 100%);
+  box-shadow: 0 calc(12 * var(--u)) calc(34 * var(--u)) rgba(0, 0, 0, 0.7);
+}
+
+.bokmoo-phone-reader {
+  position: absolute;
+  top: 0;
+  right: calc(12 * var(--u));
+  width: calc(139 * var(--u));
+  height: calc(139 * var(--u));
+}
+
+.bokmoo-phone-panel-copy {
+  position: absolute;
+  left: calc(12 * var(--u));
+  top: calc(10 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.bokmoo-phone-tag {
+  display: inline-flex;
+  align-items: center;
+  height: calc(23 * var(--u));
+  padding: 0 calc(12 * var(--u));
+  border: 1px solid rgba(201, 169, 106, 0.42);
+  border-radius: 999px;
+  background: rgba(201, 169, 106, 0.09);
+  color: #cdb078;
+  font-size: calc(11 * var(--u));
+  font-weight: 500;
+}
+
+.bokmoo-phone-brand {
+  margin-top: calc(6 * var(--u));
+  color: #c9a86a;
+  font-size: calc(24 * var(--u));
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  line-height: 1;
+}
+
+.bokmoo-phone-eid {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  margin-top: calc(9 * var(--u));
+  color: #a99a7c;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: calc(7.8 * var(--u));
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.bokmoo-phone-eid svg {
+  flex: none;
+  width: calc(15 * var(--u));
+  height: calc(15 * var(--u));
+  color: #b9b9bf;
+}
+
+.bokmoo-phone-state {
+  display: inline-flex;
+  align-items: center;
+  height: calc(21 * var(--u));
+  margin-top: calc(7 * var(--u));
+  padding: 0 calc(14 * var(--u));
+  border-radius: calc(7 * var(--u));
+  background: #15301f;
+  color: #3fd07f;
+  font-size: calc(12 * var(--u));
+  font-weight: 600;
+}
+
+.bokmoo-phone-panel-foot {
+  position: absolute;
+  left: calc(12 * var(--u));
+  right: calc(12 * var(--u));
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  height: calc(48 * var(--u));
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.bokmoo-phone-metric {
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--u));
+}
+
+.bokmoo-phone-metric + .bokmoo-phone-metric {
+  margin-left: calc(16 * var(--u));
+  padding-left: calc(16 * var(--u));
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.bokmoo-phone-metric svg {
+  width: calc(17 * var(--u));
+  height: calc(17 * var(--u));
+  color: #a99a7c;
+}
+
+.bokmoo-phone-metric-label {
+  color: #8e8e93;
+  font-size: calc(9.5 * var(--u));
+  line-height: 1.25;
+}
+
+.bokmoo-phone-metric-value {
+  color: #d8d8dc;
+  font-size: calc(12 * var(--u));
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.bokmoo-phone-list-head {
+  position: absolute;
+  left: calc(20 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(322 * var(--u));
+  display: flex;
+  align-items: center;
+  height: calc(40 * var(--u));
+}
+
+.bokmoo-phone-list-title {
+  color: #e4e4e7;
+  font-size: calc(21 * var(--u));
+  font-weight: 700;
+}
+
+.bokmoo-phone-refresh {
+  margin-left: auto;
+  width: calc(20 * var(--u));
+  height: calc(20 * var(--u));
+  color: #9a9a9e;
+}
+
+.bokmoo-phone-add {
+  display: inline-flex;
+  align-items: center;
+  height: calc(28 * var(--u));
+  margin-left: calc(14 * var(--u));
+  padding: 0 calc(14 * var(--u));
+  border-radius: calc(15 * var(--u));
+  background: linear-gradient(180deg, #cba65e 0%, #a9864a 100%);
+  color: #16130c;
+  font-size: calc(13.5 * var(--u));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bokmoo-phone-list {
+  position: absolute;
+  left: calc(20 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(377 * var(--u));
+  bottom: 0;
+}
+
+.bokmoo-phone-row {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  padding: calc(12 * var(--u));
+  border-radius: calc(14 * var(--u));
+  background: #141416;
+}
+
+.bokmoo-phone-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(32 * var(--u));
+  height: calc(32 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: #2a2419;
+  color: #cdb078;
+  font-size: calc(12 * var(--u));
+  font-weight: 700;
+}
+
+.bokmoo-phone-row-name {
+  color: #c3c3c8;
+  font-size: calc(15 * var(--u));
+  font-weight: 500;
+}
+
+.bokmoo-phone-row-action {
+  width: calc(30 * var(--u));
+  height: calc(30 * var(--u));
+  margin-left: auto;
+  border-radius: 50%;
+  background: #202024;
+}
+
+.bokmoo-phone-sheet {
+  position: absolute;
+  left: calc(7 * var(--u));
+  right: calc(7 * var(--u));
+  top: calc(408 * var(--u));
+  bottom: 0;
+  border-radius: calc(16 * var(--u)) calc(16 * var(--u)) 0 0;
+  background: rgba(13, 13, 15, 0.985);
+  box-shadow: 0 calc(-14 * var(--u)) calc(40 * var(--u)) rgba(0, 0, 0, 0.65);
+}
+
+.bokmoo-phone-handle {
+  position: absolute;
+  left: 50%;
+  top: calc(4 * var(--u));
+  width: calc(47 * var(--u));
+  height: calc(3.5 * var(--u));
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #6e6e73;
+}
+
+.bokmoo-phone-close {
+  position: absolute;
+  right: calc(15 * var(--u));
+  top: calc(14 * var(--u));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(36 * var(--u));
+  padding: 0 calc(17 * var(--u));
+  border-radius: calc(18 * var(--u));
+  background: #1f1f22;
+  color: #d2b06a;
+  font-size: calc(14 * var(--u));
+  font-weight: 500;
+}
+
+.bokmoo-phone-sheet-title {
+  position: absolute;
+  left: calc(27 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(106 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(18 * var(--u));
+  color: #f4f4f6;
+  font-size: calc(16.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.bokmoo-phone-sheet-title svg {
+  flex: none;
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  color: #c9a96a;
+}
+
+.bokmoo-phone-steps {
+  position: absolute;
+  left: calc(27 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(160 * var(--u));
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bokmoo-phone-step {
+  display: flex;
+  align-items: center;
+  gap: calc(22 * var(--u));
+  height: calc(44 * var(--u));
+  color: #ededf0;
+  font-size: calc(15.5 * var(--u));
+}
+
+.bokmoo-phone-step-dot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
+  border-radius: 50%;
+  background: #2fbe5f;
+  color: #fff;
+}
+
+.bokmoo-phone-step-dot svg {
+  width: calc(8 * var(--u));
+  height: calc(8 * var(--u));
+}
+
+.bokmoo-phone-step[data-state="active"] .bokmoo-phone-step-dot {
+  background: transparent;
+  color: #d2b06a;
+}
+
+.bokmoo-phone-step[data-state="active"] .bokmoo-phone-step-dot svg {
+  width: calc(15 * var(--u));
+  height: calc(15 * var(--u));
+  animation: bokmoo-phone-spin 1.4s linear infinite;
+}
+
+.bokmoo-phone-progress {
+  position: absolute;
+  left: calc(24 * var(--u));
+  right: calc(30 * var(--u));
+  top: calc(410 * var(--u));
+  overflow: hidden;
+  height: calc(3.5 * var(--u));
+  border-radius: 999px;
+  background: #3a3a3c;
+}
+
+.bokmoo-phone-progress span {
+  display: block;
+  width: 85%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a8854a, #e5c378);
+}
+
+@keyframes bokmoo-phone-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-ambient-breath, .animate-pedestal-breath { animation: none !important; }
+  .bokmoo-phone-step[data-state="active"] .bokmoo-phone-step-dot svg {
+    animation: none;
+  }
 }
+/* <<< Home stage end */
+
+
+
 
 /* FAQ native disclosure (design: plus icon rotates into a close cross) */
 details summary::-webkit-details-marker { display: none; }
@@ -21609,7 +22019,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.75",
+      version: "1.1.76",
       target: "shop"
     }
   };

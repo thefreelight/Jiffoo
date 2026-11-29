@@ -1023,39 +1023,510 @@ body[data-theme='bokmoo'] ::selection {
   }
 /* <<< Campaign bar end */
 
+/* >>> Home stage (the card on its podium, and the phone's card page). Keep this block byte-identical
+   in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+/* The hero: the Bluetooth card standing on its podium is one picture (cut from the product render);
+   around it only light — the gold field behind and the shadow the podium casts. */
+.bokmoo-stage {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: 100%;
+  max-width: 35rem;
+  margin: 0 auto;
+  isolation: isolate;
+}
 
+.bokmoo-stage-glow {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 124%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.2) 0%, rgba(212, 175, 55, 0.08) 38%, transparent 66%);
+  filter: blur(26px);
+  pointer-events: none;
+}
 
-/* ── Landing stage: CSS-rendered SIM card pedestal (Obsidian Aurum hero) ── */
-.bg-pedestal-top {
-  background: radial-gradient(ellipse at center, #26262b 0%, #151518 70%, #0d0d0f 100%);
+.bokmoo-stage-floor {
+  position: absolute;
+  left: 50%;
+  bottom: -1.4rem;
+  width: 86%;
+  height: 3.2rem;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 44%, transparent 72%);
+  filter: blur(10px);
+  pointer-events: none;
 }
-.pedestal-rim {
-  background: linear-gradient(90deg, #5b4618 0%, #d8b456 25%, #fff2be 50%, #997828 75%, #42320e 100%);
+
+.bokmoo-stage-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
 }
-.sim-metallic-body {
-  background: linear-gradient(145deg, #1c1c1f 0%, #0a0a0c 100%);
-  box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.95), 0 0 40px rgba(229, 195, 101, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+
+/* The phone shows the app's card page — the Bluetooth card panel, the eSIM list and the sheet that
+   downloads an eSIM onto the card — laid out to the app's own 393-point screen. --u is one point. */
+.bokmoo-phone {
+  --u: calc(284 / 393 * 1px);
+  width: 310px;
+  padding: 12px;
+  border: 1px solid rgba(120, 120, 128, 0.55);
+  border-radius: 48px;
+  background: linear-gradient(160deg, #232329 0%, #151519 55%, #1c1c21 100%);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.sim-chip-gold {
-  background: linear-gradient(135deg, #ECC869 0%, #B88E28 50%, #876510 100%);
+
+@media (min-width: 640px) {
+  .bokmoo-phone {
+    --u: calc(314 / 393 * 1px);
+    width: 340px;
+  }
 }
-.phone-glass {
-  background: linear-gradient(180deg, #18181b 0%, #0e0e11 100%);
-  box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.95), 0 0 30px rgba(255, 255, 255, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.15);
+
+.bokmoo-phone-screen {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 393 / 852;
+  border-radius: 38px;
+  background: #050507;
+  color: #fff;
+  font-family: var(--bokmoo-sans);
+  line-height: 1.2;
 }
-@keyframes ambientBreathing {
-  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.65; filter: blur(55px); }
-  50% { transform: translate(-50%, -50%) scale(1.15); opacity: 0.95; filter: blur(65px); }
+
+.bokmoo-phone-island {
+  position: absolute;
+  left: 50%;
+  top: calc(11 * var(--u));
+  z-index: 5;
+  width: calc(112 * var(--u));
+  height: calc(32 * var(--u));
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #000;
 }
-@keyframes pedestalGlowBreathing {
-  0%, 100% { transform: translate(-50%, 0) scaleX(1) scaleY(1); opacity: 0.6; }
-  50% { transform: translate(-50%, 0) scaleX(1.18) scaleY(1.22); opacity: 0.92; }
+
+.bokmoo-phone-ui {
+  position: absolute;
+  inset: 0;
 }
-.animate-ambient-breath { animation: ambientBreathing 7s ease-in-out infinite; }
-.animate-pedestal-breath { animation: pedestalGlowBreathing 7s ease-in-out infinite 1s; }
+
+.bokmoo-phone-status {
+  position: absolute;
+  left: calc(30 * var(--u));
+  right: calc(27 * var(--u));
+  top: calc(16 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(20 * var(--u));
+  color: #fff;
+  font-size: calc(15 * var(--u));
+  font-weight: 600;
+}
+
+.bokmoo-phone-status-icons {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+}
+
+.bokmoo-phone-status-icons svg {
+  height: calc(11 * var(--u));
+  width: auto;
+}
+
+.bokmoo-phone-nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(76 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(32 * var(--u));
+}
+
+.bokmoo-phone-nav-title {
+  overflow: hidden;
+  max-width: 62%;
+  color: #f4f4f6;
+  font-size: calc(20 * var(--u));
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bokmoo-phone-back {
+  position: absolute;
+  left: calc(27 * var(--u));
+  top: 50%;
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  transform: translateY(-50%);
+  color: #c9a96a;
+}
+
+.bokmoo-phone-panel {
+  position: absolute;
+  left: calc(20 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(123 * var(--u));
+  overflow: hidden;
+  height: calc(187 * var(--u));
+  border: 1px solid rgba(201, 169, 106, 0.26);
+  border-radius: calc(14 * var(--u));
+  background:
+    radial-gradient(ellipse 62% 72% at 86% 14%, rgba(212, 175, 55, 0.2), transparent 62%),
+    linear-gradient(140deg, #17150f 0%, #0d0d0f 48%, #08080a 100%);
+  box-shadow: 0 calc(12 * var(--u)) calc(34 * var(--u)) rgba(0, 0, 0, 0.7);
+}
+
+.bokmoo-phone-reader {
+  position: absolute;
+  top: 0;
+  right: calc(12 * var(--u));
+  width: calc(139 * var(--u));
+  height: calc(139 * var(--u));
+}
+
+.bokmoo-phone-panel-copy {
+  position: absolute;
+  left: calc(12 * var(--u));
+  top: calc(10 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.bokmoo-phone-tag {
+  display: inline-flex;
+  align-items: center;
+  height: calc(23 * var(--u));
+  padding: 0 calc(12 * var(--u));
+  border: 1px solid rgba(201, 169, 106, 0.42);
+  border-radius: 999px;
+  background: rgba(201, 169, 106, 0.09);
+  color: #cdb078;
+  font-size: calc(11 * var(--u));
+  font-weight: 500;
+}
+
+.bokmoo-phone-brand {
+  margin-top: calc(6 * var(--u));
+  color: #c9a86a;
+  font-size: calc(24 * var(--u));
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  line-height: 1;
+}
+
+.bokmoo-phone-eid {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  margin-top: calc(9 * var(--u));
+  color: #a99a7c;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: calc(7.8 * var(--u));
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.bokmoo-phone-eid svg {
+  flex: none;
+  width: calc(15 * var(--u));
+  height: calc(15 * var(--u));
+  color: #b9b9bf;
+}
+
+.bokmoo-phone-state {
+  display: inline-flex;
+  align-items: center;
+  height: calc(21 * var(--u));
+  margin-top: calc(7 * var(--u));
+  padding: 0 calc(14 * var(--u));
+  border-radius: calc(7 * var(--u));
+  background: #15301f;
+  color: #3fd07f;
+  font-size: calc(12 * var(--u));
+  font-weight: 600;
+}
+
+.bokmoo-phone-panel-foot {
+  position: absolute;
+  left: calc(12 * var(--u));
+  right: calc(12 * var(--u));
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  height: calc(48 * var(--u));
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.bokmoo-phone-metric {
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--u));
+}
+
+.bokmoo-phone-metric + .bokmoo-phone-metric {
+  margin-left: calc(16 * var(--u));
+  padding-left: calc(16 * var(--u));
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.bokmoo-phone-metric svg {
+  width: calc(17 * var(--u));
+  height: calc(17 * var(--u));
+  color: #a99a7c;
+}
+
+.bokmoo-phone-metric-label {
+  color: #8e8e93;
+  font-size: calc(9.5 * var(--u));
+  line-height: 1.25;
+}
+
+.bokmoo-phone-metric-value {
+  color: #d8d8dc;
+  font-size: calc(12 * var(--u));
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.bokmoo-phone-list-head {
+  position: absolute;
+  left: calc(20 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(322 * var(--u));
+  display: flex;
+  align-items: center;
+  height: calc(40 * var(--u));
+}
+
+.bokmoo-phone-list-title {
+  color: #e4e4e7;
+  font-size: calc(21 * var(--u));
+  font-weight: 700;
+}
+
+.bokmoo-phone-refresh {
+  margin-left: auto;
+  width: calc(20 * var(--u));
+  height: calc(20 * var(--u));
+  color: #9a9a9e;
+}
+
+.bokmoo-phone-add {
+  display: inline-flex;
+  align-items: center;
+  height: calc(28 * var(--u));
+  margin-left: calc(14 * var(--u));
+  padding: 0 calc(14 * var(--u));
+  border-radius: calc(15 * var(--u));
+  background: linear-gradient(180deg, #cba65e 0%, #a9864a 100%);
+  color: #16130c;
+  font-size: calc(13.5 * var(--u));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bokmoo-phone-list {
+  position: absolute;
+  left: calc(20 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(377 * var(--u));
+  bottom: 0;
+}
+
+.bokmoo-phone-row {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  padding: calc(12 * var(--u));
+  border-radius: calc(14 * var(--u));
+  background: #141416;
+}
+
+.bokmoo-phone-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(32 * var(--u));
+  height: calc(32 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: #2a2419;
+  color: #cdb078;
+  font-size: calc(12 * var(--u));
+  font-weight: 700;
+}
+
+.bokmoo-phone-row-name {
+  color: #c3c3c8;
+  font-size: calc(15 * var(--u));
+  font-weight: 500;
+}
+
+.bokmoo-phone-row-action {
+  width: calc(30 * var(--u));
+  height: calc(30 * var(--u));
+  margin-left: auto;
+  border-radius: 50%;
+  background: #202024;
+}
+
+.bokmoo-phone-sheet {
+  position: absolute;
+  left: calc(7 * var(--u));
+  right: calc(7 * var(--u));
+  top: calc(408 * var(--u));
+  bottom: 0;
+  border-radius: calc(16 * var(--u)) calc(16 * var(--u)) 0 0;
+  background: rgba(13, 13, 15, 0.985);
+  box-shadow: 0 calc(-14 * var(--u)) calc(40 * var(--u)) rgba(0, 0, 0, 0.65);
+}
+
+.bokmoo-phone-handle {
+  position: absolute;
+  left: 50%;
+  top: calc(4 * var(--u));
+  width: calc(47 * var(--u));
+  height: calc(3.5 * var(--u));
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #6e6e73;
+}
+
+.bokmoo-phone-close {
+  position: absolute;
+  right: calc(15 * var(--u));
+  top: calc(14 * var(--u));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(36 * var(--u));
+  padding: 0 calc(17 * var(--u));
+  border-radius: calc(18 * var(--u));
+  background: #1f1f22;
+  color: #d2b06a;
+  font-size: calc(14 * var(--u));
+  font-weight: 500;
+}
+
+.bokmoo-phone-sheet-title {
+  position: absolute;
+  left: calc(27 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(106 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(18 * var(--u));
+  color: #f4f4f6;
+  font-size: calc(16.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.bokmoo-phone-sheet-title svg {
+  flex: none;
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  color: #c9a96a;
+}
+
+.bokmoo-phone-steps {
+  position: absolute;
+  left: calc(27 * var(--u));
+  right: calc(20 * var(--u));
+  top: calc(160 * var(--u));
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bokmoo-phone-step {
+  display: flex;
+  align-items: center;
+  gap: calc(22 * var(--u));
+  height: calc(44 * var(--u));
+  color: #ededf0;
+  font-size: calc(15.5 * var(--u));
+}
+
+.bokmoo-phone-step-dot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
+  border-radius: 50%;
+  background: #2fbe5f;
+  color: #fff;
+}
+
+.bokmoo-phone-step-dot svg {
+  width: calc(8 * var(--u));
+  height: calc(8 * var(--u));
+}
+
+.bokmoo-phone-step[data-state="active"] .bokmoo-phone-step-dot {
+  background: transparent;
+  color: #d2b06a;
+}
+
+.bokmoo-phone-step[data-state="active"] .bokmoo-phone-step-dot svg {
+  width: calc(15 * var(--u));
+  height: calc(15 * var(--u));
+  animation: bokmoo-phone-spin 1.4s linear infinite;
+}
+
+.bokmoo-phone-progress {
+  position: absolute;
+  left: calc(24 * var(--u));
+  right: calc(30 * var(--u));
+  top: calc(410 * var(--u));
+  overflow: hidden;
+  height: calc(3.5 * var(--u));
+  border-radius: 999px;
+  background: #3a3a3c;
+}
+
+.bokmoo-phone-progress span {
+  display: block;
+  width: 85%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a8854a, #e5c378);
+}
+
+@keyframes bokmoo-phone-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-ambient-breath, .animate-pedestal-breath { animation: none !important; }
+  .bokmoo-phone-step[data-state="active"] .bokmoo-phone-step-dot svg {
+    animation: none;
+  }
 }
+/* <<< Home stage end */
+
+
+
 
 /* FAQ native disclosure (design: plus icon rotates into a close cross) */
 details summary::-webkit-details-marker { display: none; }
