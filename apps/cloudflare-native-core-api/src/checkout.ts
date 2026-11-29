@@ -3,6 +3,7 @@ import { resolveActivePromotion } from './bokmoo-promotions';
 import { affiliateScopeAllows, affiliateScopeMode as affiliateScopeModeOf, affiliateScopeOf, priceOrderDiscounts, type AffiliateBuyerDiscount } from './order-discounts';
 import { getNativePluginConfig, getNativePluginSecret, getNativeStripeSecret } from './plugin-settings';
 import { stripeCustomerEmail } from './stripe-form';
+import { stripeHostedChannel } from './stripe-hosted-channels';
 import { settleNativeWalletCheckout } from './native-wallet';
 import { allocateOrderNumber, type OrderNumberEnv } from './order-numbers';
 import { applyModuleRefundNotice } from './admin-writes';
@@ -21,6 +22,9 @@ type CheckoutEnv = Pick<Cloudflare.Env,
   // The conversion rate is Owner-controlled (wrangler var), never fetched
   // live, so session and notify amounts are computed identically.
   EPAY_USD_CNY_RATE?: string;
+  // Stripe payment method types offered as methods of their own; their hosted
+  // page is opened with that one way to pay (see stripe-hosted-channels.ts).
+  STRIPE_HOSTED_CHANNELS?: string;
 };
 
 interface ProductVariant {
@@ -504,8 +508,10 @@ export function stripeChargeLines(order: Record<string, unknown>): StripeChargeL
   return lines.reduce((sum, line) => sum + line.unitAmount * line.quantity, 0) > 0 ? lines : null;
 }
 
-function encodeStripeForm(order: Record<string, unknown>, successUrl: string, cancelUrl: string, customerEmail: unknown): URLSearchParams {
+function encodeStripeForm(order: Record<string, unknown>, successUrl: string, cancelUrl: string, customerEmail: unknown, channel?: string): URLSearchParams {
   const form = new URLSearchParams({ mode: 'payment', success_url: successUrl, cancel_url: cancelUrl });
+  // Asked for by name, the hosted page offers that one way to pay and nothing else.
+  if (channel) form.set('payment_method_types[0]', channel);
   const currency = String(order.currency ?? 'USD').toLowerCase();
   (stripeChargeLines(order) ?? []).forEach((line, index) => {
     form.set(`line_items[${index}][price_data][currency]`, currency);
@@ -594,7 +600,9 @@ async function createPaymentSession(request: Request, env: CheckoutEnv, user: Na
   if (module) {
     return createModulePaymentSession(request, env, user, module, { orderId: body.orderId, successUrl: body.successUrl, cancelUrl: body.cancelUrl, idempotencyKey: body.idempotencyKey });
   }
-  if (body.paymentMethod !== 'stripe') return null;
+  // A Stripe method that lives only on Stripe's hosted page (WeChat Pay, Alipay) is asked for by its type.
+  const channel = stripeHostedChannel(env.STRIPE_HOSTED_CHANNELS, body.paymentMethod);
+  if (body.paymentMethod !== 'stripe' && !channel) return null;
   const row = await env.DB.prepare(
     `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status
      FROM native_order_snapshots snapshots JOIN native_order_metadata metadata ON metadata.order_id = snapshots.id
@@ -602,9 +610,11 @@ async function createPaymentSession(request: Request, env: CheckoutEnv, user: Na
   ).bind(body.orderId, user.id).first<OrderSnapshotRow>();
   if (!row) return null;
   if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Order is already paid');
+  // Each hosted channel is a session of its own: a shopper who opened the card page and then
+  // chose WeChat Pay gets that page, not the one already open.
   const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
     ? body.idempotencyKey.trim()
-    : `order:${body.orderId}:stripe`;
+    : `order:${body.orderId}:stripe${channel ? `:${channel}` : ''}`;
   const existing = await env.DB.prepare(
     'SELECT * FROM native_payment_sessions WHERE idempotency_key = ?1',
   ).bind(idempotencyKey).first<PaymentSessionRow>();
@@ -630,7 +640,7 @@ async function createPaymentSession(request: Request, env: CheckoutEnv, user: Na
       'idempotency-key': idempotencyKey,
     },
     // the account's address as it is now, else the one the order was placed with
-    body: encodeStripeForm(order, successUrl, cancelUrl, user.email?.trim() ? user.email : order.customerEmail),
+    body: encodeStripeForm(order, successUrl, cancelUrl, user.email?.trim() ? user.email : order.customerEmail, channel ?? undefined),
   });
   const payload = await stripe.json<{ id?: string; url?: string; expires_at?: number; payment_intent?: string; error?: { message?: string } }>();
   if (!stripe.ok || !payload.id || !payload.url) {

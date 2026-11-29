@@ -1,10 +1,13 @@
 import { nativePaymentModules } from './native-plugin-modules/payments';
 import { getNativePluginConfig } from './plugin-settings';
+import { stripeHostedChannelMethods } from './stripe-hosted-channels';
 
 interface AvailableMethodsEnv {
   DB: D1Database;
   STRIPE_SECRET_KEY?: SecretsStoreSecret | string;
   STRIPE_WEBHOOK_SECRET?: SecretsStoreSecret | string;
+  // Comma-separated Stripe payment method types the store offers as methods of their own.
+  STRIPE_HOSTED_CHANNELS?: string;
 }
 
 interface PluginInstanceRow {
@@ -106,6 +109,8 @@ export async function tryNativeAvailableMethods(
       method = stripeBindingMethod(secretKey, webhookSecret);
     }
     const methods: unknown[] = method ? [method] : [];
+    // The Stripe methods that only exist on Stripe's hosted page, each a method of its own.
+    methods.push(...stripeHostedChannelMethods(method, env.STRIPE_HOSTED_CHANNELS));
     // Each payment module compiled into the worker adds its method while it is enabled and usable.
     for (const module of nativePaymentModules()) {
       if (!module.paymentMethod) continue;

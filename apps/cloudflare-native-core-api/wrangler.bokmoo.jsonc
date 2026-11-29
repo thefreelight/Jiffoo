@@ -58,7 +58,8 @@
     "SMTP_PORT": "587",
     "SMTP_REPLY_TO": "support@bokmoo.com",
     "SMTP_SECURE": "false",
-    "SMTP_USERNAME": "support@bokmoo.com"
+    "SMTP_USERNAME": "support@bokmoo.com",
+    "STRIPE_HOSTED_CHANNELS": "wechat_pay"
   },
   "triggers": {
     "crons": [

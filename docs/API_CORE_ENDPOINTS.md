@@ -108,6 +108,15 @@ This document lists the **Core API** HTTP endpoints available in the open-source
 - `GET /api/payments/verify/:sessionId` — Verify a payment session.
 - `POST /api/payments/stripe/webhook` — Stripe webhook receiver.
 
+On a Cloudflare Native instance, some of Stripe's ways to pay exist only on Stripe's own hosted page —
+WeChat Pay and Alipay among them — which a storefront that opens the card form in place, or an app that
+presents the native payment sheet, never shows. The instance variable `STRIPE_HOSTED_CHANNELS` names the
+ones to offer as methods of their own, as a comma-separated list of Stripe payment method types (for
+example `wechat_pay,alipay`). Each is then listed after `stripe` with its type as `name`, and a session
+created for it (`paymentMethod: "wechat_pay"`) opens the hosted page with that one way to pay. On that
+page WeChat Pay is a QR code to scan, on a phone as on a desktop; Alipay hands the shopper to the Alipay
+app. Unset, the list and the sessions are as before.
+
 ## Uploads
 
 - `POST /api/upload/product-image` — Upload a product image.
