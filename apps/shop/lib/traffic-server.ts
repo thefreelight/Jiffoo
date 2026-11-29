@@ -11,6 +11,15 @@ export function resetTrafficSwitchCache(): void {
 }
 
 /**
+ * The switch as it was last read, without asking: `enabled` inside the cache
+ * window, null before the first answer and once the window has passed. For a
+ * caller that must not wait on the answer (the storefront's crawler reports).
+ */
+export function trafficSwitch(now: () => number = Date.now): { enabled: boolean } | null {
+  return cached && cached.expiresAt > now() ? { enabled: cached.enabled } : null;
+}
+
+/**
  * Whether the storefront should count page views. The switch lives in the
  * Core API — the Traffic Analytics plugin is installed and not paused — and is
  * read once per cache window so page renders do not wait on it. Fails closed:

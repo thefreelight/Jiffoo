@@ -13,6 +13,7 @@ import { createProxyHandler, type ProxyConfig } from 'shared/src/proxy';
 import { NextResponse } from 'next/server';
 import { storeDefaultLocale, storeLocales, unofferedLocaleTarget } from '@/lib/store-locales';
 import { STOREFRONT_LOCALE_HEADER, requestLocale } from '@/lib/storefront-locale';
+import { reportCrawlerPageRequest } from '@/lib/traffic-crawlers';
 import { legacyRedirectTarget, parseLegacyRedirectRules, type LegacyRedirectRule } from '@/lib/legacy-redirects';
 import {
   buildRedirectTarget,
@@ -219,6 +220,16 @@ export async function middleware(request: ProxyRequest) {
   // lookup, no fetch of its own.
   const forwarded = coreApiAddressForward(request);
   if (forwarded) return forwarded;
+
+  // A page request that did not come from a browser is told to the Core API,
+  // which alone decides whether it is worth a row (see lib/traffic-crawlers).
+  // Nothing about it is awaited here.
+  reportCrawlerPageRequest({
+    method: request.method,
+    url: request.nextUrl,
+    userAgent: request.headers.get('user-agent') ?? '',
+    rsc: request.headers.get('rsc'),
+  });
 
   const artifactRedirect = officialArtifactRedirect(request);
   if (artifactRedirect) return artifactRedirect;
