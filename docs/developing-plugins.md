@@ -107,6 +107,13 @@ It is asked when a report is judged (the answer is cached with the rules, for te
 plugin that answers nothing, or fails, changes nothing; what it registered goes with it when it
 is disabled or reloaded. The tokens are the plugin's own — the core names none.
 
+A plugin that reports on traffic does not decide a visit's channel for itself: the context offers
+the core's own decision, by the rules in force — the decision the core's traffic report makes.
+
+```ts
+const channel = await ctx.core.traffic.channelOf({ referrerHost, utmSource, utmMedium, clickIds, landingPath });
+```
+
 ### Admin UI
 
 Admin pages render inside the platform's plugin page shell. Use the shared admin primitives

@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '@/config/database';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
-import { registerTrafficCrawlerTokens, clearTrafficCrawlerTokens } from '@/core/traffic/service';
+import { cachedTrafficRules, registerTrafficCrawlerTokens, clearTrafficCrawlerTokens } from '@/core/traffic/service';
+import { classifyTraffic, type TrafficAcquisition } from '@/core/traffic/traffic-core';
 
 type JsonObject = Record<string, unknown>;
 
@@ -242,7 +243,21 @@ export async function registerContractV1Runtime(
     registerStorefrontSlot: () => undefined,
     exposeService: (name: string, service: unknown) => services.set(name, service),
     useService: (name: string) => services.get(name),
-    core: {},
+    core: {
+      // The core's own decision on which channel a visit came from, by the rules in force — the
+      // decision its traffic report makes, offered to a plugin that reports on traffic.
+      traffic: {
+        channelOf: async (visit: Partial<TrafficAcquisition>): Promise<string> =>
+          classifyTraffic({
+            referrerHost: visit.referrerHost ?? null,
+            utmSource: visit.utmSource ?? null,
+            utmMedium: visit.utmMedium ?? null,
+            utmCampaign: visit.utmCampaign ?? null,
+            clickIds: visit.clickIds ?? [],
+            ...(visit.landingPath === undefined ? {} : { landingPath: visit.landingPath }),
+          }, await cachedTrafficRules()),
+      },
+    },
   };
 
   runtime.register(context);

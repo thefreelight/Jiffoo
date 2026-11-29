@@ -11,13 +11,17 @@ const prismaMock = vi.hoisted(() => ({
 }));
 const applyPluginWebhook = vi.hoisted(() => vi.fn());
 const trafficTokens = vi.hoisted(() => ({ register: vi.fn(), clear: vi.fn() }));
+const cachedRules = vi.hoisted(() => vi.fn());
 
 vi.mock('@/config/database', () => ({ prisma: prismaMock }));
 vi.mock('@/core/payment/plugin-webhook', () => ({ applyNormalizedPluginWebhook: applyPluginWebhook }));
 vi.mock('@/core/traffic/service', () => ({
   registerTrafficCrawlerTokens: trafficTokens.register,
   clearTrafficCrawlerTokens: trafficTokens.clear,
+  cachedTrafficRules: cachedRules,
 }));
+
+import { DEFAULT_TRAFFIC_RULES } from '@/core/traffic/traffic-default-rules';
 
 import {
   clearContractV1EventHandlers,
@@ -30,6 +34,28 @@ import {
 describe('contract v1 plugin runtime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cachedRules.mockResolvedValue(DEFAULT_TRAFFIC_RULES);
+  });
+
+  it('offers the core’s own channel decision to a plugin, by the rules in force', async () => {
+    let channelOf: ((visit: Record<string, unknown>) => Promise<string>) | undefined;
+    const runtime: ContractV1Runtime = {
+      manifest: { id: 'analytics', version: '0.0.3', contract: 'v1' },
+      register(context) {
+        const core = context.core as { traffic: { channelOf: typeof channelOf } };
+        channelOf = core.traffic.channelOf;
+      },
+    };
+    const app = Fastify({ logger: false });
+    await registerContractV1Runtime(app, runtime, { slug: 'analytics', installationId: 'install-channels', config: {} });
+    expect(typeof channelOf).toBe('function');
+    expect(await channelOf!({ referrerHost: 'google.com' })).toBe('search');
+    expect(await channelOf!({ referrerHost: null, utmSource: 'ad', utmMedium: 'cpc' })).toBe('paid');
+    expect(await channelOf!({ referrerHost: null, landingPath: '/en/r/CREATOR10' })).toBe('affiliate');
+    expect(await channelOf!({})).toBe('direct');
+    // The decision follows the rules the core has in force, not a list of the plugin's own.
+    expect(cachedRules).toHaveBeenCalled();
+    await app.close();
   });
 
   it('recognizes only contract-v1 runtime exports', () => {
