@@ -8,6 +8,8 @@ import { dualAuthMiddleware } from '@/core/auth/middleware';
 import { storeContextMiddleware } from '@/middleware/store-context';
 import { sendSuccess, sendError } from '@/utils/response';
 import { orderSchemas } from './schemas';
+import { linkOrderToTrafficVisit } from '@/core/traffic/service';
+import { trafficVisitorOf } from '@/core/traffic/routes';
 
 export async function orderRoutes(fastify: FastifyInstance) {
   // Apply dual auth (JWT or API token with checkout:create scope) and store context
@@ -30,6 +32,9 @@ export async function orderRoutes(fastify: FastifyInstance) {
         request.user!.id,
         payload
       );
+      // Which visit placed the order is a fact beside the order: asked for
+      // once the order exists, and never in its way.
+      await linkOrderToTrafficVisit(order.id, trafficVisitorOf(request));
       const statusCode =
         Array.isArray(payload?.discountCodes) && payload.discountCodes.length > 0 ? 200 : 201;
       return sendSuccess(reply, order, undefined, statusCode);

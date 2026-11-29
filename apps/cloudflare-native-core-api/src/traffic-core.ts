@@ -15,6 +15,12 @@
 
 export const TRAFFIC_SETTING_KEY = 'traffic.collection.enabled';
 export const TRAFFIC_SESSION_GAP_MS = 30 * 60 * 1000;
+/** How long after a visit's last page view an order still belongs to that visit. */
+export const TRAFFIC_ORDER_LINK_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Longest user agent a crawler report may carry; anything longer is not read. */
+export const TRAFFIC_USER_AGENT_MAX_LENGTH = 512;
+/** Longest path a crawler report may carry. */
+export const TRAFFIC_CRAWL_PATH_MAX_LENGTH = 2048;
 export const TRAFFIC_DEFAULT_RETENTION_DAYS = 400;
 export const TRAFFIC_RULES_MAX_BYTES = 64 * 1024;
 export const TRAFFIC_PAYLOAD_MAX_BYTES = 4 * 1024;
@@ -93,6 +99,11 @@ export interface TrafficChannelRules {
   affiliateMediums: string[];
   /** Query parameters whose presence marks a click through an affiliate network. */
   affiliateClickParams: string[];
+  /** Lower-case tokens of the crawlers whose page requests are kept. A report
+   * whose user agent names none of them as a whole word is accepted and
+   * forgotten. Empty by default: which crawlers are worth a log is not the
+   * core's call, and the core's own lists name none. */
+  crawlerBots: string[];
   /** `utm_medium` values that mark e-mail. */
   emailMediums: string[];
   /** `utm_medium` values that mark a social post. */
@@ -111,6 +122,7 @@ export const EMPTY_TRAFFIC_RULES: TrafficChannelRules = {
   affiliate: [],
   affiliateMediums: [],
   affiliateClickParams: [],
+  crawlerBots: [],
   emailMediums: [],
   socialMediums: [],
 };
@@ -133,6 +145,7 @@ const OPTIONAL_RULE_LIST_KEYS = [
   'affiliate',
   'affiliateMediums',
   'affiliateClickParams',
+  'crawlerBots',
 ] as const;
 
 export interface TrafficPageview {
@@ -429,6 +442,67 @@ export function classifyTraffic(acquisition: TrafficAcquisition, rules: TrafficC
 const BOT_SUFFIX_PATTERN = /[a-z]*(?:bot|spider|crawler|scraper)\b/i;
 const BOT_WORD_PATTERN =
   /\b(crawl|scrape|slurp|fetcher|fetching|monitoring|monitor|headless\w*|lighthouse|pagespeed|page\s+speed|pingdom|gtmetrix|datadog|archiver|validator|preview|embedly|libwww|httpclient|http-client|okhttp|python|curl|wget|java|go-http-client|node-fetch|axios|facebookexternalhit|vkshare|telegrambot|skypeuripreview|slackbot|bingpreview)\b/i;
+
+export interface TrafficCrawlHit {
+  host: string;
+  path: string;
+  userAgent: string;
+}
+
+/**
+ * The storefront a crawler report comes from. A browser sends its origin,
+ * which then has to pass the check a page view does. The storefront's own
+ * server does not — it names itself in the host header a storefront proxy
+ * sets for every request it forwards.
+ */
+export function trafficReportHost(
+  origin: string | null,
+  forwardedHost: string | null,
+  fetchSite: string | null,
+): string | null {
+  if (fetchSite !== null && fetchSite.trim().toLowerCase() === 'cross-site') return null;
+  if (origin !== null) {
+    const host = trafficOriginHost(origin, forwardedHost, fetchSite);
+    return host === null ? null : host.replace(/:\d+$/, '');
+  }
+  return normalizeTrafficHost(forwardedHost ?? '');
+}
+
+/**
+ * The fields of a crawler report worth keeping. The storefront that forwarded
+ * the report is believed over the one the report claims; the query string is
+ * dropped with the page view's.
+ */
+export function parseTrafficCrawl(body: unknown, storefrontHost: string): TrafficCrawlHit | null {
+  if (!isRecord(body)) return null;
+  const host = normalizeTrafficHost(storefrontHost) ?? normalizeTrafficHost(body.h);
+  const rawPath = typeof body.p === 'string' ? body.p.trim() : '';
+  const userAgent = typeof body.ua === 'string' ? body.ua.trim().slice(0, TRAFFIC_USER_AGENT_MAX_LENGTH) : '';
+  if (host === null || userAgent === '') return null;
+  if (rawPath.length === 0 || rawPath.length > TRAFFIC_CRAWL_PATH_MAX_LENGTH || CONTROL_CHARACTERS.test(rawPath)) return null;
+  if (!rawPath.startsWith('/') || rawPath.startsWith('//')) return null;
+  const withoutHash = rawPath.slice(0, rawPath.indexOf('#') === -1 ? undefined : rawPath.indexOf('#'));
+  const question = withoutHash.indexOf('?');
+  const path = question === -1 ? withoutHash : withoutHash.slice(0, question);
+  return path.length > 0 ? { host, path, userAgent } : null;
+}
+
+/**
+ * The token a crawler hit is stored under: the first token in the rule list
+ * (crawlerBots) that the user agent contains as a whole word — letters,
+ * digits, dots, underscores, hyphens and pipes bound a word — or null when the
+ * list names none of its tokens. A storefront reports every page request that
+ * did not come from a browser; which of those are worth a row is the list's
+ * answer, so a crawler can be added without a release.
+ */
+export function trafficCrawlerToken(userAgent: string, listed: readonly string[]): string | null {
+  const value = userAgent.toLowerCase();
+  for (const token of listed) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(^|[^a-z0-9._|-])${escaped}($|[^a-z0-9._|-])`).test(value)) return token;
+  }
+  return null;
+}
 
 /** Conservative: only well-known machine signatures, so real apps are never dropped. */
 export function looksLikeTrafficBot(userAgent: string): boolean {

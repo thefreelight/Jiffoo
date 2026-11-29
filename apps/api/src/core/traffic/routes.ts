@@ -3,6 +3,7 @@
  *
  *   storefront:  GET  /traffic/config          — is collection on?
  *                POST /traffic/collect         — one small beacon per page view
+ *                POST /traffic/crawl           — a page request that did not come from a browser
  *   admin:       GET  /admin/traffic/report    — period figures, daily series, channels
  *                GET  /admin/traffic/breakdown — visits grouped by one acquisition dimension
  *                GET  /admin/traffic/rules     — the channel lists in force
@@ -18,24 +19,31 @@ import {
   TRAFFIC_CHANNELS,
   TRAFFIC_PAYLOAD_MAX_BYTES,
   TRAFFIC_RULES_MAX_BYTES,
+  TRAFFIC_USER_AGENT_MAX_LENGTH,
   isTrafficDimension,
   looksLikeTrafficBot,
+  parseTrafficCrawl,
   parseTrafficPageview,
   parseTrafficReportQuery,
   parseTrafficRules,
   trafficClientCountry,
   trafficClientIp,
+  trafficCrawlerToken,
   trafficDevice,
   trafficOriginHost,
+  trafficReportHost,
   trafficVisitorKey,
 } from './traffic-core';
 import {
+  cachedTrafficRules,
   isTrafficCollectionEnabled,
   loadTrafficRules,
+  recordTrafficCrawlerHit,
   recordTrafficPageview,
   replaceTrafficRules,
   trafficBeaconAllowed,
   trafficBreakdown,
+  trafficCrawlerReportAllowed,
   trafficReport,
 } from './service';
 
@@ -61,6 +69,25 @@ function parseJson(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether a request is cross-site, as the browser says of it. A storefront the
+ * API already serves across origins is trusted even when it is; see
+ * trustedStorefrontOrigins().
+ */
+function fetchSiteOf(request: FastifyRequest, origin: string | null): string | null {
+  const trusted = trustedStorefrontOrigins();
+  return trusted === 'any' || (origin !== null && trusted.has(origin.toLowerCase())) ? null : header(request, 'sec-fetch-site');
+}
+
+/** Who sent a request to the storefront, the way a page view tells a visitor apart. */
+export function trafficVisitorOf(request: FastifyRequest): { ip: string; userAgent: string } {
+  const fromHeaders = trafficClientIp((name) => header(request, name));
+  return {
+    ip: fromHeaders === 'unknown' ? (request.ip ?? 'unknown') : fromHeaders,
+    userAgent: (header(request, 'user-agent') ?? '').slice(0, TRAFFIC_USER_AGENT_MAX_LENGTH),
+  };
 }
 
 const publicMetadata = (summary: string) => ({
@@ -95,15 +122,10 @@ const trafficPublicRoutes: FastifyPluginAsync = async (fastify) => {
     if (looksLikeTrafficBot(userAgent)) return accepted();
 
     const origin = header(request, 'origin');
-    const trusted = trustedStorefrontOrigins();
-    const fetchSite = trusted === 'any' || (origin !== null && trusted.has(origin.toLowerCase()))
-      ? null
-      : header(request, 'sec-fetch-site');
-    const originHost = trafficOriginHost(origin, header(request, 'x-forwarded-host'), fetchSite);
+    const originHost = trafficOriginHost(origin, header(request, 'x-forwarded-host'), fetchSiteOf(request, origin));
     if (originHost === null) return sendError(reply, 403, 'ORIGIN_NOT_ALLOWED', 'The storefront origin is required');
 
-    const fromHeaders = trafficClientIp((name) => header(request, name));
-    const ip = fromHeaders === 'unknown' ? (request.ip ?? 'unknown') : fromHeaders;
+    const ip = trafficVisitorOf(request).ip;
     const now = Date.now();
     if (!trafficBeaconAllowed(ip, now)) return sendError(reply, 429, 'RATE_LIMITED', 'Too many beacons from this address');
 
@@ -123,6 +145,38 @@ const trafficPublicRoutes: FastifyPluginAsync = async (fastify) => {
     } catch (error) {
       // A failed write must never surface to the visitor; the next beacon starts a fresh visit.
       request.log.error({ err: error }, '[traffic] failed to record a pageview');
+    }
+    return accepted();
+  });
+
+  fastify.post('/crawl', {
+    bodyLimit: TRAFFIC_PAYLOAD_MAX_BYTES,
+    schema: publicMetadata('Report a page request that did not come from a browser'),
+  }, async (request, reply) => {
+    const accepted = () => reply.code(204).send();
+    if (!(await isTrafficCollectionEnabled())) return accepted();
+
+    // The storefront's own server sends the report: no browser origin, the
+    // storefront named in the host header a storefront proxy sets.
+    const origin = header(request, 'origin');
+    const storefrontHost = trafficReportHost(origin, header(request, 'x-forwarded-host'), fetchSiteOf(request, origin));
+    if (storefrontHost === null) return sendError(reply, 403, 'ORIGIN_NOT_ALLOWED', 'The storefront is required');
+
+    const body: unknown = typeof request.body === 'string' ? parseJson(request.body) : request.body;
+    const hit = parseTrafficCrawl(body, storefrontHost);
+    if (hit === null) return sendError(reply, 400, 'VALIDATION_ERROR', 'The report is not a crawler hit');
+    const token = trafficCrawlerToken(hit.userAgent, (await cachedTrafficRules()).crawlerBots);
+    // Not a crawler the rules name: nothing to keep.
+    if (token === null) return accepted();
+    const now = Date.now();
+    if (!trafficCrawlerReportAllowed(hit.host, token, now)) {
+      return sendError(reply, 429, 'RATE_LIMITED', 'Too many reports for this crawler');
+    }
+    try {
+      await recordTrafficCrawlerHit(hit, token, now);
+    } catch (error) {
+      // A failed write must never surface to the storefront; the next hit counts afresh.
+      request.log.error({ err: error }, '[traffic] failed to record a crawler hit');
     }
     return accepted();
   });

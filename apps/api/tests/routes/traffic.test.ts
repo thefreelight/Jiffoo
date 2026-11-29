@@ -4,8 +4,10 @@ import type { FastifyInstance } from 'fastify';
 // Storefront traffic collection on the self-hosted line, against a real
 // PostgreSQL: the on/off switch, the origin and volume guards, how visits open
 // and continue, the per-month visitor key, retention, the admin gate, channel
-// rules, and the generic reports the admin page is built from. The scenarios
-// mirror the native worker's traffic.test.ts; the two lines must agree.
+// rules, and the generic reports the admin page is built from — and the two
+// facts further reports are built on: which visit placed an order, and which
+// pages crawlers asked for. The scenarios mirror the native worker's
+// traffic.test.ts; the two lines must agree.
 const { pluginEnabled } = vi.hoisted(() => ({ pluginEnabled: { value: true } }));
 vi.mock('@/core/admin/plugin-management/service', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -23,8 +25,9 @@ vi.hoisted(() => {
 import { systemSettingsService } from '@/core/admin/system-settings/service';
 import { TRAFFIC_SESSION_GAP_MS } from '@/core/traffic/traffic-core';
 import { DEFAULT_TRAFFIC_RULES } from '@/core/traffic/traffic-default-rules';
-import { pruneTraffic, resetTrafficCaches } from '@/core/traffic/service';
+import { linkOrderToTrafficVisit, pruneTraffic, recordTrafficCrawlerHit, resetTrafficCaches } from '@/core/traffic/service';
 import { createAdminWithToken, createUserWithToken, deleteTestUser, type TestUser } from '../helpers/auth';
+import { createTestProduct, deleteAllTestOrders, deleteTestProduct } from '../helpers/fixtures';
 import { createTestApp } from '../helpers/create-test-app';
 import { getTestPrisma } from '../helpers/db';
 
@@ -130,7 +133,10 @@ beforeEach(async () => {
   resetTrafficCaches();
   pluginEnabled.value = true;
   vi.spyOn(systemSettingsService, 'getBoolean').mockResolvedValue(true);
-  await prisma.$transaction([prisma.trafficSession.deleteMany(), prisma.trafficPageDaily.deleteMany(), prisma.trafficChannelRules.deleteMany()]);
+  // Order links go with their visits (ON DELETE CASCADE).
+  await prisma.$transaction([
+    prisma.trafficSession.deleteMany(), prisma.trafficPageDaily.deleteMany(), prisma.trafficCrawlerDaily.deleteMany(), prisma.trafficChannelRules.deleteMany(),
+  ]);
 });
 
 afterEach(async () => {
@@ -284,16 +290,23 @@ describe('traffic on the self-hosted line: visits', () => {
 });
 
 describe('traffic on the self-hosted line: retention and admin gate', () => {
-  it('drops visits and per-day rows older than the retention window', async () => {
+  it('drops visits, per-day rows, order links and crawler hits older than the retention window', async () => {
     await send({ ip: '203.0.113.1', userAgent: CHROME });
+    await linkOrderToTrafficVisit('order-goes-with-its-visit', { ip: '203.0.113.1', userAgent: CHROME });
     const cutoff = T0 + 401 * 24 * 60 * MINUTE;
     vi.setSystemTime(cutoff + MINUTE);
     await send({ ip: '203.0.113.2', userAgent: CHROME });
+    // A crawler row from the day of the old visit, and one from today.
+    await recordTrafficCrawlerHit({ host: 'www.bokmoo.com', path: '/old', userAgent: 'curl/8.4.0' }, 'gptbot', T0);
+    await recordTrafficCrawlerHit({ host: 'www.bokmoo.com', path: '/kept', userAgent: 'curl/8.4.0' }, 'gptbot', cutoff + MINUTE);
 
-    expect(await pruneTraffic()).toEqual({ sessions: 1, days: 1 });
+    // The old visit's order link went with the visit; the old crawler row went with its day.
+    expect(await pruneTraffic()).toEqual({ sessions: 1, days: 1, orders: 0, crawler: 1 });
     expect((await visits()).map((visit) => visit.startedAt)).toEqual([cutoff + MINUTE]);
     expect(await pages()).toHaveLength(1);
-    expect(await pruneTraffic()).toEqual({ sessions: 0, days: 0 });
+    expect(await prisma.trafficOrder.findMany()).toEqual([]);
+    expect((await prisma.trafficCrawlerDaily.findMany()).map((row) => row.path)).toEqual(['/kept']);
+    expect(await pruneTraffic()).toEqual({ sessions: 0, days: 0, orders: 0, crawler: 0 });
   });
 
   it('refuses reports and rules without an administrator', async () => {
@@ -452,5 +465,198 @@ describe('traffic on the self-hosted line: reports', () => {
     expect(channels.ai).toMatchObject({ visits: 2 });
     expect(channels.referral).toMatchObject({ visits: 0 });
     expect(reply).toMatchObject({ rulesVersion: 2 });
+  });
+});
+
+describe('traffic on the self-hosted line: an order and the visit that placed it', () => {
+  const order = (orderId: string, visitor: Partial<{ ip: string; userAgent: string }> = {}) =>
+    linkOrderToTrafficVisit(orderId, { ip: '203.0.113.1', userAgent: CHROME, ...visitor });
+  /** Each link with what its visit says about where the buyer came from. */
+  const links = async () => prisma.$queryRaw<
+    Array<{ orderId: string; host: string; landingPath: string; referrerHost: string | null }>
+  >`SELECT o."orderId", s."host", s."landingPath", s."referrerHost"
+      FROM "traffic_orders" o JOIN "traffic_sessions" s ON s."id" = o."sessionId"
+      ORDER BY o."orderId"`;
+
+  it('ties the order to the buyer\u2019s latest visit, the buyer told apart the way a page view is', async () => {
+    await send({ ip: '203.0.113.1', userAgent: CHROME }, { r: 'https://www.google.com/search?q=esim' });
+    await send({ ip: '203.0.113.2', userAgent: CHROME }, { h: 'esim.bokmoo.com', p: '/plans', r: 'https://www.baidu.com/s?wd=esim' });
+    await order('order-1');
+    expect(await links()).toEqual([
+      { orderId: 'order-1', host: 'www.bokmoo.com', landingPath: '/en', referrerHost: 'google.com' },
+    ]);
+    // The same order is never tied twice.
+    await order('order-1');
+    expect(await prisma.trafficOrder.findMany()).toHaveLength(1);
+  });
+
+  it('ties nothing when nobody with this address and browser was counted', async () => {
+    await send({ ip: '203.0.113.1', userAgent: CHROME });
+    // Another address, an automated browser, a request without a user agent.
+    await order('order-a', { ip: '203.0.113.9' });
+    await order('order-b', { userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+    await order('order-c', { userAgent: '' });
+    expect(await prisma.trafficOrder.findMany()).toEqual([]);
+  });
+
+  it('ties nothing to a visit last seen a day or more ago', async () => {
+    await send({ ip: '203.0.113.1', userAgent: CHROME });
+    at(23 * 60 * MINUTE);
+    await order('order-1');
+    at(25 * 60 * MINUTE);
+    await order('order-2');
+    expect((await links()).map((link) => link.orderId)).toEqual(['order-1']);
+  });
+
+  it('ties nothing while collection is off', async () => {
+    pluginEnabled.value = false;
+    await order('order-1');
+    expect(await prisma.trafficOrder.findMany()).toEqual([]);
+  });
+
+  it('never fails the order, even when the link cannot be written', async () => {
+    await send({ ip: '203.0.113.1', userAgent: CHROME });
+    // A trigger that refuses every insert makes the write itself fail.
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION refuse_traffic_order_link() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'link refused'; END $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER refuse_traffic_order_link BEFORE INSERT ON "traffic_orders" FOR EACH ROW EXECUTE FUNCTION refuse_traffic_order_link()`);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(order('order-1')).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+      await prisma.$executeRawUnsafe(`DROP TRIGGER refuse_traffic_order_link ON "traffic_orders"`);
+      await prisma.$executeRawUnsafe(`DROP FUNCTION refuse_traffic_order_link()`);
+    }
+    expect(await prisma.trafficOrder.findMany()).toEqual([]);
+  });
+
+  it('goes with its visit when the visit is pruned', async () => {
+    await send({ ip: '203.0.113.1', userAgent: CHROME });
+    await order('order-1');
+    await prisma.trafficSession.deleteMany();
+    expect(await prisma.trafficOrder.findMany()).toEqual([]);
+  });
+
+  it('is asked for by the order route once the order exists', async () => {
+    const product = await createTestProduct({ name: 'Traffic Order Product', price: 10, stock: 5, productType: 'digital', requiresShipping: false });
+    try {
+      await send({ ip: '203.0.113.1', userAgent: CHROME }, { r: 'https://www.facebook.com/' });
+      const response = await app.inject({
+        method: 'POST',
+        url: `${API}/orders`,
+        headers: { authorization: `Bearer ${shopper.token}`, 'user-agent': CHROME, 'x-jiffoo-client-ip': '203.0.113.1' },
+        payload: { items: [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }] },
+      });
+      expect(response.statusCode).toBe(201);
+      const orderId = (response.json() as { data: { id: string } }).data.id;
+      expect(await links()).toEqual([
+        { orderId, host: 'www.bokmoo.com', landingPath: '/en', referrerHost: 'facebook.com' },
+      ]);
+    } finally {
+      await deleteAllTestOrders();
+      await deleteTestProduct(product.id);
+    }
+  });
+});
+
+describe('traffic on the self-hosted line: crawler hits', () => {
+  const GPTBOT =
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)';
+  const CLAUDEBOT = 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)';
+  const PAGE = '/en/products/japan';
+  /** The storefront's own server reporting one page request by GPTBot: no browser origin, the storefront named in the host header a proxy sets. */
+  const hit = (overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}) => app.inject({
+    method: 'POST',
+    url: `${API}/traffic/crawl`,
+    headers: { 'content-type': 'text/plain', 'x-forwarded-host': 'www.bokmoo.com', ...headers },
+    payload: { v: 1, h: 'www.bokmoo.com', p: `${PAGE}?utm_source=x`, ua: GPTBOT, ...overrides },
+  });
+  const listRules = (crawlerBots: string[]) => adminPut({ ...DEFAULT_TRAFFIC_RULES, crawlerBots });
+  const rows = async () => (await prisma.trafficCrawlerDaily.findMany({ orderBy: [{ host: 'asc' }, { path: 'asc' }, { bot: 'asc' }] }))
+    .map((row) => ({ day: row.day, host: row.host, bot: row.bot, path: row.path, hits: row.hits }));
+
+  it('keeps nothing by default: the core names no crawler worth a log', async () => {
+    expect((await hit()).statusCode).toBe(204);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('counts a listed crawler per day, host and path, and forgets the query string', async () => {
+    expect((await listRules(['gptbot', 'claudebot'])).statusCode).toBe(200);
+    expect((await hit()).statusCode).toBe(204);
+    expect((await hit({ p: `${PAGE}?utm_source=other#top` })).statusCode).toBe(204);
+    expect((await hit({ ua: CLAUDEBOT })).statusCode).toBe(204);
+    expect((await hit({ h: 'esim.bokmoo.com', p: '/plans?x=1', ua: CLAUDEBOT }, { 'x-forwarded-host': 'esim.bokmoo.com' })).statusCode).toBe(204);
+    // The storefront that forwarded the report is believed over the host the report claims.
+    expect((await hit({ h: 'esim.bokmoo.com', p: '/plans' })).statusCode).toBe(204);
+    expect(await rows()).toEqual([
+      { day: 20261124, host: 'esim.bokmoo.com', bot: 'claudebot', path: '/plans', hits: 1 },
+      { day: 20261124, host: 'www.bokmoo.com', bot: 'claudebot', path: PAGE, hits: 1 },
+      { day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 2 },
+      { day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: '/plans', hits: 1 },
+    ]);
+    // A new day starts a new row.
+    at(24 * 60 * MINUTE);
+    await hit();
+    expect((await rows()).filter((row) => row.day === 20261125)).toEqual([{ day: 20261125, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 }]);
+  });
+
+  it('forgets a crawler the rules do not name, and a person', async () => {
+    await listRules(['claudebot']);
+    expect((await hit()).statusCode).toBe(204);
+    // A crawler is named as a whole word: "bot" in the list does not catch GPTBot.
+    await listRules(['bot']);
+    expect((await hit()).statusCode).toBe(204);
+    expect((await hit({ ua: CHROME })).statusCode).toBe(204);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('is refused without the storefront, and for a report that is not a hit', async () => {
+    // No storefront named at all, a cross-site request, a host that is not a hostname.
+    expect((await hit({}, { 'x-forwarded-host': '' })).statusCode).toBe(403);
+    expect((await hit({}, { 'sec-fetch-site': 'cross-site' })).statusCode).toBe(403);
+    expect((await hit({}, { 'x-forwarded-host': 'https://www.bokmoo.com/path' })).statusCode).toBe(403);
+    // A browser origin, when one is sent, still has to agree with the proxy's host.
+    expect((await hit({}, { origin: 'https://evil.example' })).statusCode).toBe(403);
+    await listRules(['gptbot']);
+    expect((await hit({ ua: '' })).statusCode).toBe(400);
+    expect((await hit({ p: 'https://evil.example/' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: `${API}/traffic/crawl`, headers: { 'x-forwarded-host': 'www.bokmoo.com' } })).statusCode).toBe(404);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('keeps nothing while collection is off', async () => {
+    await listRules(['gptbot']);
+    pluginEnabled.value = false;
+    expect((await hit()).statusCode).toBe(204);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('is limited by volume per storefront and crawler', async () => {
+    await listRules(['gptbot', 'claudebot']);
+    for (let index = 0; index < 1000; index += 1) expect((await hit()).statusCode).toBe(204);
+    expect((await hit()).statusCode).toBe(429);
+    // Another crawler, another storefront, and the page views keep their own budgets.
+    expect((await hit({ ua: CLAUDEBOT })).statusCode).toBe(204);
+    expect((await hit({ h: 'esim.bokmoo.com' }, { 'x-forwarded-host': 'esim.bokmoo.com' })).statusCode).toBe(204);
+    expect((await beacon(pageview(), from(1))).statusCode).toBe(204);
+    at(MINUTE);
+    expect((await hit()).statusCode).toBe(204);
+    expect((await rows()).find((row) => row.bot === 'gptbot' && row.host === 'www.bokmoo.com')).toMatchObject({ path: PAGE, hits: 1001 });
+  }, 120_000);
+
+  it('judges new reports by the rules as they were just replaced', async () => {
+    expect((await hit()).statusCode).toBe(204);
+    // Written straight to the table: a read follows only after the cache window.
+    await prisma.trafficChannelRules.upsert({ where: { id: 1 }, update: {}, create: { id: 1, rulesJson: JSON.stringify({ ...DEFAULT_TRAFFIC_RULES, crawlerBots: ['gptbot'] }) } });
+    expect((await hit()).statusCode).toBe(204);
+    expect(await rows()).toEqual([]);
+    expect((await listRules(['gptbot'])).statusCode).toBe(200);
+    expect((await hit()).statusCode).toBe(204);
+    expect(await rows()).toEqual([{ day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 }]);
+    resetTrafficCaches();
+    await listRules([]);
+    expect((await hit()).statusCode).toBe(204);
+    expect(await rows()).toEqual([{ day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 }]);
   });
 });
