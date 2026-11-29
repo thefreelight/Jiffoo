@@ -35,6 +35,13 @@ export interface NativePluginModule {
   onStoreEvent?(env: NativePluginModuleEnv, event: NativeStoreEvent): Promise<unknown>;
   /** The module's share of the core's scheduled run. */
   runScheduledWork?(env: NativePluginModuleEnv): Promise<unknown>;
+  /**
+   * Crawlers whose page requests the module wants kept when the storefront reports one (the same
+   * tokens the traffic rules name as `crawlerBots`: lower-case words, matched as whole words in a
+   * user agent). Asked when a report is judged. A module with nothing to keep leaves it out; a
+   * module that fails changes nothing — the rules alone decide then.
+   */
+  crawlerTokens?(env: NativePluginModuleEnv): Promise<readonly string[]>;
   /** The module's settings form for the Admin. A module without settings leaves it out. */
   settings?: NativePluginModuleSettings;
   /**
@@ -53,6 +60,26 @@ type EventListener = NativePluginModule & {
 /** The slugs of the modules compiled into this worker; `/health` reports them. */
 export function compiledNativePluginModules(): string[] {
   return NATIVE_PLUGIN_MODULES.map((module) => module.id);
+}
+
+/**
+ * Every crawler token the compiled-in modules name, in list order, each once. A module that
+ * fails is left out; the others are still heard.
+ */
+export async function nativePluginModuleCrawlerTokens(env: NativePluginModuleEnv): Promise<string[]> {
+  const tokens: string[] = [];
+  for (const module of NATIVE_PLUGIN_MODULES) {
+    if (!module.crawlerTokens) continue;
+    try {
+      for (const token of await module.crawlerTokens(env)) {
+        const value = typeof token === 'string' ? token.trim().toLowerCase() : '';
+        if (value !== '' && !tokens.includes(value)) tokens.push(value);
+      }
+    } catch {
+      // Reported by the module's own logging; the rules alone decide for now.
+    }
+  }
+  return tokens;
 }
 
 /** The module compiled in under this slug, if the build brought one. */

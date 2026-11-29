@@ -8,18 +8,23 @@
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/config/database';
+import { env } from '@/config/env';
 import { isPluginEnabled } from '@/core/admin/plugin-management/service';
 import { systemSettingsService } from '@/core/admin/system-settings/service';
 import {
   TRAFFIC_CHANNELS,
   TRAFFIC_DEFAULT_RETENTION_DAYS,
+  TRAFFIC_ORDER_LINK_WINDOW_MS,
   TRAFFIC_SESSION_GAP_MS,
   TRAFFIC_SETTING_KEY,
   classifyTraffic,
+  looksLikeTrafficBot,
   parseTrafficRules,
   trafficDayKey,
+  trafficVisitorKey,
   type TrafficChannel,
   type TrafficChannelRules,
+  type TrafficCrawlHit,
   type TrafficDevice,
   type TrafficPageview,
 } from './traffic-core';
@@ -30,13 +35,18 @@ export const TRAFFIC_PLUGIN_SLUG = 'traffic-analytics';
 
 const DAY_MS = 86_400_000;
 
-// Beacons arrive in bursts; the two reads behind the switch are cached briefly.
+// Beacons and crawler reports arrive in bursts; the two reads behind the
+// switch and the one behind the rules are cached briefly.
 const ENABLED_CACHE_MS = 10_000;
 
 // Storefront writes are anonymous, so the only abuse worth limiting is volume.
 // The budget is generous because many people can share one address.
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 300;
+// Crawler reports come from the storefront's own server, so an address is no
+// way to tell crawlers apart; each storefront host and listed crawler has a
+// budget of its own.
+const CRAWL_RATE_LIMIT_MAX_REQUESTS = 1000;
 
 // Old rows are removed now and then from the write path: an instance that
 // gets traffic prunes itself, and one that gets none has nothing new to prune.
@@ -95,15 +105,39 @@ function takeRateLimitBudget(ip: string, now: number): boolean {
   return bucket.count <= RATE_LIMIT_MAX_REQUESTS;
 }
 
-/** Test hook: forget the cached switch and the rate-limit buckets. */
+const crawlRateBuckets = new Map<string, { startedAt: number; count: number }>();
+
+function takeCrawlRateLimitBudget(key: string, now: number): boolean {
+  const bucket = crawlRateBuckets.get(key);
+  if (!bucket || now - bucket.startedAt >= RATE_LIMIT_WINDOW_MS) {
+    crawlRateBuckets.set(key, { startedAt: now, count: 1 });
+    if (crawlRateBuckets.size > 5000) {
+      for (const [name, entry] of crawlRateBuckets) {
+        if (now - entry.startedAt >= RATE_LIMIT_WINDOW_MS) crawlRateBuckets.delete(name);
+      }
+    }
+    return true;
+  }
+  bucket.count += 1;
+  return bucket.count <= CRAWL_RATE_LIMIT_MAX_REQUESTS;
+}
+
+/** Test hook: forget the cached switch, the rules and the rate-limit buckets. */
 export function resetTrafficCaches(): void {
   enabledCache = null;
+  rulesCache = null;
   rateBuckets.clear();
+  crawlRateBuckets.clear();
 }
 
 /** Whether an address still may send beacons in this window. */
 export function trafficBeaconAllowed(ip: string, now = Date.now()): boolean {
   return takeRateLimitBudget(ip, now);
+}
+
+/** Whether a storefront may still report hits of one crawler in this window. */
+export function trafficCrawlerReportAllowed(storefrontHost: string, token: string, now = Date.now()): boolean {
+  return takeCrawlRateLimitBudget(`${storefrontHost}:${token}`, now);
 }
 
 // ── writes ──────────────────────────────────────────────────────────────────
@@ -166,14 +200,79 @@ export async function recordTrafficPageview(
   if (Math.random() < PRUNE_CHANCE) await pruneTraffic(now);
 }
 
-/** Drops visits and per-day rows older than the retention window. */
-export async function pruneTraffic(now = Date.now()): Promise<{ sessions: number; days: number }> {
+// ── crawler hits ────────────────────────────────────────────────────────────
+
+/** The rule list a storefront report is judged by, read from the database once per cache window. */
+export async function cachedTrafficRules(): Promise<TrafficChannelRules> {
+  const now = Date.now();
+  if (rulesCache && now - rulesCache.at < ENABLED_CACHE_MS) return rulesCache.rules;
+  const rules = (await loadTrafficRules()).rules;
+  rulesCache = { at: now, rules };
+  return rules;
+}
+
+/**
+ * Counts a page request by a crawler the rules name: one row per day,
+ * storefront host, crawler and path. Called only for a report whose user
+ * agent names a listed token; which crawlers are worth a row is the list's
+ * answer, and the built-in lists name none.
+ */
+export async function recordTrafficCrawlerHit(hit: TrafficCrawlHit, token: string, now: number): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO "traffic_crawler_daily" ("day", "host", "bot", "path", "hits", "lastHitAt")
+    VALUES (${trafficDayKey(now, 0)}, ${hit.host}, ${token}, ${hit.path}, 1, ${now})
+    ON CONFLICT ("day", "host", "bot", "path")
+    DO UPDATE SET "hits" = "traffic_crawler_daily"."hits" + 1, "lastHitAt" = EXCLUDED."lastHitAt"`;
+}
+
+// ── orders: the visit that placed them ──────────────────────────────────────
+
+/**
+ * Ties an order to the visit that placed it, so that a report can say which
+ * source brought the sale. The visitor is told the way a page view tells it —
+ * the request's address and user agent under the monthly key — and the order is
+ * tied to that visitor's latest visit when one was active in the last day.
+ * Nothing personal is kept: the link is an order id and a visit row. A visitor
+ * who is not counted (no page views, or asked not to be tracked) has no visit
+ * to tie. Never throws: an order is created whether or not the link is written.
+ */
+export async function linkOrderToTrafficVisit(
+  orderId: string,
+  visitor: { ip: string; userAgent: string },
+  now = Date.now(),
+): Promise<void> {
+  try {
+    if (!(await isTrafficCollectionEnabled())) return;
+    if (visitor.userAgent === '' || looksLikeTrafficBot(visitor.userAgent)) return;
+    const visitorKey = await trafficVisitorKey(env.JWT_SECRET, visitor.ip, visitor.userAgent, now);
+    const last = await prisma.trafficSession.findFirst({
+      where: { visitorKey },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { id: true, lastSeenAt: true },
+    });
+    if (!last || now - Number(last.lastSeenAt) > TRAFFIC_ORDER_LINK_WINDOW_MS) return;
+    // The same order is never tied twice.
+    await prisma.trafficOrder.upsert({
+      where: { orderId },
+      update: {},
+      create: { orderId, sessionId: last.id, createdAt: BigInt(now) },
+    });
+  } catch (error) {
+    console.error('[traffic] failed to tie an order to its visit', error);
+  }
+}
+
+/** Drops visits, per-day rows, order links and crawler hits older than the retention window. */
+export async function pruneTraffic(now = Date.now()): Promise<{ sessions: number; days: number; orders: number; crawler: number }> {
   const cutoff = now - TRAFFIC_DEFAULT_RETENTION_DAYS * DAY_MS;
-  const [sessions, days] = await prisma.$transaction([
+  const cutoffDay = trafficDayKey(cutoff, 0);
+  const [sessions, days, orders, crawler] = await prisma.$transaction([
     prisma.trafficSession.deleteMany({ where: { startedAt: { lt: BigInt(cutoff) } } }),
-    prisma.trafficPageDaily.deleteMany({ where: { day: { lt: trafficDayKey(cutoff, 0) } } }),
+    prisma.trafficPageDaily.deleteMany({ where: { day: { lt: cutoffDay } } }),
+    prisma.trafficOrder.deleteMany({ where: { createdAt: { lt: BigInt(cutoff) } } }),
+    prisma.trafficCrawlerDaily.deleteMany({ where: { day: { lt: cutoffDay } } }),
   ]);
-  return { sessions: sessions.count, days: days.count };
+  return { sessions: sessions.count, days: days.count, orders: orders.count, crawler: crawler.count };
 }
 
 // ── channel rules ───────────────────────────────────────────────────────────
@@ -182,6 +281,8 @@ export interface StoredRules {
   rules: TrafficChannelRules;
   updatedAt: string | null;
 }
+
+let rulesCache: { at: number; rules: TrafficChannelRules } | null = null;
 
 /** The stored rules, or the built-in lists when nothing valid was ever stored. */
 export async function loadTrafficRules(): Promise<StoredRules> {
@@ -203,6 +304,8 @@ export async function replaceTrafficRules(rules: TrafficChannelRules): Promise<S
     update: { rulesJson: JSON.stringify(rules) },
     create: { id: 1, rulesJson: JSON.stringify(rules) },
   });
+  // Reports arriving now are judged by the new list.
+  rulesCache = null;
   return { rules, updatedAt: row.updatedAt.toISOString() };
 }
 

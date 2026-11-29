@@ -122,6 +122,20 @@ storefront list. `successUrl` must be an absolute https address (a page outside 
 use an app scheme) and may contain `{CHECKOUT_SESSION_ID}`, which the core replaces with the session
 it keeps.
 
+## A module that keeps crawler hits
+
+The storefront reports every page request that did not come from a browser, and the core keeps one
+only for a crawler that is named when the report is judged: by the traffic rules (`crawlerBots`, the
+merchant's list) or by a compiled-in module. A module that keeps crawlers of its own declares it:
+
+```ts
+crawlerTokens?(env): Promise<readonly string[]>;   // lower-case words, matched as whole words in a user agent
+```
+
+Asked when a report is judged (the answer is cached with the rules, for ten seconds). A module that
+answers nothing, or fails, changes nothing. The tokens are the module's own — the core names none —
+and a new crawler is therefore added by the module, without a core release.
+
 ## Installing
 
 The admin's install route (`POST /api/v1/admin/market/extensions/<slug>/install`) accepts a

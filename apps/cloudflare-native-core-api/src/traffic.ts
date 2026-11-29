@@ -14,9 +14,18 @@
  * user agent under a key that rotates monthly; no address, cookie or device
  * identifier is written (migration 0089).
  *
+ * Two more primitives feed products built on the collection (attribution, a
+ * crawler log); the core only keeps the facts, it draws no conclusion from them:
+ *   - linkOrderToVisit ties an order to the visit that placed it (order id and
+ *     visit row, nothing personal) — called where an order is created;
+ *   - POST /api/v1/traffic/crawl counts a crawler's page request per day, but
+ *     only for the crawlers named in the rules (crawlerBots), which the core's
+ *     own defaults leave empty.
+ *
  * Routes:
  *   - storefront:  GET  /api/v1/traffic/config
  *                  POST /api/v1/traffic/collect
+ *                  POST /api/v1/traffic/crawl
  *   - admin:       GET  /api/v1/admin/traffic/{report,breakdown,rules}
  *                  PUT  /api/v1/admin/traffic/rules
  */
@@ -28,13 +37,16 @@ import { isNativePluginEnabled } from './plugin-enabled';
 import {
   TRAFFIC_CHANNELS,
   TRAFFIC_DEFAULT_RETENTION_DAYS,
+  TRAFFIC_ORDER_LINK_WINDOW_MS,
   TRAFFIC_PAYLOAD_MAX_BYTES,
   TRAFFIC_RULES_MAX_BYTES,
   TRAFFIC_SESSION_GAP_MS,
   TRAFFIC_SETTING_KEY,
+  TRAFFIC_USER_AGENT_MAX_LENGTH,
   classifyTraffic,
   isTrafficDimension,
   looksLikeTrafficBot,
+  parseTrafficCrawl,
   parseTrafficPageview,
   parseTrafficReportQuery,
   parseTrafficRules,
@@ -42,7 +54,9 @@ import {
   trafficClientIp,
   trafficDayKey,
   trafficDevice,
+  trafficCrawlerToken,
   trafficOriginHost,
+  trafficReportHost,
   trafficVisitorKey,
   type TrafficChannel,
   type TrafficChannelRules,
@@ -52,6 +66,7 @@ import {
   type TrafficReportQuery,
 } from './traffic-core';
 import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+import { nativePluginModuleCrawlerTokens } from './native-plugin-modules/runtime';
 
 type TrafficEnv = NativeAuthEnv & { DB: D1Database };
 
@@ -62,16 +77,22 @@ const RUNTIME = 'cloudflare-native-traffic';
 const RUNTIME_HEADERS = { 'x-jiffoo-runtime': RUNTIME };
 const CONFIG_PATH = '/api/v1/traffic/config';
 const COLLECT_PATH = '/api/v1/traffic/collect';
+const CRAWL_PATH = '/api/v1/traffic/crawl';
 const ADMIN_MOUNT = '/api/v1/admin/traffic';
 
 // Storefront writes are anonymous, so the only abuse worth limiting is volume.
 // The budget is generous because many people can share one address.
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 300;
+// Crawler reports come from the storefront's own server, so an address is no
+// way to tell crawlers apart; each storefront host and listed crawler has a
+// budget of its own.
+const CRAWL_RATE_LIMIT_MAX_REQUESTS = 1000;
 // Old rows are removed now and then from the write path: an instance that gets
 // traffic prunes itself, and one that gets none has nothing new to prune.
 const PRUNE_CHANCE = 1 / 2000;
-// The switch costs two database reads; beacons arrive in bursts.
+// The switch costs two database reads and the rules one; beacons and crawler
+// reports arrive in bursts. A change shows up within the window.
 const ENABLED_CACHE_MS = 10_000;
 
 const DAY_MS = 86_400_000;
@@ -112,6 +133,7 @@ async function collectionState(env: TrafficEnv): Promise<'on' | 'paused' | 'plug
 // ── rate limit (per isolate; a cheap volume guard, not a security boundary) ──
 
 const rateBuckets = new Map<string, { startedAt: number; count: number }>();
+const crawlRateBuckets = new Map<string, { startedAt: number; count: number }>();
 
 function takeRateLimitBudget(ip: string, now: number): boolean {
   const bucket = rateBuckets.get(ip);
@@ -128,10 +150,27 @@ function takeRateLimitBudget(ip: string, now: number): boolean {
   return bucket.count <= RATE_LIMIT_MAX_REQUESTS;
 }
 
-/** Test hook: forget the cached switch and the rate-limit buckets. */
+function crawlRateLimitBudget(key: string, now: number): boolean {
+  const bucket = crawlRateBuckets.get(key);
+  if (!bucket || now - bucket.startedAt >= RATE_LIMIT_WINDOW_MS) {
+    crawlRateBuckets.set(key, { startedAt: now, count: 1 });
+    if (crawlRateBuckets.size > 5000) {
+      for (const [name, entry] of crawlRateBuckets) {
+        if (now - entry.startedAt >= RATE_LIMIT_WINDOW_MS) crawlRateBuckets.delete(name);
+      }
+    }
+    return true;
+  }
+  bucket.count += 1;
+  return bucket.count <= CRAWL_RATE_LIMIT_MAX_REQUESTS;
+}
+
+/** Test hook: forget the cached switch, the rules and the rate-limit buckets. */
 export function resetNativeTrafficCaches(): void {
   enabledCache = null;
+  judgedBy = null;
   rateBuckets.clear();
+  crawlRateBuckets.clear();
 }
 
 // ── responses ────────────────────────────────────────────────────────────────
@@ -193,6 +232,11 @@ export async function tryNativeTraffic(
     if (request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED', 'Use POST');
     return collect(request, env, waitUntil);
   }
+  if (pathname === CRAWL_PATH) {
+    if (request.method === 'OPTIONS') return preflight(request);
+    if (request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED', 'Use POST');
+    return crawl(request, env, waitUntil);
+  }
   if (pathname === ADMIN_MOUNT || pathname.startsWith(`${ADMIN_MOUNT}/`)) {
     return adminTraffic(request, env, pathname.slice(ADMIN_MOUNT.length + 1));
   }
@@ -246,6 +290,94 @@ async function collect(
   return accepted();
 }
 
+// ── storefront: crawler hits ─────────────────────────────────────────────────
+
+/**
+ * A page request that did not come from a browser, reported by the storefront
+ * as its own server saw it: the request carries no browser origin, so the
+ * storefront is named in the host header a storefront proxy sets. Counted per
+ * day, storefront host, crawler and path — and only for the crawlers the
+ * rules name, which the core's own defaults do not. A request the rules do
+ * not name is accepted and forgotten, like a page view while collection is
+ * off. Neither an address nor a user agent is stored.
+ */
+async function crawl(
+  request: Request,
+  env: TrafficEnv,
+  waitUntil?: (promise: Promise<unknown>) => void,
+): Promise<Response> {
+  const accepted = () => new Response(null, { status: 204, headers: RUNTIME_HEADERS });
+  if (!(await resolveCollectionEnabled(env))) return accepted();
+  const storefrontHost = trafficReportHost(
+    request.headers.get('origin'),
+    request.headers.get('x-forwarded-host'),
+    request.headers.get('sec-fetch-site'),
+  );
+  if (storefrontHost === null) return failure(403, 'ORIGIN_NOT_ALLOWED', 'The storefront is required');
+  if (Number(request.headers.get('content-length') ?? '0') > TRAFFIC_PAYLOAD_MAX_BYTES) {
+    return failure(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+  }
+  const text = await request.text();
+  if (text.length > TRAFFIC_PAYLOAD_MAX_BYTES) return failure(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Reported as a validation error below.
+  }
+  const hit = parseTrafficCrawl(body, storefrontHost);
+  if (hit === null) return failure(400, 'VALIDATION_ERROR', 'The report is not a crawler hit');
+  const { rules, moduleTokens } = await judgedByNow(env);
+  const token = trafficCrawlerToken(hit.userAgent, [...rules.crawlerBots, ...moduleTokens]);
+  // Not a crawler the rules name: nothing to keep.
+  if (token === null) return accepted();
+  const now = Date.now();
+  if (!crawlRateLimitBudget(`${hit.host}:${token}`, now)) {
+    return failure(429, 'RATE_LIMITED', 'Too many reports for this crawler');
+  }
+  const write = env.DB.prepare(
+    `INSERT INTO native_traffic_crawler_daily (day, host, bot, path, hits, last_hit_at)
+     VALUES (CAST(?1 AS INTEGER), ?2, ?3, ?4, 1, CAST(?5 AS INTEGER))
+     ON CONFLICT(day, host, bot, path) DO UPDATE SET hits = hits + 1, last_hit_at = excluded.last_hit_at`,
+  ).bind(trafficDayKey(now, 0), hit.host, token, hit.path, now).run().catch((error: unknown) => {
+    // A failed write must never surface to the storefront; the next hit counts afresh.
+    console.error('[native-traffic] failed to record a crawler hit', error);
+  });
+  if (waitUntil) waitUntil(write);
+  else await write;
+  return accepted();
+}
+
+// ── orders: the visit that placed them ──────────────────────────────────────
+
+/**
+ * Ties an order to the visit that placed it, so that a report can say which
+ * source brought the sale. The visitor is told the way a page view tells it —
+ * the request's address and user agent under the monthly key — and the order is
+ * tied to that visitor's latest visit when one was active in the last day.
+ * Nothing personal is kept: the link is an order id and a visit row. A visitor
+ * who is not counted (no page views, or asked not to be tracked) has no visit
+ * to tie. Never throws: an order is created whether or not the link is written.
+ */
+export async function linkOrderToVisit(request: Request, env: TrafficEnv, orderId: string, now = Date.now()): Promise<void> {
+  try {
+    if (!(await resolveCollectionEnabled(env))) return;
+    // Read the way a page view reads it, so that the two agree on who the visitor is.
+    const userAgent = (request.headers.get('user-agent') ?? '').slice(0, TRAFFIC_USER_AGENT_MAX_LENGTH);
+    if (userAgent === '' || looksLikeTrafficBot(userAgent)) return;
+    const ip = trafficClientIp((name) => request.headers.get(name));
+    const visitorKey = await trafficVisitorKey(await getNativeJwtSecret(env), ip, userAgent, now);
+    const last = await env.DB.prepare('SELECT id, last_seen_at FROM native_traffic_sessions WHERE visitor_key = ?1 ORDER BY last_seen_at DESC LIMIT 1')
+      .bind(visitorKey).first<{ id: string; last_seen_at: number }>();
+    if (!last || now - Number(last.last_seen_at) > TRAFFIC_ORDER_LINK_WINDOW_MS) return;
+    await env.DB.prepare(
+      'INSERT INTO native_traffic_orders (order_id, session_id, created_at) VALUES (?1, ?2, CAST(?3 AS INTEGER)) ON CONFLICT(order_id) DO NOTHING',
+    ).bind(orderId, last.id, now).run();
+  } catch (error) {
+    console.error('[native-traffic] failed to tie an order to its visit', error);
+  }
+}
+
 async function recordPageview(
   env: TrafficEnv,
   pageview: TrafficPageview,
@@ -285,16 +417,21 @@ async function recordPageview(
   if (Math.random() < PRUNE_CHANCE) await pruneNativeTraffic(env, now);
 }
 
-/** Drops visits and per-day rows older than the retention window. */
-export async function pruneNativeTraffic(env: TrafficEnv, now = Date.now()): Promise<{ sessions: number; days: number }> {
+/** Drops visits, per-day rows, order links and crawler hits older than the retention window. */
+export async function pruneNativeTraffic(env: TrafficEnv, now = Date.now()): Promise<{ sessions: number; days: number; orders: number; crawler: number }> {
   const cutoff = now - TRAFFIC_DEFAULT_RETENTION_DAYS * DAY_MS;
-  const [sessions, days] = await env.DB.batch([
+  const cutoffDay = trafficDayKey(cutoff, 0);
+  const [sessions, days, orders, crawler] = await env.DB.batch([
     env.DB.prepare('DELETE FROM native_traffic_sessions WHERE started_at < CAST(?1 AS INTEGER)').bind(cutoff),
-    env.DB.prepare('DELETE FROM native_traffic_page_daily WHERE day < CAST(?1 AS INTEGER)').bind(trafficDayKey(cutoff, 0)),
+    env.DB.prepare('DELETE FROM native_traffic_page_daily WHERE day < CAST(?1 AS INTEGER)').bind(cutoffDay),
+    env.DB.prepare('DELETE FROM native_traffic_orders WHERE created_at < CAST(?1 AS INTEGER)').bind(cutoff),
+    env.DB.prepare('DELETE FROM native_traffic_crawler_daily WHERE day < CAST(?1 AS INTEGER)').bind(cutoffDay),
   ]);
   return {
     sessions: Number(sessions?.meta?.changes ?? 0),
     days: Number(days?.meta?.changes ?? 0),
+    orders: Number(orders?.meta?.changes ?? 0),
+    crawler: Number(crawler?.meta?.changes ?? 0),
   };
 }
 
@@ -316,6 +453,27 @@ async function loadRules(env: TrafficEnv): Promise<StoredRules> {
   }
 }
 
+interface JudgedBy {
+  at: number;
+  rules: TrafficChannelRules;
+  /** The crawlers the compiled-in modules name, beside the rules' own list. */
+  moduleTokens: string[];
+}
+
+let judgedBy: JudgedBy | null = null;
+
+/**
+ * What a storefront report is judged by — the rule list, and the crawlers the
+ * compiled-in modules name — read once per cache window.
+ */
+async function judgedByNow(env: TrafficEnv): Promise<JudgedBy> {
+  const now = Date.now();
+  if (judgedBy && now - judgedBy.at < ENABLED_CACHE_MS) return judgedBy;
+  const judged = { at: now, rules: (await loadRules(env)).rules, moduleTokens: await nativePluginModuleCrawlerTokens(env) };
+  judgedBy = judged;
+  return judged;
+}
+
 async function replaceRules(request: Request, env: TrafficEnv): Promise<Response> {
   const text = await request.text();
   if (text.length > TRAFFIC_RULES_MAX_BYTES) return failure(413, 'PAYLOAD_TOO_LARGE', 'Rules document is too large');
@@ -332,6 +490,8 @@ async function replaceRules(request: Request, env: TrafficEnv): Promise<Response
     `INSERT INTO native_traffic_rules (id, rules_json, updated_at) VALUES (1, ?1, ?2)
      ON CONFLICT(id) DO UPDATE SET rules_json = excluded.rules_json, updated_at = excluded.updated_at`,
   ).bind(JSON.stringify(rules), updatedAt).run();
+  // Reports arriving here are judged by the new list from now on.
+  judgedBy = null;
   return success({ rules, updatedAt, channels: TRAFFIC_CHANNELS });
 }
 

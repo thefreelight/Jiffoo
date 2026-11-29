@@ -6,6 +6,7 @@ import { stripeCustomerEmail } from './stripe-form';
 import { settleNativeWalletCheckout } from './native-wallet';
 import { allocateOrderNumber, type OrderNumberEnv } from './order-numbers';
 import { applyModuleRefundNotice } from './admin-writes';
+import { linkOrderToVisit } from './traffic';
 import { NativePaymentError, nativePaymentModule, type NativePaymentModule, type NativePaymentNotice } from './native-plugin-modules/payments';
 
 type CheckoutEnv = Pick<Cloudflare.Env,
@@ -387,6 +388,8 @@ async function createOrder(
     }));
     return failure(409, 'INSUFFICIENT_STOCK', 'Stock changed before the order could be reserved');
   }
+  // Which visit placed this order: a fact for traffic reports, never a reason to fail the order.
+  await linkOrderToVisit(request, env, orderId).catch(() => undefined);
   const cart = await env.DB.prepare('SELECT id FROM native_carts WHERE user_id = ?1').bind(user.id).first<{ id: string }>();
   if (cart) await env.DB.prepare('DELETE FROM native_cart_items WHERE cart_id = ?1').bind(cart.id).run();
   return success(order, 201);

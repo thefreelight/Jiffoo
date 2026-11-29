@@ -173,6 +173,9 @@ export const DEFAULT_TRAFFIC_RULES: TrafficChannelRules = {
   affiliateClickParams: [
     'sscid', 'cjevent', 'irclickid', 'ransiteid', 'raneaid',
   ],
+  // Empty on purpose: which crawlers are worth a log is an analytics product's
+  // decision. An analytics plugin publishes its list through the rules endpoint.
+  crawlerBots: [],
   emailMediums: [
     'email', 'e-mail', 'mail', 'newsletter', 'email-marketing', 'email_marketing',
     'email-newsletter', 'email_newsletter', 'mailchimp', 'klaviyo', 'edm',

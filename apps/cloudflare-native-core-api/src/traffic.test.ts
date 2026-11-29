@@ -12,10 +12,13 @@ const { authenticateNativeAdmin, getNativeJwtSecret } = vi.hoisted(() => ({
   getNativeJwtSecret: vi.fn(),
 }));
 vi.mock('./auth', () => ({ authenticateNativeAdmin, getNativeJwtSecret }));
+// The build compiled no modules in; a test that needs one lists it here.
+const { modules } = vi.hoisted(() => ({ modules: [] as Array<Record<string, unknown>> }));
+vi.mock('./native-plugin-modules/registry', () => ({ NATIVE_PLUGIN_MODULES: modules }));
 
 import { TRAFFIC_SESSION_GAP_MS, TRAFFIC_CHANNELS } from './traffic-core';
 import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
-import { pruneNativeTraffic, resetNativeTrafficCaches, tryNativeTraffic } from './traffic';
+import { linkOrderToVisit, pruneNativeTraffic, resetNativeTrafficCaches, tryNativeTraffic } from './traffic';
 
 const migrations = resolve(import.meta.dirname, '../migrations');
 // The schema marker, core tables, plugin instances, system settings, the admin
@@ -28,6 +31,7 @@ const SCHEMA = [
   '0057_native_settings.sql',
   '0058_native_admin_staff.sql',
   '0089_native_traffic.sql',
+  '0090_native_traffic_attribution.sql',
 ];
 
 interface Statement { sql: string; args: unknown[] }
@@ -133,6 +137,7 @@ const pages = (h: Harness) => h.sqlite.prepare(
 ).all() as Record<string, unknown>[];
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const HOUR = 60 * MINUTE;
 const T0 = Date.UTC(2026, 10, 24, 17, 0, 0); // 2026-11-24 17:00 UTC, already 11-25 in Beijing
 const at = (offsetMs: number) => vi.setSystemTime(T0 + offsetMs);
@@ -178,20 +183,25 @@ beforeEach(() => {
   getNativeJwtSecret.mockResolvedValue('unit-test-secret');
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  modules.length = 0;
+});
 
 describe('native traffic: schema', () => {
-  it('applies migration 0089: three tables and the schema marker', () => {
+  it('applies migrations 0089 and 0090: five tables and the schema marker', () => {
     const h = open();
     const tables = h.sqlite.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'native_traffic_%' ORDER BY name",
     ).all() as Array<{ name: string }>;
     expect(tables.map((table) => table.name)).toEqual([
+      'native_traffic_crawler_daily',
+      'native_traffic_orders',
       'native_traffic_page_daily',
       'native_traffic_rules',
       'native_traffic_sessions',
     ]);
-    expect(h.sqlite.prepare("SELECT value FROM runtime_metadata WHERE key = 'core_schema_version'").get()).toEqual({ value: '0089' });
+    expect(h.sqlite.prepare("SELECT value FROM runtime_metadata WHERE key = 'core_schema_version'").get()).toEqual({ value: '0090' });
   });
 });
 
@@ -360,12 +370,12 @@ describe('native traffic: retention', () => {
     vi.setSystemTime(cutoff + HOUR);
     await collect(h, pageview(), from(2));
 
-    expect(await pruneNativeTraffic(h.env as never)).toEqual({ sessions: 1, days: 1 });
+    expect(await pruneNativeTraffic(h.env as never)).toEqual({ sessions: 1, days: 1, orders: 0, crawler: 0 });
     expect(sessions(h)).toHaveLength(1);
     expect(sessions(h)[0]?.started_at).toBe(cutoff + HOUR);
     expect(pages(h)).toHaveLength(1);
     // Nothing left to drop the second time.
-    expect(await pruneNativeTraffic(h.env as never)).toEqual({ sessions: 0, days: 0 });
+    expect(await pruneNativeTraffic(h.env as never)).toEqual({ sessions: 0, days: 0, orders: 0, crawler: 0 });
   });
 });
 
@@ -615,5 +625,226 @@ describe('native traffic: affiliate links', () => {
     ]);
     const direct = await json(await admin(h, `/breakdown?dim=landing&from=20261124&to=20261125&channel=direct`));
     expect((direct.data?.rows as Array<{ value: string }>).map((row) => row.value)).toEqual(['/en', '/en/r/ab']);
+  });
+});
+
+// The facts reports are built on: which visit placed an order, and which
+// pages crawlers asked for. The core keeps these facts and draws no
+// conclusion from them.
+describe('native traffic: an order and the visit that placed it', () => {
+  const order = (h: Harness, orderId: string, headers: Record<string, string> = {}) =>
+    linkOrderToVisit(
+      new Request(`${API}/api/v1/orders`, { method: 'POST', headers: { 'user-agent': CHROME, ...headers } }),
+      h.env as never,
+      orderId,
+    );
+  /** Each link with what its visit says about where the buyer came from. */
+  const links = (h: Harness) => h.sqlite.prepare(
+    `SELECT o.order_id, s.host, s.landing_path, s.referrer_host
+       FROM native_traffic_orders o JOIN native_traffic_sessions s ON s.id = o.session_id
+      ORDER BY o.order_id`,
+  ).all();
+
+  it("ties the order to the buyer's latest visit, the buyer told apart the way a page view is", async () => {
+    const h = open();
+    await collect(h, pageview({ r: 'https://www.google.com/search?q=esim' }), from(1));
+    await collect(h, pageview({ h: 'esim.bokmoo.com', p: '/plans', r: 'https://www.baidu.com/s?wd=esim' }), from(2));
+    await order(h, 'order-1', from(1));
+    expect(links(h)).toEqual([
+      { order_id: 'order-1', host: 'www.bokmoo.com', landing_path: '/en', referrer_host: 'google.com' },
+    ]);
+    // The same order is never tied twice.
+    await order(h, 'order-1', from(1));
+    expect(links(h)).toHaveLength(1);
+  });
+
+  it('ties nothing when nobody with this address and browser was counted', async () => {
+    const h = open();
+    await collect(h, pageview(), from(1));
+    // Another address, an automated browser, a request without a user agent.
+    await order(h, 'order-a', from(9));
+    await order(h, 'order-b', { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+    await order(h, 'order-c', { 'user-agent': '' });
+    // No page view at all.
+    const quiet = open();
+    await order(quiet, 'order-d');
+    expect(links(h)).toEqual([]);
+    expect(links(quiet)).toEqual([]);
+  });
+
+  it('ties nothing to a visit last seen a day or more ago', async () => {
+    const h = open();
+    await collect(h, pageview(), from(1));
+    at(23 * HOUR);
+    await order(h, 'order-1', from(1));
+    at(25 * HOUR);
+    await order(h, 'order-2', from(1));
+    expect(links(h).map((link) => link.order_id)).toEqual(['order-1']);
+  });
+
+  it('ties nothing while collection is off', async () => {
+    const paused = open({ switchedOff: true });
+    await collect(paused, pageview(), from(1));
+    await order(paused, 'order-1', from(1));
+    expect(links(paused)).toEqual([]);
+    const uninstalled = open({ installed: false });
+    await order(uninstalled, 'order-1', from(1));
+    expect(links(uninstalled)).toEqual([]);
+  });
+
+  it('never fails the order, even when the link cannot be written', async () => {
+    const h = open();
+    await collect(h, pageview(), from(1));
+    h.sqlite.exec('DROP TABLE native_traffic_orders');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(order(h, 'order-1', from(1))).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it('goes with its visit when the visit is pruned', async () => {
+    const h = open();
+    await collect(h, pageview(), from(1));
+    await order(h, 'order-1', from(1));
+    h.sqlite.prepare('DELETE FROM native_traffic_sessions').run();
+    expect(links(h)).toEqual([]);
+  });
+});
+
+describe('native traffic: crawler hits', () => {
+  const GPTBOT =
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)';
+  const CLAUDEBOT = 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)';
+  const PAGE = '/en/products/japan';
+  /** A storefront server's report of one page request by GPTBot — no browser origin, the storefront named in the host header a proxy sets; an empty header value means "leave this header out". */
+  const hit = (h: Harness, overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}) => {
+    const merged: Record<string, string> = { 'content-type': 'text/plain', 'x-forwarded-host': 'www.bokmoo.com', ...headers };
+    const sent = new Headers();
+    for (const [name, value] of Object.entries(merged)) if (value !== '') sent.set(name, value);
+    return tryNativeTraffic(new Request(`${API}/api/v1/traffic/crawl`, {
+      method: 'POST', headers: sent,
+      body: JSON.stringify({ v: 1, h: 'www.bokmoo.com', p: `${PAGE}?utm_source=x`, ua: GPTBOT, ...overrides }),
+    }), h.env as never);
+  };
+  const listRules = (h: Harness, crawlerBots: string[]) => h.sqlite.prepare(
+    "INSERT OR REPLACE INTO native_traffic_rules (id, rules_json, updated_at) VALUES (1, ?1, '2026-11-28T00:00:00.000Z')",
+  ).run(JSON.stringify({ ...DEFAULT_TRAFFIC_RULES, crawlerBots }));
+  const rows = (h: Harness) => h.sqlite.prepare(
+    'SELECT day, host, bot, path, hits FROM native_traffic_crawler_daily ORDER BY host, path, bot',
+  ).all();
+
+  it('keeps nothing by default: the core names no crawler worth a log', async () => {
+    const h = open();
+    expect((await hit(h))?.status).toBe(204);
+    expect(rows(h)).toEqual([]);
+  });
+
+  it('counts a listed crawler per day, host and path, and forgets the query string', async () => {
+    const h = open();
+    listRules(h, ['gptbot', 'claudebot']);
+    expect((await hit(h))?.status).toBe(204);
+    expect((await hit(h, { p: `${PAGE}?utm_source=other#top` }))?.status).toBe(204);
+    expect((await hit(h, { ua: CLAUDEBOT }))?.status).toBe(204);
+    const esim = { origin: 'https://esim.bokmoo.com', 'x-forwarded-host': 'esim.bokmoo.com' };
+    expect((await hit(h, { h: 'esim.bokmoo.com', p: '/plans?x=1', ua: CLAUDEBOT }, esim))?.status).toBe(204);
+    expect(rows(h)).toEqual([
+      { day: 20261124, host: 'esim.bokmoo.com', bot: 'claudebot', path: '/plans', hits: 1 },
+      { day: 20261124, host: 'www.bokmoo.com', bot: 'claudebot', path: PAGE, hits: 1 },
+      { day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 2 },
+    ]);
+    // A new day starts a new row.
+    at(DAY);
+    await hit(h);
+    // The storefront that forwarded the report is believed over the host the report claims.
+    expect((await hit(h, { h: 'esim.bokmoo.com', p: '/plans' }))?.status).toBe(204);
+    expect(rows(h).slice(-2)).toEqual([
+      { day: 20261125, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 },
+      { day: 20261125, host: 'www.bokmoo.com', bot: 'gptbot', path: '/plans', hits: 1 },
+    ]);
+  });
+
+  it('forgets a crawler the rules do not name, and a person', async () => {
+    const h = open();
+    listRules(h, ['claudebot']);
+    expect((await hit(h))?.status).toBe(204);
+    // A crawler is named as a whole word: "bot" in the list does not catch GPTBot.
+    listRules(h, ['bot']);
+    expect((await hit(h))?.status).toBe(204);
+    expect((await hit(h, { ua: CHROME }))?.status).toBe(204);
+    expect(rows(h)).toEqual([]);
+  });
+
+  it('is refused without the storefront, and for a report that is not a hit', async () => {
+    const h = open();
+    // No storefront named at all, a cross-site request, a host that is not a hostname.
+    expect((await hit(h, {}, { 'x-forwarded-host': '' }))?.status).toBe(403);
+    expect((await hit(h, {}, { 'sec-fetch-site': 'cross-site' }))?.status).toBe(403);
+    expect((await hit(h, {}, { 'x-forwarded-host': 'https://www.bokmoo.com/path' }))?.status).toBe(403);
+    // A browser origin, when one is sent, still has to agree with the proxy's host.
+    expect((await hit(h, {}, { origin: 'https://evil.example' }))?.status).toBe(403);
+    listRules(h, ['gptbot']);
+    expect((await hit(h, { ua: '' }))?.status).toBe(400);
+    expect((await hit(h, { p: 'https://evil.example/' }))?.status).toBe(400);
+    expect((await hit(h, { p: '/' }))?.status).toBe(204);
+    expect((await tryNativeTraffic(new Request(`${API}/api/v1/traffic/crawl`, { method: 'GET', headers: { origin: SHOP } }), h.env as never))?.status).toBe(405);
+    expect(rows(h)).toEqual([{ day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: '/', hits: 1 }]);
+  });
+
+  it('keeps nothing while collection is off', async () => {
+    const uninstalled = open({ installed: false });
+    listRules(uninstalled, ['gptbot']);
+    expect((await hit(uninstalled))?.status).toBe(204);
+    expect(rows(uninstalled)).toEqual([]);
+  });
+
+  it('is limited by volume per storefront and crawler', async () => {
+    const h = open();
+    listRules(h, ['gptbot', 'claudebot']);
+    for (let index = 0; index < 1000; index += 1) expect((await hit(h))?.status).toBe(204);
+    expect((await hit(h))?.status).toBe(429);
+    // Another crawler, another storefront, and the page views keep their own budgets.
+    expect((await hit(h, { ua: CLAUDEBOT }))?.status).toBe(204);
+    expect((await hit(h, { h: 'esim.bokmoo.com' }, { 'x-forwarded-host': 'esim.bokmoo.com' }))?.status).toBe(204);
+    expect((await collect(h, pageview(), from(1)))?.status).toBe(204);
+    // A new minute starts a new budget.
+    at(MINUTE);
+    expect((await hit(h))?.status).toBe(204);
+    expect(rows(h).find((row) => (row as { bot: string }).bot === 'gptbot' && (row as { host: string }).host === 'www.bokmoo.com'))
+      .toMatchObject({ hits: 1001 });
+  });
+
+  it('keeps a crawler a compiled-in module names, beside the ones the rules name', async () => {
+    const h = open();
+    listRules(h, ['bingbot']);
+    modules.push({ id: 'traffic-analytics', crawlerTokens: async () => ['GPTBot', 'perplexitybot'] });
+    expect((await hit(h))?.status).toBe(204);
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)' }))?.status).toBe(204);
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)' }))?.status).toBe(204);
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)' }))?.status).toBe(204);
+    expect((await rows(h)).map((row) => (row as { bot: string }).bot).sort()).toEqual(['bingbot', 'gptbot', 'perplexitybot']);
+    // A module that fails leaves the rules alone to decide.
+    modules[0] = { id: 'traffic-analytics', crawlerTokens: async () => { throw new Error('platform unreachable'); } };
+    resetNativeTrafficCaches();
+    expect((await hit(h, { ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)' }))?.status).toBe(204);
+    expect((await rows(h)).map((row) => (row as { bot: string }).bot).sort()).toEqual(['bingbot', 'gptbot', 'perplexitybot']);
+  });
+
+  it('judges new reports by the rules as they were just replaced', async () => {
+    const h = open();
+    expect((await hit(h))?.status).toBe(204);
+    // Written straight to the table: a read follows only after the cache window.
+    listRules(h, ['gptbot']);
+    expect((await hit(h))?.status).toBe(204);
+    expect(rows(h)).toEqual([]);
+    addMembership(h, 'ADMIN');
+    authenticateNativeAdmin.mockResolvedValue({ id: 'u-admin', role: 'ADMIN' });
+    const put = await admin(h, '/rules', { method: 'PUT', body: JSON.stringify({ ...DEFAULT_TRAFFIC_RULES, crawlerBots: ['gptbot'] }) });
+    expect(put?.status).toBe(200);
+    expect((await hit(h))?.status).toBe(204);
+    expect(rows(h)).toEqual([{ day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 }]);
+    resetNativeTrafficCaches();
+    listRules(h, []);
+    expect((await hit(h))?.status).toBe(204);
+    expect(rows(h)).toEqual([{ day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 }]);
   });
 });

@@ -18,6 +18,7 @@ import {
   parseTrafficRules,
   trafficClientCountry,
   trafficClientIp,
+  trafficCrawlerToken,
   trafficDayKey,
   trafficDevice,
   trafficHostMatches,
@@ -151,6 +152,7 @@ describe('parseTrafficRules', () => {
       affiliate: [],
       affiliateMediums: [],
       affiliateClickParams: [],
+      crawlerBots: [],
     });
   });
 
@@ -163,6 +165,14 @@ describe('parseTrafficRules', () => {
     });
     expect(parsed).toMatchObject({ affiliate: ['shareasale.com', 'cj'], affiliateMediums: ['affiliate'], affiliateClickParams: ['cjevent'] });
     expect(parseTrafficRules({ ...RULES_DOCUMENT, affiliate: 'not a list' })).toBeNull();
+  });
+
+  it('reads the crawler list when the document has it, and names no crawler by default', () => {
+    const parsed = parseTrafficRules({ ...RULES_DOCUMENT, crawlerBots: ['GPTBot', 'meta-externalagent', 'google-extended', 'GPTBot'] });
+    expect(parsed?.crawlerBots).toEqual(['gptbot', 'meta-externalagent', 'google-extended']);
+    expect(DEFAULT_TRAFFIC_RULES.crawlerBots).toEqual([]);
+    expect(parseTrafficRules({ ...RULES_DOCUMENT, crawlerBots: 'gptbot' })).toBeNull();
+    expect(parseTrafficRules({ ...RULES_DOCUMENT, crawlerBots: ['GPT Bot'] })).toBeNull();
   });
 
   it('removes duplicates inside a list', () => {
@@ -303,6 +313,39 @@ describe('classifyTraffic', () => {
   it('always answers with a declared channel', () => {
     for (const channel of TRAFFIC_CHANNELS) expect(TRAFFIC_CHANNELS).toContain(channel);
     expect(classifyTraffic(acquisition({ referrerHost: 'unknown.example', utmSource: 'x' }), rules())).toBe('campaign');
+  });
+});
+
+describe('trafficCrawlerToken', () => {
+  const GPTBOT =
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)';
+  const chrome =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  const list = ['gptbot', 'claudebot', 'meta-externalagent', 'google-extended', 'googlebot-news'];
+
+  it('files a hit under the first listed token the user agent names as a whole word', () => {
+    expect(trafficCrawlerToken(GPTBOT, list)).toBe('gptbot');
+    expect(trafficCrawlerToken('Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)', list)).toBe('claudebot');
+    expect(trafficCrawlerToken('meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)', list)).toBe('meta-externalagent');
+    expect(trafficCrawlerToken('Mozilla/5.0 (compatible; Google-Extended/1.0)', list)).toBe('google-extended');
+    expect(trafficCrawlerToken('Mozilla/5.0 (compatible; Googlebot-News/1.0)', list)).toBe('googlebot-news');
+    // The list decides when a user agent names more than one.
+    expect(trafficCrawlerToken(`${GPTBOT} bingbot/2.0`, [...list, 'bingbot'])).toBe('gptbot');
+    expect(trafficCrawlerToken(`${GPTBOT} bingbot/2.0`, ['bingbot', ...list])).toBe('bingbot');
+  });
+
+  it('files nothing under a token the user agent only contains inside a longer name', () => {
+    expect(trafficCrawlerToken(GPTBOT, ['bot', 'ptbot', 'gpt'])).toBeNull();
+    expect(trafficCrawlerToken('Mozilla/5.0 (compatible; Googlebot-News/1.0)', ['googlebot'])).toBeNull();
+    expect(trafficCrawlerToken('facebookexternalhit/1.1', ['externalagent', 'externalhit'])).toBeNull();
+    expect(trafficCrawlerToken(chrome, list)).toBeNull();
+    expect(trafficCrawlerToken(GPTBOT, [])).toBeNull();
+    expect(trafficCrawlerToken('', list)).toBeNull();
+  });
+
+  it('takes a token for what it is, not as a pattern', () => {
+    expect(trafficCrawlerToken('Mozilla/5.0 (compatible; a.b/1.0)', ['a.b'])).toBe('a.b');
+    expect(trafficCrawlerToken('Mozilla/5.0 (compatible; axb/1.0)', ['a.b'])).toBeNull();
   });
 });
 
