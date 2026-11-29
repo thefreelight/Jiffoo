@@ -52,3 +52,10 @@ bucket_name = "gf-production-theme-assets"
 [[routes]]
 pattern = "gf.jiffoo.com"
 custom_domain = true
+
+# The site is private: the passphrase is a secret in the account's Secrets Store, bound by name
+# (see lib/cloudflare/private-storefront.ts). Set, and nothing is served before the gate is open.
+[[secrets_store_secrets]]
+binding = "SHOP_ACCESS_PASSWORD"
+store_id = "5a0c62abb59f4c1b892d1c15f723e528"
+secret_name = "gf_shop_access_password"

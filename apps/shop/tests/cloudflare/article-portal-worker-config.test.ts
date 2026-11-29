@@ -61,6 +61,14 @@ describe('gf reading site storefront worker', () => {
     expect(config).toMatch(/service = "gf-production-shop"/);
   });
 
+  it('is a private storefront: nothing is served before its passphrase, from a secret the worker binds by name', () => {
+    expect(config).toMatch(/^binding = "SHOP_ACCESS_PASSWORD"$/m);
+    expect(config).toMatch(/^secret_name = "gf_shop_access_password"$/m);
+    expect(config).toMatch(/^\[\[secrets_store_secrets\]\]$/m);
+    // The passphrase itself is nowhere in the repository.
+    expect(config).not.toMatch(/^SHOP_ACCESS_PASSWORD = "/m);
+  });
+
   it('is built with webpack and deployed with this config', () => {
     const scripts = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')).scripts as Record<string, string>;
     expect(scripts['workers:build:gf']).toContain('API_SERVICE_URL=https://gf-api.jiffoo.com');
