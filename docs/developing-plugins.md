@@ -92,6 +92,21 @@ Subscribe to contract events such as `order.created`, `order.paid`, `order.fulfi
 `payment.succeeded`. Custom event names are allowed but contract events are the stable,
 forward-compatible set.
 
+### Crawlers the plugin keeps
+
+The storefront reports every page request that did not come from a browser, and the core keeps
+one only for a crawler that is named when the report is judged: by the traffic rules
+(`crawlerBots`, the merchant's list) or by an installed plugin. A plugin that keeps crawlers of
+its own registers a provider — lower-case words, matched as whole words in a user agent:
+
+```ts
+ctx.registerCrawlerTokens(async () => ['gptbot', 'claudebot']);
+```
+
+It is asked when a report is judged (the answer is cached with the rules, for ten seconds). A
+plugin that answers nothing, or fails, changes nothing; what it registered goes with it when it
+is disabled or reloaded. The tokens are the plugin's own — the core names none.
+
 ### Admin UI
 
 Admin pages render inside the platform's plugin page shell. Use the shared admin primitives

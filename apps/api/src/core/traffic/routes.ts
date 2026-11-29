@@ -35,6 +35,7 @@ import {
   trafficVisitorKey,
 } from './traffic-core';
 import {
+  cachedPluginCrawlerTokens,
   cachedTrafficRules,
   isTrafficCollectionEnabled,
   loadTrafficRules,
@@ -165,7 +166,7 @@ const trafficPublicRoutes: FastifyPluginAsync = async (fastify) => {
     const body: unknown = typeof request.body === 'string' ? parseJson(request.body) : request.body;
     const hit = parseTrafficCrawl(body, storefrontHost);
     if (hit === null) return sendError(reply, 400, 'VALIDATION_ERROR', 'The report is not a crawler hit');
-    const token = trafficCrawlerToken(hit.userAgent, (await cachedTrafficRules()).crawlerBots);
+    const token = trafficCrawlerToken(hit.userAgent, [...(await cachedTrafficRules()).crawlerBots, ...(await cachedPluginCrawlerTokens())]);
     // Not a crawler the rules name: nothing to keep.
     if (token === null) return accepted();
     const now = Date.now();

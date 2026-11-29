@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '@/config/database';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
+import { registerTrafficCrawlerTokens, clearTrafficCrawlerTokens } from '@/core/traffic/service';
 
 type JsonObject = Record<string, unknown>;
 
@@ -44,6 +45,11 @@ const services = new Map<string, unknown>();
 type EventHandler = (payload: unknown) => Promise<unknown> | unknown;
 const eventHandlers = new Map<string, Map<string, Set<EventHandler>>>();
 
+/** What an installation keeps when a storefront reports a crawler's page request (see the traffic service). */
+type CrawlerTokenProvider = () => Promise<readonly string[]>;
+const crawlerTokenProviders = new Map<string, CrawlerTokenProvider>();
+const crawlerTokensOwner = (installationId: string): string => `plugin:${installationId}`;
+
 export async function dispatchContractV1Event(
   installationId: string,
   eventType: string,
@@ -57,6 +63,8 @@ export async function dispatchContractV1Event(
 
 export function clearContractV1EventHandlers(installationId: string): void {
   eventHandlers.delete(installationId);
+  // What the installation kept crawlers as goes with it.
+  if (crawlerTokenProviders.delete(installationId)) clearTrafficCrawlerTokens(crawlerTokensOwner(installationId));
 }
 
 function checksum(sql: string): string {
@@ -222,6 +230,12 @@ export async function registerContractV1Runtime(
     },
     registerDriver: (kind: string, driver: PaymentDriver) => {
       if (kind === 'payment') registerPaymentDriver(app, driver, options.slug);
+    },
+    // The crawlers whose page requests the plugin wants kept when a storefront reports one; asked
+    // when a report is judged. A plugin that answers nothing, or fails, changes nothing.
+    registerCrawlerTokens: (provider: CrawlerTokenProvider) => {
+      crawlerTokenProviders.set(options.installationId, provider);
+      registerTrafficCrawlerTokens(crawlerTokensOwner(options.installationId), provider);
     },
     registerJob: () => undefined,
     registerAdminUI: () => undefined,

@@ -25,7 +25,15 @@ vi.hoisted(() => {
 import { systemSettingsService } from '@/core/admin/system-settings/service';
 import { TRAFFIC_SESSION_GAP_MS } from '@/core/traffic/traffic-core';
 import { DEFAULT_TRAFFIC_RULES } from '@/core/traffic/traffic-default-rules';
-import { linkOrderToTrafficVisit, pruneTraffic, recordTrafficCrawlerHit, resetTrafficCaches } from '@/core/traffic/service';
+import {
+  cachedPluginCrawlerTokens,
+  clearTrafficCrawlerTokens,
+  linkOrderToTrafficVisit,
+  pruneTraffic,
+  recordTrafficCrawlerHit,
+  registerTrafficCrawlerTokens,
+  resetTrafficCaches,
+} from '@/core/traffic/service';
 import { createAdminWithToken, createUserWithToken, deleteTestUser, type TestUser } from '../helpers/auth';
 import { createTestProduct, deleteAllTestOrders, deleteTestProduct } from '../helpers/fixtures';
 import { createTestApp } from '../helpers/create-test-app';
@@ -658,5 +666,34 @@ describe('traffic on the self-hosted line: crawler hits', () => {
     await listRules([]);
     expect((await hit()).statusCode).toBe(204);
     expect(await rows()).toEqual([{ day: 20261124, host: 'www.bokmoo.com', bot: 'gptbot', path: PAGE, hits: 1 }]);
+  });
+
+  afterEach(() => {
+    for (const owner of ['test:first', 'test:broken', 'test:later', 'test:plugin']) clearTrafficCrawlerTokens(owner);
+  });
+
+  it('keeps the crawlers an installed plugin names: each once, lower-cased; a plugin that fails is left out', async () => {
+    expect(await cachedPluginCrawlerTokens()).toEqual([]);
+    registerTrafficCrawlerTokens('test:first', async () => [' GPTBot ', 'claudebot', '']);
+    registerTrafficCrawlerTokens('test:broken', async () => { throw new Error('table missing'); });
+    registerTrafficCrawlerTokens('test:later', async () => ['gptbot', 'Perplexity-Bot', 42 as never]);
+
+    expect(await cachedPluginCrawlerTokens()).toEqual(['gptbot', 'claudebot', 'perplexity-bot']);
+  });
+
+  it('keeps a crawler an installed plugin names, beside the ones the rules name', async () => {
+    await listRules(['bingbot']);
+    registerTrafficCrawlerTokens('test:plugin', async () => ['GPTBot', 'perplexitybot']);
+    expect((await hit()).statusCode).toBe(204);
+    expect((await hit({ ua: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)' })).statusCode).toBe(204);
+    expect((await hit({ ua: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)' })).statusCode).toBe(204);
+    expect((await hit({ ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)' })).statusCode).toBe(204);
+    expect((await rows()).map((row) => row.bot).sort()).toEqual(['bingbot', 'gptbot', 'perplexitybot']);
+
+    // A plugin that fails leaves the rules alone to decide.
+    registerTrafficCrawlerTokens('test:plugin', async () => { throw new Error('platform unreachable'); });
+    resetTrafficCaches();
+    expect((await hit({ ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claude.ai)' })).statusCode).toBe(204);
+    expect((await rows()).map((row) => row.bot).sort()).toEqual(['bingbot', 'gptbot', 'perplexitybot']);
   });
 });

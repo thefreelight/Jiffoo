@@ -10,11 +10,17 @@ const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
 }));
 const applyPluginWebhook = vi.hoisted(() => vi.fn());
+const trafficTokens = vi.hoisted(() => ({ register: vi.fn(), clear: vi.fn() }));
 
 vi.mock('@/config/database', () => ({ prisma: prismaMock }));
 vi.mock('@/core/payment/plugin-webhook', () => ({ applyNormalizedPluginWebhook: applyPluginWebhook }));
+vi.mock('@/core/traffic/service', () => ({
+  registerTrafficCrawlerTokens: trafficTokens.register,
+  clearTrafficCrawlerTokens: trafficTokens.clear,
+}));
 
 import {
+  clearContractV1EventHandlers,
   dispatchContractV1Event,
   isContractV1Runtime,
   registerContractV1Runtime,
@@ -104,6 +110,36 @@ describe('contract v1 plugin runtime', () => {
     expect(delivered).toBe(1);
     expect(handler).toHaveBeenCalledWith({ orderId: 'order-1' });
     await app.close();
+  });
+
+  it('hands the crawlers a plugin keeps to the traffic service under its installation, and takes them back with it', async () => {
+    const provider = vi.fn(async () => ['gptbot']);
+    const runtime: ContractV1Runtime = {
+      manifest: { id: 'analytics', version: '0.0.3', contract: 'v1' },
+      register(context) {
+        (context.registerCrawlerTokens as (tokens: typeof provider) => void)(provider);
+      },
+    };
+    const app = Fastify({ logger: false });
+    await registerContractV1Runtime(app, runtime, { slug: 'analytics', installationId: 'install-crawlers', config: {} });
+    expect(trafficTokens.register).toHaveBeenCalledTimes(1);
+    expect(trafficTokens.register).toHaveBeenCalledWith('plugin:install-crawlers', provider);
+    expect(trafficTokens.clear).not.toHaveBeenCalled();
+
+    // A reload registers afresh: what it kept before is taken back first.
+    await registerContractV1Runtime(app, runtime, { slug: 'analytics', installationId: 'install-crawlers', config: {} });
+    expect(trafficTokens.register).toHaveBeenCalledTimes(2);
+    expect(trafficTokens.clear).toHaveBeenCalledTimes(1);
+    expect(trafficTokens.clear).toHaveBeenCalledWith('plugin:install-crawlers');
+
+    clearContractV1EventHandlers('install-crawlers');
+    expect(trafficTokens.clear).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+
+  it('takes back nothing from an installation that kept no crawler', () => {
+    clearContractV1EventHandlers('install-kept-nothing');
+    expect(trafficTokens.clear).not.toHaveBeenCalled();
   });
 
   it('applies normalized payment webhooks to Core', async () => {
