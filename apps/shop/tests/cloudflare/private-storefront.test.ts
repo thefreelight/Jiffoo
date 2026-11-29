@@ -87,3 +87,23 @@ describe('a storefront behind a passphrase', () => {
     expect((await privateStorefront(huge, SECRET))?.status).toBe(401);
   });
 });
+
+describe('the passphrase as the worker receives it', () => {
+  it('reads a secret bound from the Secrets Store the same as a plain variable', async () => {
+    const binding = { get: async () => `  ${SECRET}\n` };
+    const ticket = await accessTicket(SECRET);
+    expect((await privateStorefront(html(), binding))?.status).toBe(200);
+    const response = (await privateStorefront(form(`  ${SECRET}  `), binding))!;
+    expect(response.status).toBe(303);
+    expect(response.headers.get('set-cookie')).toContain(`shop_access=${ticket}`);
+    expect(await privateStorefront(html({ cookie: `shop_access=${ticket}` }), binding)).toBeNull();
+  });
+
+  it('is public when the secret is empty, and shut for everyone when it cannot be read', async () => {
+    expect(await privateStorefront(html(), { get: async () => '   ' })).toBeNull();
+    const failing = { get: async () => { throw new Error('Secrets Store is unreachable'); } };
+    expect((await privateStorefront(html(), failing))?.status).toBe(200);
+    expect((await privateStorefront(form(SECRET), failing))?.status).toBe(401);
+    expect(await privateStorefront(html({ cookie: `shop_access=${await accessTicket(SECRET)}` }), failing)).not.toBeNull();
+  });
+});
