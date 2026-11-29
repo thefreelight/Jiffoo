@@ -86,7 +86,7 @@ describe('where the film sits', () => {
 
     const film = band(container);
     expect(film, 'the home page carries the film band').toBeTruthy();
-    expect(film?.previousElementSibling?.querySelector('.sim-metallic-body'), 'the hero comes first').toBeTruthy();
+    expect(film?.previousElementSibling?.querySelector('[data-purpose="hero-card"]'), 'the hero comes first').toBeTruthy();
     expect(film?.nextElementSibling?.id).toBe('products');
   });
 });
