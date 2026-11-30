@@ -20,6 +20,8 @@
     "workers:deploy:game-portal-staging": "pnpm workers:build:game-portal && opennextjs-cloudflare deploy --config wrangler.game-portal-staging.toml",
     "workers:build:gf": "rm -rf .next .open-next && NEXT_PUBLIC_API_URL=/api API_SERVICE_URL=https://gf-api.jiffoo.com SERVER_STORE_CONTEXT_TIMEOUT_MS=2000 THEME_APP_PROXY_DISABLED=1 THEME_APP_PROXY_TIMEOUT_MS=1000 next build --webpack && opennextjs-cloudflare build --config wrangler.gf.toml --skipNextBuild",
     "workers:deploy:gf": "pnpm workers:build:gf && opennextjs-cloudflare deploy --config wrangler.gf.toml",
+    "workers:build:yaosis": "rm -rf .next .open-next && NEXT_PUBLIC_API_URL=/api API_SERVICE_URL=https://yaosis-api.jiffoo.com SERVER_STORE_CONTEXT_TIMEOUT_MS=2000 THEME_APP_PROXY_DISABLED=1 THEME_APP_PROXY_TIMEOUT_MS=1000 NEXT_PUBLIC_AUTH_PARENT_DOMAIN_COOKIE=0 next build --webpack && opennextjs-cloudflare build --config wrangler.yaosis.toml --skipNextBuild",
+    "workers:deploy:yaosis": "pnpm workers:build:yaosis && opennextjs-cloudflare deploy --config wrangler.yaosis.toml",
     "start": "next start -p 3003",
     "lint": "next lint",
     "type-check": "tsc --noEmit",

@@ -1,0 +1,64 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "yaosis-production-core-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-29",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "account_id": "b2da93ccbca8c78973eb85e536a1d51f",
+  "routes": [
+    {
+      "pattern": "yaosis-api.jiffoo.com",
+      "custom_domain": true
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/1 * * * *"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yaosis-production",
+      "database_id": "e6d1a345-d4e6-4bba-9d0a-823d5d7ce3d1",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "7a1367388882440c93101a9e5d4b946a"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ASSETS",
+      "bucket_name": "yaosis-production-assets"
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "SMTP_PASSWORD",
+      "store_id": "5a0c62abb59f4c1b892d1c15f723e528",
+      "secret_name": "jiffoo_smtp_password"
+    }
+  ],
+  "vars": {
+    "CORE_ORIGIN": "https://yaosis-api.jiffoo.com",
+    "PUBLIC_API_BASE_URL": "https://yaosis-api.jiffoo.com",
+    "EXPECTED_D1_SCHEMA_VERSION": "0090",
+    "RUNTIME_VERSION": "yaosis-native-1",
+    "SITE_NAME": "素心 SUXIN",
+    "SMTP_HOST": "mail.easyeuicc.cc",
+    "SMTP_PORT": "587",
+    "SMTP_SECURE": "false",
+    "SMTP_USERNAME": "support@jiffoo.com",
+    "SMTP_FROM_EMAIL": "support@jiffoo.com",
+    "SMTP_FROM_NAME": "素心",
+    "SMTP_REPLY_TO": "support@jiffoo.com",
+    "EMAIL_LOCALE": "zh-Hans",
+    "EMAIL_REPLIES_MONITORED": "1"
+  }
+}
