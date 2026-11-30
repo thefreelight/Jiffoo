@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "slug": "bokmoo",
   "name": "Bokmoo",
-  "version": "1.1.80",
+  "version": "1.1.81",
   "target": "shop",
   "description": "A premium black-and-gold storefront theme for Bokmoo travel eSIM products.",
   "author": "Jiffoo",
@@ -42,8 +42,8 @@
   "x-jiffoo-seo": {
     "default": {
       "en": {
-        "title": "BOKMOO eSIM Cards and Travel eSIM Plans",
-        "description": "A Bluetooth eSIM card for phones without eSIM support, and travel eSIM plans by country."
+        "title": "BOKMOO eSIM Adapter and Travel eSIM Plans",
+        "description": "A physical eSIM adapter for phones without eSIM support, and travel eSIM plans by country."
       },
       "zh-Hans": {
         "title": "BOKMOO eSIM 卡与旅行 eSIM 套餐",
@@ -66,8 +66,8 @@
         "description": "Une carte eSIM Bluetooth pour les téléphones sans eSIM, et des forfaits eSIM de voyage par pays."
       },
       "de": {
-        "title": "BOKMOO eSIM-Karten und Reise-eSIM-Tarife",
-        "description": "Eine Bluetooth-eSIM-Karte für Handys ohne eSIM-Unterstützung und Reise-eSIM-Tarife nach Land."
+        "title": "BOKMOO eSIM-Adapter und Reise-eSIM-Tarife",
+        "description": "Ein physischer eSIM-Adapter für Handys ohne eSIM-Unterstützung, und Reise-eSIM-Tarife nach Land."
       }
     },
     "organization": {
@@ -77,8 +77,8 @@
     "pages": {
       "home": {
         "en": {
-          "title": "BOKMOO Bluetooth eSIM Card — Use eSIM on Any Phone",
-          "description": "A Bluetooth eSIM card for phones without eSIM support: keep several eSIM plans on one card and switch them in the BOKMOO app — no card reader, no second phone."
+          "title": "BOKMOO eSIM Adapter — Use eSIM on Phones Without eSIM Support",
+          "description": "A physical eSIM adapter for phones without eSIM: store several eSIM plans on one card and switch them in the BOKMOO app. Works with any eSIM plan, data, calls and texts. No card reader."
         },
         "zh-Hans": {
           "title": "BOKMOO 蓝牙 eSIM 卡：国行 iPhone 出国上网",
@@ -101,8 +101,8 @@
           "description": "Une carte eSIM Bluetooth pour les téléphones sans eSIM : gardez plusieurs forfaits eSIM sur une carte et changez-les dans l’app BOKMOO — sans lecteur de carte ni second téléphone."
         },
         "de": {
-          "title": "BOKMOO Bluetooth eSIM-Karte — eSIM für jedes Handy",
-          "description": "Eine Bluetooth-eSIM-Karte für Handys ohne eSIM-Unterstützung: mehrere eSIM-Tarife auf einer Karte speichern und in der BOKMOO-App wechseln – ohne Kartenleser, ohne Zweitgerät."
+          "title": "BOKMOO eSIM-Adapter — eSIM nachrüsten für jedes Handy",
+          "description": "eSIM nachrüsten ohne eSIM-fähiges Handy: mehrere eSIM-Tarife auf einer Karte speichern und in der BOKMOO-App wechseln. Passt zu jedem eSIM-Tarif, Daten, Anrufe, SMS."
         }
       },
       "products": {
