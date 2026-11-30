@@ -111,7 +111,7 @@ describe('the home page offers its two cards', () => {
     expect(section, 'the section the call-to-action leads to').toBeTruthy();
     expect(cards(container).map((card) => card.getAttribute('data-kind'))).toEqual(['plug-in', 'bluetooth']);
     expect(cards(container).map((card) => card.getAttribute('data-product-id'))).toEqual(['odoo-product-6', 'odoo-product-7']);
-    expect(cards(container).map((card) => card.querySelector('h3')?.textContent)).toEqual(['Bokmoo Card', 'Bokmoo Bluetooth Card']);
+    expect(cards(container).map((card) => card.querySelector('h3')?.textContent)).toEqual(['Bokmoo Card', 'Bokmoo Smart eSIM Card']);
     const art = cards(container).map((card) => card.querySelector('svg[data-purpose="card-art"]'));
     expect(art.map((card) => card?.getAttribute('data-kind'))).toEqual(['plug-in', 'bluetooth']);
     // the two cards look alike from the front, so the podium tells them apart
@@ -171,7 +171,7 @@ describe('the home page offers its two cards', () => {
     expect(screen.getByText('选择你的 BOKMOO 硬件')).toBeTruthy();
     const order = screen.getAllByRole('button', { name: /^立即下单/ });
     expect(order).toHaveLength(2);
-    expect(order[1].getAttribute('aria-label')).toBe('立即下单: Bokmoo 蓝牙卡');
+    expect(order[1].getAttribute('aria-label')).toBe('立即下单: Bokmoo 智能 eSIM 卡');
     expect(container.querySelector('[data-purpose="hardware-table"] tbody th')?.textContent).toBe('怎么连接');
     expect(container.querySelector('.bokmoo-hardware-mall')?.textContent).toContain('去 eSIM 商城');
   });
@@ -184,7 +184,7 @@ describe('ordering a card from the home page', () => {
     render(<HomePage locale="en" onAddToCart={add} onNavigate={navigate} />);
     await settle();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Order now: Bokmoo Bluetooth Card' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Order now: Bokmoo Smart eSIM Card' }));
     await settle();
 
     expect(add).toHaveBeenCalledWith('odoo-product-7');

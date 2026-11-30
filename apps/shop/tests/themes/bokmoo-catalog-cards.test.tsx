@@ -111,7 +111,7 @@ describe('the official store lists cards only', () => {
     await waitFor(() => expect(names(container)).toHaveLength(2));
     expect(catalog).toHaveBeenCalledTimes(1);
     expect(paged).not.toHaveBeenCalled();
-    expect(names(container)).toEqual(['Bokmoo Bluetooth Card', 'Bokmoo Card']);
+    expect(names(container)).toEqual(['Bokmoo Smart eSIM Card', 'Bokmoo Card']);
     expect(container.querySelector('[data-purpose="catalog-plan"]')).toBeNull();
     expect(container.querySelector('[data-purpose="catalog-count"]')?.textContent?.trim()).toBe('2 cards');
     expect(container.textContent).not.toMatch(/Instant eSIM delivery|Destination eSIM|Coverage|Validity/);
@@ -159,7 +159,7 @@ describe('the official store lists cards only', () => {
     fireEvent.change(screen.getByPlaceholderText('Search cards…'), { target: { value: 'bluetooth' } });
     fireEvent.submit(screen.getByPlaceholderText('Search cards…').closest('form')!);
 
-    await waitFor(() => expect(names(container)).toEqual(['Bokmoo Bluetooth Card']));
+    await waitFor(() => expect(names(container)).toEqual(['Bokmoo Smart eSIM Card']));
     expect(container.querySelector('[data-purpose="catalog-count"]')?.textContent?.trim()).toBe('1 cards');
     expect(catalog).toHaveBeenCalledTimes(1);
   });
@@ -167,13 +167,13 @@ describe('the official store lists cards only', () => {
   it('sorts the cards by the chosen order', async () => {
     const { container, rerender } = render(<ProductsPage {...props()} />);
     await waitFor(() => expect(names(container)).toHaveLength(2));
-    expect(names(container)).toEqual(['Bokmoo Bluetooth Card', 'Bokmoo Card']);
+    expect(names(container)).toEqual(['Bokmoo Smart eSIM Card', 'Bokmoo Card']);
 
     rerender(<ProductsPage {...props({ sortBy: 'price' })} />);
-    expect(names(container)).toEqual(['Bokmoo Card', 'Bokmoo Bluetooth Card']);
+    expect(names(container)).toEqual(['Bokmoo Card', 'Bokmoo Smart eSIM Card']);
 
     rerender(<ProductsPage {...props({ sortBy: 'name' })} />);
-    expect(names(container)).toEqual(['Bokmoo Bluetooth Card', 'Bokmoo Card']);
+    expect(names(container)).toEqual(['Bokmoo Smart eSIM Card', 'Bokmoo Card']);
     expect(catalog).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +193,7 @@ describe('the official store lists cards only', () => {
     const { container } = render(<ProductsPage {...props({ products: hostProducts, totalProducts: WHOLE_CATALOG.length })} />);
 
     await waitFor(() => expect(names(container)).toHaveLength(2));
-    expect(names(container)).toEqual(['Bokmoo Bluetooth Card', 'Bokmoo Card']);
+    expect(names(container)).toEqual(['Bokmoo Smart eSIM Card', 'Bokmoo Card']);
   });
 });
 

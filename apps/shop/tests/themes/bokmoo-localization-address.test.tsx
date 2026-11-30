@@ -204,15 +204,15 @@ describe('the two cards are named and described in the storefront language', () 
     );
     await waitFor(() => expect(container.querySelectorAll('[data-purpose="catalog-card"]')).toHaveLength(2));
     const titles = [...container.querySelectorAll('[data-purpose="catalog-card"] h2')].map((node) => node.textContent?.trim());
-    expect(titles).toEqual(['Bokmoo 蓝牙卡', 'Bokmoo 实体卡']);
+    expect(titles).toEqual(['Bokmoo 智能 eSIM 卡', 'Bokmoo 实体卡']);
     const page = text(container.querySelector('[data-purpose="catalog-grid"]')!);
     expect(page).toContain('无线管理多个 eSIM 配置文件');
     expect(page).toContain('即插即用的智能卡');
     expect(page).not.toMatch(/manage multiple eSIM|plug-in smart card/);
-    expect(container.querySelector('[data-purpose="catalog-card"] img')?.getAttribute('alt')).toBe('Bokmoo 蓝牙卡');
+    expect(container.querySelector('[data-purpose="catalog-card"] img')?.getAttribute('alt')).toBe('Bokmoo 智能 eSIM 卡');
   });
 
-  it('catalog tiles in English keep the catalog’s own wording', async () => {
+  it('catalog tiles in English show the card’s name as the site names it', async () => {
     const { container } = render(
       <ProductsPage
         products={[BLUETOOTH, CARD] as never} isLoading={false} totalProducts={2} currentPage={1} totalPages={0} sortBy="createdAt" viewMode="grid"
@@ -220,15 +220,15 @@ describe('the two cards are named and described in the storefront language', () 
       />,
     );
     await waitFor(() => expect(container.querySelectorAll('[data-purpose="catalog-card"]')).toHaveLength(2));
-    expect([...container.querySelectorAll('[data-purpose="catalog-card"] h2')].map((node) => node.textContent?.trim())).toEqual(['Bokmoo Bluetooth Card', 'Bokmoo Card']);
+    expect([...container.querySelectorAll('[data-purpose="catalog-card"] h2')].map((node) => node.textContent?.trim())).toEqual(['Bokmoo Smart eSIM Card', 'Bokmoo Card']);
     expect(text(container)).toContain('manage multiple eSIM profiles wirelessly');
   });
 
   it('gives up its translation as soon as the store rewrites the description', () => {
     const bluetooth = mapBokmooApiProductToThemeProduct(BLUETOOTH);
-    expect(cardTitle(bluetooth, 'ko')).toBe('Bokmoo 블루투스 카드');
-    expect(cardText(bluetooth, 'ko')?.startsWith('Bokmoo 블루투스 카드')).toBe(true);
-    expect(cardText(bluetooth, 'zh-Hant')?.startsWith('Bokmoo 藍牙卡——')).toBe(true);
+    expect(cardTitle(bluetooth, 'ko')).toBe('Bokmoo 스마트 eSIM 카드');
+    expect(cardText(bluetooth, 'ko')?.startsWith('Bokmoo 스마트 eSIM 카드')).toBe(true);
+    expect(cardText(bluetooth, 'zh-Hant')?.startsWith('Bokmoo 智慧 eSIM 卡——')).toBe(true);
     expect(cardText(bluetooth, 'en')).toBe(BLUETOOTH_SOURCE);
     const rewritten = mapBokmooApiProductToThemeProduct({ ...BLUETOOTH, description: 'Now with a second chip.' });
     expect(cardText(rewritten, 'ko')).toBeNull();
@@ -241,7 +241,7 @@ describe('the two cards are named and described in the storefront language', () 
       <ProductDetailPage product={product} isLoading={false} quantity={1} locale="zh-Hans"
         onVariantChange={vi.fn()} onQuantityChange={vi.fn()} onAddToCart={vi.fn(async () => undefined)} onBack={vi.fn()} />,
     );
-    await waitFor(() => expect(container.querySelector('h1')?.textContent?.trim()).toBe('Bokmoo 蓝牙卡'));
+    await waitFor(() => expect(container.querySelector('h1')?.textContent?.trim()).toBe('Bokmoo 智能 eSIM 卡'));
     const page = text(container);
     expect(page).toContain('无线管理多个 eSIM 配置文件');
     // the Bluetooth facts are keyed on the product, not on English words in its description

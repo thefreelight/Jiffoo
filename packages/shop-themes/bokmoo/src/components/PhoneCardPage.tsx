@@ -31,13 +31,13 @@ export const PhoneCardPage = React.memo(function PhoneCardPage({ locale }: { loc
       className="bokmoo-phone"
       role="img"
       aria-label={t({
-        en: 'The BOKMOO app on a phone: the eSIM card page, downloading an eSIM onto the Bluetooth card',
-        hans: '手机上的 BOKMOO App：eSIM 卡片页，正在把 eSIM 下载到蓝牙卡',
-        hant: '手機上的 BOKMOO App：eSIM 卡片頁，正在把 eSIM 下載到藍牙卡',
-        ja: 'スマートフォンの BOKMOO アプリ：eSIMカード画面で、BluetoothカードにeSIMをダウンロードしているところ',
-        ko: '휴대폰의 BOKMOO 앱: eSIM 카드 화면에서 블루투스 카드로 eSIM을 다운로드하는 모습',
-        fr: 'L’application BOKMOO sur un téléphone : la page de la carte eSIM, en train de télécharger une eSIM sur la carte Bluetooth',
-        de: 'Die BOKMOO App auf einem Telefon: die eSIM-Kartenseite lädt ein eSIM-Profil auf die Bluetooth-Karte',
+        en: 'The BOKMOO app on a phone: the eSIM card page, downloading an eSIM onto the Smart eSIM Card',
+        hans: '手机上的 BOKMOO App：eSIM 卡片页，正在把 eSIM 下载到智能 eSIM 卡',
+        hant: '手機上的 BOKMOO App：eSIM 卡片頁，正在把 eSIM 下載到智慧 eSIM 卡',
+        ja: 'スマートフォンの BOKMOO アプリ：eSIMカード画面で、スマート eSIM カードにeSIMをダウンロードしているところ',
+        ko: '휴대폰의 BOKMOO 앱: eSIM 카드 화면에서 스마트 eSIM 카드로 eSIM을 다운로드하는 모습',
+        fr: 'L’application BOKMOO sur un téléphone : la page de la carte eSIM, en train de télécharger une eSIM sur la carte eSIM intelligente',
+        de: 'Die BOKMOO App auf einem Telefon: die eSIM-Kartenseite lädt ein eSIM-Profil auf die Smart eSIM-Karte',
       })}
     >
       <div className="bokmoo-phone-screen">
@@ -88,7 +88,7 @@ export const PhoneCardPage = React.memo(function PhoneCardPage({ locale }: { loc
           <div className="bokmoo-phone-panel">
             <div className="bokmoo-phone-panel-copy">
               <span className="bokmoo-phone-tag">
-                {t({ en: 'Bluetooth card', hans: '蓝牙卡片', hant: '藍牙卡片', ja: 'Bluetoothカード', ko: '블루투스 카드', fr: 'Carte Bluetooth', de: 'Bluetooth-Karte' })}
+                {t({ en: 'Smart eSIM Card', hans: '智能 eSIM 卡', hant: '智慧 eSIM 卡', ja: 'スマート eSIM カード', ko: '스마트 eSIM 카드', fr: 'Carte eSIM intelligente', de: 'Smart eSIM-Karte' })}
               </span>
               <span className="bokmoo-phone-brand">BOKMOO</span>
               <div className="bokmoo-phone-eid">
@@ -172,13 +172,13 @@ export const PhoneCardPage = React.memo(function PhoneCardPage({ locale }: { loc
               </svg>
               <span>
                 {t({
-                  en: 'Download eSIM to Bluetooth card',
-                  hans: '下载 eSIM 到蓝牙卡',
-                  hant: '下載 eSIM 到藍牙卡',
-                  ja: 'eSIMをBluetoothカードにダウンロード',
-                  ko: 'eSIM을 블루투스 카드에 다운로드',
-                  fr: 'Télécharger l’eSIM sur la carte Bluetooth',
-                  de: 'eSIM auf die Bluetooth-Karte laden',
+                  en: 'Download eSIM to the Smart eSIM Card',
+                  hans: '下载 eSIM 到智能 eSIM 卡',
+                  hant: '下載 eSIM 到智慧 eSIM 卡',
+                  ja: 'eSIMをスマート eSIM カードにダウンロード',
+                  ko: 'eSIM을 스마트 eSIM 카드에 다운로드',
+                  fr: 'Télécharger l’eSIM sur la carte eSIM intelligente',
+                  de: 'eSIM auf die Smart eSIM-Karte laden',
                 })}
               </span>
             </div>
