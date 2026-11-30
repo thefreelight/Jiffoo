@@ -8,7 +8,7 @@ vi.mock('@/lib/themes/provider', () => ({ useShopTheme: () => ({ theme: mocks.th
 vi.mock('@/hooks/use-localized-navigation', () => ({ useLocalizedNavigation: () => ({ push: mocks.push, locale: 'zh-Hans' }) }));
 vi.mock('shared/src/i18n/react', () => ({ useT: () => (key: string) => key }));
 
-import ThemePageClient from '@/app/[locale]/[...segments]/ThemePageClient';
+import ThemePageClient from '@/app/[...segments]/ThemePageClient';
 
 function packageWith(components: Record<string, React.ComponentType<any>>) {
   return { components: { NotFound: ({ message }: { message?: string }) => <p>not found: {message}</p>, ...components } };
