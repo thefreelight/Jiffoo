@@ -14,6 +14,8 @@ import { AdminThemePackWrapper } from '@/components/admin-theme-pack-wrapper';
 export const metadata: Metadata = {
   title: 'Jiffoo Admin',
   description: 'Operational admin workspace for commerce teams',
+  // A sign-in screen for a store's back office is never a search result.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({
