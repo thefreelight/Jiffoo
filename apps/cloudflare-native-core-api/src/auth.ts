@@ -755,15 +755,28 @@ export async function tryNativeAuth(
     (path === '/api/v1/auth/login' || path === '/api/v1/shop/auth/login') &&
     request.method === 'POST'
   ) {
-    const body = await request.clone().json<{ email?: string; password?: string }>();
-    if (!body.email || !body.password) return null;
+    // A body that is not JSON, or that lacks either field, is a bad request — answered here like
+    // every other branch of this handler. Returning null would hand the request to the CORE_ORIGIN
+    // fallback, which on a native instance is this worker's own address: the request loops back
+    // until the edge gives up (522) or the worker throws (500), and no login attempt is ever recorded.
+    type LoginBody = { email?: unknown; password?: unknown };
+    const body = await request.clone().json<LoginBody>().catch((): LoginBody => ({}));
+    // Both fields, as non-empty strings: anything else (a number, an array) would reach the lookup and throw.
+    const email = typeof body.email === 'string' ? body.email : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!email.trim() || !password) {
+      return Response.json(
+        { success: false, error: { code: 'VALIDATION_ERROR', message: 'Email and password are required' } },
+        { status: 400, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-auth' } },
+      );
+    }
     const shopperIp = requestIp(request);
     const shopperUa = request.headers.get('user-agent');
-    const user = await findNativeUserByEmail(env, body.email);
+    const user = await findNativeUserByEmail(env, email);
     if (!user) {
       await recordLoginAudit(env, {
         action: 'login.failed',
-        email: body.email,
+        email,
         source: 'storefront',
         ip: shopperIp,
         userAgent: shopperUa,
@@ -773,7 +786,7 @@ export async function tryNativeAuth(
         { status: 401, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-auth' } },
       );
     }
-    const hash = await derivePassword(body.password, decodeBase64Url(user.password_salt), user.password_iterations);
+    const hash = await derivePassword(password, decodeBase64Url(user.password_salt), user.password_iterations);
     if (!user.is_active || !user.email_verified || !constantTimeEqual(hash, decodeBase64Url(user.password_hash))) {
       await recordLoginAudit(env, {
         action: 'login.failed',
