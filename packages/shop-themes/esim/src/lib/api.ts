@@ -283,34 +283,31 @@ export function getOrderIdFromLocation(): string | null {
   return null;
 }
 
+/**
+ * The token this mall sends — the storefront's own rule (shared/api/storage-adapters, and the theme SDK's
+ * token provider). A page that signed in itself keeps a refresh token beside its access token and sends its
+ * own token; one that holds none of its own, or only a copy an earlier build put beside the family cookie,
+ * follows the cookie a sibling subdomain's sign-in left, which that sibling keeps fresh and clears when it
+ * signs out. Nothing is copied into localStorage: a copy would outlive the sign-out it came from.
+ */
 function getClientToken(): string | null {
   if (typeof window === 'undefined') return null;
 
+  let localStorageToken: string | null = null;
+  let refreshToken: string | null = null;
   try {
-    const localStorageToken = window.localStorage.getItem('auth_token');
-    if (localStorageToken) return localStorageToken;
+    localStorageToken = window.localStorage.getItem('auth_token');
+    refreshToken = window.localStorage.getItem('refresh_token');
   } catch {
-    // Some embedded storefront contexts disable localStorage access.
+    // Some embedded storefront contexts disable localStorage access; the cookie fallback still works.
   }
 
   const cookieValue = `; ${document.cookie}`;
   const parts = cookieValue.split('; auth_token=');
-  if (parts.length === 2) {
-    const cookieToken = parts.pop()?.split(';').shift() || null;
-    if (cookieToken) {
-      // Parent-domain session sharing: a sibling subdomain's login lands
-      // here first. Promote the cookie token into localStorage so
-      // localStorage-only readers (cart guard, push hooks) see it too.
-      try {
-        window.localStorage.setItem('auth_token', cookieToken);
-      } catch {
-        // Storage may be unavailable; the cookie fallback still works.
-      }
-    }
-    return cookieToken;
-  }
-
-  return null;
+  const cookieToken = parts.length === 2 ? parts.pop()?.split(';').shift() || null : null;
+  if (!cookieToken) return localStorageToken;
+  if (!localStorageToken || !refreshToken) return cookieToken;
+  return localStorageToken;
 }
 
 function normalizeResponse<T>(payload: Envelope<T> | T): T {
