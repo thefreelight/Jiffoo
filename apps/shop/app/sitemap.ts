@@ -21,19 +21,25 @@ import type { MetadataRoute } from 'next';
 import { resolvePublicOrigin } from '@/lib/server-api-url';
 import { storeDefaultLocale, storeLocales } from '@/lib/store-locales';
 import { fetchStorefrontSitemapItems } from '@/lib/seo/sitemap-data';
-import { declaredDynamicPages, dynamicPagePath, loadDynamicPageItems } from '@/lib/seo/dynamic-pages';
+import { declaredDynamicPages, dynamicPagePath, dynamicPagesThemeSlug, loadDynamicPageItems } from '@/lib/seo/dynamic-pages';
 import { declaredThemePages, staticThemePages } from '@/lib/themes/theme-pages';
 import { storefrontIsNoindex } from '@/lib/seo/indexing';
+import { getDeclaredThemeSeo } from '@/lib/themes/theme-seo';
+import type { ThemeSeoPages } from 'shared/src/types/theme';
 
-const PUBLIC_ROUTES = [
-  '',
-  'pricing',
-  'how-it-works',
-  'contact',
-  'help',
-  'privacy',
-  'terms',
-];
+/**
+ * Marketing routes the host renders for the active theme. Every embedded theme
+ * draws the second list; `pricing` and `how-it-works` are drawn by a theme
+ * component that none of them ships today, so the host answers with its "not
+ * found" screen. Those two enter the sitemap only when the active theme declares
+ * its page copy for them, which is how a theme says the page is its own.
+ */
+const HOST_ROUTES = ['', 'products', 'contact', 'help', 'privacy', 'terms'];
+const HOST_ROUTES_A_THEME_MUST_DECLARE = ['pricing', 'how-it-works'];
+
+export function listedRoutes(declared: ThemeSeoPages | null | undefined = getDeclaredThemeSeo(dynamicPagesThemeSlug())): string[] {
+  return [...HOST_ROUTES, ...HOST_ROUTES_A_THEME_MUST_DECLARE.filter((route) => Boolean(declared?.[route]))];
+}
 
 type SitemapEntry = MetadataRoute.Sitemap[number];
 
@@ -57,19 +63,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         }
       : undefined;
 
-  const staticEntries: MetadataRoute.Sitemap = PUBLIC_ROUTES.map((route) => {
+  const staticEntries: MetadataRoute.Sitemap = listedRoutes().map((route) => {
     const pathFor = (locale: string) => (route ? `/${locale}/${route}` : `/${locale}`);
     return {
       url: new URL(pathFor(storeDefaultLocale(locales)), origin).toString(),
       changeFrequency: 'weekly' as const,
-      priority: route === '' ? 1.0 : 0.7,
+      priority: route === '' ? 1.0 : route === 'products' ? 0.9 : 0.7,
       alternates: alternatesFor(pathFor),
     };
   });
 
   const { items: products } = await fetchStorefrontSitemapItems(origin);
   const productEntries: MetadataRoute.Sitemap = products.map((product) => {
-    const pathFor = (locale: string) => `/${locale}/products/${product.id}`;
+    // An id is one path segment, whatever it contains.
+    const productId = encodeURIComponent(product.id);
+    const pathFor = (locale: string) => `/${locale}/products/${productId}`;
     return {
       url: new URL(pathFor(storeDefaultLocale(locales)), origin).toString(),
       ...(product.lastmod ? { lastModified: new Date(product.lastmod) } : {}),
