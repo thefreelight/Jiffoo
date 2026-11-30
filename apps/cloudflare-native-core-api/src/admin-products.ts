@@ -17,6 +17,8 @@ export function lowStockThresholdOf(value: string | null | undefined): number {
 const READ_ONLY_MESSAGE = 'Native instances manage the product catalog through deployment pipelines (e.g. Odoo catalog sync). Product mutations from the admin console are not available.';
 
 const DESCRIPTION_MAX_LENGTH = 5000;
+/** A storefront name is a title, not a paragraph. */
+const NAME_MAX_LENGTH = 200;
 
 export interface SnapshotVariant {
   id?: string;
@@ -74,20 +76,25 @@ export function primaryVariant(item: SnapshotProduct): SnapshotVariant | null {
   return item.variants.find((variant) => variant.isActive) ?? item.variants[0];
 }
 
-function searchBlob(item: SnapshotProduct): string {
+// Both names a product goes by are searchable: the one the storefront shows and
+// the synced one, so an operator finds the product either way.
+function searchBlob(item: SnapshotProduct, overrides?: Awaited<ReturnType<typeof loadProductCopyOverrides>>): string {
   const sku = primaryVariant(item)?.skuCode ?? '';
-  return `${item.name} ${item.slug ?? ''} ${item.id} ${sku}`.toLowerCase();
+  const override = overrides?.get(item.id);
+  const overriddenName = typeof override === 'object' ? override.name ?? '' : '';
+  return `${item.name} ${overriddenName} ${item.slug ?? ''} ${item.id} ${sku}`.toLowerCase();
 }
 
 export async function tryNativeAdminProducts(request: Request, env: ProductEnv): Promise<Response | null> {
   const url = new URL(request.url);
   if (!/^\/api\/v1\/admin\/products(?:\/|$)/.test(url.pathname)) return null;
 
-  // Storefront copy is admin-owned: the description endpoint is the one write
-  // path. It upserts into native_product_copy_overrides, which wins at read
-  // time over whatever the Odoo catalog sync last pushed.
-  const descriptionMatch = url.pathname.match(/^\/api\/v1\/admin\/products\/([^/]+)\/description\/?$/);
-  if (request.method !== 'GET' && !(request.method === 'PUT' && descriptionMatch)) {
+  // Storefront copy is admin-owned: the description and name endpoints are the
+  // write paths. Each upserts its own field into native_product_copy_overrides,
+  // which wins at read time over whatever the Odoo catalog sync last pushed, and
+  // leaves the other field of the row as it was.
+  const copyMatch = url.pathname.match(/^\/api\/v1\/admin\/products\/([^/]+)\/(description|name)\/?$/);
+  if (request.method !== 'GET' && !(request.method === 'PUT' && copyMatch)) {
     // Writes must not silently fall through to the fallback origin: on native
     // instances that would mutate a different deployment's catalog.
     return Response.json(
@@ -100,8 +107,8 @@ export async function tryNativeAdminProducts(request: Request, env: ProductEnv):
   if (!productsGate.ok) return productsGate.response;
   const admin = productsGate.admin;
 
-  if (request.method === 'PUT' && descriptionMatch) {
-    return saveDescriptionOverride(env, decodeURIComponent(descriptionMatch[1]), request, admin);
+  if (request.method === 'PUT' && copyMatch) {
+    return saveCopyOverride(env, copyMatch[2] as 'description' | 'name', decodeURIComponent(copyMatch[1]), request, admin);
   }
 
   const overrides = await loadProductCopyOverrides(env.DB);
@@ -143,14 +150,15 @@ export async function tryNativeAdminProducts(request: Request, env: ProductEnv):
     }
     const updatedAt = toIsoTimestamp(item.sourceUpdatedAt);
     const variant = primaryVariant(item);
-    const odooDescription = item.description ?? null;
-    const overrideDescription = overrides.get(item.id) ?? null;
+    const copy = storefrontCopyOf(item, overrides);
     return Response.json({ success: true, data: {
       id: item.id,
-      name: item.name,
-      description: overrideDescription ?? odooDescription,
-      odooDescription,
-      descriptionOverridden: overrideDescription !== null,
+      name: copy.name,
+      odooName: item.name,
+      nameOverridden: copy.nameOverridden,
+      description: copy.description,
+      odooDescription: copy.odooDescription,
+      descriptionOverridden: copy.descriptionOverridden,
       requiresShipping: item.requiresShipping,
       skuCode: variant?.skuCode ?? null,
       price: variant?.salePrice ?? item.price ?? null,
@@ -171,7 +179,7 @@ export async function tryNativeAdminProducts(request: Request, env: ProductEnv):
   const productType = url.searchParams.get('productType')?.trim();
 
   let filtered = items;
-  if (search) filtered = filtered.filter((item) => searchBlob(item).includes(search));
+  if (search) filtered = filtered.filter((item) => searchBlob(item, overrides).includes(search));
   if (productType && productType !== 'all') {
     filtered = filtered.filter((item) => item.productKind === productType);
   }
@@ -181,15 +189,16 @@ export async function tryNativeAdminProducts(request: Request, env: ProductEnv):
   const listItems = filtered.slice(start, start + limit).map((item) => {
     const variant = primaryVariant(item);
     const updatedAt = toIsoTimestamp(item.sourceUpdatedAt);
-    const odooDescription = item.description ?? null;
-    const overrideDescription = overrides.get(item.id) ?? null;
+    const copy = storefrontCopyOf(item, overrides);
     return {
       id: item.id,
-      name: item.name,
+      name: copy.name,
+      odooName: copy.odooName,
+      nameOverridden: copy.nameOverridden,
       images: item.images ?? [],
-      description: overrideDescription ?? odooDescription,
-      odooDescription,
-      descriptionOverridden: overrideDescription !== null,
+      description: copy.description,
+      odooDescription: copy.odooDescription,
+      descriptionOverridden: copy.descriptionOverridden,
       skuCode: variant?.skuCode ?? null,
       price: variant?.salePrice ?? item.price ?? null,
       stock: item.stock ?? 0,
@@ -207,11 +216,28 @@ export async function tryNativeAdminProducts(request: Request, env: ProductEnv):
   } }, { headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-products' } });
 }
 
-// Body: { description: string } — a non-empty string upserts the override,
-// an empty/absent one deletes it so the product falls back to the synced
-// (Odoo) description on the next read. Sync never writes this table, so
-// admin copy survives every catalog refresh.
-async function saveDescriptionOverride(env: ProductEnv, productId: string, request: Request, admin: NativeSessionUser): Promise<Response> {
+// What the storefront shows for one product: the admin's copy where the admin
+// saved one, the synced copy otherwise, and which fields are overridden.
+function storefrontCopyOf(item: SnapshotProduct, overrides: Awaited<ReturnType<typeof loadProductCopyOverrides>>) {
+  const override = overrides.get(item.id);
+  const overrideName = typeof override === 'object' ? override.name : null;
+  const overrideDescription = typeof override === 'string' ? override : typeof override === 'object' ? override.description : null;
+  return {
+    name: overrideName || item.name,
+    odooName: item.name,
+    nameOverridden: !!overrideName,
+    description: overrideDescription ?? item.description ?? null,
+    odooDescription: item.description ?? null,
+    descriptionOverridden: overrideDescription !== null,
+  };
+}
+
+// Body: { description: string } or { name: string } — a non-empty string upserts
+// that one field of the product's override row and leaves the other field as it
+// was; an empty/absent one clears that field, and a row left with neither is
+// deleted so the product falls back to the synced (Odoo) copy on the next read.
+// Sync never writes this table, so admin copy survives every catalog refresh.
+async function saveCopyOverride(env: ProductEnv, field: 'description' | 'name', productId: string, request: Request, admin: NativeSessionUser): Promise<Response> {
   const runtime = { headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-products' } };
   const detailRow = await env.DB.prepare(
     'SELECT payload FROM core_api_snapshots WHERE request_path = ?1 LIMIT 1',
@@ -228,40 +254,64 @@ async function saveDescriptionOverride(env: ProductEnv, productId: string, reque
     );
   }
 
-  let body: { description?: unknown };
+  let body: Record<string, unknown>;
   try {
-    body = await request.json() as { description?: unknown };
+    body = await request.json() as Record<string, unknown>;
   } catch {
     return Response.json(
       { success: false, error: { code: 'INVALID_JSON', message: 'Request body must be JSON' } },
       { status: 400, ...runtime },
     );
   }
-  const raw = typeof body.description === 'string' ? body.description.trim() : '';
-  if (raw.length > DESCRIPTION_MAX_LENGTH) {
+  const raw = typeof body[field] === 'string' ? (body[field] as string).trim() : '';
+  const maxLength = field === 'description' ? DESCRIPTION_MAX_LENGTH : NAME_MAX_LENGTH;
+  if (raw.length > maxLength) {
+    const label = field === 'description' ? 'Description' : 'Name';
     return Response.json(
-      { success: false, error: { code: 'DESCRIPTION_TOO_LONG', message: `Description must be at most ${DESCRIPTION_MAX_LENGTH} characters` } },
+      { success: false, error: { code: `${field.toUpperCase()}_TOO_LONG`, message: `${label} must be at most ${maxLength} characters` } },
       { status: 400, ...runtime },
     );
   }
 
+  const updatedBy = admin.id ?? admin.email ?? null;
+  const updatedAt = new Date().toISOString();
+
   if (raw.length === 0) {
-    await env.DB.prepare('DELETE FROM native_product_copy_overrides WHERE product_id = ?1').bind(productId).run();
-    let odooDescription: string | null = null;
-    if (detailRow?.payload) {
-      try {
-        const envelope = JSON.parse(detailRow.payload) as { data?: SnapshotProduct };
-        odooDescription = envelope?.data?.description ?? null;
-      } catch { odooDescription = null; }
-    }
-    return Response.json({ success: true, data: { productId, description: odooDescription, descriptionOverridden: false, odooDescription } }, runtime);
+    // Clear this field only; the other field of the row, if any, stays.
+    await env.DB.prepare(`UPDATE native_product_copy_overrides SET ${field} = NULL WHERE product_id = ?1`).bind(productId).run();
+    await env.DB.prepare('DELETE FROM native_product_copy_overrides WHERE product_id = ?1 AND description IS NULL AND name IS NULL').bind(productId).run();
+  } else {
+    // Only this field is written, both on insert and on conflict: a row that
+    // already holds the other field keeps it.
+    await env.DB.prepare(
+      `INSERT INTO native_product_copy_overrides (product_id, ${field}, updated_by, updated_at)
+       VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(product_id) DO UPDATE SET ${field} = excluded.${field}, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    ).bind(productId, raw, updatedBy, updatedAt).run();
   }
 
-  const updatedBy = admin.id ?? admin.email ?? null;
-  await env.DB.prepare(
-    `INSERT INTO native_product_copy_overrides (product_id, description, updated_by, updated_at)
-     VALUES (?1, ?2, ?3, ?4)
-     ON CONFLICT(product_id) DO UPDATE SET description = excluded.description, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-  ).bind(productId, raw, updatedBy, new Date().toISOString()).run();
-  return Response.json({ success: true, data: { productId, description: raw, descriptionOverridden: true } }, runtime);
+  // The response echoes what was saved next to the synced copy it replaces.
+  // The row's other field is not reported here: the admin page refetches the
+  // product after a save, and the detail DTO is where both fields are read.
+  let synced: SnapshotProduct | null = null;
+  if (detailRow?.payload) {
+    try {
+      const envelope = JSON.parse(detailRow.payload) as { data?: SnapshotProduct };
+      synced = envelope?.data ?? null;
+    } catch { synced = null; }
+  }
+  if (field === 'description') {
+    return Response.json({ success: true, data: {
+      productId,
+      description: raw || synced?.description || null,
+      descriptionOverridden: raw.length > 0,
+      odooDescription: synced?.description ?? null,
+    } }, runtime);
+  }
+  return Response.json({ success: true, data: {
+    productId,
+    name: raw || synced?.name || null,
+    nameOverridden: raw.length > 0,
+    odooName: synced?.name ?? null,
+  } }, runtime);
 }

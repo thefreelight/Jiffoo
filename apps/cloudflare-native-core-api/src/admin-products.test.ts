@@ -246,3 +246,111 @@ describe('tryNativeAdminProducts', () => {
     expect(body.error.code).toBe('NATIVE_CATALOG_READ_ONLY');
   });
 });
+
+// A product's name is storefront copy too (migration 0091): the admin may
+// override it, alone or together with the description.
+describe('tryNativeAdminProducts with name overrides', () => {
+  type Copy = { name: string; odooName: string; nameOverridden: boolean; description: string | null; odooDescription: string | null; descriptionOverridden: boolean };
+
+  /** The routes under test, with every statement they bind recorded with its arguments. */
+  function recordingEnv(rows: Record<string, string>) {
+    const executed: Array<{ sql: string; args: unknown[] }> = [];
+    const env = fakeEnv(rows);
+    const originalPrepare = (env as { DB: { prepare: (sql: string) => unknown } }).DB.prepare;
+    (env as { DB: { prepare: (sql: string) => unknown } }).DB.prepare = (sql: string) => {
+      const statement = originalPrepare(sql) as { bind: (...args: unknown[]) => unknown };
+      return {
+        ...statement,
+        bind: (...args: unknown[]) => {
+          executed.push({ sql, args });
+          return statement.bind(...args);
+        },
+      };
+    };
+    return { env, executed };
+  }
+
+  function put(path: string, body: unknown): Request {
+    return new Request(`https://api.bokmoo.test${path}`, {
+      method: 'PUT',
+      headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('shows an overridden name in the list and detail DTOs next to the synced one', async () => {
+    const rows = { catalog: CATALOG_SNAPSHOT, '/api/v1/products/odoo-product-7': JSON.stringify({ success: true, data: { id: 'odoo-product-7', name: '[BOKMOO-CARD-V2] Bokmoo Card V2', description: null } }) };
+    const overridesJson = JSON.stringify([{ product_id: 'odoo-product-7', description: null, name: 'Bokmoo Smart eSIM Card' }]);
+    const list = await (await tryNativeAdminProducts(request('/api/v1/admin/products'), fakeEnv({ ...rows, overridesJson }))).json() as { data: { items: Copy[] } };
+    expect(list.data.items[1]).toMatchObject({ id: 'odoo-product-7', name: 'Bokmoo Smart eSIM Card', odooName: '[BOKMOO-CARD-V2] Bokmoo Card V2', nameOverridden: true, description: null, descriptionOverridden: false });
+    // the product without a row is unchanged, and says its name is not overridden
+    expect(list.data.items[0]).toMatchObject({ id: 'odoo-product-6', name: '[BOKMOO-CARD-V1] Bokmoo Card V1', nameOverridden: false });
+
+    const detail = await (await tryNativeAdminProducts(request('/api/v1/admin/products/odoo-product-7'), fakeEnv({ ...rows, overridesJson }))).json() as { data: Copy };
+    expect(detail.data).toMatchObject({ name: 'Bokmoo Smart eSIM Card', odooName: '[BOKMOO-CARD-V2] Bokmoo Card V2', nameOverridden: true, description: null, descriptionOverridden: false });
+  });
+
+  it('reads rows written before names could be overridden (a bare description) unchanged', async () => {
+    const env = fakeEnv({ catalog: CATALOG_SNAPSHOT, overridesJson: JSON.stringify([{ product_id: 'odoo-product-6', description: '管理员改过的描述' }]) });
+    const body = await (await tryNativeAdminProducts(request('/api/v1/admin/products/odoo-product-6'), env)).json() as { data: Copy };
+    expect(body.data).toMatchObject({ name: '[BOKMOO-CARD-V1] Bokmoo Card V1', nameOverridden: false, description: '管理员改过的描述', descriptionOverridden: true });
+  });
+
+  it('finds a product by its overridden name as well as its synced one', async () => {
+    const overridesJson = JSON.stringify([{ product_id: 'odoo-product-7', description: null, name: 'Bokmoo Smart eSIM Card' }]);
+    const byOverridden = await (await tryNativeAdminProducts(request('/api/v1/admin/products?search=smart%20esim'), fakeEnv({ catalog: CATALOG_SNAPSHOT, overridesJson }))).json() as { data: { items: Array<{ id: string }>; total: number } };
+    expect(byOverridden.data.total).toBe(1);
+    expect(byOverridden.data.items[0].id).toBe('odoo-product-7');
+    const bySynced = await (await tryNativeAdminProducts(request('/api/v1/admin/products?search=card%20v2'), fakeEnv({ catalog: CATALOG_SNAPSHOT, overridesJson }))).json() as { data: { items: Array<{ id: string }>; total: number } };
+    expect(bySynced.data.total).toBe(1);
+    expect(bySynced.data.items[0].id).toBe('odoo-product-7');
+  });
+
+  it('saves a name alone, writing only the name column so a description already in the row stays', async () => {
+    const { env, executed } = recordingEnv({ catalog: CATALOG_SNAPSHOT, '/api/v1/products/odoo-product-7': JSON.stringify({ success: true, data: { id: 'odoo-product-7', name: '[BOKMOO-CARD-V2] Bokmoo Card V2' } }) });
+    const response = await tryNativeAdminProducts(put('/api/v1/admin/products/odoo-product-7/name', { name: '  Bokmoo Smart eSIM Card  ' }), env);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { data: { name: string; nameOverridden: boolean; odooName: string } };
+    expect(body.data).toEqual({ productId: 'odoo-product-7', name: 'Bokmoo Smart eSIM Card', nameOverridden: true, odooName: '[BOKMOO-CARD-V2] Bokmoo Card V2' });
+
+    const write = executed.find((call) => call.sql.includes('INSERT INTO native_product_copy_overrides'));
+    expect(write?.sql).toMatch(/\(product_id, name, updated_by, updated_at\)/);
+    expect(write?.sql).toMatch(/DO UPDATE SET name = excluded\.name/);
+    expect(write?.sql).not.toMatch(/description/);
+    expect(write?.args).toEqual(['odoo-product-7', 'Bokmoo Smart eSIM Card', 'admin-1', expect.any(String)]);
+  });
+
+  it('saves a description alone, leaving the name column of the row alone', async () => {
+    const { env, executed } = recordingEnv({ catalog: CATALOG_SNAPSHOT, '/api/v1/products/odoo-product-7': JSON.stringify({ success: true, data: { id: 'odoo-product-7', name: '[BOKMOO-CARD-V2] Bokmoo Card V2' } }) });
+    const response = await tryNativeAdminProducts(put('/api/v1/admin/products/odoo-product-7/description', { description: '新描述' }), env);
+    expect(await response.json()).toMatchObject({ success: true, data: { description: '新描述', descriptionOverridden: true } });
+    const write = executed.find((call) => call.sql.includes('INSERT INTO native_product_copy_overrides'));
+    expect(write?.sql).toMatch(/\(product_id, description, updated_by, updated_at\)/);
+    expect(write?.sql).not.toMatch(/\bname\b/);
+  });
+
+  it('clears only the name, and deletes the row only once it holds neither field', async () => {
+    const { env, executed } = recordingEnv({ catalog: CATALOG_SNAPSHOT, '/api/v1/products/odoo-product-7': JSON.stringify({ success: true, data: { id: 'odoo-product-7', name: '[BOKMOO-CARD-V2] Bokmoo Card V2' } }) });
+    const response = await tryNativeAdminProducts(put('/api/v1/admin/products/odoo-product-7/name', { name: '' }), env);
+    expect(await response.json()).toMatchObject({ success: true, data: { name: '[BOKMOO-CARD-V2] Bokmoo Card V2', nameOverridden: false, odooName: '[BOKMOO-CARD-V2] Bokmoo Card V2' } });
+    expect(executed.some((call) => call.sql === 'UPDATE native_product_copy_overrides SET name = NULL WHERE product_id = ?1')).toBe(true);
+    expect(executed.some((call) => call.sql.includes('DELETE FROM native_product_copy_overrides WHERE product_id = ?1 AND description IS NULL AND name IS NULL'))).toBe(true);
+    // the clear never falls back to deleting the whole row, which would take a saved description with it
+    expect(executed.some((call) => /^DELETE FROM native_product_copy_overrides WHERE product_id = \?1$/.test(call.sql))).toBe(false);
+  });
+
+  it('refuses a name that is too long and one for a product outside the catalog', async () => {
+    const { env } = recordingEnv({ catalog: CATALOG_SNAPSHOT });
+    const tooLong = await tryNativeAdminProducts(put('/api/v1/admin/products/odoo-product-7/name', { name: 'x'.repeat(201) }), env);
+    expect(tooLong.status).toBe(400);
+    expect(((await tooLong.json()) as { error: { code: string } }).error.code).toBe('NAME_TOO_LONG');
+    const unknown = await tryNativeAdminProducts(put('/api/v1/admin/products/odoo-product-999/name', { name: 'x' }), env);
+    expect(unknown.status).toBe(404);
+  });
+
+  it('still requires the products-write permission for a name save', async () => {
+    const { env } = recordingEnv({ catalog: CATALOG_SNAPSHOT });
+    authenticateNativeAdmin.mockResolvedValue(null);
+    expect((await tryNativeAdminProducts(put('/api/v1/admin/products/odoo-product-7/name', { name: 'x' }), env)).status).toBe(401);
+  });
+});
