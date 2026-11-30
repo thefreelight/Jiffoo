@@ -3,7 +3,7 @@
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
-import { accountApi } from '@/lib/api';
+import { accountApi, authApi } from '@/lib/api';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useShopTheme } from '@/lib/themes/provider';
 import { useT } from 'shared/src/i18n/react';
@@ -43,10 +43,9 @@ export default function AuthCallbackPage() {
           throw new Error('No authentication token was returned');
         }
 
-        localStorage.setItem('auth_token', accessToken);
-        if (refreshToken) {
-          localStorage.setItem('refresh_token', refreshToken);
-        }
+        // kept where `login` keeps a session: this host's storage and the family cookie, so the sibling
+        // storefronts are signed in too
+        authApi.storeSession(accessToken, refreshToken ?? undefined);
 
         const profileResponse = await accountApi.getProfile();
         if (profileResponse.success && profileResponse.data) {

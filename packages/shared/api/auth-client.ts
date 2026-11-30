@@ -272,6 +272,15 @@ export class AuthClient extends ApiClient {
     this.storage.setItem(this.tokenKey, token);
   }
 
+  /**
+   * Keep a session the client was handed outside `login` (a sign-in finished on another page): where
+   * `login` keeps it — this host's storage and, for the access token, the family cookie a sibling subdomain reads.
+   */
+  public storeSession(accessToken: string, refreshToken?: string): void {
+    this.setToken(accessToken);
+    if (refreshToken) this.setRefreshToken(refreshToken);
+  }
+
   // Get current token
   public getToken(): string | null {
     return this.storage.getItem(this.tokenKey);

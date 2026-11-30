@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BrowserStorageAdapter, OAuth2SPAAdapter, parentCookieDomain, writeParentDomainCookie } from '../../../../packages/shared/api/storage-adapters';
+import { BrowserStorageAdapter, OAuth2SPAAdapter, parentCookieDomain, pickSessionToken, writeParentDomainCookie } from '../../../../packages/shared/api/storage-adapters';
 import { createShopClient } from '../../../../packages/shared/api/create-client';
 import { createBrowserTokenProvider } from '@jiffoo/theme-api-sdk';
 
@@ -124,36 +124,74 @@ describe('BrowserStorageAdapter parent-domain cookie opt-out', () => {
   });
 });
 
-describe('createBrowserTokenProvider cookie promotion', () => {
+describe('the token a page sends: its own, or the family cookie', () => {
+  // A sign-in on one host of a site family (bokmoo.com) reaches its siblings (esim.bokmoo.com) through the
+  // family cookie. The rule for which token a page sends is the same in the storefront's client and in the
+  // theme SDK's token provider: its own while it holds a refresh token beside it, otherwise the cookie's —
+  // which the host that signed in keeps fresh and clears when it signs out. Nothing is copied into storage:
+  // a copy (what an earlier build did) outlived the sign-out it came from and went stale after a refresh.
+  const own = (token: string | null, refreshToken: string | null = null) => {
+    window.localStorage.removeItem('auth_token');
+    window.localStorage.removeItem('refresh_token');
+    if (token) window.localStorage.setItem('auth_token', token);
+    if (refreshToken) window.localStorage.setItem('refresh_token', refreshToken);
+  };
+  const shared = (token: string | null) => {
+    document.cookie = 'auth_token=; Path=/; Max-Age=0';
+    if (token) document.cookie = `auth_token=${token}; Path=/`;
+  };
+  const adapter = (mirrors = true) => new BrowserStorageAdapter({ mirrorToParentCookie: mirrors });
+
   afterEach(() => {
-    document.cookie = 'auth_token=; Path=/; Max-Age=0';
-    window.localStorage.removeItem('auth_token');
+    own(null);
+    shared(null);
   });
 
-  it('promotes a cookie-found token into localStorage', () => {
-    document.cookie = 'auth_token=cookie.jwt; Path=/';
-    window.localStorage.removeItem('auth_token');
-
-    const provider = createBrowserTokenProvider();
-    const token = typeof provider === 'function' ? provider() : provider;
-    expect(token).toBe('cookie.jwt');
-    expect(window.localStorage.getItem('auth_token')).toBe('cookie.jwt');
+  it('is the cookie’s when the page holds none of its own, and it is not copied into storage', () => {
+    own(null);
+    shared('from.the.cookie');
+    expect(adapter().getItem('auth_token')).toBe('from.the.cookie');
+    expect(window.localStorage.getItem('auth_token')).toBeNull();
+    expect(createBrowserTokenProvider()()).toBe('from.the.cookie');
+    expect(window.localStorage.getItem('auth_token'), 'the provider copies nothing either').toBeNull();
   });
 
-  it('prefers localStorage over the cookie', () => {
-    document.cookie = 'auth_token=cookie.jwt; Path=/';
-    window.localStorage.setItem('auth_token', 'local.jwt');
-
-    const provider = createBrowserTokenProvider();
-    const token = typeof provider === 'function' ? provider() : provider;
-    expect(token).toBe('local.jwt');
+  it('keeps following the cookie over an old copy, as long as the page holds no refresh token of its own', () => {
+    own('old.copy');
+    shared('fresh.from.the.cookie');
+    expect(adapter().getItem('auth_token')).toBe('fresh.from.the.cookie');
+    expect(createBrowserTokenProvider()()).toBe('fresh.from.the.cookie');
   });
 
-  it('returns null when neither storage has a token', () => {
-    document.cookie = 'auth_token=; Path=/; Max-Age=0';
-    window.localStorage.removeItem('auth_token');
-    const provider = createBrowserTokenProvider();
-    const token = typeof provider === 'function' ? provider() : provider;
-    expect(token).toBeNull();
+  it('is the page’s own once it signed in itself (a refresh token beside the access token), whatever the cookie holds', () => {
+    own('its.own', 'its.refresh');
+    shared('the.sibling.ones');
+    expect(adapter().getItem('auth_token')).toBe('its.own');
+    expect(createBrowserTokenProvider()()).toBe('its.own');
+  });
+
+  it('is only the page’s own when the family cookie is not shared', () => {
+    own(null);
+    shared('from.the.cookie');
+    expect(adapter(false).getItem('auth_token')).toBeNull();
+    own('its.own');
+    expect(adapter(false).getItem('auth_token')).toBe('its.own');
+  });
+
+  it('does not look at the cookie for anything but the access token, or when the cookie is empty', () => {
+    document.cookie = 'refresh_token=nothing.to.share; Path=/';
+    expect(adapter().getItem('refresh_token')).toBeNull();
+    shared('');
+    own(null);
+    expect(adapter().getItem('auth_token')).toBeNull();
+    expect(createBrowserTokenProvider()()).toBeNull();
+  });
+
+  it('is spelled out once, for the client and the provider alike', () => {
+    expect(pickSessionToken(null, null, 'shared')).toBe('shared');
+    expect(pickSessionToken('own', null, 'shared')).toBe('shared');
+    expect(pickSessionToken('own', 'refresh', 'shared')).toBe('own');
+    expect(pickSessionToken('own', null, null)).toBe('own');
+    expect(pickSessionToken(null, null, null)).toBeNull();
   });
 });

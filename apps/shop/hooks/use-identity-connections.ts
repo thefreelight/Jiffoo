@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient } from '@/lib/api';
 
 export interface ConnectedIdentity {
   id: string;
@@ -58,7 +59,7 @@ function getApiBaseUrl(): string {
 }
 
 function getAuthHeaders(): HeadersInit {
-  const token = typeof window !== 'undefined' ? window.localStorage.getItem('auth_token') : null;
+  const token = typeof window !== 'undefined' ? apiClient.getToken() : null;
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     accept: 'application/json',

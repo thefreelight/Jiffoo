@@ -16,6 +16,8 @@ vi.mock('@/lib/api', () => ({
     getCart: (...args: unknown[]) => getCartMock(...args),
   },
   productsApi: {},
+  // as the real client reads it on a host with no family cookie: this host's own storage
+  apiClient: { getToken: () => window.localStorage.getItem('auth_token') },
 }));
 
 vi.mock('@/lib/pwa/offline-manager', () => ({

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrowserStorageAdapter } from '../../../../packages/shared/api/storage-adapters';
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -16,6 +17,8 @@ vi.mock('@/lib/api', () => ({
   },
   apiClient: {
     post: vi.fn(),
+    // the real rule for which token a page sends: its own, or the family cookie's
+    getToken: () => new BrowserStorageAdapter().getItem('auth_token'),
   },
 }));
 
@@ -75,6 +78,37 @@ describe('auth store bootstrapSession (cross-subdomain rehydrate)', () => {
 
     expect(getProfileMock).not.toHaveBeenCalled();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('restores the session a sibling subdomain left in the family cookie, and keeps the cookie', async () => {
+    // signed in on bokmoo.com, then opening esim.bokmoo.com: nothing in this host's storage, the token in the cookie
+    document.cookie = 'auth_token=from.bokmoo.com; Path=/';
+    getProfileMock.mockResolvedValue({
+      success: true,
+      data: { id: 'u1', email: 'user@bokmoo.com', username: 'user' },
+    });
+
+    const useAuthStore = await loadAuthStore();
+    await useAuthStore.getState().bootstrapSession();
+
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(true);
+    expect(state.user?.email).toBe('user@bokmoo.com');
+    expect(getProfileMock).toHaveBeenCalledTimes(1);
+    expect(document.cookie, 'the sibling’s session is left for the next page').toContain('from.bokmoo.com');
+    expect(window.localStorage.getItem('auth_token'), 'nothing is copied into this host').toBeNull();
+  });
+
+  it('does not keep showing yesterday’s sign-in once no token is left anywhere', async () => {
+    // signed out on the sibling whose session this host followed: the persisted state still says signed in
+    const useAuthStore = await loadAuthStore();
+    useAuthStore.setState({ isAuthenticated: true, user: { id: 'u1' } as never });
+    await useAuthStore.getState().bootstrapSession();
+
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(false);
+    expect(state.user).toBeNull();
+    expect(getProfileMock).not.toHaveBeenCalled();
   });
 
   it('skips when the store is already authenticated', async () => {
