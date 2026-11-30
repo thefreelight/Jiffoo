@@ -21,6 +21,7 @@ import { resolvePublicOrigin } from '@/lib/server-api-url';
 import { buildPinnedActiveTheme } from '@/lib/theme-pin';
 import { LocaleProviders } from '@/components/locale-providers';
 import { generateDynamicItemMetadata } from '@/lib/seo/route-metadata';
+import { dynamicPageKnowsItem } from '@/lib/seo/dynamic-pages';
 import { feedForThemePage, loadThemeManifest, matchThemePage, parseThemePageDeclarations, themeOwnedPageCopy, themePagesSlug, themePagesVersion, type ThemePageMatch } from '@/lib/themes/theme-pages';
 import ThemePageClient from './ThemePageClient';
 
@@ -59,6 +60,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const feed = feedForThemePage(manifest, match.page);
   const itemId = feed ? match.params[feed.idField] : undefined;
   if (feed && itemId !== undefined) {
+    // An id the read feed does not hold is a real 404, like an undeclared path. A feed that could not be read
+    // says nothing about the id: that page is served with the fallback title and noindex, never thrown away.
+    const known = await dynamicPageKnowsItem(feed, itemId, origin);
+    if (known === false) notFound();
     return generateDynamicItemMetadata({ page: feed, id: itemId, locale, context, origin, fallbackTitle: 'Page' });
   }
   const canonical = new URL(`/${locale}${match.page.path}`, origin).toString();
