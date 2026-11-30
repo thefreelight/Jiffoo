@@ -7,15 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { HomePage } from '@shop-themes/bokmoo/src/components/HomePage';
 import { Header } from '@shop-themes/bokmoo/src/components/Header';
+import type { HeaderProps } from 'shared/src/types/theme';
 import { HardwareSection } from '@shop-themes/bokmoo/src/components/HardwareSection';
-import { CARD_V1_IMAGE, HERO_CARD_IMAGE } from '@shop-themes/bokmoo/src/lib/embedded-images';
 import { getBokmooCatalog, type BokmooApiProduct } from '@shop-themes/bokmoo/src/lib/api';
 import { HARDWARE_SECTION_ID, goToHardware } from '@shop-themes/bokmoo/src/lib/hardware';
 import { resetSaleCachesForTests } from '@shop-themes/bokmoo/src/lib/sale';
 
 // The home page offers its two cards where "Get BOKMOO" leads (2026-12, bokmoo 1.1.77). Before: the button left
-// for the catalog page, and the only way to a card was to find it there. Each card shows its render, its price
-// under the running promotion, and an order that adds it and goes straight to checkout.
+// for the catalog page, and the only way to a card was to find it there. Each card is drawn on its podium
+// (white for the plug-in card, black for the Bluetooth card: the two look alike from the front), with its
+// price under the running promotion, and an order that adds it and goes straight to checkout.
 
 vi.mock('@shop-themes/bokmoo/src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@shop-themes/bokmoo/src/lib/api')>();
@@ -84,9 +85,25 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const settle = async (ms = 60) => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); };
 const cards = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-purpose="hardware-card"]')];
 const read = (file: string) => readFileSync(path.join(themeRoot, file), 'utf8');
+const noop = () => undefined;
+const headerProps: HeaderProps = {
+  locale: 'en',
+  isAuthenticated: false,
+  cartItemCount: 0,
+  onSearch: noop,
+  onLogout: noop,
+  onNavigateToCart: noop,
+  onNavigateToProfile: noop,
+  onNavigateToLogin: noop,
+  onNavigateToRegister: noop,
+  onNavigateToHome: noop,
+  onNavigateToProducts: noop,
+  onNavigateToCategories: noop,
+  onNavigateToDeals: noop,
+};
 
 describe('the home page offers its two cards', () => {
-  it('sets the plug-in card on the left and the Bluetooth card on the right, each with its own render', async () => {
+  it('sets the plug-in card on the left and the Bluetooth card on the right, each drawn on its own podium', async () => {
     const { container } = render(<HomePage locale="en" onNavigate={vi.fn()} />);
     await settle();
 
@@ -95,9 +112,13 @@ describe('the home page offers its two cards', () => {
     expect(cards(container).map((card) => card.getAttribute('data-kind'))).toEqual(['plug-in', 'bluetooth']);
     expect(cards(container).map((card) => card.getAttribute('data-product-id'))).toEqual(['odoo-product-6', 'odoo-product-7']);
     expect(cards(container).map((card) => card.querySelector('h3')?.textContent)).toEqual(['Bokmoo Card', 'Bokmoo Bluetooth Card']);
-    const pictures = cards(container).map((card) => card.querySelector('img')?.getAttribute('src'));
-    expect(pictures[0]).toBe(CARD_V1_IMAGE);
-    expect(pictures[1]).toBe(HERO_CARD_IMAGE);
+    const art = cards(container).map((card) => card.querySelector('svg[data-purpose="card-art"]'));
+    expect(art.map((card) => card?.getAttribute('data-kind'))).toEqual(['plug-in', 'bluetooth']);
+    // the two cards look alike from the front, so the podium tells them apart
+    expect(art.map((card) => card?.getAttribute('data-tone'))).toEqual(['white', 'black']);
+    // a drawing, not a picture, and decoration: the card's name is right below it
+    expect(cards(container).every((card) => card.querySelector('img') === null)).toBe(true);
+    expect(art.every((card) => card?.getAttribute('aria-hidden') === 'true')).toBe(true);
     // the plan in the catalog is not a card: it stays in the mall
     expect(container.textContent).not.toContain('Japan 1GB/7 days');
   });
@@ -242,7 +263,7 @@ describe('"Get BOKMOO" leads to the cards', () => {
 
   it('asks for the home page with the hash where the cards are not on the page', () => {
     const navigate = vi.fn();
-    const { container } = render(<Header isAuthenticated={false} locale="en" onNavigate={navigate} user={null} />);
+    const { container } = render(<Header {...headerProps} onNavigate={navigate} />);
 
     fireEvent.click(screen.getByRole('link', { name: /Get BOKMOO/ }));
     expect(navigate).toHaveBeenCalledWith('/#hardware');

@@ -1,0 +1,299 @@
+import React from 'react';
+import type { CardKind } from '../lib/card-copy';
+import { CARD_FACE, LETTERS, MARK, SITE_LINE, TAGLINE } from '../lib/card-art';
+
+/** The podium a card stands on: black with gold rims, or white with a gold foot. */
+export type PodiumTone = 'black' | 'white';
+
+type Band = readonly [from: number, to: number, paint: 'side' | 'gold'];
+
+/**
+ * The BOKMOO card, drawn rather than photographed. Its printed face is SVG — the brand's own mark and
+ * wordmark, the SIM holder, the chip and the two lines of print are all outlines (see lib/card-art.ts), so
+ * the card is sharp at any size and weighs a few kilobytes instead of a picture — and it stands on its
+ * podium. The two cards look alike from the front, so the podium tells them apart: the Bluetooth card takes
+ * the black one with its gold rims (the home page's hero shows the same), the plug-in card the white one
+ * with the gold foot. Both stand on one floor line, the white one being the lower. All of it is in one
+ * 972 × 1046 box; sizes are in its units.
+ */
+const W = 972;
+const RX = 486;
+const RY = 30;
+const TOP = 46;
+/** Centre of the podium's top. The card stands on it, a little in front of the centre line. */
+const CY = TOP + CARD_FACE.height - 8;
+const VIEW_HEIGHT = 1046;
+
+/** `height` is the side's height at the rim; `bands` run down the side from the rim; `drop` lowers it to the floor line. */
+const PODIUMS: Record<PodiumTone, { height: number; bands: ReadonlyArray<Band>; drop: number }> = {
+  black: { height: 176, bands: [[0, 18, 'side'], [18, 50, 'gold'], [50, 168, 'side'], [168, 176, 'gold']], drop: 0 },
+  white: { height: 100, bands: [[0, 96, 'side'], [96, 100, 'gold']], drop: 76 },
+};
+
+/* The logo lockup as the card prints it: the mark is wider than tall by a tenth more than the brand file
+   draws it, so it is stretched to match. */
+const MARK_WIDTH = 113;
+const MARK_STRETCH = 1.1;
+const LETTERS_WIDTH = 138;
+const LOCKUP_GAP = 11;
+const LOCKUP_X = (CARD_FACE.width - (MARK_WIDTH + LOCKUP_GAP + LETTERS_WIDTH)) / 2;
+const LOCKUP_CENTER_Y = 124.3;
+const MARK_Y = 100.5;
+const LETTERS_SCALE = LETTERS_WIDTH / LETTERS.width;
+const LETTERS_Y = LOCKUP_CENTER_Y - (LETTERS.height * LETTERS_SCALE) / 2 - (0.5 * LETTERS_SCALE);
+
+/** Where the lit half of the face ends; the watermark shows on the lit half only. */
+const SEAM = 296;
+
+/* The SIM holder: a groove with a punch gap in its left side and a chamfered bottom-right corner, the
+   outlines of the two SIM sizes inside it, and the chip. */
+const GROOVE = 'M68 347V267Q68 235 100 235H419Q451 235 451 267V447L399 499H100Q68 499 68 467V377';
+const NANO = 'M136 414V292Q136 283 145 283H293Q302.5 283 302.5 292V388L279 414Z';
+const RUNE = 'M494 84L517 107.4L471 143.6L494 166L494 84M494 166L517 143.6L471 107.4';
+const CHIP = { x: 146, y: 302, width: 99.5, height: 94.5 } as const;
+const chipX = (px: number) => (CHIP.x + px * CHIP.width).toFixed(1);
+const chipY = (py: number) => (CHIP.y + py * CHIP.height).toFixed(1);
+const chipPoint = ([px, py]: readonly [number, number]) => `${chipX(px)} ${chipY(py)}`;
+const chipLine = (...points: ReadonlyArray<readonly [number, number]>) => `M${points.map(chipPoint).join('L')}`;
+/** The chip's contacts: a pad in the middle, fed from every edge. */
+const CHIP_LINES = [
+  chipLine([0.5, 0], [0.5, 0.16]),
+  chipLine([0.5, 0.16], [0.36, 0.3]),
+  chipLine([0.5, 0.16], [0.64, 0.3]),
+  chipLine([0.5, 1], [0.5, 0.84]),
+  chipLine([0.5, 0.84], [0.36, 0.7]),
+  chipLine([0.5, 0.84], [0.64, 0.7]),
+  chipLine([0, 0.36], [0.36, 0.36]),
+  chipLine([0, 0.64], [0.36, 0.64]),
+  chipLine([0.14, 0.36], [0.14, 0.64]),
+  chipLine([1, 0.36], [0.64, 0.36]),
+  chipLine([1, 0.64], [0.64, 0.64]),
+  chipLine([0.86, 0.36], [0.86, 0.64]),
+];
+const CHIP_PAD = [
+  `M${chipPoint([0.36, 0.3])}`,
+  `H${chipX(0.64)}`,
+  `L${chipPoint([0.7, 0.36])}`,
+  `V${chipY(0.64)}`,
+  `L${chipPoint([0.64, 0.7])}`,
+  `H${chipX(0.36)}`,
+  `L${chipPoint([0.3, 0.64])}`,
+  `V${chipY(0.36)}`,
+  'Z',
+].join('');
+
+/** The strip of the cylinder's side between two offsets below the rim, front half only. */
+function bandPath(from: number, to: number): string {
+  return `M${W / 2 - RX} ${CY + from}V${CY + to}A${RX} ${RY} 0 0 0 ${W / 2 + RX} ${CY + to}V${CY + from}A${RX} ${RY} 0 0 1 ${W / 2 - RX} ${CY + from}Z`;
+}
+
+/** One arch of the brand's mark, blown up to a tone-on-tone watermark: `radius` is its dome's, centred on (x, y). */
+function WatermarkArch({ radius, x, y, index }: { radius: number; x: number; y: number; index: 0 | 2 }) {
+  const scale = radius / 256.66;
+  const center = index === 0 ? 909.71 : 2232.09;
+  const arch = index === 0 ? [MARK.paths[0], MARK.paths[1]] : [MARK.paths[2], MARK.paths[3]];
+  const dome = arch[1];
+  return (
+    <g transform={`translate(${(x - center * scale).toFixed(1)} ${(y - 925.86 * scale).toFixed(1)}) scale(${scale.toFixed(4)})`}>
+      <g fill="#fff" opacity="0.028">
+        {arch.map((d) => (
+          <path d={d} key={d.slice(0, 24)} />
+        ))}
+      </g>
+      <path d={dome} fill="#fff" opacity="0.032" />
+    </g>
+  );
+}
+
+/** The printed face of the card, in a 560 × 796 box. `id` tells this card's gradients and clips apart from another's. */
+function CardFace({ id, bluetooth }: { id: string; bluetooth: boolean }) {
+  const ref = (name: string) => `url(#${id}-${name})`;
+  return (
+    <>
+      <clipPath id={`${id}-face`}>
+        <rect height={CARD_FACE.height} rx="28" width={CARD_FACE.width} />
+      </clipPath>
+      <clipPath id={`${id}-lit`}>
+        <rect height={CARD_FACE.height} width={SEAM} />
+      </clipPath>
+      <linearGradient id={`${id}-sheen`} x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stopColor="#fff" stopOpacity="0.09" />
+        <stop offset="0.45" stopColor="#fff" stopOpacity="0" />
+      </linearGradient>
+      <linearGradient id={`${id}-gold`} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#f6e4a6" />
+        <stop offset="0.55" stopColor="#e2c26a" />
+        <stop offset="1" stopColor="#c9a24a" />
+      </linearGradient>
+      <linearGradient id={`${id}-edge`} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#fff" stopOpacity="0.3" />
+        <stop offset="0.5" stopColor="#fff" stopOpacity="0.08" />
+        <stop offset="1" stopColor="#fff" stopOpacity="0.16" />
+      </linearGradient>
+      <linearGradient id={`${id}-chip`} x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stopColor="#f6df8d" />
+        <stop offset="0.55" stopColor="#dcb44e" />
+        <stop offset="1" stopColor="#c3922c" />
+      </linearGradient>
+      <g clipPath={`url(#${id}-face)`}>
+        <rect fill="#121214" height={CARD_FACE.height} width={CARD_FACE.width} />
+        <rect fill="#1b1b1e" height={CARD_FACE.height} width={SEAM} />
+        <g clipPath={`url(#${id}-lit)`}>
+          <WatermarkArch index={0} radius={50} x={246} y={106} />
+          <WatermarkArch index={0} radius={101} x={40} y={425} />
+          <WatermarkArch index={0} radius={50} x={250} y={655} />
+        </g>
+        <rect fill={ref('sheen')} height={CARD_FACE.height} width={CARD_FACE.width} />
+      </g>
+      <rect
+        fill="none"
+        height={CARD_FACE.height - 1.2}
+        rx="27.6"
+        stroke="#fff"
+        strokeOpacity="0.18"
+        strokeWidth="1.2"
+        width={CARD_FACE.width - 1.2}
+        x="0.6"
+        y="0.6"
+      />
+      <rect fill={ref('edge')} height={CARD_FACE.height - 60} rx="0.8" width="1.6" x="1.2" y="30" />
+      <g transform={`translate(${LOCKUP_X.toFixed(1)} ${MARK_Y})`}>
+        <g fill={ref('gold')} transform={`scale(${(MARK_WIDTH / MARK.width).toFixed(5)} ${((MARK_WIDTH / MARK.width) * MARK_STRETCH).toFixed(5)})`}>
+          {MARK.paths.map((d) => (
+            <path d={d} key={d.slice(0, 24)} />
+          ))}
+        </g>
+        <g fill={ref('gold')} transform={`translate(${MARK_WIDTH + LOCKUP_GAP} ${(LETTERS_Y - MARK_Y).toFixed(1)}) scale(${LETTERS_SCALE.toFixed(5)})`}>
+          {LETTERS.paths.map((d) => (
+            <path d={d} key={d.slice(0, 24)} />
+          ))}
+        </g>
+      </g>
+      {bluetooth ? <path d={RUNE} fill="none" stroke={ref('gold')} strokeLinejoin="miter" strokeMiterlimit="12" strokeWidth="8" /> : null}
+      <path d={GROOVE} fill="none" stroke="#fff" strokeOpacity="0.17" strokeLinecap="round" strokeWidth="13" />
+      <path d={GROOVE} fill="none" stroke="#050506" strokeLinecap="round" strokeWidth="10" />
+      <rect fill="none" height="173.7" rx="10" stroke="#dcd9d2" strokeDasharray="7 4.5" strokeWidth="1.6" width="204.7" x="118.6" y="277.9" />
+      <path d={NANO} fill="none" stroke="#dcd9d2" strokeDasharray="7 4.5" strokeLinejoin="round" strokeWidth="1.6" />
+      <rect fill={ref('chip')} height={CHIP.height} rx="21" stroke="#7a5a16" strokeWidth="1.2" width={CHIP.width} x={CHIP.x} y={CHIP.y} />
+      <g fill="none" stroke="#6e5212" strokeOpacity="0.8" strokeLinejoin="round" strokeWidth="1.1">
+        <path d={CHIP_PAD} />
+        {CHIP_LINES.map((d) => (
+          <path d={d} key={d} />
+        ))}
+      </g>
+      <path d={TAGLINE.path} fill="#ead287" />
+      <path d={SITE_LINE.path} fill="#e2c26a" />
+    </>
+  );
+}
+
+export const CardOnPodium = React.memo(function CardOnPodium({
+  kind,
+  tone,
+  label,
+  className,
+}: {
+  kind: CardKind;
+  /** Which podium; the Bluetooth card's is black by default, the plug-in card's white. */
+  tone?: PodiumTone;
+  /** What the picture shows, for visitors who do not see it; without it the picture is decoration. */
+  label?: string;
+  className?: string;
+}) {
+  const id = `bokmoo-card-${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const podium = PODIUMS[tone ?? (kind === 'bluetooth' ? 'black' : 'white')];
+  const white = podium === PODIUMS.white;
+  const ref = (name: string) => `url(#${id}-${name})`;
+  const side = white ? ['#ffffff', '#efede8', '#c6c1b8'] : ['#34343a', '#1b1b1e', '#0c0c0e'];
+  const top = white ? ['#f8f6f2', '#e3e0d9'] : ['#26262a', '#121214'];
+  return (
+    <svg
+      aria-hidden={label ? undefined : true}
+      aria-label={label}
+      className={className}
+      data-kind={kind}
+      data-purpose="card-art"
+      data-tone={white ? 'white' : 'black'}
+      role={label ? 'img' : undefined}
+      viewBox={`0 0 ${W} ${VIEW_HEIGHT}`}
+    >
+      <defs>
+        <linearGradient id={`${id}-side`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor={side[0]} />
+          <stop offset="0.45" stopColor={side[1]} />
+          <stop offset="1" stopColor={side[2]} />
+        </linearGradient>
+        <linearGradient id={`${id}-top`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor={top[0]} />
+          <stop offset="1" stopColor={top[1]} />
+        </linearGradient>
+        <linearGradient id={`${id}-band`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#f7e6ad" />
+          <stop offset="0.45" stopColor="#d9ad55" />
+          <stop offset="1" stopColor="#8f6a24" />
+        </linearGradient>
+        <linearGradient id={`${id}-shade`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.35" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.5" />
+        </linearGradient>
+        <radialGradient id={`${id}-floor`}>
+          <stop offset="0" stopColor="#fff" stopOpacity="0.09" />
+          <stop offset="0.6" stopColor="#fff" stopOpacity="0.035" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <filter height="260%" id={`${id}-wide`} width="140%" x="-20%" y="-80%">
+          <feGaussianBlur stdDeviation="9" />
+        </filter>
+        <filter height="260%" id={`${id}-tight`} width="140%" x="-20%" y="-80%">
+          <feGaussianBlur stdDeviation="4" />
+        </filter>
+        <filter height="180%" id={`${id}-card`} width="120%" x="-10%" y="-40%">
+          <feGaussianBlur stdDeviation="3" />
+        </filter>
+        <clipPath id={`${id}-surface`}>
+          <ellipse cx={W / 2} cy={CY} rx={RX} ry={RY} />
+        </clipPath>
+      </defs>
+      <g transform={`translate(0 ${podium.drop})`}>
+        <ellipse cx={W / 2} cy={CY + podium.height + RY + 4} fill={ref('floor')} rx={RX * 1.2} ry={RY * 1.7} />
+        <ellipse
+          cx={W / 2 + 36}
+          cy={CY + podium.height + RY - 2}
+          fill="#000"
+          filter={ref('wide')}
+          opacity="0.55"
+          rx={RX}
+          ry={RY * 0.8}
+        />
+        {podium.bands.map(([from, to, paint]) => (
+          <g key={`${from}-${to}`}>
+            <path d={bandPath(from, to)} fill={ref(paint === 'gold' ? 'band' : 'side')} />
+            {paint === 'gold' ? <path d={bandPath(from, to)} fill={ref('shade')} /> : null}
+          </g>
+        ))}
+        <path d={`M${W / 2 - RX} ${CY + podium.height}A${RX} ${RY} 0 0 0 ${W / 2 + RX} ${CY + podium.height}Z`} fill={ref('band')} />
+        <path d={`M${W / 2 - RX} ${CY + podium.height}A${RX} ${RY} 0 0 0 ${W / 2 + RX} ${CY + podium.height}Z`} fill={ref('shade')} />
+        <ellipse cx={W / 2} cy={CY} fill={ref('top')} rx={RX} ry={RY} />
+        <g clipPath={`url(#${id}-surface)`}>
+          <ellipse cx={W / 2 + 8} cy={CY + 12} fill="#000" filter={ref('wide')} opacity={white ? 0.3 : 0.42} rx="372" ry="26" />
+          <ellipse cx={W / 2} cy={CY + 9} fill="#000" filter={ref('tight')} opacity={white ? 0.55 : 0.75} rx="296" ry="15" />
+        </g>
+        {white ? null : <ellipse cx={W / 2} cy={CY} fill="none" rx={RX} ry={RY} stroke={ref('band')} strokeWidth="4" />}
+        <rect
+          fill="#000"
+          filter={ref('card')}
+          height={CARD_FACE.height}
+          opacity="0.6"
+          rx="28"
+          width={CARD_FACE.width}
+          x={W / 2 - CARD_FACE.width / 2 + 5}
+          y={TOP + 6}
+        />
+        <g transform={`translate(${W / 2 - CARD_FACE.width / 2} ${TOP})`}>
+          <CardFace bluetooth={kind === 'bluetooth'} id={id} />
+        </g>
+      </g>
+    </svg>
+  );
+});

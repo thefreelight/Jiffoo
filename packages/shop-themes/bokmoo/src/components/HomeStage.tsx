@@ -1,12 +1,11 @@
 import React from 'react';
 import { pickCopy } from '../site';
-import { HERO_CARD_IMAGE } from '../lib/embedded-images';
+import { CardOnPodium } from './CardArt';
 
 /**
- * The hero's picture: the Bluetooth card standing on its black-and-gold podium. It is one picture, cut
- * from the product render, with the card at its true proportions (the card is 42 × 54 mm); around it there
- * is only light — the gold field behind and the shadow the podium casts (see the "Home stage" block of the
- * stylesheet).
+ * The hero's picture: the Bluetooth card standing on its black-and-gold podium, drawn in code (CardArt) at
+ * the card's printed proportions; around it there is only light — the gold field behind and the shadow the
+ * podium casts (see the "Home stage" block of the stylesheet).
  */
 export const HomeStage = React.memo(function HomeStage({ locale }: { locale?: string }) {
   const alt = pickCopy(locale, {
@@ -23,15 +22,7 @@ export const HomeStage = React.memo(function HomeStage({ locale }: { locale?: st
     <div className="bokmoo-stage" data-purpose="hero-card">
       <div aria-hidden="true" className="bokmoo-stage-glow" />
       <div aria-hidden="true" className="bokmoo-stage-floor" />
-      <img
-        alt={alt}
-        className="bokmoo-stage-card"
-        decoding="async"
-        draggable={false}
-        height={955}
-        src={HERO_CARD_IMAGE}
-        width={967}
-      />
+      <CardOnPodium className="bokmoo-stage-card" kind="bluetooth" label={alt} />
     </div>
   );
 });

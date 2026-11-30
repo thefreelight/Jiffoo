@@ -42,18 +42,23 @@ function outlineIconsWithoutStroke(source: string): string[] {
 }
 
 describe('bokmoo hero card', () => {
-  it('is one picture of the Bluetooth card, with the mark on it and words for what it shows', () => {
-    // Since 1.1.76 the hero's card is not drawn: it is the product render, cut out and embedded, so the
-    // card keeps its true proportions. The mark that was once drawn (and once shipped invisible, #604)
-    // is in the picture; what a reader gets is the picture's alt.
+  it('is the drawn Bluetooth card, its mark painted, with words for what it shows', () => {
+    // Since 1.1.77 the hero's card is drawn again (CardArt): the product render as a picture had put 60 KB
+    // in the runtime and blurred on high-density screens. The mark that once shipped invisible (#604) is a
+    // stroked path now — so the stroke is checked to have a colour that exists — and a reader gets words.
     const { container } = render(<HomePage locale="en" />);
-    const picture = container.querySelector<HTMLImageElement>('[data-purpose="hero-card"] img.bokmoo-stage-card');
+    const art = container.querySelector<SVGSVGElement>('[data-purpose="hero-card"] svg.bokmoo-stage-card[data-purpose="card-art"]');
 
-    expect(picture, 'the hero carries the card picture').toBeTruthy();
-    expect(picture?.getAttribute('src')?.startsWith('data:image/webp;base64,UklGR'), 'an embedded WebP').toBe(true);
-    expect(picture?.alt).toMatch(/Bluetooth eSIM card/);
-    expect(picture?.getAttribute('width')).toBe('967');
-    expect(picture?.getAttribute('height')).toBe('955');
+    expect(art, 'the hero carries the drawn card').toBeTruthy();
+    expect(art?.getAttribute('role')).toBe('img');
+    expect(art?.getAttribute('aria-label')).toMatch(/Bluetooth eSIM card/);
+    expect(container.querySelector('[data-purpose="hero-card"] img'), 'no picture is left in the hero').toBeNull();
+
+    const rune = art!.querySelector('path[d^="M494 84"]');
+    expect(rune, 'the Bluetooth mark').toBeTruthy();
+    const stroke = rune!.getAttribute('stroke') ?? '';
+    expect(stroke, 'the mark is stroked, not left to inherit').toMatch(/^url\(#.+\)$/);
+    expect(document.getElementById(stroke.slice(5, -1)), 'and what strokes it exists').toBeTruthy();
   });
 
   it('gives every outline icon in the theme a stroke colour', () => {

@@ -11,7 +11,7 @@ import {
 } from '../lib/api';
 import { cardDescription, cardKindOf, cardLead, cardName, type CardKind } from '../lib/card-copy';
 import { HARDWARE_SECTION_ID } from '../lib/hardware';
-import { CARD_V1_IMAGE, HERO_CARD_IMAGE } from '../lib/embedded-images';
+import { CardOnPodium } from './CardArt';
 import { saleFor, useActiveSales } from '../lib/sale';
 import { pickCopy, resolveBokmooSiteConfig } from '../site';
 import { SalePrice } from './SalePrice';
@@ -86,11 +86,6 @@ const ADDING: Copy = { en: 'Adding…', hans: '加入中…', hant: '加入中�
 const DETAILS: Copy = { en: 'Details', hans: '了解详情', hant: '了解詳情', ja: '詳細を見る', ko: '자세히 보기', fr: 'Détails', de: 'Details' };
 const UNAVAILABLE: Copy = { en: 'The cards are unavailable right now. See the catalog', hans: '卡片暂时无法获取。去看商品目录', hant: '卡片暫時無法取得。去看商品目錄', ja: 'カードを現在読み込めません。カタログを見る', ko: '지금은 카드를 불러올 수 없습니다. 카탈로그 보기', fr: 'Les cartes sont indisponibles pour le moment. Voir le catalogue', de: 'Die Karten sind gerade nicht verfügbar. Zum Katalog' };
 
-const PICTURES: Record<CardKind, { src: string; width: number; height: number }> = {
-  'plug-in': { src: CARD_V1_IMAGE, width: 967, height: 1013 },
-  bluetooth: { src: HERO_CARD_IMAGE, width: 967, height: 955 },
-};
-
 const MALL_URL = 'https://esim.bokmoo.com';
 
 function CheckIcon() {
@@ -116,7 +111,8 @@ function rankOf(product: Product): number {
 }
 
 /**
- * The two BOKMOO cards on the home page, each with its render, its price and a way to order it, and the table
+ * The two BOKMOO cards on the home page, each drawn on its podium (black for the Bluetooth card, white for the
+ * plug-in card — the two look alike from the front), with its price and a way to order it, and the table
  * that sets them side by side. "Get BOKMOO" brings this section into view. With `onAddToCart` (the storefront
  * hands one over since 2026-12) an order adds the card and goes straight to checkout; without it, the button
  * opens the card's page, where the order is a step away.
@@ -210,14 +206,13 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
             : cards.map((product) => {
                 const kind = cardKindOf(product);
                 const name = cardName(product, locale) ?? displayProductTitle(product.name);
-                const picture = kind ? PICTURES[kind] : null;
-                const image = picture ? null : resolveBokmooMediaUrl(product.images?.[0]?.url ?? null, apiBaseUrl);
+                const image = kind ? null : resolveBokmooMediaUrl(product.images?.[0]?.url ?? null, apiBaseUrl);
                 const points = kind ? POINTS[kind] : [];
                 return (
                   <article className="bokmoo-hardware-card" data-purpose="hardware-card" data-kind={kind ?? 'other'} data-product-id={product.id} key={product.id}>
                     <div className="bokmoo-hardware-stage">
-                      {picture ? (
-                        <img alt="" className="bokmoo-hardware-picture" decoding="async" draggable={false} height={picture.height} src={picture.src} width={picture.width} />
+                      {kind ? (
+                        <CardOnPodium className="bokmoo-hardware-picture" kind={kind} />
                       ) : image ? (
                         <img alt="" className="bokmoo-hardware-picture" decoding="async" draggable={false} src={image} />
                       ) : null}

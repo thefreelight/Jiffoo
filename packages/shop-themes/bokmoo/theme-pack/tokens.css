@@ -846,8 +846,9 @@ h6 {
 
 /* >>> Home stage (the card on its podium, and the phone's card page). Keep this block byte-identical
    in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
-/* The hero: the Bluetooth card standing on its podium is one picture (cut from the product render);
-   around it only light — the gold field behind and the shadow the podium casts. */
+/* The hero: the Bluetooth card standing on its podium is drawn in code (CardArt: the face as outlines, the
+   podium as shapes — no picture to load); around it only light — the gold field behind and the shadow the
+   podium casts. The drawing keeps its own proportions (972 × 1046), so the width sets the height. */
 .bokmoo-stage {
   position: relative;
   display: grid;
@@ -1422,13 +1423,14 @@ h6 {
   border-color: rgba(229, 195, 101, 0.42);
 }
 
-/* The picture is the product render cut out of its set, as the hero's card is; the panel only holds the light. */
+/* The card is drawn in code on its podium (CardArt: black for the Bluetooth card, white for the plug-in card);
+   the panel only holds the light. */
 .bokmoo-hardware-stage {
   position: relative;
   display: grid;
   place-items: end center;
   overflow: hidden;
-  height: 17rem;
+  height: 21rem;
   margin: 1rem 1rem 0;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 1rem;
@@ -1454,8 +1456,8 @@ h6 {
   position: relative;
   display: block;
   width: auto;
-  max-width: 92%;
-  height: 88%;
+  max-width: 100%;
+  height: 94%;
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -1706,7 +1708,7 @@ h6 {
   }
 
   .bokmoo-hardware-stage {
-    height: 19rem;
+    height: 25rem;
   }
 
   .bokmoo-hardware-title {
