@@ -214,6 +214,26 @@ export function useUpdateProductDescription() {
   });
 }
 
+/** Saves the name the storefront shows for a native-catalog product; an empty name resets it to the synced one. */
+export function useUpdateProductName() {
+  const queryClient = useQueryClient();
+  const { getErrorMessage } = useLocalizedApiFeedback();
+
+  return useMutation({
+    mutationFn: async ({ id, name }: { id: string; name: string }) => {
+      const response = await productsApi.updateName(id, name);
+      return unwrapApiResponse(response);
+    },
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.products, exact: false });
+      queryClient.invalidateQueries({ queryKey: queryKeys.product(id) });
+    },
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error));
+    },
+  });
+}
+
 export function useUpdateProduct() {
   const t = useT();
   const getText = (key: string, fallback: string): string => {
