@@ -1,0 +1,56 @@
+# 素心 SUXIN community blog — https://yaosis.com (and www)
+# One worker: the storefront pinned to the suxin theme, served from the theme asset
+# library. Build-time variables live in the package script (workers:build:yaosis).
+# Generated from the sibling configs and the theme's manifest by the task's
+# generate-instance-configs.py; identifiers are copied, not typed.
+name = "yaosis-production-shop"
+main = "cloudflare-entry.ts"
+compatibility_date = "2026-07-13"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[vars]
+NEXT_PUBLIC_API_URL = "/api"
+# The site's own core API instance (accounts, orders, the pass).
+API_SERVICE_URL = "https://yaosis-api.jiffoo.com"
+SERVER_STORE_CONTEXT_TIMEOUT_MS = "2000"
+THEME_APP_PROXY_DISABLED = "1"
+THEME_APP_PROXY_TIMEOUT_MS = "1000"
+# Deployment theme pin: serve the suxin theme from the theme asset
+# library regardless of the instance's themes/active row.
+THEME_SLUG_PIN = "suxin"
+THEME_VERSION_PIN = "0.0.1"
+# Outage fallback keeps the same theme so a core API blip cannot flip the
+# storefront to another look. The site is Chinese only.
+NEXT_PUBLIC_FALLBACK_STORE_NAME = "素心 SUXIN"
+NEXT_PUBLIC_FALLBACK_THEME_SLUG = "suxin"
+NEXT_PUBLIC_FALLBACK_THEME_VERSION = "0.0.1"
+NEXT_PUBLIC_FALLBACK_DEFAULT_LOCALE = "zh-Hans"
+NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES = "zh-Hans"
+NEXT_PUBLIC_FALLBACK_POWERED_BY_JIFFOO = "0"
+# The theme's x-jiffoo-seo declaration, copied from its theme.json: the theme is
+# served as a packaged runtime and is not part of this build.
+SHOP_THEME_SEO = "{\"slug\":\"suxin\",\"default\":{\"zh-Hans\":{\"title\":\"素心 · 文集与雅集\",\"description\":\"闭门沉思空间：长卷专栏、闭门社群与围观问答。\"},\"en\":{\"title\":\"Suxin\",\"description\":\"{brand}: essays, a community and a Q&A plaza.\"}},\"pages\":{\"home\":{\"zh-Hans\":{\"title\":\"素心 · 文集与雅集\",\"description\":\"『素心』是由独立策展人与心法研修者创办的闭门沉思空间：长卷专栏、闭门社群与围观问答。\"},\"en\":{\"title\":\"Suxin — essays and the community\",\"description\":\"{brand}: long-form essays, a members-only community and a Q&A plaza you can watch for a yuan.\"}},\"/community\":{\"zh-Hans\":{\"title\":\"雅集社群\",\"description\":\"素心雅集闭门研学堂：研讨议题、同修长帖与主理人置顶研读，仅向年度同行者开放。\"},\"en\":{\"title\":\"Community hall\",\"description\":\"The members-only hall of {brand}: topics, posts and the host's pinned lectures.\"}},\"/spectator\":{\"zh-Hans\":{\"title\":\"围观问答\",\"description\":\"见心围观 · 智识共享：向主理人叩问，一元围观完整答复，提问者享五成分润。\"},\"en\":{\"title\":\"Q&A plaza\",\"description\":\"Ask the host of {brand}, and read any answer for a yuan; half of it goes to who asked.\"}},\"/notes\":{\"zh-Hans\":{\"title\":\"山水随笔\",\"description\":\"主理人的短记：茶余、雨后、灯下的所见。\"},\"en\":{\"title\":\"Notes\",\"description\":\"The host's short notes.\"}},\"/membership\":{\"zh-Hans\":{\"title\":\"加入素心雅集\",\"description\":\"年度社籍 ¥365：全部专栏、闭门社群与围观问答，一整年。\"},\"en\":{\"title\":\"Join the community\",\"description\":\"The annual pass of {brand}: every essay, the hall and the plaza for a year.\"}},\"help\":{\"zh-Hans\":{\"title\":\"研读说明\",\"description\":\"关于入社、阅读与围观的常见问题。\"},\"en\":{\"title\":\"Help\",\"description\":\"Questions about joining, reading and watching.\"}},\"contact\":{\"zh-Hans\":{\"title\":\"致信学僮\",\"description\":\"答疑、发票与入社事宜，皆可来信。\"},\"en\":{\"title\":\"Write to us\",\"description\":\"Questions, invoices and membership.\"}},\"privacy\":{\"zh-Hans\":{\"title\":\"隐私政策\",\"description\":\"素心收集什么、如何使用。\"},\"en\":{\"title\":\"Privacy policy\",\"description\":\"What {brand} collects and how it is used.\"}},\"terms\":{\"zh-Hans\":{\"title\":\"服务条款\",\"description\":\"使用素心的条款。\"},\"en\":{\"title\":\"Terms of service\",\"description\":\"The terms of using {brand}.\"}}},\"dynamicPages\":[{\"path\":\"/essays/:slug\",\"sources\":[\"/extensions/themes/shop/suxin/data/essays.json\"],\"idField\":\"slug\",\"titleField\":\"title\",\"descriptionField\":\"description\",\"imageField\":\"image\",\"changeFrequency\":\"monthly\",\"priority\":0.6}]}"
+
+[[services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "yaosis-production-shop"
+
+[[r2_buckets]]
+binding = "THEME_ASSETS"
+bucket_name = "yaosis-production-assets"
+
+# Zone routes on yaosis.com: the apex and www already have proxied DNS records,
+# so the worker is attached by route rather than by custom domain.
+[[routes]]
+pattern = "yaosis.com/*"
+zone_name = "yaosis.com"
+
+[[routes]]
+pattern = "www.yaosis.com/*"
+zone_name = "yaosis.com"
