@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const { buildContentSecurityPolicy, cspOrigins } = require('../config/content-security-policy.js') as {
-  buildContentSecurityPolicy(options?: { development?: boolean; extraScriptSrc?: string; extraFrameSrc?: string }): string;
+  buildContentSecurityPolicy(options?: { development?: boolean; extraScriptSrc?: string; extraFrameSrc?: string; extraStyleSrc?: string; extraFontSrc?: string }): string;
   cspOrigins(value?: string): string;
 };
 
@@ -51,5 +51,18 @@ describe('buildContentSecurityPolicy', () => {
     expect(buildContentSecurityPolicy({ extraFrameSrc: 'https://a.example default-src *' })).toBe(
       PRODUCTION_POLICY.replace('https://hooks.stripe.com;', 'https://hooks.stripe.com https://a.example;'),
     );
+  });
+});
+
+describe('web font origins a theme needs', () => {
+  it('go to style-src and font-src, and nowhere else', () => {
+    expect(buildContentSecurityPolicy({ extraStyleSrc: 'https://fonts.googleapis.com', extraFontSrc: 'https://fonts.gstatic.com' })).toBe(
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https: http:; frame-src 'self' https://js.stripe.com https://hooks.stripe.com; frame-ancestors 'none';"
+    );
+  });
+
+  it('leave the default policy untouched when unset or unusable', () => {
+    expect(buildContentSecurityPolicy({ extraStyleSrc: '', extraFontSrc: undefined })).toBe(PRODUCTION_POLICY);
+    expect(buildContentSecurityPolicy({ extraStyleSrc: 'http://fonts.example.com *.example.com', extraFontSrc: 'https://fonts.example.com/woff2' })).toBe(PRODUCTION_POLICY);
   });
 });

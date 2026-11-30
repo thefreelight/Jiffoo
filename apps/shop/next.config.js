@@ -130,6 +130,8 @@ const nextConfig = createNextConfig({
       development: process.env.NODE_ENV === 'development',
       extraScriptSrc: process.env.SHOP_CSP_EXTRA_SCRIPT_SRC,
       extraFrameSrc: process.env.SHOP_CSP_EXTRA_FRAME_SRC,
+      extraStyleSrc: process.env.SHOP_CSP_EXTRA_STYLE_SRC,
+      extraFontSrc: process.env.SHOP_CSP_EXTRA_FONT_SRC,
     });
     return [
       {
