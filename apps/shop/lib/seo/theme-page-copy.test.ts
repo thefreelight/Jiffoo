@@ -153,7 +153,8 @@ describe('generateThemePageMetadata', () => {
       origin: ORIGIN,
     });
 
-    expect(metadata.title).toBe('Demo – One Card, Connected to Your World');
+    // The title names the brand, so it is absolute: the layout's template must not repeat it.
+    expect(metadata.title).toEqual({ absolute: 'Demo – One Card, Connected to Your World' });
     expect(metadata.description).toBe(
       'Demo is a physical eSIM card for global travelers. 200+ countries and regions, flexible plans, effortless management.',
     );
@@ -164,12 +165,12 @@ describe('generateThemePageMetadata', () => {
 
     const metadata = await generateThemePageMetadata({ route: 'home', locale: 'de', context: context(), origin: ORIGIN });
 
-    expect(metadata.title).toBe('Bokmoo eSIM — Eine Reise');
+    expect(metadata.title).toEqual({ absolute: 'Bokmoo eSIM — Eine Reise' });
     expect(metadata.description).toBe('Routenbasierter eSIM-Shop von Bokmoo.');
     expect(metadata.openGraph?.title).toBe('Bokmoo eSIM — Eine Reise');
     expect(metadata.openGraph?.siteName).toBe('Bokmoo');
     // The theme only supplies words; canonical, hreflang and share image stay the route's own.
-    expect(metadata.alternates?.canonical).toBe('https://esim.example.com/de/');
+    expect(metadata.alternates?.canonical).toBe('https://esim.example.com/de');
     const images = metadata.openGraph?.images;
     expect(Array.isArray(images) ? (images[0] as { url?: string }).url : images).toBe('https://esim.example.com/icon-512x512.png');
   });
@@ -179,7 +180,7 @@ describe('generateThemePageMetadata', () => {
 
     const metadata = await generateThemePageMetadata({ route: 'home', locale: 'de', context: null, origin: ORIGIN });
 
-    expect(metadata.title).toBe('BOKMOO – One Card, Connected to Your World');
+    expect(metadata.title).toEqual({ absolute: 'BOKMOO – One Card, Connected to Your World' });
     expect(mocks.getThemeMessages).not.toHaveBeenCalled();
   });
 });

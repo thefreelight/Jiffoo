@@ -54,7 +54,8 @@ describe('sitemap', () => {
     vi.stubEnv('NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES', 'zh-Hans');
     const entries: MetadataRoute.Sitemap = await sitemap();
     expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
-      '/zh-Hans', '/zh-Hans/pricing', '/zh-Hans/how-it-works', '/zh-Hans/contact', '/zh-Hans/help', '/zh-Hans/privacy', '/zh-Hans/terms',
+      // The catalog page is listed; pricing and how-it-works wait for a theme that renders them.
+      '/zh-Hans', '/zh-Hans/products', '/zh-Hans/contact', '/zh-Hans/help', '/zh-Hans/privacy', '/zh-Hans/terms',
     ]);
     expect(entries.every((entry) => entry.alternates === undefined)).toBe(true);
   });
@@ -108,7 +109,7 @@ describe('generatePublicPageMetadata', () => {
   it('emits no hreflang on a single-locale store and uses that locale for social', () => {
     vi.stubEnv('NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES', 'zh-Hans');
     const metadata = generatePublicPageMetadata({ route: 'home', locale: 'zh-Hans', origin: ORIGIN });
-    expect(metadata.alternates).toEqual({ canonical: `${ORIGIN}/zh-Hans/` });
+    expect(metadata.alternates).toEqual({ canonical: `${ORIGIN}/zh-Hans` });
     expect(metadata.openGraph?.locale).toBe('zh_CN');
   });
 });

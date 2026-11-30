@@ -8,6 +8,13 @@ const nextConfig = createNextConfig({
   appName: 'Frontend',
   port: 3003,
   outputFileTracingRoot: path.resolve(__dirname, '../..'),
+  // A crawler that does not run JavaScript must get the finished <head> in one
+  // go. Next.js holds the document for the user agents below until the page's
+  // metadata has resolved, and streams it (title and canonical at the end of
+  // the body) for everyone else. Its default list stops at the classic search
+  // engines, so the AI answer crawlers were served streamed metadata. The
+  // default list is repeated, then extended.
+  htmlLimitedBots: /[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-Web|Claude-User|anthropic-ai|PerplexityBot|Perplexity-User|meta-externalagent|meta-externalfetcher|Bytespider|Amazonbot|CCBot|PetalBot/i,
   // The shop runtime embeds the default theme, the generic esim-mall official
   // renderer, and legacy renderer packages needed for migration fallback.
   transpilePackages: [
@@ -123,6 +130,8 @@ const nextConfig = createNextConfig({
       development: process.env.NODE_ENV === 'development',
       extraScriptSrc: process.env.SHOP_CSP_EXTRA_SCRIPT_SRC,
       extraFrameSrc: process.env.SHOP_CSP_EXTRA_FRAME_SRC,
+      extraStyleSrc: process.env.SHOP_CSP_EXTRA_STYLE_SRC,
+      extraFontSrc: process.env.SHOP_CSP_EXTRA_FONT_SRC,
     });
     return [
       {

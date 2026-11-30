@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { generatePublicPageMetadata, homeJsonLd, organizationJsonLd } from '@/lib/seo/public-page-metadata';
+import { generatePublicPageMetadata, homeJsonLd, homeStructuredData, organizationJsonLd } from '@/lib/seo/public-page-metadata';
 
 const ORIGIN = 'https://remoteradar.cc/';
 
@@ -60,12 +60,33 @@ describe('generatePublicPageMetadata', () => {
       copy: { title: '{brand} eSIM — One Trip', description: 'Route-first eSIM mall by {brand}.' },
     });
 
-    expect(home.title).toBe('Bokmoo eSIM — One Trip');
+    // A title that already names the brand is absolute: the layout's " | brand" template must not repeat it.
+    expect(home.title).toEqual({ absolute: 'Bokmoo eSIM — One Trip' });
     expect(home.description).toBe('Route-first eSIM mall by Bokmoo.');
     expect(home.openGraph?.title).toBe('Bokmoo eSIM — One Trip');
     expect((home.twitter as { description?: string } | undefined)?.description).toBe('Route-first eSIM mall by Bokmoo.');
     // The theme only supplies words: canonical and hreflang stay the route's own.
-    expect(home.alternates?.canonical).toBe('https://remoteradar.cc/en/');
+    expect(home.alternates?.canonical).toBe('https://remoteradar.cc/en');
+  });
+
+  it('names the brand once in a title, whichever way it arrives', () => {
+    const named = generatePublicPageMetadata({ route: 'pricing', locale: 'en', origin: ORIGIN, brandName: 'Bokmoo', copy: { title: 'Bokmoo plans', description: 'Plans.' } });
+    const unnamed = generatePublicPageMetadata({ route: 'pricing', locale: 'en', origin: ORIGIN, brandName: 'Bokmoo', copy: { title: 'Plans for every trip', description: 'Plans.' } });
+    expect(named.title).toEqual({ absolute: 'Bokmoo plans' });
+    // A title without the brand stays a plain string, so the template appends it once.
+    expect(unnamed.title).toBe('Plans for every trip');
+  });
+
+  it('points the home canonical and every hreflang target at the address that answers 200 (no trailing slash)', () => {
+    const home = generatePublicPageMetadata({ route: 'home', locale: 'zh-Hans', origin: ORIGIN, brandName: 'Bokmoo' });
+    expect(home.alternates?.canonical).toBe('https://remoteradar.cc/zh-Hans');
+    const languages = home.alternates?.languages as Record<string, string>;
+    for (const [locale, target] of Object.entries(languages)) {
+      expect(target.endsWith('/'), `${locale} ${target}`).toBe(false);
+      if (locale === 'x-default') continue;
+      expect(target).toBe(`https://remoteradar.cc/${locale}`);
+    }
+    expect(languages['x-default']).toBe('https://remoteradar.cc/en');
   });
 
   it('leaves the defaults untouched when the theme declares nothing for the route', () => {
@@ -78,5 +99,32 @@ describe('generatePublicPageMetadata', () => {
   it('describes the home page with the resolved description in JSON-LD', () => {
     expect(JSON.parse(homeJsonLd(ORIGIN, 'Bokmoo', 'Route-first eSIM mall by Bokmoo.')).description).toBe('Route-first eSIM mall by Bokmoo.');
     expect(JSON.parse(homeJsonLd(ORIGIN, 'Bokmoo', undefined)).description).toBe(JSON.parse(homeJsonLd(ORIGIN, 'Bokmoo')).description);
+  });
+
+  it('builds the search entry point in the page\u2019s own language', () => {
+    expect(JSON.parse(homeJsonLd(ORIGIN, 'Bokmoo', undefined, 'ja')).potentialAction.target.urlTemplate).toBe('https://remoteradar.cc/ja/search?q={search_term_string}');
+  });
+
+  it('ships the home structured data as one JSON block holding both objects', () => {
+    const block = homeStructuredData({
+      origin: ORIGIN,
+      brandName: 'Bokmoo',
+      description: 'Cards <script>alert(1)</script> and eSIM plans',
+      locale: 'de',
+      organization: { logo: '/bokmoo-icon-512x512.png', sameAs: ['https://x.com/bokmoo'], email: 'support@bokmoo.com', languages: ['en', 'zh-Hans', 'de'] },
+    });
+    expect(block).not.toContain('<');
+    expect(block).toContain('\\u003cscript>');
+    const parsed = JSON.parse(block);
+    expect(parsed['@graph'].map((entry: { '@type': string }) => entry['@type'])).toEqual(['WebSite', 'Organization']);
+    expect(parsed['@graph'][0].potentialAction.target.urlTemplate).toBe('https://remoteradar.cc/de/search?q={search_term_string}');
+    expect(parsed['@graph'][1]).toMatchObject({ logo: 'https://remoteradar.cc/bokmoo-icon-512x512.png', sameAs: ['https://x.com/bokmoo'], contactPoint: { email: 'support@bokmoo.com', availableLanguage: ['en', 'zh', 'de'] } });
+  });
+
+  it('says nothing about networks or contacts a store has not declared', () => {
+    const org = JSON.parse(organizationJsonLd(ORIGIN, 'Bokmoo'));
+    expect(org).not.toHaveProperty('sameAs');
+    expect(org).not.toHaveProperty('contactPoint');
+    expect(org.logo).toBe('https://remoteradar.cc/icon-512x512.png');
   });
 });

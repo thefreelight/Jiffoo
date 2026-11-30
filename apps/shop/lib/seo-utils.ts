@@ -222,9 +222,12 @@ export function generateProductStructuredData(product: {
   if (price !== undefined) {
     structuredData.offers = {
       '@type': 'Offer',
+      // The page a buyer lands on to take the offer.
+      url: generateCanonicalUrl(path ?? `/products/${slug}`, baseUrl),
       price: price.toString(),
       priceCurrency: currency,
       availability: `https://schema.org/${availability}`,
+      itemCondition: 'https://schema.org/NewCondition',
     };
   }
 
@@ -236,7 +239,24 @@ export function generateProductStructuredData(product: {
     };
   }
 
-  return JSON.stringify(structuredData);
+  return toJsonLd(structuredData);
+}
+
+/** Names of the trail's first two steps in the storefront's languages. */
+const BREADCRUMB_LABELS: Record<string, Record<string, string>> = {
+  home: { en: 'Home', 'zh-Hans': '首页', 'zh-Hant': '首頁', ja: 'ホーム', ko: '홈', fr: 'Accueil', de: 'Startseite' },
+  products: { en: 'Products', 'zh-Hans': '产品', 'zh-Hant': '產品', ja: '製品', ko: '제품', fr: 'Produits', de: 'Produkte' },
+};
+
+export function breadcrumbLabel(locale: string, step: 'home' | 'products'): string {
+  return BREADCRUMB_LABELS[step][locale] ?? BREADCRUMB_LABELS[step].en;
+}
+
+/**
+ * JSON-LD as it goes into a <script>: a `<` inside a value would end the tag.
+ */
+function toJsonLd(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
 }
 
 /**
@@ -257,7 +277,7 @@ export function generateBreadcrumbStructuredData(
     })),
   };
 
-  return JSON.stringify(structuredData);
+  return toJsonLd(structuredData);
 }
 
 /**

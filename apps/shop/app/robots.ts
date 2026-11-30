@@ -37,6 +37,10 @@ const LOCALE_PRIVATE_ROUTES = [
   'profile',
   'search',
   'r',
+  'affiliate',
+  'friends',
+  'order-success',
+  'order-cancelled',
 ];
 
 export default async function robots(): Promise<MetadataRoute.Robots> {

@@ -6,13 +6,13 @@
  */
 
 import type { Metadata } from 'next';
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
-import { generateProductMetaTags, generateProductStructuredData, generateMetaTitle } from '@/lib/seo-utils';
+import { breadcrumbLabel, displayProductTitle, generateBreadcrumbStructuredData, generateProductMetaTags, generateProductStructuredData, generateMetaTitle } from '@/lib/seo-utils';
 import { generateMetadata as generateSeoMetadata } from '@/components/seo/SeoHead';
 import { buildServerApiUrl, resolvePublicOrigin } from '@/lib/server-api-url';
 import { fetchStoreName } from '@/lib/seo/store-context';
-import { storeLocales } from '@/lib/store-locales';
-import { DEFAULT_LOCALE } from 'shared/src/i18n';
+import { storeDefaultLocale, storeLocales } from '@/lib/store-locales';
 import type { ApiResponse, ShopProductDetailDTO } from 'shared';
 import ProductDetailClient from './ProductDetailClient';
 
@@ -68,6 +68,9 @@ async function getServerProduct(id: string, locale: string): Promise<ShopProduct
   );
 }
 
+// Metadata and the page body each need the product: one request per render, not two.
+const loadProduct = cache(getServerProduct);
+
 /**
  * Generate metadata for the product detail page
  * This function is called by Next.js to generate <head> tags
@@ -75,7 +78,7 @@ async function getServerProduct(id: string, locale: string): Promise<ShopProduct
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   try {
     const resolvedParams = await params;
-    const product = await getServerProduct(resolvedParams.id, resolvedParams.locale);
+    const product = await loadProduct(resolvedParams.id, resolvedParams.locale);
     const publicOrigin = await resolvePublicOrigin();
     const siteName = (await fetchStoreName(publicOrigin)) ?? 'Jiffoo';
 
@@ -113,19 +116,24 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
           new URL(`/${locale}/products/${resolvedParams.id}`, publicOrigin).toString(),
         ])
       ),
-      'x-default': new URL(`/${DEFAULT_LOCALE}/products/${resolvedParams.id}`, publicOrigin).toString(),
+      // The page for visitors in a language the store does not offer is the store's own default.
+      'x-default': new URL(`/${storeDefaultLocale(locales)}/products/${resolvedParams.id}`, publicOrigin).toString(),
     };
 
     // Convert to Next.js Metadata format
-    return generateSeoMetadata(
+    const metadata = generateSeoMetadata(
       { ...metaTags, title },
       { siteName, locale: resolvedParams.locale, alternates }
     );
+    // The brand is already in this title once; the layout's template must not add it again.
+    metadata.title = { absolute: title };
+    return metadata;
   } catch (error) {
-    // Return default metadata if product not found
+    // A product that cannot be loaded must not stay in the index under a generic title.
     return {
       title: 'Product Not Found',
       description: 'The requested product could not be found.',
+      robots: { index: false, follow: true },
     };
   }
 }
@@ -141,7 +149,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   let product;
   try {
-    product = await getServerProduct(resolvedParams.id, resolvedParams.locale);
+    product = await loadProduct(resolvedParams.id, resolvedParams.locale);
   } catch (error) {
     // If product not found, show 404
     notFound();
@@ -155,19 +163,28 @@ export default async function ProductPage({ params }: ProductPageProps) {
     ? product.images[0]
     : undefined;
 
-  // Generate structured data for the product
+  const productPath = `/${resolvedParams.locale}/products/${resolvedParams.id}`;
+  const sku = product.variants?.find((variant) => variant.skuCode)?.skuCode ?? undefined;
+
+  // Structured data for the product, and the trail that leads to it (Home → Products → product).
   const structuredData = generateProductStructuredData({
     name: product.name,
     description: product.description || '',
     slug: resolvedParams.id,
-    path: `/${resolvedParams.locale}/products/${resolvedParams.id}`,
+    path: productPath,
     baseUrl: publicOrigin,
     imageUrl,
     price: product.price,
     currency: 'USD',
     availability,
     brand: siteName,
+    sku,
   });
+  const breadcrumb = generateBreadcrumbStructuredData([
+    { name: breadcrumbLabel(resolvedParams.locale, 'home'), url: new URL(`/${resolvedParams.locale}`, publicOrigin).toString() },
+    { name: breadcrumbLabel(resolvedParams.locale, 'products'), url: new URL(`/${resolvedParams.locale}/products`, publicOrigin).toString() },
+    { name: displayProductTitle(product.name), url: new URL(productPath, publicOrigin).toString() },
+  ]);
 
   return (
     <>
@@ -175,6 +192,10 @@ export default async function ProductPage({ params }: ProductPageProps) {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: structuredData }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: breadcrumb }}
       />
 
       {/* Render client component for interactivity */}
