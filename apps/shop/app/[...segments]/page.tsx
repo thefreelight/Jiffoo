@@ -10,6 +10,12 @@
  *
  * A declared path is served with the theme's component, wrapped in the same
  * providers the locale layout gives its own routes.
+ *
+ * An item of a declared, parameterised path (`/essays/:slug`) is a different
+ * matter: whether it exists can only be known by reading the theme's feed,
+ * and a not-found raised after that read does not set the status — see the
+ * note in generateMetadata. Such an item the feed does not hold is served
+ * with noindex, as the fixed `/articles/[id]` route serves it, never as a 404.
  */
 
 import type { Metadata } from 'next';
@@ -21,7 +27,6 @@ import { resolvePublicOrigin } from '@/lib/server-api-url';
 import { buildPinnedActiveTheme } from '@/lib/theme-pin';
 import { LocaleProviders } from '@/components/locale-providers';
 import { generateDynamicItemMetadata } from '@/lib/seo/route-metadata';
-import { dynamicPageKnowsItem } from '@/lib/seo/dynamic-pages';
 import { feedForThemePage, loadThemeManifest, matchThemePage, parseThemePageDeclarations, themeOwnedPageCopy, themePagesSlug, themePagesVersion, type ThemePageMatch } from '@/lib/themes/theme-pages';
 import ThemePageClient from './ThemePageClient';
 
@@ -60,10 +65,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const feed = feedForThemePage(manifest, match.page);
   const itemId = feed ? match.params[feed.idField] : undefined;
   if (feed && itemId !== undefined) {
-    // An id the read feed does not hold is a real 404, like an undeclared path. A feed that could not be read
-    // says nothing about the id: that page is served with the fallback title and noindex, never thrown away.
-    const known = await dynamicPageKnowsItem(feed, itemId, origin);
-    if (known === false) notFound();
+    // An id the read feed does not hold gets the fallback title and noindex from the item metadata, and that
+    // is all this function can do about it. A not-found raised here does not set the status for a browser:
+    // Next streams metadata and does not wait for this function, so by the time it throws the 200 is sent —
+    // and the throw then discards the noindex the fallback would have carried, leaving the page indexable.
+    // Only the crawlers Next waits for (`htmlLimitedBots`) would see the 404. A real 404 for every visitor
+    // has to be decided before rendering, which this route cannot do for an item it must read a feed to know.
     return generateDynamicItemMetadata({ page: feed, id: itemId, locale, context, origin, fallbackTitle: 'Page' });
   }
   const canonical = new URL(`/${locale}${match.page.path}`, origin).toString();
