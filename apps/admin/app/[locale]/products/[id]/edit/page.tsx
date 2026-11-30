@@ -31,6 +31,7 @@ import {
   useProduct,
   useUpdateProduct,
   useUpdateProductDescription,
+  useUpdateProductName,
   useUploadProductImage,
   useCategories,
   useProductExternalSource,
@@ -77,6 +78,7 @@ export default function EditProductPage() {
   const { data: categories = [] } = useCategories()
   const updateProductMutation = useUpdateProduct()
   const updateDescriptionMutation = useUpdateProductDescription()
+  const updateNameMutation = useUpdateProductName()
   const acknowledgeProductSourceMutation = useAcknowledgeProductSourceChanges()
   const acknowledgeVariantSourceMutation = useAcknowledgeVariantSourceChange()
   const uploadImageMutation = useUploadProductImage()
@@ -168,13 +170,20 @@ export default function EditProductPage() {
     if (e) e.preventDefault()
     try {
       // Native instances (Odoo-synced catalog) only accept storefront copy
-      // edits from the console: name/price/stock/variants stay sync-owned.
-      // The native detail DTO carries odooDescription/descriptionOverridden.
+      // edits from the console: the name and the description are the admin's,
+      // price/stock/variants stay sync-owned. Each field is saved on its own, and
+      // only when it changed, so saving one never rewrites the other.
       if (isNativeCatalog) {
-        await updateDescriptionMutation.mutateAsync({ id: productId, description: formData.description })
+        const nameChanged = canOverrideName && formData.name.trim() !== (product?.name ?? '')
+        const descriptionChanged = formData.description !== (product?.description ?? '')
+        if (nameChanged) await updateNameMutation.mutateAsync({ id: productId, name: formData.name.trim() })
+        if (descriptionChanged) await updateDescriptionMutation.mutateAsync({ id: productId, description: formData.description })
         setSuccessMode(true)
         refetch()
-        toast.success(getText('merchant.productEdit.storefrontDescriptionSavedLiveOnThe', 'Storefront description saved — live on the storefront within seconds'))
+        toast.success(getText(
+          'merchant.productEdit.storefrontCopySavedLiveOnThe',
+          'Storefront copy saved — live on the storefront within seconds',
+        ))
         setTimeout(() => setSuccessMode(false), 3000)
         return
       }
@@ -232,7 +241,11 @@ export default function EditProductPage() {
   // Native catalog instances (Odoo sync) project odooDescription/descriptionOverridden
   // in the detail DTO; on managed (K8s-origin) deployments the field is absent.
   const isNativeCatalog = !!product && 'odooDescription' in (product as unknown as Record<string, unknown>)
-  const isDescriptionOverridden = !!(product as unknown as Record<string, unknown> | null)?.descriptionOverridden
+  const isDescriptionOverridden = !!product?.descriptionOverridden
+  // A name override needs a core that saves names (schema 0091); an older native
+  // core reports no odooName, and the name field then stays the synced one.
+  const canOverrideName = isNativeCatalog && typeof product?.odooName === 'string'
+  const isNameOverridden = !!product?.nameOverridden
   const hasPendingProductChange = !!externalSource?.product?.hasPendingChange
   const pendingVariantCount = Array.isArray(externalSource?.variants)
     ? externalSource.variants.filter((variant: any) => variant.hasPendingChange).length
@@ -252,11 +265,11 @@ export default function EditProductPage() {
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={updateProductMutation.isPending || updateDescriptionMutation.isPending}
+            disabled={updateProductMutation.isPending || updateDescriptionMutation.isPending || updateNameMutation.isPending}
             className={`text-sm font-semibold px-4 sm:px-6 h-9 rounded-lg transition-all active:scale-95 ${successMode ? 'bg-green-500 hover:bg-green-600 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
               }`}
           >
-            {updateProductMutation.isPending || updateDescriptionMutation.isPending ? getText('merchant.productEdit.saving', 'Saving...') : successMode ? getText('merchant.productEdit.updated', 'Updated') : getText('merchant.productEdit.saveChanges', 'Save Changes')}
+            {updateProductMutation.isPending || updateDescriptionMutation.isPending || updateNameMutation.isPending ? getText('merchant.productEdit.saving', 'Saving...') : successMode ? getText('merchant.productEdit.updated', 'Updated') : getText('merchant.productEdit.saveChanges', 'Save Changes')}
           </Button>
         </>
       }
@@ -404,13 +417,34 @@ export default function EditProductPage() {
 
               <div className="space-y-5">
                 <div className="space-y-2">
-                  <Label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest pl-1">{getText('merchant.productEdit.productName', 'Product Name')}</Label>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest pl-1">{getText('merchant.productEdit.productName', 'Product Name')}</Label>
+                    {canOverrideName && isNameOverridden && (
+                      <button
+                        type="button"
+                        onClick={() => handleInputChange('name', product?.odooName ?? '')}
+                        className="text-[10px] font-bold uppercase tracking-widest text-blue-600 hover:text-blue-700"
+                      >
+                        {getText('merchant.productEdit.resetToSyncedName', 'Reset to synced name')}
+                      </button>
+                    )}
+                  </div>
                   <Input
                     value={formData.name}
                     onChange={(e) => handleInputChange('name', e.target.value)}
-                    className="h-11 text-sm font-medium border-gray-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 rounded-xl bg-gray-50/50 px-4 transition-all"
+                    readOnly={isNativeCatalog && !canOverrideName}
+                    className={`h-11 text-sm font-medium border-gray-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 rounded-xl bg-gray-50/50 px-4 transition-all${isNativeCatalog && !canOverrideName ? ' cursor-not-allowed text-gray-400' : ''}`}
                     placeholder={getText('merchant.productEdit.enterProductTitle', 'Enter product title...')}
                   />
+                  {isNativeCatalog && (
+                    <p className="text-[10px] font-medium text-gray-400 leading-relaxed">
+                      {canOverrideName
+                        ? isNameOverridden
+                          ? getText('merchant.productEdit.storefrontShowsThisAdminNameReset', 'Storefront shows this admin name. "Reset to synced name" falls back to the Odoo name. The product’s address does not change.')
+                          : getText('merchant.productEdit.storefrontShowsTheSyncedOdooName', 'Storefront shows the synced Odoo name. Edit and save to override it — sync will not overwrite it, and the product’s address stays as it is.')
+                        : getText('merchant.productEdit.nameIsSyncOwned', 'The name comes from the catalog sync. Overriding it needs a newer core; upgrade the core to edit it here.')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">

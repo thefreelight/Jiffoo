@@ -61,6 +61,16 @@ export interface AdminProductDetailDTO {
   id: string;
   name: string;
   description?: string | null;
+  /**
+   * Native instances sync the catalog (e.g. from Odoo) and let the admin override
+   * what the storefront shows. `name` and `description` are what the storefront
+   * shows; the `odoo*` fields are the synced copy, and the `*Overridden` flags
+   * say whether the admin's copy is in effect. Managed deployments omit them.
+   */
+  odooName?: string;
+  nameOverridden?: boolean;
+  odooDescription?: string | null;
+  descriptionOverridden?: boolean;
   requiresShipping?: boolean;
   requiresShippingLocked?: boolean;
   categoryName?: string | null;

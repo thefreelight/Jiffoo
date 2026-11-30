@@ -484,10 +484,14 @@ export const productsApi = {
 
   update: (id: string, data: Partial<ProductForm>): Promise<ApiResponse<AdminProductDetailDTO>> => apiClient.put(`/admin/products/${id}`, data),
 
-  // Native instances: storefront copy is admin-owned. Saves into the copy
-  // override store; an empty string resets to the synced (Odoo) description.
+  // Native instances: storefront copy is admin-owned. Each saves one field into
+  // the copy override store and leaves the other as it is; an empty string resets
+  // that field to the synced (Odoo) copy.
   updateDescription: (id: string, description: string): Promise<ApiResponse<AdminProductDetailDTO>> =>
     apiClient.put(`/admin/products/${id}/description`, { description }),
+
+  updateName: (id: string, name: string): Promise<ApiResponse<AdminProductDetailDTO>> =>
+    apiClient.put(`/admin/products/${id}/name`, { name }),
 
   delete: (id: string): Promise<ApiResponse<void>> => apiClient.delete(`/admin/products/${id}`),
 
