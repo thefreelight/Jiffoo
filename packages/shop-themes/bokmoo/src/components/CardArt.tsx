@@ -18,16 +18,19 @@ type Band = readonly [from: number, to: number, paint: 'side' | 'gold'];
  */
 const W = 972;
 const RX = 486;
-const RY = 30;
+const RY = 34;
 const TOP = 46;
-/** Centre of the podium's top. The card stands on it, a little in front of the centre line. */
-const CY = TOP + CARD_FACE.height - 8;
+/**
+ * Centre of the podium's top. The card's foot lands behind the centre line, so the front of the top
+ * surface lies in front of the card and it reads as standing on the podium, not floating over it.
+ */
+const CY = TOP + CARD_FACE.height + 14;
 const VIEW_HEIGHT = 1046;
 
 /** `height` is the side's height at the rim; `bands` run down the side from the rim; `drop` lowers it to the floor line. */
 const PODIUMS: Record<PodiumTone, { height: number; bands: ReadonlyArray<Band>; drop: number }> = {
-  black: { height: 176, bands: [[0, 18, 'side'], [18, 50, 'gold'], [50, 168, 'side'], [168, 176, 'gold']], drop: 0 },
-  white: { height: 100, bands: [[0, 96, 'side'], [96, 100, 'gold']], drop: 76 },
+  black: { height: 168, bands: [[0, 18, 'side'], [18, 50, 'gold'], [50, 160, 'side'], [160, 168, 'gold']], drop: 0 },
+  white: { height: 126, bands: [[0, 8, 'gold'], [8, 118, 'side'], [118, 126, 'gold']], drop: 42 },
 };
 
 /* The logo lockup as the card prints it: the mark is wider than tall by a tenth more than the brand file
@@ -49,7 +52,16 @@ const SEAM = 296;
    outlines of the two SIM sizes inside it, and the chip. */
 const GROOVE = 'M68 347V267Q68 235 100 235H419Q451 235 451 267V447L399 499H100Q68 499 68 467V377';
 const NANO = 'M136 414V292Q136 283 145 283H293Q302.5 283 302.5 292V388L279 414Z';
-const RUNE = 'M494 84L517 107.4L471 143.6L494 166L494 84M494 166L517 143.6L471 107.4';
+/**
+ * The Bluetooth mark, as the card prints it: three strokes of one width — the stem, a line from the top to
+ * the right point and on to the lower left, a line from the bottom to the right point and on to the upper
+ * left — filled here as the outline of their union, so that its corners are the mark's own: flat at the top
+ * and the bottom, cut square at the four loose ends, sharp at the two right points, with the two triangles
+ * of the bows showing through. (Drawn as stroked lines it came out with a spike above and below, and — the
+ * first time — with a line closing the lower left that the mark does not have.)
+ */
+export const BLUETOOTH_MARK =
+  'M489.7 84.0L489.7 115.2L475.4 102.1L469.6 108.5L487.6 125.0L469.6 141.5L475.4 147.9L489.7 134.8L489.7 166.0L500.1 166.0L521.7 144.6L500.4 125.0L521.7 105.4L500.1 84.0ZM498.3 94.3L509.3 105.2L498.3 115.2ZM498.3 155.7L509.3 144.8L498.3 134.8Z';
 const CHIP = { x: 146, y: 302, width: 99.5, height: 94.5 } as const;
 const chipX = (px: number) => (CHIP.x + px * CHIP.width).toFixed(1);
 const chipY = (py: number) => (CHIP.y + py * CHIP.height).toFixed(1);
@@ -169,7 +181,7 @@ function CardFace({ id, bluetooth }: { id: string; bluetooth: boolean }) {
           ))}
         </g>
       </g>
-      {bluetooth ? <path d={RUNE} fill="none" stroke={ref('gold')} strokeLinejoin="miter" strokeMiterlimit="12" strokeWidth="8" /> : null}
+      {bluetooth ? <path d={BLUETOOTH_MARK} fill={ref('gold')} fillRule="evenodd" /> : null}
       <path d={GROOVE} fill="none" stroke="#fff" strokeOpacity="0.17" strokeLinecap="round" strokeWidth="13" />
       <path d={GROOVE} fill="none" stroke="#050506" strokeLinecap="round" strokeWidth="10" />
       <rect fill="none" height="173.7" rx="10" stroke="#dcd9d2" strokeDasharray="7 4.5" strokeWidth="1.6" width="204.7" x="118.6" y="277.9" />
@@ -255,7 +267,7 @@ export const CardOnPodium = React.memo(function CardOnPodium({
           <ellipse cx={W / 2} cy={CY} rx={RX} ry={RY} />
         </clipPath>
       </defs>
-      <g transform={`translate(0 ${podium.drop})`}>
+      <g data-drop={podium.drop} data-purpose="podium" transform={`translate(0 ${podium.drop})`}>
         <ellipse cx={W / 2} cy={CY + podium.height + RY + 4} fill={ref('floor')} rx={RX * 1.2} ry={RY * 1.7} />
         <ellipse
           cx={W / 2 + 36}

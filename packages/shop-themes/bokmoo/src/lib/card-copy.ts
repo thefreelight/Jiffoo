@@ -25,8 +25,12 @@ interface KnownCard {
   kind: CardKind;
   /** Product id on the official store; the slug answers for the same product on other reads. */
   keys: string[];
-  /** The description the catalog carries, in English. */
-  sourceDescription: string;
+  /**
+   * The descriptions the catalog carries for this card, in English, that these translations stand in for: the
+   * text as the catalog has it, and the same text once the card is called by its new name. A description the
+   * store owner rewrites is shown as written.
+   */
+  sourceDescriptions: string[];
   name: CardCopy;
   description: CardCopy;
 }
@@ -35,32 +39,37 @@ const CARDS: KnownCard[] = [
   {
     kind: 'bluetooth',
     keys: ['odoo-product-7', 'bokmoo-ble-v1'],
-    sourceDescription:
+    sourceDescriptions: [
+      // as the catalog carries it today
       'Bokmoo Bluetooth Card — manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds — ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air.',
+      // once the catalog calls the card by its new name
+      'Bokmoo Smart eSIM Card — manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds — ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air.',
+    ],
     name: {
-      en: 'Bokmoo Bluetooth Card',
-      hans: 'Bokmoo 蓝牙卡',
-      hant: 'Bokmoo 藍牙卡',
-      ja: 'Bokmoo Bluetooth カード',
-      ko: 'Bokmoo 블루투스 카드',
-      fr: 'Carte Bokmoo Bluetooth',
-      de: 'Bokmoo Bluetooth-Karte',
+      en: 'Bokmoo Smart eSIM Card',
+      hans: 'Bokmoo 智能 eSIM 卡',
+      hant: 'Bokmoo 智慧 eSIM 卡',
+      ja: 'Bokmoo スマート eSIM カード',
+      ko: 'Bokmoo 스마트 eSIM 카드',
+      fr: 'Carte eSIM intelligente Bokmoo',
+      de: 'Bokmoo Smart eSIM-Karte',
     },
     description: {
       en: 'Bokmoo Bluetooth Card — manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds — ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air.',
-      hans: 'Bokmoo 蓝牙卡——无线管理多个 eSIM 配置文件。在 BOKMOO App 里启用、切换和整理 eSIM 套餐，无需取卡针。\n\n卡片通过蓝牙连接手机，一张实体卡上可以携带多个 eSIM 配置文件，几秒内即可切换——适合旅行、工作与个人号码分开使用，或随时备一个备用套餐。配对 BOKMOO App，选一个配置文件，即可空中写入。',
-      hant: 'Bokmoo 藍牙卡——無線管理多個 eSIM 設定檔。在 BOKMOO App 裡啟用、切換和整理 eSIM 套餐，無需退卡針。\n\n卡片透過藍牙連接手機，一張實體卡上可以攜帶多個 eSIM 設定檔，幾秒內即可切換——適合旅行、工作與個人門號分開使用，或隨時備一個備用方案。配對 BOKMOO App，選一個設定檔，即可透過空中下載寫入。',
-      ja: 'Bokmoo Bluetooth カード——複数の eSIM プロファイルをワイヤレスで管理。BOKMOO アプリで eSIM プランの有効化・切り替え・整理ができ、ピンは不要です。\n\nカードは Bluetooth でスマートフォンに接続するため、1 枚の物理カードに複数の eSIM プロファイルを持ち、数秒で切り替えられます。旅行、仕事用と個人用の回線の使い分け、予備プランの保持に最適です。BOKMOO アプリとペアリングしてプロファイルを選ぶだけで、無線で書き込まれます。',
-      ko: 'Bokmoo 블루투스 카드 — 여러 eSIM 프로필을 무선으로 관리하세요. BOKMOO 앱에서 eSIM 요금제를 활성화하고 전환하고 정리할 수 있으며, 핀 도구가 필요 없습니다.\n\n카드가 블루투스로 휴대폰에 연결되므로 실제 카드 한 장에 여러 eSIM 프로필을 담고 몇 초 만에 전환할 수 있습니다. 여행, 업무용·개인용 회선 분리, 예비 요금제 준비에 적합합니다. BOKMOO 앱과 페어링하고 프로필을 선택하면 무선으로 적용됩니다.',
-      fr: 'Carte Bokmoo Bluetooth — gérez plusieurs profils eSIM sans fil. Activez, changez et organisez vos forfaits eSIM dans l’application BOKMOO, sans outil d’éjection.\n\nLa carte se connecte à votre téléphone en Bluetooth : vous pouvez garder plusieurs profils eSIM sur une seule carte physique et passer de l’un à l’autre en quelques secondes — idéal pour voyager, séparer lignes pro et perso, ou garder un forfait de rechange prêt. Jumelez-la avec l’application BOKMOO, choisissez un profil, et il s’applique à distance.',
-      de: 'Bokmoo Bluetooth-Karte – mehrere eSIM-Profile drahtlos verwalten. eSIM-Tarife in der BOKMOO-App aktivieren, wechseln und ordnen – ohne Simnad.\n\nDie Karte verbindet sich per Bluetooth mit Ihrem Smartphone, sodass Sie mehrere eSIM-Profile auf einer physischen Karte tragen und in Sekunden wechseln können – ideal zum Reisen, für getrennte Geschäfts- und Privatanschlüsse oder einen bereiten Ersatztarif. Mit der BOKMOO-App koppeln, Profil wählen – und er wird drahtlos aufgespielt.',
+      hans: 'Bokmoo 智能 eSIM 卡——无线管理多个 eSIM 配置文件。在 BOKMOO App 里启用、切换和整理 eSIM 套餐，无需取卡针。\n\n卡片通过蓝牙连接手机，一张实体卡上可以携带多个 eSIM 配置文件，几秒内即可切换——适合旅行、工作与个人号码分开使用，或随时备一个备用套餐。配对 BOKMOO App，选一个配置文件，即可空中写入。',
+      hant: 'Bokmoo 智慧 eSIM 卡——無線管理多個 eSIM 設定檔。在 BOKMOO App 裡啟用、切換和整理 eSIM 套餐，無需退卡針。\n\n卡片透過藍牙連接手機，一張實體卡上可以攜帶多個 eSIM 設定檔，幾秒內即可切換——適合旅行、工作與個人門號分開使用，或隨時備一個備用方案。配對 BOKMOO App，選一個設定檔，即可透過空中下載寫入。',
+      ja: 'Bokmoo スマート eSIM カード——複数の eSIM プロファイルをワイヤレスで管理。BOKMOO アプリで eSIM プランの有効化・切り替え・整理ができ、ピンは不要です。\n\nカードは Bluetooth でスマートフォンに接続するため、1 枚の物理カードに複数の eSIM プロファイルを持ち、数秒で切り替えられます。旅行、仕事用と個人用の回線の使い分け、予備プランの保持に最適です。BOKMOO アプリとペアリングしてプロファイルを選ぶだけで、無線で書き込まれます。',
+      ko: 'Bokmoo 스마트 eSIM 카드 — 여러 eSIM 프로필을 무선으로 관리하세요. BOKMOO 앱에서 eSIM 요금제를 활성화하고 전환하고 정리할 수 있으며, 핀 도구가 필요 없습니다.\n\n카드가 블루투스로 휴대폰에 연결되므로 실제 카드 한 장에 여러 eSIM 프로필을 담고 몇 초 만에 전환할 수 있습니다. 여행, 업무용·개인용 회선 분리, 예비 요금제 준비에 적합합니다. BOKMOO 앱과 페어링하고 프로필을 선택하면 무선으로 적용됩니다.',
+      fr: 'Carte eSIM intelligente Bokmoo — gérez plusieurs profils eSIM sans fil. Activez, changez et organisez vos forfaits eSIM dans l’application BOKMOO, sans outil d’éjection.\n\nLa carte se connecte à votre téléphone en Bluetooth : vous pouvez garder plusieurs profils eSIM sur une seule carte physique et passer de l’un à l’autre en quelques secondes — idéal pour voyager, séparer lignes pro et perso, ou garder un forfait de rechange prêt. Jumelez-la avec l’application BOKMOO, choisissez un profil, et il s’applique à distance.',
+      de: 'Bokmoo Smart eSIM-Karte – mehrere eSIM-Profile drahtlos verwalten. eSIM-Tarife in der BOKMOO-App aktivieren, wechseln und ordnen – ohne Simnad.\n\nDie Karte verbindet sich per Bluetooth mit Ihrem Smartphone, sodass Sie mehrere eSIM-Profile auf einer physischen Karte tragen und in Sekunden wechseln können – ideal zum Reisen, für getrennte Geschäfts- und Privatanschlüsse oder einen bereiten Ersatztarif. Mit der BOKMOO-App koppeln, Profil wählen – und er wird drahtlos aufgespielt.',
     },
   },
   {
     kind: 'plug-in',
     keys: ['odoo-product-6', 'bokmoo-card-v1'],
-    sourceDescription:
+    sourceDescriptions: [
       'Bokmoo Card V1 — plug-in smart card that installs eSIM profiles directly on your phone. Works with the BOKMOO app; eSIM plan service is rolling out soon.\n\nInsert the card, open the BOKMOO app, and load your eSIM profile straight onto the card — a simple way to carry a second line or keep a backup of your main eSIM. No Bluetooth pairing required.',
+    ],
     name: {
       en: 'Bokmoo Card',
       hans: 'Bokmoo 实体卡',
@@ -96,9 +105,9 @@ export function cardKindOf(product: Parameters<typeof knownCardOf>[0]): CardKind
   return knownCardOf(product)?.kind ?? null;
 }
 
-/** The English description the catalog carries for a known card; '' for anything else. */
+/** The English description the catalog carries for a known card — its current text; '' for anything else. */
 export function catalogCardDescription(product: Parameters<typeof knownCardOf>[0]): string {
-  return knownCardOf(product)?.sourceDescription ?? '';
+  return knownCardOf(product)?.sourceDescriptions[0] ?? '';
 }
 
 /** The first paragraph of a card's description, kept short enough for a tile — the lead the catalog page and the home page show. */
@@ -122,7 +131,8 @@ export function cardName(product: Parameters<typeof knownCardOf>[0], locale: str
 export function cardDescription(product: Parameters<typeof knownCardOf>[0] & { description?: string | null }, locale: string | undefined): string | null {
   const card = knownCardOf(product);
   if (!card) return null;
-  if (squash(product.description) !== squash(card.sourceDescription)) return null;
+  const description = squash(product.description);
+  if (!card.sourceDescriptions.some((source) => squash(source) === description)) return null;
   return pickCopy(locale, card.description);
 }
 

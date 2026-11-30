@@ -63,7 +63,7 @@ export const ProductDetailPage = React.memo(function ProductDetailPage({
   const shownName = (normalizedProduct && cardName(normalizedProduct, locale)) || normalizedProduct?.name;
   const shownDescription = (normalizedProduct && cardDescription(normalizedProduct, locale)) || normalizedProduct?.description;
   const goodsSubtitle = isBluetoothCard
-    ? { en: 'Physical Bluetooth card — manage multiple eSIM profiles with the BOKMOO app', hans: '实体蓝牙卡，搭配 BOKMOO App 管理多个 eSIM 套餐', hant: '實體藍牙卡，搭配 BOKMOO App 管理多個 eSIM 設定檔' }
+    ? { en: 'Smart eSIM Card — manage multiple eSIM profiles with the BOKMOO app', hans: '智能 eSIM 卡，搭配 BOKMOO App 管理多个 eSIM 套餐', hant: '智慧 eSIM 卡，搭配 BOKMOO App 管理多個 eSIM 設定檔' }
     : { en: 'Physical card — works with the BOKMOO app', hans: '实体卡，搭配 BOKMOO App 使用', hant: '實體卡，搭配 BOKMOO App 使用' };
   const goodsSpecCards = isBluetoothCard
     ? [

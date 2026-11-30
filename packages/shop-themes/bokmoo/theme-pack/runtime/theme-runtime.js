@@ -13098,30 +13098,37 @@
     {
       kind: "bluetooth",
       keys: ["odoo-product-7", "bokmoo-ble-v1"],
-      sourceDescription: "Bokmoo Bluetooth Card \u2014 manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds \u2014 ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air.",
+      sourceDescriptions: [
+        // as the catalog carries it today
+        "Bokmoo Bluetooth Card \u2014 manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds \u2014 ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air.",
+        // once the catalog calls the card by its new name
+        "Bokmoo Smart eSIM Card \u2014 manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds \u2014 ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air."
+      ],
       name: {
-        en: "Bokmoo Bluetooth Card",
-        hans: "Bokmoo \u84DD\u7259\u5361",
-        hant: "Bokmoo \u85CD\u7259\u5361",
-        ja: "Bokmoo Bluetooth \u30AB\u30FC\u30C9",
-        ko: "Bokmoo \uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC",
-        fr: "Carte Bokmoo Bluetooth",
-        de: "Bokmoo Bluetooth-Karte"
+        en: "Bokmoo Smart eSIM Card",
+        hans: "Bokmoo \u667A\u80FD eSIM \u5361",
+        hant: "Bokmoo \u667A\u6167 eSIM \u5361",
+        ja: "Bokmoo \u30B9\u30DE\u30FC\u30C8 eSIM \u30AB\u30FC\u30C9",
+        ko: "Bokmoo \uC2A4\uB9C8\uD2B8 eSIM \uCE74\uB4DC",
+        fr: "Carte eSIM intelligente Bokmoo",
+        de: "Bokmoo Smart eSIM-Karte"
       },
       description: {
         en: "Bokmoo Bluetooth Card \u2014 manage multiple eSIM profiles wirelessly. Enable, switch, and organize eSIM plans in the BOKMOO app. No tray tools needed.\n\nThe card connects to your phone over Bluetooth, so you can carry several eSIM profiles on one physical card and move between them in seconds \u2014 ideal for travel, separate work and personal lines, or keeping a backup plan ready. Pair it with the BOKMOO app, pick a profile, and it applies over the air.",
-        hans: "Bokmoo \u84DD\u7259\u5361\u2014\u2014\u65E0\u7EBF\u7BA1\u7406\u591A\u4E2A eSIM \u914D\u7F6E\u6587\u4EF6\u3002\u5728 BOKMOO App \u91CC\u542F\u7528\u3001\u5207\u6362\u548C\u6574\u7406 eSIM \u5957\u9910\uFF0C\u65E0\u9700\u53D6\u5361\u9488\u3002\n\n\u5361\u7247\u901A\u8FC7\u84DD\u7259\u8FDE\u63A5\u624B\u673A\uFF0C\u4E00\u5F20\u5B9E\u4F53\u5361\u4E0A\u53EF\u4EE5\u643A\u5E26\u591A\u4E2A eSIM \u914D\u7F6E\u6587\u4EF6\uFF0C\u51E0\u79D2\u5185\u5373\u53EF\u5207\u6362\u2014\u2014\u9002\u5408\u65C5\u884C\u3001\u5DE5\u4F5C\u4E0E\u4E2A\u4EBA\u53F7\u7801\u5206\u5F00\u4F7F\u7528\uFF0C\u6216\u968F\u65F6\u5907\u4E00\u4E2A\u5907\u7528\u5957\u9910\u3002\u914D\u5BF9 BOKMOO App\uFF0C\u9009\u4E00\u4E2A\u914D\u7F6E\u6587\u4EF6\uFF0C\u5373\u53EF\u7A7A\u4E2D\u5199\u5165\u3002",
-        hant: "Bokmoo \u85CD\u7259\u5361\u2014\u2014\u7121\u7DDA\u7BA1\u7406\u591A\u500B eSIM \u8A2D\u5B9A\u6A94\u3002\u5728 BOKMOO App \u88E1\u555F\u7528\u3001\u5207\u63DB\u548C\u6574\u7406 eSIM \u5957\u9910\uFF0C\u7121\u9700\u9000\u5361\u91DD\u3002\n\n\u5361\u7247\u900F\u904E\u85CD\u7259\u9023\u63A5\u624B\u6A5F\uFF0C\u4E00\u5F35\u5BE6\u9AD4\u5361\u4E0A\u53EF\u4EE5\u651C\u5E36\u591A\u500B eSIM \u8A2D\u5B9A\u6A94\uFF0C\u5E7E\u79D2\u5167\u5373\u53EF\u5207\u63DB\u2014\u2014\u9069\u5408\u65C5\u884C\u3001\u5DE5\u4F5C\u8207\u500B\u4EBA\u9580\u865F\u5206\u958B\u4F7F\u7528\uFF0C\u6216\u96A8\u6642\u5099\u4E00\u500B\u5099\u7528\u65B9\u6848\u3002\u914D\u5C0D BOKMOO App\uFF0C\u9078\u4E00\u500B\u8A2D\u5B9A\u6A94\uFF0C\u5373\u53EF\u900F\u904E\u7A7A\u4E2D\u4E0B\u8F09\u5BEB\u5165\u3002",
-        ja: "Bokmoo Bluetooth \u30AB\u30FC\u30C9\u2014\u2014\u8907\u6570\u306E eSIM \u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u30EF\u30A4\u30E4\u30EC\u30B9\u3067\u7BA1\u7406\u3002BOKMOO \u30A2\u30D7\u30EA\u3067 eSIM \u30D7\u30E9\u30F3\u306E\u6709\u52B9\u5316\u30FB\u5207\u308A\u66FF\u3048\u30FB\u6574\u7406\u304C\u3067\u304D\u3001\u30D4\u30F3\u306F\u4E0D\u8981\u3067\u3059\u3002\n\n\u30AB\u30FC\u30C9\u306F Bluetooth \u3067\u30B9\u30DE\u30FC\u30C8\u30D5\u30A9\u30F3\u306B\u63A5\u7D9A\u3059\u308B\u305F\u3081\u30011 \u679A\u306E\u7269\u7406\u30AB\u30FC\u30C9\u306B\u8907\u6570\u306E eSIM \u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u6301\u3061\u3001\u6570\u79D2\u3067\u5207\u308A\u66FF\u3048\u3089\u308C\u307E\u3059\u3002\u65C5\u884C\u3001\u4ED5\u4E8B\u7528\u3068\u500B\u4EBA\u7528\u306E\u56DE\u7DDA\u306E\u4F7F\u3044\u5206\u3051\u3001\u4E88\u5099\u30D7\u30E9\u30F3\u306E\u4FDD\u6301\u306B\u6700\u9069\u3067\u3059\u3002BOKMOO \u30A2\u30D7\u30EA\u3068\u30DA\u30A2\u30EA\u30F3\u30B0\u3057\u3066\u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u9078\u3076\u3060\u3051\u3067\u3001\u7121\u7DDA\u3067\u66F8\u304D\u8FBC\u307E\u308C\u307E\u3059\u3002",
-        ko: "Bokmoo \uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC \u2014 \uC5EC\uB7EC eSIM \uD504\uB85C\uD544\uC744 \uBB34\uC120\uC73C\uB85C \uAD00\uB9AC\uD558\uC138\uC694. BOKMOO \uC571\uC5D0\uC11C eSIM \uC694\uAE08\uC81C\uB97C \uD65C\uC131\uD654\uD558\uACE0 \uC804\uD658\uD558\uACE0 \uC815\uB9AC\uD560 \uC218 \uC788\uC73C\uBA70, \uD540 \uB3C4\uAD6C\uAC00 \uD544\uC694 \uC5C6\uC2B5\uB2C8\uB2E4.\n\n\uCE74\uB4DC\uAC00 \uBE14\uB8E8\uD22C\uC2A4\uB85C \uD734\uB300\uD3F0\uC5D0 \uC5F0\uACB0\uB418\uBBC0\uB85C \uC2E4\uC81C \uCE74\uB4DC \uD55C \uC7A5\uC5D0 \uC5EC\uB7EC eSIM \uD504\uB85C\uD544\uC744 \uB2F4\uACE0 \uBA87 \uCD08 \uB9CC\uC5D0 \uC804\uD658\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC5EC\uD589, \uC5C5\uBB34\uC6A9\xB7\uAC1C\uC778\uC6A9 \uD68C\uC120 \uBD84\uB9AC, \uC608\uBE44 \uC694\uAE08\uC81C \uC900\uBE44\uC5D0 \uC801\uD569\uD569\uB2C8\uB2E4. BOKMOO \uC571\uACFC \uD398\uC5B4\uB9C1\uD558\uACE0 \uD504\uB85C\uD544\uC744 \uC120\uD0DD\uD558\uBA74 \uBB34\uC120\uC73C\uB85C \uC801\uC6A9\uB429\uB2C8\uB2E4.",
-        fr: "Carte Bokmoo Bluetooth \u2014 g\xE9rez plusieurs profils eSIM sans fil. Activez, changez et organisez vos forfaits eSIM dans l\u2019application BOKMOO, sans outil d\u2019\xE9jection.\n\nLa carte se connecte \xE0 votre t\xE9l\xE9phone en Bluetooth : vous pouvez garder plusieurs profils eSIM sur une seule carte physique et passer de l\u2019un \xE0 l\u2019autre en quelques secondes \u2014 id\xE9al pour voyager, s\xE9parer lignes pro et perso, ou garder un forfait de rechange pr\xEAt. Jumelez-la avec l\u2019application BOKMOO, choisissez un profil, et il s\u2019applique \xE0 distance.",
-        de: "Bokmoo Bluetooth-Karte \u2013 mehrere eSIM-Profile drahtlos verwalten. eSIM-Tarife in der BOKMOO-App aktivieren, wechseln und ordnen \u2013 ohne Simnad.\n\nDie Karte verbindet sich per Bluetooth mit Ihrem Smartphone, sodass Sie mehrere eSIM-Profile auf einer physischen Karte tragen und in Sekunden wechseln k\xF6nnen \u2013 ideal zum Reisen, f\xFCr getrennte Gesch\xE4fts- und Privatanschl\xFCsse oder einen bereiten Ersatztarif. Mit der BOKMOO-App koppeln, Profil w\xE4hlen \u2013 und er wird drahtlos aufgespielt."
+        hans: "Bokmoo \u667A\u80FD eSIM \u5361\u2014\u2014\u65E0\u7EBF\u7BA1\u7406\u591A\u4E2A eSIM \u914D\u7F6E\u6587\u4EF6\u3002\u5728 BOKMOO App \u91CC\u542F\u7528\u3001\u5207\u6362\u548C\u6574\u7406 eSIM \u5957\u9910\uFF0C\u65E0\u9700\u53D6\u5361\u9488\u3002\n\n\u5361\u7247\u901A\u8FC7\u84DD\u7259\u8FDE\u63A5\u624B\u673A\uFF0C\u4E00\u5F20\u5B9E\u4F53\u5361\u4E0A\u53EF\u4EE5\u643A\u5E26\u591A\u4E2A eSIM \u914D\u7F6E\u6587\u4EF6\uFF0C\u51E0\u79D2\u5185\u5373\u53EF\u5207\u6362\u2014\u2014\u9002\u5408\u65C5\u884C\u3001\u5DE5\u4F5C\u4E0E\u4E2A\u4EBA\u53F7\u7801\u5206\u5F00\u4F7F\u7528\uFF0C\u6216\u968F\u65F6\u5907\u4E00\u4E2A\u5907\u7528\u5957\u9910\u3002\u914D\u5BF9 BOKMOO App\uFF0C\u9009\u4E00\u4E2A\u914D\u7F6E\u6587\u4EF6\uFF0C\u5373\u53EF\u7A7A\u4E2D\u5199\u5165\u3002",
+        hant: "Bokmoo \u667A\u6167 eSIM \u5361\u2014\u2014\u7121\u7DDA\u7BA1\u7406\u591A\u500B eSIM \u8A2D\u5B9A\u6A94\u3002\u5728 BOKMOO App \u88E1\u555F\u7528\u3001\u5207\u63DB\u548C\u6574\u7406 eSIM \u5957\u9910\uFF0C\u7121\u9700\u9000\u5361\u91DD\u3002\n\n\u5361\u7247\u900F\u904E\u85CD\u7259\u9023\u63A5\u624B\u6A5F\uFF0C\u4E00\u5F35\u5BE6\u9AD4\u5361\u4E0A\u53EF\u4EE5\u651C\u5E36\u591A\u500B eSIM \u8A2D\u5B9A\u6A94\uFF0C\u5E7E\u79D2\u5167\u5373\u53EF\u5207\u63DB\u2014\u2014\u9069\u5408\u65C5\u884C\u3001\u5DE5\u4F5C\u8207\u500B\u4EBA\u9580\u865F\u5206\u958B\u4F7F\u7528\uFF0C\u6216\u96A8\u6642\u5099\u4E00\u500B\u5099\u7528\u65B9\u6848\u3002\u914D\u5C0D BOKMOO App\uFF0C\u9078\u4E00\u500B\u8A2D\u5B9A\u6A94\uFF0C\u5373\u53EF\u900F\u904E\u7A7A\u4E2D\u4E0B\u8F09\u5BEB\u5165\u3002",
+        ja: "Bokmoo \u30B9\u30DE\u30FC\u30C8 eSIM \u30AB\u30FC\u30C9\u2014\u2014\u8907\u6570\u306E eSIM \u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u30EF\u30A4\u30E4\u30EC\u30B9\u3067\u7BA1\u7406\u3002BOKMOO \u30A2\u30D7\u30EA\u3067 eSIM \u30D7\u30E9\u30F3\u306E\u6709\u52B9\u5316\u30FB\u5207\u308A\u66FF\u3048\u30FB\u6574\u7406\u304C\u3067\u304D\u3001\u30D4\u30F3\u306F\u4E0D\u8981\u3067\u3059\u3002\n\n\u30AB\u30FC\u30C9\u306F Bluetooth \u3067\u30B9\u30DE\u30FC\u30C8\u30D5\u30A9\u30F3\u306B\u63A5\u7D9A\u3059\u308B\u305F\u3081\u30011 \u679A\u306E\u7269\u7406\u30AB\u30FC\u30C9\u306B\u8907\u6570\u306E eSIM \u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u6301\u3061\u3001\u6570\u79D2\u3067\u5207\u308A\u66FF\u3048\u3089\u308C\u307E\u3059\u3002\u65C5\u884C\u3001\u4ED5\u4E8B\u7528\u3068\u500B\u4EBA\u7528\u306E\u56DE\u7DDA\u306E\u4F7F\u3044\u5206\u3051\u3001\u4E88\u5099\u30D7\u30E9\u30F3\u306E\u4FDD\u6301\u306B\u6700\u9069\u3067\u3059\u3002BOKMOO \u30A2\u30D7\u30EA\u3068\u30DA\u30A2\u30EA\u30F3\u30B0\u3057\u3066\u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u9078\u3076\u3060\u3051\u3067\u3001\u7121\u7DDA\u3067\u66F8\u304D\u8FBC\u307E\u308C\u307E\u3059\u3002",
+        ko: "Bokmoo \uC2A4\uB9C8\uD2B8 eSIM \uCE74\uB4DC \u2014 \uC5EC\uB7EC eSIM \uD504\uB85C\uD544\uC744 \uBB34\uC120\uC73C\uB85C \uAD00\uB9AC\uD558\uC138\uC694. BOKMOO \uC571\uC5D0\uC11C eSIM \uC694\uAE08\uC81C\uB97C \uD65C\uC131\uD654\uD558\uACE0 \uC804\uD658\uD558\uACE0 \uC815\uB9AC\uD560 \uC218 \uC788\uC73C\uBA70, \uD540 \uB3C4\uAD6C\uAC00 \uD544\uC694 \uC5C6\uC2B5\uB2C8\uB2E4.\n\n\uCE74\uB4DC\uAC00 \uBE14\uB8E8\uD22C\uC2A4\uB85C \uD734\uB300\uD3F0\uC5D0 \uC5F0\uACB0\uB418\uBBC0\uB85C \uC2E4\uC81C \uCE74\uB4DC \uD55C \uC7A5\uC5D0 \uC5EC\uB7EC eSIM \uD504\uB85C\uD544\uC744 \uB2F4\uACE0 \uBA87 \uCD08 \uB9CC\uC5D0 \uC804\uD658\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC5EC\uD589, \uC5C5\uBB34\uC6A9\xB7\uAC1C\uC778\uC6A9 \uD68C\uC120 \uBD84\uB9AC, \uC608\uBE44 \uC694\uAE08\uC81C \uC900\uBE44\uC5D0 \uC801\uD569\uD569\uB2C8\uB2E4. BOKMOO \uC571\uACFC \uD398\uC5B4\uB9C1\uD558\uACE0 \uD504\uB85C\uD544\uC744 \uC120\uD0DD\uD558\uBA74 \uBB34\uC120\uC73C\uB85C \uC801\uC6A9\uB429\uB2C8\uB2E4.",
+        fr: "Carte eSIM intelligente Bokmoo \u2014 g\xE9rez plusieurs profils eSIM sans fil. Activez, changez et organisez vos forfaits eSIM dans l\u2019application BOKMOO, sans outil d\u2019\xE9jection.\n\nLa carte se connecte \xE0 votre t\xE9l\xE9phone en Bluetooth : vous pouvez garder plusieurs profils eSIM sur une seule carte physique et passer de l\u2019un \xE0 l\u2019autre en quelques secondes \u2014 id\xE9al pour voyager, s\xE9parer lignes pro et perso, ou garder un forfait de rechange pr\xEAt. Jumelez-la avec l\u2019application BOKMOO, choisissez un profil, et il s\u2019applique \xE0 distance.",
+        de: "Bokmoo Smart eSIM-Karte \u2013 mehrere eSIM-Profile drahtlos verwalten. eSIM-Tarife in der BOKMOO-App aktivieren, wechseln und ordnen \u2013 ohne Simnad.\n\nDie Karte verbindet sich per Bluetooth mit Ihrem Smartphone, sodass Sie mehrere eSIM-Profile auf einer physischen Karte tragen und in Sekunden wechseln k\xF6nnen \u2013 ideal zum Reisen, f\xFCr getrennte Gesch\xE4fts- und Privatanschl\xFCsse oder einen bereiten Ersatztarif. Mit der BOKMOO-App koppeln, Profil w\xE4hlen \u2013 und er wird drahtlos aufgespielt."
       }
     },
     {
       kind: "plug-in",
       keys: ["odoo-product-6", "bokmoo-card-v1"],
-      sourceDescription: "Bokmoo Card V1 \u2014 plug-in smart card that installs eSIM profiles directly on your phone. Works with the BOKMOO app; eSIM plan service is rolling out soon.\n\nInsert the card, open the BOKMOO app, and load your eSIM profile straight onto the card \u2014 a simple way to carry a second line or keep a backup of your main eSIM. No Bluetooth pairing required.",
+      sourceDescriptions: [
+        "Bokmoo Card V1 \u2014 plug-in smart card that installs eSIM profiles directly on your phone. Works with the BOKMOO app; eSIM plan service is rolling out soon.\n\nInsert the card, open the BOKMOO app, and load your eSIM profile straight onto the card \u2014 a simple way to carry a second line or keep a backup of your main eSIM. No Bluetooth pairing required."
+      ],
       name: {
         en: "Bokmoo Card",
         hans: "Bokmoo \u5B9E\u4F53\u5361",
@@ -13164,7 +13171,8 @@
   function cardDescription(product, locale) {
     const card = knownCardOf(product);
     if (!card) return null;
-    if (squash(product.description) !== squash(card.sourceDescription)) return null;
+    const description = squash(product.description);
+    if (!card.sourceDescriptions.some((source) => squash(source) === description)) return null;
     return pickCopy(locale, card.description);
   }
   function cardLineName(item, locale) {
@@ -18062,13 +18070,13 @@
   // src/components/CardArt.tsx
   var W = 972;
   var RX = 486;
-  var RY = 30;
+  var RY = 34;
   var TOP = 46;
-  var CY = TOP + CARD_FACE.height - 8;
+  var CY = TOP + CARD_FACE.height + 14;
   var VIEW_HEIGHT = 1046;
   var PODIUMS = {
-    black: { height: 176, bands: [[0, 18, "side"], [18, 50, "gold"], [50, 168, "side"], [168, 176, "gold"]], drop: 0 },
-    white: { height: 100, bands: [[0, 96, "side"], [96, 100, "gold"]], drop: 76 }
+    black: { height: 168, bands: [[0, 18, "side"], [18, 50, "gold"], [50, 160, "side"], [160, 168, "gold"]], drop: 0 },
+    white: { height: 126, bands: [[0, 8, "gold"], [8, 118, "side"], [118, 126, "gold"]], drop: 42 }
   };
   var MARK_WIDTH = 113;
   var MARK_STRETCH = 1.1;
@@ -18082,7 +18090,7 @@
   var SEAM = 296;
   var GROOVE = "M68 347V267Q68 235 100 235H419Q451 235 451 267V447L399 499H100Q68 499 68 467V377";
   var NANO = "M136 414V292Q136 283 145 283H293Q302.5 283 302.5 292V388L279 414Z";
-  var RUNE = "M494 84L517 107.4L471 143.6L494 166L494 84M494 166L517 143.6L471 107.4";
+  var BLUETOOTH_MARK = "M489.7 84.0L489.7 115.2L475.4 102.1L469.6 108.5L487.6 125.0L469.6 141.5L475.4 147.9L489.7 134.8L489.7 166.0L500.1 166.0L521.7 144.6L500.4 125.0L521.7 105.4L500.1 84.0ZM498.3 94.3L509.3 105.2L498.3 115.2ZM498.3 155.7L509.3 144.8L498.3 134.8Z";
   var CHIP = { x: 146, y: 302, width: 99.5, height: 94.5 };
   var chipX = (px2) => (CHIP.x + px2 * CHIP.width).toFixed(1);
   var chipY = (py) => (CHIP.y + py * CHIP.height).toFixed(1);
@@ -18179,7 +18187,7 @@
         /* @__PURE__ */ jsx("g", { fill: ref("gold"), transform: `scale(${(MARK_WIDTH / MARK.width).toFixed(5)} ${(MARK_WIDTH / MARK.width * MARK_STRETCH).toFixed(5)})`, children: MARK.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) }),
         /* @__PURE__ */ jsx("g", { fill: ref("gold"), transform: `translate(${MARK_WIDTH + LOCKUP_GAP} ${(LETTERS_Y - MARK_Y).toFixed(1)}) scale(${LETTERS_SCALE.toFixed(5)})`, children: LETTERS.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) })
       ] }),
-      bluetooth ? /* @__PURE__ */ jsx("path", { d: RUNE, fill: "none", stroke: ref("gold"), strokeLinejoin: "miter", strokeMiterlimit: "12", strokeWidth: "8" }) : null,
+      bluetooth ? /* @__PURE__ */ jsx("path", { d: BLUETOOTH_MARK, fill: ref("gold"), fillRule: "evenodd" }) : null,
       /* @__PURE__ */ jsx("path", { d: GROOVE, fill: "none", stroke: "#fff", strokeOpacity: "0.17", strokeLinecap: "round", strokeWidth: "13" }),
       /* @__PURE__ */ jsx("path", { d: GROOVE, fill: "none", stroke: "#050506", strokeLinecap: "round", strokeWidth: "10" }),
       /* @__PURE__ */ jsx("rect", { fill: "none", height: "173.7", rx: "10", stroke: "#dcd9d2", strokeDasharray: "7 4.5", strokeWidth: "1.6", width: "204.7", x: "118.6", y: "277.9" }),
@@ -18247,7 +18255,7 @@
             /* @__PURE__ */ jsx("filter", { height: "180%", id: `${id3}-card`, width: "120%", x: "-10%", y: "-40%", children: /* @__PURE__ */ jsx("feGaussianBlur", { stdDeviation: "3" }) }),
             /* @__PURE__ */ jsx("clipPath", { id: `${id3}-surface`, children: /* @__PURE__ */ jsx("ellipse", { cx: W / 2, cy: CY, rx: RX, ry: RY }) })
           ] }),
-          /* @__PURE__ */ jsxs("g", { transform: `translate(0 ${podium.drop})`, children: [
+          /* @__PURE__ */ jsxs("g", { "data-drop": podium.drop, "data-purpose": "podium", transform: `translate(0 ${podium.drop})`, children: [
             /* @__PURE__ */ jsx("ellipse", { cx: W / 2, cy: CY + podium.height + RY + 4, fill: ref("floor"), rx: RX * 1.2, ry: RY * 1.7 }),
             /* @__PURE__ */ jsx(
               "ellipse",
@@ -18534,13 +18542,13 @@
         className: "bokmoo-phone",
         role: "img",
         "aria-label": t({
-          en: "The BOKMOO app on a phone: the eSIM card page, downloading an eSIM onto the Bluetooth card",
-          hans: "\u624B\u673A\u4E0A\u7684 BOKMOO App\uFF1AeSIM \u5361\u7247\u9875\uFF0C\u6B63\u5728\u628A eSIM \u4E0B\u8F7D\u5230\u84DD\u7259\u5361",
-          hant: "\u624B\u6A5F\u4E0A\u7684 BOKMOO App\uFF1AeSIM \u5361\u7247\u9801\uFF0C\u6B63\u5728\u628A eSIM \u4E0B\u8F09\u5230\u85CD\u7259\u5361",
-          ja: "\u30B9\u30DE\u30FC\u30C8\u30D5\u30A9\u30F3\u306E BOKMOO \u30A2\u30D7\u30EA\uFF1AeSIM\u30AB\u30FC\u30C9\u753B\u9762\u3067\u3001Bluetooth\u30AB\u30FC\u30C9\u306BeSIM\u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3057\u3066\u3044\u308B\u3068\u3053\u308D",
-          ko: "\uD734\uB300\uD3F0\uC758 BOKMOO \uC571: eSIM \uCE74\uB4DC \uD654\uBA74\uC5D0\uC11C \uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC\uB85C eSIM\uC744 \uB2E4\uC6B4\uB85C\uB4DC\uD558\uB294 \uBAA8\uC2B5",
-          fr: "L\u2019application BOKMOO sur un t\xE9l\xE9phone : la page de la carte eSIM, en train de t\xE9l\xE9charger une eSIM sur la carte Bluetooth",
-          de: "Die BOKMOO App auf einem Telefon: die eSIM-Kartenseite l\xE4dt ein eSIM-Profil auf die Bluetooth-Karte"
+          en: "The BOKMOO app on a phone: the eSIM card page, downloading an eSIM onto the Smart eSIM Card",
+          hans: "\u624B\u673A\u4E0A\u7684 BOKMOO App\uFF1AeSIM \u5361\u7247\u9875\uFF0C\u6B63\u5728\u628A eSIM \u4E0B\u8F7D\u5230\u667A\u80FD eSIM \u5361",
+          hant: "\u624B\u6A5F\u4E0A\u7684 BOKMOO App\uFF1AeSIM \u5361\u7247\u9801\uFF0C\u6B63\u5728\u628A eSIM \u4E0B\u8F09\u5230\u667A\u6167 eSIM \u5361",
+          ja: "\u30B9\u30DE\u30FC\u30C8\u30D5\u30A9\u30F3\u306E BOKMOO \u30A2\u30D7\u30EA\uFF1AeSIM\u30AB\u30FC\u30C9\u753B\u9762\u3067\u3001\u30B9\u30DE\u30FC\u30C8 eSIM \u30AB\u30FC\u30C9\u306BeSIM\u3092\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9\u3057\u3066\u3044\u308B\u3068\u3053\u308D",
+          ko: "\uD734\uB300\uD3F0\uC758 BOKMOO \uC571: eSIM \uCE74\uB4DC \uD654\uBA74\uC5D0\uC11C \uC2A4\uB9C8\uD2B8 eSIM \uCE74\uB4DC\uB85C eSIM\uC744 \uB2E4\uC6B4\uB85C\uB4DC\uD558\uB294 \uBAA8\uC2B5",
+          fr: "L\u2019application BOKMOO sur un t\xE9l\xE9phone : la page de la carte eSIM, en train de t\xE9l\xE9charger une eSIM sur la carte eSIM intelligente",
+          de: "Die BOKMOO App auf einem Telefon: die eSIM-Kartenseite l\xE4dt ein eSIM-Profil auf die Smart eSIM-Karte"
         }),
         children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-screen", children: [
           /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-phone-island" }),
@@ -18588,7 +18596,7 @@
             ] }),
             /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-panel", children: [
               /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-panel-copy", children: [
-                /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-tag", children: t({ en: "Bluetooth card", hans: "\u84DD\u7259\u5361\u7247", hant: "\u85CD\u7259\u5361\u7247", ja: "Bluetooth\u30AB\u30FC\u30C9", ko: "\uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC", fr: "Carte Bluetooth", de: "Bluetooth-Karte" }) }),
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-tag", children: t({ en: "Smart eSIM Card", hans: "\u667A\u80FD eSIM \u5361", hant: "\u667A\u6167 eSIM \u5361", ja: "\u30B9\u30DE\u30FC\u30C8 eSIM \u30AB\u30FC\u30C9", ko: "\uC2A4\uB9C8\uD2B8 eSIM \uCE74\uB4DC", fr: "Carte eSIM intelligente", de: "Smart eSIM-Karte" }) }),
                 /* @__PURE__ */ jsx("span", { className: "bokmoo-phone-brand", children: "BOKMOO" }),
                 /* @__PURE__ */ jsxs("div", { className: "bokmoo-phone-eid", children: [
                   /* @__PURE__ */ jsxs("span", { children: [
@@ -18657,13 +18665,13 @@
                   /* @__PURE__ */ jsx("path", { d: "M9 13h6v6H9zM9 16h6M12 13v6" })
                 ] }),
                 /* @__PURE__ */ jsx("span", { children: t({
-                  en: "Download eSIM to Bluetooth card",
-                  hans: "\u4E0B\u8F7D eSIM \u5230\u84DD\u7259\u5361",
-                  hant: "\u4E0B\u8F09 eSIM \u5230\u85CD\u7259\u5361",
-                  ja: "eSIM\u3092Bluetooth\u30AB\u30FC\u30C9\u306B\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9",
-                  ko: "eSIM\uC744 \uBE14\uB8E8\uD22C\uC2A4 \uCE74\uB4DC\uC5D0 \uB2E4\uC6B4\uB85C\uB4DC",
-                  fr: "T\xE9l\xE9charger l\u2019eSIM sur la carte Bluetooth",
-                  de: "eSIM auf die Bluetooth-Karte laden"
+                  en: "Download eSIM to the Smart eSIM Card",
+                  hans: "\u4E0B\u8F7D eSIM \u5230\u667A\u80FD eSIM \u5361",
+                  hant: "\u4E0B\u8F09 eSIM \u5230\u667A\u6167 eSIM \u5361",
+                  ja: "eSIM\u3092\u30B9\u30DE\u30FC\u30C8 eSIM \u30AB\u30FC\u30C9\u306B\u30C0\u30A6\u30F3\u30ED\u30FC\u30C9",
+                  ko: "eSIM\uC744 \uC2A4\uB9C8\uD2B8 eSIM \uCE74\uB4DC\uC5D0 \uB2E4\uC6B4\uB85C\uB4DC",
+                  fr: "T\xE9l\xE9charger l\u2019eSIM sur la carte eSIM intelligente",
+                  de: "eSIM auf die Smart eSIM-Karte laden"
                 }) })
               ] }),
               /* @__PURE__ */ jsx("ol", { className: "bokmoo-phone-steps", children: DOWNLOAD_STEPS.map((step, index) => {
@@ -20549,7 +20557,7 @@
     const isBluetoothCard = isGoodsProduct && (cardKindOf(normalizedProduct) === "bluetooth" || /bluetooth|蓝牙/i.test(normalizedProduct?.description || ""));
     const shownName = normalizedProduct && cardName(normalizedProduct, locale) || normalizedProduct?.name;
     const shownDescription = normalizedProduct && cardDescription(normalizedProduct, locale) || normalizedProduct?.description;
-    const goodsSubtitle = isBluetoothCard ? { en: "Physical Bluetooth card \u2014 manage multiple eSIM profiles with the BOKMOO app", hans: "\u5B9E\u4F53\u84DD\u7259\u5361\uFF0C\u642D\u914D BOKMOO App \u7BA1\u7406\u591A\u4E2A eSIM \u5957\u9910", hant: "\u5BE6\u9AD4\u85CD\u7259\u5361\uFF0C\u642D\u914D BOKMOO App \u7BA1\u7406\u591A\u500B eSIM \u8A2D\u5B9A\u6A94" } : { en: "Physical card \u2014 works with the BOKMOO app", hans: "\u5B9E\u4F53\u5361\uFF0C\u642D\u914D BOKMOO App \u4F7F\u7528", hant: "\u5BE6\u9AD4\u5361\uFF0C\u642D\u914D BOKMOO App \u4F7F\u7528" };
+    const goodsSubtitle = isBluetoothCard ? { en: "Smart eSIM Card \u2014 manage multiple eSIM profiles with the BOKMOO app", hans: "\u667A\u80FD eSIM \u5361\uFF0C\u642D\u914D BOKMOO App \u7BA1\u7406\u591A\u4E2A eSIM \u5957\u9910", hant: "\u667A\u6167 eSIM \u5361\uFF0C\u642D\u914D BOKMOO App \u7BA1\u7406\u591A\u500B eSIM \u8A2D\u5B9A\u6A94" } : { en: "Physical card \u2014 works with the BOKMOO app", hans: "\u5B9E\u4F53\u5361\uFF0C\u642D\u914D BOKMOO App \u4F7F\u7528", hant: "\u5BE6\u9AD4\u5361\uFF0C\u642D\u914D BOKMOO App \u4F7F\u7528" };
     const goodsSpecCards = isBluetoothCard ? [
       { label: pickCopy(locale, { en: "Type", hans: "\u7C7B\u578B", hant: "\u985E\u578B" }), value: pickCopy(locale, { en: "Physical eSIM card", hans: "eSIM \u5B9E\u4F53\u5361", hant: "eSIM \u5BE6\u9AD4\u5361" }) },
       { label: pickCopy(locale, { en: "Connection", hans: "\u8FDE\u63A5", hant: "\u9023\u7DDA" }), value: pickCopy(locale, { en: "Bluetooth", hans: "\u84DD\u7259", hant: "\u85CD\u7259" }) },
@@ -22879,7 +22887,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.78",
+      version: "1.1.79",
       target: "shop"
     }
   };

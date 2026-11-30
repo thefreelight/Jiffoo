@@ -113,7 +113,7 @@ describe('the hero\u2019s card is drawn', () => {
     for (const d of LETTERS.paths) expect(art.querySelector(`path[d="${d}"]`), 'a letter of the wordmark').toBeTruthy();
     expect(art.querySelector(`path[d="${TAGLINE.path}"]`)).toBeTruthy();
     expect(art.querySelector(`path[d="${SITE_LINE.path}"]`)).toBeTruthy();
-    expect([...art.querySelectorAll('path[d^="M494 84"]')], 'the Bluetooth rune').toHaveLength(1);
+    expect([...art.querySelectorAll('path[d^="M489.7 84"]')], 'the Bluetooth mark, filled as the outline of its strokes').toHaveLength(1);
     expect([...art.querySelectorAll('path[d^="M68 347"]')], 'the SIM holder\u2019s groove').toHaveLength(2);
     expect([...art.querySelectorAll('rect[stroke-dasharray]')], 'the SIM outlines, dashed').toHaveLength(1);
     expect(art.querySelector('rect[fill^="url(#"][stroke="#7a5a16"]'), 'the chip').toBeTruthy();
@@ -123,7 +123,7 @@ describe('the hero\u2019s card is drawn', () => {
     const { container } = render(<CardOnPodium kind="plug-in" label="card" />);
     const art = container.querySelector('svg[data-purpose="card-art"]')!;
     expect(art.getAttribute('data-tone')).toBe('white');
-    expect(art.querySelectorAll('path[d^="M494 84"]')).toHaveLength(0);
+    expect(art.querySelectorAll('path[d^="M489.7 84"]')).toHaveLength(0);
     expect(art.querySelector('rect[transform], rect[x="1.2"]'), 'the printed face is there all the same').toBeTruthy();
   });
 
@@ -145,7 +145,7 @@ describe('the phone shows the app’s card page', () => {
     const page = phone(container);
 
     expect(textOf(page, '.bokmoo-phone-nav-title')).toBe('My eSIM Card');
-    expect(textOf(page, '.bokmoo-phone-tag')).toBe('Bluetooth card');
+    expect(textOf(page, '.bokmoo-phone-tag')).toBe('Smart eSIM Card');
     expect(textOf(page, '.bokmoo-phone-brand')).toBe('BOKMOO');
     expect(textOf(page, '.bokmoo-phone-eid > span')).toBe('EID 88888888888888888888888888888888');
     expect(textOf(page, '.bokmoo-phone-state')).toBe('Connected');
@@ -155,7 +155,7 @@ describe('the phone shows the app’s card page', () => {
     expect(textOf(page, '.bokmoo-phone-add')).toBe('+ Add eSIM');
     expect(textOf(page, '.bokmoo-phone-row-name')).toBe('Tigo');
     expect(textOf(page, '.bokmoo-phone-close')).toBe('Close');
-    expect(textOf(page, '.bokmoo-phone-sheet-title')).toContain('Download eSIM to Bluetooth card');
+    expect(textOf(page, '.bokmoo-phone-sheet-title')).toContain('Download eSIM to the Smart eSIM Card');
 
     const steps = [...page.querySelectorAll('.bokmoo-phone-step')];
     expect(steps.map((step) => textOf(step, 'span:last-child'))).toEqual([
@@ -173,7 +173,7 @@ describe('the phone shows the app’s card page', () => {
     const { container } = render(<HomePage locale="zh-Hans" />);
     const page = phone(container);
     expect(textOf(page, '.bokmoo-phone-nav-title')).toBe('我的 eSIM 卡片');
-    expect(textOf(page, '.bokmoo-phone-sheet-title')).toBe('下载 eSIM 到蓝牙卡');
+    expect(textOf(page, '.bokmoo-phone-sheet-title')).toBe('下载 eSIM 到智能 eSIM 卡');
     expect(textOf(page, '.bokmoo-phone-step:last-child span:last-child')).toBe('写入并完成安装');
     expect(hero(container)?.getAttribute('aria-label')).toBe('BOKMOO 蓝牙 eSIM 卡立在黑金圆台上');
   });
@@ -182,7 +182,7 @@ describe('the phone shows the app’s card page', () => {
     const { container } = render(<HomePage locale="en" />);
     const page = phone(container);
     expect(page.querySelector('.bokmoo-phone')?.getAttribute('role')).toBe('img');
-    expect(page.querySelector('.bokmoo-phone')?.getAttribute('aria-label')).toMatch(/downloading an eSIM onto the Bluetooth card/);
+    expect(page.querySelector('.bokmoo-phone')?.getAttribute('aria-label')).toMatch(/downloading an eSIM onto the Smart eSIM Card/);
     expect(page.querySelectorAll('button, input, select, textarea, a, [tabindex]')).toHaveLength(0);
   });
 
