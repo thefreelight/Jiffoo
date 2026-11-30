@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FooterProps, HeaderProps } from 'shared/src/types/theme';
 import { Footer } from '@shop-themes/bokmoo/src/components/Footer';
 import { Header } from '@shop-themes/bokmoo/src/components/Header';
+import { getDeclaredThemeOrganization, getDeclaredThemeSeo } from '@/lib/themes/theme-seo';
 
 const themeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../packages/shop-themes/bokmoo');
 const STOREFRONT_LOCALES = ['en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'fr', 'de'];
@@ -113,17 +114,22 @@ describe('bokmoo header', () => {
   });
 });
 
+// The copy is asserted through the storefront's own reader (getDeclaredThemeSeo), never by reading the
+// manifest directly: the pack once wrote its routes beside `default` instead of under `pages`, the reader
+// found none of them, and a test that read the manifest the same wrong way stayed green while every page
+// fell back to the default.
 describe('bokmoo page copy', () => {
-  const manifest = JSON.parse(readFileSync(path.join(themeRoot, 'theme-pack/theme.json'), 'utf8')) as {
-    'x-jiffoo-seo': Record<string, Record<string, { title: string; description: string }> | undefined>;
-  };
-  const seo = manifest['x-jiffoo-seo'];
+  const seo = getDeclaredThemeSeo('bokmoo');
+  const ROUTES = ['default', 'home', 'products', 'contact', 'help', 'privacy', 'terms', 'download/app'];
 
-  it('declares a title and a description in every storefront language for each route it renders', () => {
-    for (const route of ['default', 'home', 'products', 'contact', 'help', 'privacy', 'terms', 'download/app']) {
+  it('reaches the storefront for each route it renders, in every storefront language', () => {
+    expect(Object.keys(seo ?? {}).sort()).toEqual([...ROUTES].sort());
+    for (const route of ROUTES) {
       for (const locale of STOREFRONT_LOCALES) {
-        const copy = seo[route]?.[locale];
+        const copy = seo?.[route]?.[locale];
+        expect(typeof copy?.title, `${route} ${locale} title`).toBe('string');
         expect(copy?.title, `${route} ${locale} title`).toBeTruthy();
+        expect(typeof copy?.description, `${route} ${locale} description`).toBe('string');
         expect(copy?.description, `${route} ${locale} description`).toBeTruthy();
       }
     }
@@ -131,19 +137,19 @@ describe('bokmoo page copy', () => {
 
   it('writes each language in its own words, with the brand once in a title', () => {
     for (const route of ['home', 'products']) {
-      const titles = STOREFRONT_LOCALES.map((locale) => seo[route]?.[locale]?.title ?? '');
+      const titles = STOREFRONT_LOCALES.map((locale) => seo?.[route]?.[locale]?.title ?? '');
       expect(new Set(titles).size, route).toBe(STOREFRONT_LOCALES.length);
       for (const title of titles) expect(title.match(/BOKMOO/g)?.length ?? 0, title).toBeLessThanOrEqual(1);
     }
   });
 
   it('does not announce pricing or how-it-works, which it has no page for', () => {
-    expect(seo.pricing).toBeUndefined();
-    expect(seo['how-it-works']).toBeUndefined();
+    expect(seo?.pricing).toBeUndefined();
+    expect(seo?.['how-it-works']).toBeUndefined();
   });
 
   it('names its logo and support address for the home page structured data', () => {
-    expect(seo.organization).toEqual({ logo: '/bokmoo-icon-512x512.png', email: 'support@bokmoo.com' });
+    expect(getDeclaredThemeOrganization('bokmoo')).toEqual({ logo: '/bokmoo-icon-512x512.png', email: 'support@bokmoo.com' });
   });
 
   it('ships a runtime with no link left that goes nowhere', () => {

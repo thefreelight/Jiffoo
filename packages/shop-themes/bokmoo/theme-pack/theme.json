@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "slug": "bokmoo",
   "name": "Bokmoo",
-  "version": "1.1.79",
+  "version": "1.1.80",
   "target": "shop",
   "description": "A premium black-and-gold storefront theme for Bokmoo travel eSIM products.",
   "author": "Jiffoo",
@@ -70,219 +70,221 @@
         "description": "Eine Bluetooth-eSIM-Karte für Handys ohne eSIM-Unterstützung und Reise-eSIM-Tarife nach Land."
       }
     },
-    "home": {
-      "en": {
-        "title": "BOKMOO Bluetooth eSIM Card — Use eSIM on Any Phone",
-        "description": "A Bluetooth eSIM card for phones without eSIM support: keep several eSIM plans on one card and switch them in the BOKMOO app — no card reader, no second phone."
-      },
-      "zh-Hans": {
-        "title": "BOKMOO 蓝牙 eSIM 卡：国行 iPhone 出国上网",
-        "description": "国行 iPhone 不支持 eSIM？BOKMOO 蓝牙 eSIM 卡在 App 里直接切换 eSIM 套餐，不用借安卓手机写卡，也不用读卡器。"
-      },
-      "zh-Hant": {
-        "title": "BOKMOO 藍牙 eSIM 卡：沒有 eSIM 的手機也能出國上網",
-        "description": "手機不支援 eSIM？BOKMOO 藍牙 eSIM 卡在 App 裡直接切換 eSIM 套餐，不必借 Android 手機寫卡，也不需要讀卡機。"
-      },
-      "ja": {
-        "title": "BOKMOO Bluetooth eSIMカード — eSIM非対応のスマホでも",
-        "description": "eSIM非対応のスマホでも使えるBluetooth eSIMカード。複数のeSIMプランを1枚に保存し、アプリから切り替えられます。カードリーダーも予備のAndroid端末も不要です。"
-      },
-      "ko": {
-        "title": "BOKMOO 블루투스 eSIM 카드 — eSIM 미지원 폰에서도",
-        "description": "eSIM을 지원하지 않는 휴대폰에서도 eSIM을 쓸 수 있는 블루투스 eSIM 카드. 여러 eSIM 요금제를 한 장에 담고 앱에서 바로 전환하세요. 카드 리더기도 보조 폰도 필요 없습니다."
-      },
-      "fr": {
-        "title": "Carte eSIM Bluetooth BOKMOO — l’eSIM sur votre téléphone",
-        "description": "Une carte eSIM Bluetooth pour les téléphones sans eSIM : gardez plusieurs forfaits eSIM sur une carte et changez-les dans l’app BOKMOO — sans lecteur de carte ni second téléphone."
-      },
-      "de": {
-        "title": "BOKMOO Bluetooth eSIM-Karte — eSIM für jedes Handy",
-        "description": "Eine Bluetooth-eSIM-Karte für Handys ohne eSIM-Unterstützung: mehrere eSIM-Tarife auf einer Karte speichern und in der BOKMOO-App wechseln – ohne Kartenleser, ohne Zweitgerät."
-      }
-    },
-    "products": {
-      "en": {
-        "title": "eSIM Plans by Country & BOKMOO Cards",
-        "description": "Travel eSIM plans by destination, and the BOKMOO card that keeps them all in one place."
-      },
-      "zh-Hans": {
-        "title": "按国家选购 eSIM 套餐与 BOKMOO 卡",
-        "description": "按目的地选购旅行 eSIM 套餐，以及把它们装在一张卡上的 BOKMOO 卡。"
-      },
-      "zh-Hant": {
-        "title": "依國家選購 eSIM 套餐與 BOKMOO 卡",
-        "description": "依目的地選購旅行 eSIM 套餐，以及把它們放在一張卡上的 BOKMOO 卡。"
-      },
-      "ja": {
-        "title": "国別 eSIM プランと BOKMOO カード",
-        "description": "行き先別に選べる旅行用eSIMプランと、それらを1枚にまとめておけるBOKMOOカード。"
-      },
-      "ko": {
-        "title": "국가별 eSIM 요금제와 BOKMOO 카드",
-        "description": "목적지별로 고르는 여행 eSIM 요금제와, 이를 한 장에 담아 두는 BOKMOO 카드."
-      },
-      "fr": {
-        "title": "Forfaits eSIM par pays et cartes BOKMOO",
-        "description": "Des forfaits eSIM de voyage par destination, et la carte BOKMOO qui les rassemble."
-      },
-      "de": {
-        "title": "eSIM-Tarife nach Land & BOKMOO-Karten",
-        "description": "Reise-eSIM-Tarife nach Ziel und die BOKMOO-Karte, die sie alle auf einer Karte hält."
-      }
-    },
-    "contact": {
-      "en": {
-        "title": "Contact BOKMOO",
-        "description": "Email the BOKMOO support team for activation help, plan questions and order issues."
-      },
-      "zh-Hans": {
-        "title": "联系 BOKMOO",
-        "description": "激活、套餐和订单问题，邮件联系 BOKMOO 客服团队。"
-      },
-      "zh-Hant": {
-        "title": "聯絡 BOKMOO",
-        "description": "啟用、套餐與訂單問題，請來信聯絡 BOKMOO 客服團隊。"
-      },
-      "ja": {
-        "title": "BOKMOOへのお問い合わせ",
-        "description": "アクティベーション、プラン、ご注文についての問い合わせはBOKMOOサポートまでメールでどうぞ。"
-      },
-      "ko": {
-        "title": "BOKMOO에 문의하기",
-        "description": "활성화, 요금제, 주문 관련 문의는 BOKMOO 지원팀에 이메일로 보내 주세요."
-      },
-      "fr": {
-        "title": "Contacter BOKMOO",
-        "description": "Écrivez à l’assistance BOKMOO pour l’activation, les forfaits et vos commandes."
-      },
-      "de": {
-        "title": "BOKMOO kontaktieren",
-        "description": "Schreiben Sie dem BOKMOO-Support bei Fragen zu Aktivierung, Tarifen und Bestellungen."
-      }
-    },
-    "help": {
-      "en": {
-        "title": "Help Center",
-        "description": "How to activate your BOKMOO card, install and switch eSIM plans, and fix common issues."
-      },
-      "zh-Hans": {
-        "title": "帮助中心",
-        "description": "如何激活 BOKMOO 卡、安装和切换 eSIM 套餐，以及常见问题的解决方法。"
-      },
-      "zh-Hant": {
-        "title": "說明中心",
-        "description": "如何啟用 BOKMOO 卡、安裝與切換 eSIM 套餐，以及常見問題的解決方法。"
-      },
-      "ja": {
-        "title": "ヘルプセンター",
-        "description": "BOKMOOカードの有効化、eSIMプランの追加と切り替え、よくある問題の解決方法。"
-      },
-      "ko": {
-        "title": "고객 센터",
-        "description": "BOKMOO 카드 활성화, eSIM 요금제 추가 및 전환 방법과 자주 묻는 문제 해결."
-      },
-      "fr": {
-        "title": "Centre d’aide",
-        "description": "Activer votre carte BOKMOO, installer et changer de forfait eSIM, résoudre les problèmes courants."
-      },
-      "de": {
-        "title": "Hilfe-Center",
-        "description": "BOKMOO-Karte aktivieren, eSIM-Tarife installieren und wechseln, häufige Probleme lösen."
-      }
-    },
-    "privacy": {
-      "en": {
-        "title": "Privacy Policy",
-        "description": "How BOKMOO collects, uses and protects your personal data."
-      },
-      "zh-Hans": {
-        "title": "隐私政策",
-        "description": "BOKMOO 如何收集、使用和保护你的个人数据。"
-      },
-      "zh-Hant": {
-        "title": "隱私政策",
-        "description": "BOKMOO 如何蒐集、使用及保護您的個人資料。"
-      },
-      "ja": {
-        "title": "プライバシーポリシー",
-        "description": "BOKMOOが個人情報を収集・利用・保護する方法について。"
-      },
-      "ko": {
-        "title": "개인정보 처리방침",
-        "description": "BOKMOO가 개인정보를 수집·이용·보호하는 방법입니다."
-      },
-      "fr": {
-        "title": "Politique de confidentialité",
-        "description": "Comment BOKMOO collecte, utilise et protège vos données personnelles."
-      },
-      "de": {
-        "title": "Datenschutzerklärung",
-        "description": "Wie BOKMOO Ihre personenbezogenen Daten erhebt, nutzt und schützt."
-      }
-    },
-    "terms": {
-      "en": {
-        "title": "Terms of Service",
-        "description": "The terms that apply to BOKMOO cards, eSIM plans and your account."
-      },
-      "zh-Hans": {
-        "title": "服务条款",
-        "description": "适用于 BOKMOO 卡、eSIM 套餐和你账户的条款。"
-      },
-      "zh-Hant": {
-        "title": "服務條款",
-        "description": "適用於 BOKMOO 卡、eSIM 套餐與您帳戶的條款。"
-      },
-      "ja": {
-        "title": "利用規約",
-        "description": "BOKMOOカード、eSIMプラン、アカウントに適用される規約です。"
-      },
-      "ko": {
-        "title": "이용약관",
-        "description": "BOKMOO 카드, eSIM 요금제 및 계정에 적용되는 약관입니다."
-      },
-      "fr": {
-        "title": "Conditions d’utilisation",
-        "description": "Les conditions qui s’appliquent aux cartes BOKMOO, aux forfaits eSIM et à votre compte."
-      },
-      "de": {
-        "title": "Nutzungsbedingungen",
-        "description": "Die Bedingungen für BOKMOO-Karten, eSIM-Tarife und Ihr Konto."
-      }
-    },
-    "download/app": {
-      "en": {
-        "title": "Get the BOKMOO App",
-        "description": "Download the BOKMOO app for iPhone and Android: switch the eSIM plans on your card over Bluetooth, buy destination plans and track your data."
-      },
-      "zh-Hans": {
-        "title": "下载 BOKMOO App",
-        "description": "下载 BOKMOO iOS 与 Android App：通过蓝牙切换卡上的 eSIM 套餐、购买目的地套餐、查看流量。"
-      },
-      "zh-Hant": {
-        "title": "下載 BOKMOO App",
-        "description": "下載 BOKMOO iOS 與 Android App：透過藍牙切換卡上的 eSIM 套餐、購買目的地套餐、查看數據。"
-      },
-      "ja": {
-        "title": "BOKMOOアプリを入手",
-        "description": "iPhoneとAndroid向けBOKMOOアプリ。BluetoothでカードのeSIMプランを切り替え、現地プランを購入し、データ使用量を確認できます。"
-      },
-      "ko": {
-        "title": "BOKMOO 앱 다운로드",
-        "description": "iPhone과 Android용 BOKMOO 앱을 내려받아 블루투스로 카드의 eSIM 요금제를 전환하고, 현지 요금제를 구매하고, 데이터를 확인하세요."
-      },
-      "fr": {
-        "title": "Télécharger l’app BOKMOO",
-        "description": "L’app BOKMOO pour iPhone et Android : changez les forfaits eSIM de votre carte en Bluetooth, achetez des forfaits et suivez votre consommation."
-      },
-      "de": {
-        "title": "BOKMOO-App herunterladen",
-        "description": "Die BOKMOO-App für iPhone und Android: eSIM-Tarife der Karte per Bluetooth wechseln, Ziel-Tarife kaufen und Datennutzung verfolgen."
-      }
-    },
     "organization": {
       "logo": "/bokmoo-icon-512x512.png",
       "email": "support@bokmoo.com"
+    },
+    "pages": {
+      "home": {
+        "en": {
+          "title": "BOKMOO Bluetooth eSIM Card — Use eSIM on Any Phone",
+          "description": "A Bluetooth eSIM card for phones without eSIM support: keep several eSIM plans on one card and switch them in the BOKMOO app — no card reader, no second phone."
+        },
+        "zh-Hans": {
+          "title": "BOKMOO 蓝牙 eSIM 卡：国行 iPhone 出国上网",
+          "description": "国行 iPhone 不支持 eSIM？BOKMOO 蓝牙 eSIM 卡在 App 里直接切换 eSIM 套餐，不用借安卓手机写卡，也不用读卡器。"
+        },
+        "zh-Hant": {
+          "title": "BOKMOO 藍牙 eSIM 卡：沒有 eSIM 的手機也能出國上網",
+          "description": "手機不支援 eSIM？BOKMOO 藍牙 eSIM 卡在 App 裡直接切換 eSIM 套餐，不必借 Android 手機寫卡，也不需要讀卡機。"
+        },
+        "ja": {
+          "title": "BOKMOO Bluetooth eSIMカード — eSIM非対応のスマホでも",
+          "description": "eSIM非対応のスマホでも使えるBluetooth eSIMカード。複数のeSIMプランを1枚に保存し、アプリから切り替えられます。カードリーダーも予備のAndroid端末も不要です。"
+        },
+        "ko": {
+          "title": "BOKMOO 블루투스 eSIM 카드 — eSIM 미지원 폰에서도",
+          "description": "eSIM을 지원하지 않는 휴대폰에서도 eSIM을 쓸 수 있는 블루투스 eSIM 카드. 여러 eSIM 요금제를 한 장에 담고 앱에서 바로 전환하세요. 카드 리더기도 보조 폰도 필요 없습니다."
+        },
+        "fr": {
+          "title": "Carte eSIM Bluetooth BOKMOO — l’eSIM sur votre téléphone",
+          "description": "Une carte eSIM Bluetooth pour les téléphones sans eSIM : gardez plusieurs forfaits eSIM sur une carte et changez-les dans l’app BOKMOO — sans lecteur de carte ni second téléphone."
+        },
+        "de": {
+          "title": "BOKMOO Bluetooth eSIM-Karte — eSIM für jedes Handy",
+          "description": "Eine Bluetooth-eSIM-Karte für Handys ohne eSIM-Unterstützung: mehrere eSIM-Tarife auf einer Karte speichern und in der BOKMOO-App wechseln – ohne Kartenleser, ohne Zweitgerät."
+        }
+      },
+      "products": {
+        "en": {
+          "title": "eSIM Plans by Country & BOKMOO Cards",
+          "description": "Travel eSIM plans by destination, and the BOKMOO card that keeps them all in one place."
+        },
+        "zh-Hans": {
+          "title": "按国家选购 eSIM 套餐与 BOKMOO 卡",
+          "description": "按目的地选购旅行 eSIM 套餐，以及把它们装在一张卡上的 BOKMOO 卡。"
+        },
+        "zh-Hant": {
+          "title": "依國家選購 eSIM 套餐與 BOKMOO 卡",
+          "description": "依目的地選購旅行 eSIM 套餐，以及把它們放在一張卡上的 BOKMOO 卡。"
+        },
+        "ja": {
+          "title": "国別 eSIM プランと BOKMOO カード",
+          "description": "行き先別に選べる旅行用eSIMプランと、それらを1枚にまとめておけるBOKMOOカード。"
+        },
+        "ko": {
+          "title": "국가별 eSIM 요금제와 BOKMOO 카드",
+          "description": "목적지별로 고르는 여행 eSIM 요금제와, 이를 한 장에 담아 두는 BOKMOO 카드."
+        },
+        "fr": {
+          "title": "Forfaits eSIM par pays et cartes BOKMOO",
+          "description": "Des forfaits eSIM de voyage par destination, et la carte BOKMOO qui les rassemble."
+        },
+        "de": {
+          "title": "eSIM-Tarife nach Land & BOKMOO-Karten",
+          "description": "Reise-eSIM-Tarife nach Ziel und die BOKMOO-Karte, die sie alle auf einer Karte hält."
+        }
+      },
+      "contact": {
+        "en": {
+          "title": "Contact BOKMOO",
+          "description": "Email the BOKMOO support team for activation help, plan questions and order issues."
+        },
+        "zh-Hans": {
+          "title": "联系 BOKMOO",
+          "description": "激活、套餐和订单问题，邮件联系 BOKMOO 客服团队。"
+        },
+        "zh-Hant": {
+          "title": "聯絡 BOKMOO",
+          "description": "啟用、套餐與訂單問題，請來信聯絡 BOKMOO 客服團隊。"
+        },
+        "ja": {
+          "title": "BOKMOOへのお問い合わせ",
+          "description": "アクティベーション、プラン、ご注文についての問い合わせはBOKMOOサポートまでメールでどうぞ。"
+        },
+        "ko": {
+          "title": "BOKMOO에 문의하기",
+          "description": "활성화, 요금제, 주문 관련 문의는 BOKMOO 지원팀에 이메일로 보내 주세요."
+        },
+        "fr": {
+          "title": "Contacter BOKMOO",
+          "description": "Écrivez à l’assistance BOKMOO pour l’activation, les forfaits et vos commandes."
+        },
+        "de": {
+          "title": "BOKMOO kontaktieren",
+          "description": "Schreiben Sie dem BOKMOO-Support bei Fragen zu Aktivierung, Tarifen und Bestellungen."
+        }
+      },
+      "help": {
+        "en": {
+          "title": "Help Center",
+          "description": "How to activate your BOKMOO card, install and switch eSIM plans, and fix common issues."
+        },
+        "zh-Hans": {
+          "title": "帮助中心",
+          "description": "如何激活 BOKMOO 卡、安装和切换 eSIM 套餐，以及常见问题的解决方法。"
+        },
+        "zh-Hant": {
+          "title": "說明中心",
+          "description": "如何啟用 BOKMOO 卡、安裝與切換 eSIM 套餐，以及常見問題的解決方法。"
+        },
+        "ja": {
+          "title": "ヘルプセンター",
+          "description": "BOKMOOカードの有効化、eSIMプランの追加と切り替え、よくある問題の解決方法。"
+        },
+        "ko": {
+          "title": "고객 센터",
+          "description": "BOKMOO 카드 활성화, eSIM 요금제 추가 및 전환 방법과 자주 묻는 문제 해결."
+        },
+        "fr": {
+          "title": "Centre d’aide",
+          "description": "Activer votre carte BOKMOO, installer et changer de forfait eSIM, résoudre les problèmes courants."
+        },
+        "de": {
+          "title": "Hilfe-Center",
+          "description": "BOKMOO-Karte aktivieren, eSIM-Tarife installieren und wechseln, häufige Probleme lösen."
+        }
+      },
+      "privacy": {
+        "en": {
+          "title": "Privacy Policy",
+          "description": "How BOKMOO collects, uses and protects your personal data."
+        },
+        "zh-Hans": {
+          "title": "隐私政策",
+          "description": "BOKMOO 如何收集、使用和保护你的个人数据。"
+        },
+        "zh-Hant": {
+          "title": "隱私政策",
+          "description": "BOKMOO 如何蒐集、使用及保護您的個人資料。"
+        },
+        "ja": {
+          "title": "プライバシーポリシー",
+          "description": "BOKMOOが個人情報を収集・利用・保護する方法について。"
+        },
+        "ko": {
+          "title": "개인정보 처리방침",
+          "description": "BOKMOO가 개인정보를 수집·이용·보호하는 방법입니다."
+        },
+        "fr": {
+          "title": "Politique de confidentialité",
+          "description": "Comment BOKMOO collecte, utilise et protège vos données personnelles."
+        },
+        "de": {
+          "title": "Datenschutzerklärung",
+          "description": "Wie BOKMOO Ihre personenbezogenen Daten erhebt, nutzt und schützt."
+        }
+      },
+      "terms": {
+        "en": {
+          "title": "Terms of Service",
+          "description": "The terms that apply to BOKMOO cards, eSIM plans and your account."
+        },
+        "zh-Hans": {
+          "title": "服务条款",
+          "description": "适用于 BOKMOO 卡、eSIM 套餐和你账户的条款。"
+        },
+        "zh-Hant": {
+          "title": "服務條款",
+          "description": "適用於 BOKMOO 卡、eSIM 套餐與您帳戶的條款。"
+        },
+        "ja": {
+          "title": "利用規約",
+          "description": "BOKMOOカード、eSIMプラン、アカウントに適用される規約です。"
+        },
+        "ko": {
+          "title": "이용약관",
+          "description": "BOKMOO 카드, eSIM 요금제 및 계정에 적용되는 약관입니다."
+        },
+        "fr": {
+          "title": "Conditions d’utilisation",
+          "description": "Les conditions qui s’appliquent aux cartes BOKMOO, aux forfaits eSIM et à votre compte."
+        },
+        "de": {
+          "title": "Nutzungsbedingungen",
+          "description": "Die Bedingungen für BOKMOO-Karten, eSIM-Tarife und Ihr Konto."
+        }
+      },
+      "download/app": {
+        "en": {
+          "title": "Get the BOKMOO App",
+          "description": "Download the BOKMOO app for iPhone and Android: switch the eSIM plans on your card over Bluetooth, buy destination plans and track your data."
+        },
+        "zh-Hans": {
+          "title": "下载 BOKMOO App",
+          "description": "下载 BOKMOO iOS 与 Android App：通过蓝牙切换卡上的 eSIM 套餐、购买目的地套餐、查看流量。"
+        },
+        "zh-Hant": {
+          "title": "下載 BOKMOO App",
+          "description": "下載 BOKMOO iOS 與 Android App：透過藍牙切換卡上的 eSIM 套餐、購買目的地套餐、查看數據。"
+        },
+        "ja": {
+          "title": "BOKMOOアプリを入手",
+          "description": "iPhoneとAndroid向けBOKMOOアプリ。BluetoothでカードのeSIMプランを切り替え、現地プランを購入し、データ使用量を確認できます。"
+        },
+        "ko": {
+          "title": "BOKMOO 앱 다운로드",
+          "description": "iPhone과 Android용 BOKMOO 앱을 내려받아 블루투스로 카드의 eSIM 요금제를 전환하고, 현지 요금제를 구매하고, 데이터를 확인하세요."
+        },
+        "fr": {
+          "title": "Télécharger l’app BOKMOO",
+          "description": "L’app BOKMOO pour iPhone et Android : changez les forfaits eSIM de votre carte en Bluetooth, achetez des forfaits et suivez votre consommation."
+        },
+        "de": {
+          "title": "BOKMOO-App herunterladen",
+          "description": "Die BOKMOO-App für iPhone und Android: eSIM-Tarife der Karte per Bluetooth wechseln, Ziel-Tarife kaufen und Datennutzung verfolgen."
+        }
+      }
     }
   },
   "category": "esim",

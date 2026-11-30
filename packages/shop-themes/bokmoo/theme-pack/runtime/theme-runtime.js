@@ -22887,7 +22887,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.79",
+      version: "1.1.80",
       target: "shop"
     }
   };
