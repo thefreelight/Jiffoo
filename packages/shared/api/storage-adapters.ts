@@ -13,9 +13,10 @@ export interface StorageAdapter {
 /**
  * Keys mirrored into a parent-domain cookie so sibling subdomains of the
  * same storefront family share the session (e.g. bokmoo.com and
- * esim.bokmoo.com). Themes read these cookies as their token fallback.
- * Only the short-lived access token is mirrored; refresh tokens stay in
- * localStorage only.
+ * esim.bokmoo.com). A page that holds none of its own reads the cookie
+ * instead (see `pickSessionToken`), so a sign-in on one host is a sign-in
+ * on its siblings. Only the short-lived access token is mirrored; refresh
+ * tokens stay in localStorage only.
  */
 const PARENT_DOMAIN_COOKIE_KEYS = new Set(['auth_token']);
 
@@ -33,10 +34,43 @@ export function parentCookieDomain(hostname: string): string | null {
   return labels.slice(-2).join('.');
 }
 
+/** The family cookie's value for `key`, as the page reads it back (a sibling wrote it through `writeParentDomainCookie`). */
+export function readParentDomainCookie(key: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const prefix = `${key}=`;
+  for (const part of document.cookie.split(';')) {
+    const item = part.trim();
+    if (!item.startsWith(prefix)) continue;
+    const value = item.slice(prefix.length);
+    if (!value) return null;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Which token a page sends when it holds one of its own and the family cookie holds another. A page that
+ * signed in itself keeps a refresh token beside its access token, and its own token is the one to send — the
+ * cookie is that same token, mirrored. A page that only followed a sibling's session has no refresh token, and
+ * follows the cookie: the sibling keeps it fresh and clears it when it signs out. (So does a page that still
+ * holds a copy an earlier build put beside a sibling's cookie.) With no cookie there is only its own.
+ */
+export function pickSessionToken(own: string | null, ownRefreshToken: string | null, shared: string | null): string | null {
+  if (!shared) return own;
+  if (!own || !ownRefreshToken) return shared;
+  return own;
+}
+
 export interface BrowserStorageOptions {
   /**
    * Mirror auth keys into the parent-domain cookie so sibling subdomains of
-   * the same storefront family share the session (the default). A storefront
+   * the same storefront family share the session (the default): the cookie
+   * is written on sign-in and read back on a page that holds no session of
+   * its own. A storefront
    * that runs third-party code on a sibling subdomain — a game portal, say —
    * turns this off: that cookie is script-readable from every host under the
    * parent domain, so it would hand the session to code the storefront does
@@ -74,12 +108,22 @@ export class BrowserStorageAdapter implements StorageAdapter {
 
   getItem(key: string): string | null {
     if (typeof window === 'undefined') return null;
+    let own: string | null = null;
     try {
-      return localStorage.getItem(key);
+      own = localStorage.getItem(key);
     } catch (error) {
       console.warn('localStorage access failed:', error);
-      return null;
     }
+    if (!this.mirrorsParentCookie || !PARENT_DOMAIN_COOKIE_KEYS.has(key)) return own;
+    // A sibling subdomain's sign-in reaches this page through the family cookie (see BrowserStorageOptions).
+    // Nothing is copied into localStorage: the page follows the cookie for as long as it has no session of its own.
+    let refreshToken: string | null = null;
+    try {
+      refreshToken = localStorage.getItem('refresh_token');
+    } catch {
+      // unreadable storage: the page's own token, if any, decides alone
+    }
+    return pickSessionToken(own, refreshToken, readParentDomainCookie(key));
   }
 
   setItem(key: string, value: string): void {

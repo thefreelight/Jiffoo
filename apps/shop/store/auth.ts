@@ -44,11 +44,12 @@ interface AuthActions {
   clearError: () => void;
   setLoading: (loading: boolean) => void;
   /**
-   * Rehydrate the session from an existing auth token (localStorage or the
-   * parent-domain cookie shared across subdomains) without credentials.
-   * No-op when already authenticated or when no token exists. A token that
-   * fails profile lookup is cleared everywhere so stale sessions cannot
-   * linger.
+   * Rehydrate the session from an existing token without credentials: this
+   * host's own, or the one a sibling subdomain's sign-in left in the family
+   * cookie (the client reads both). No-op when already authenticated or when
+   * no token exists anywhere — in which case a persisted "authenticated" is
+   * yesterday's page and is dropped. A token that fails profile lookup is
+   * cleared everywhere so stale sessions cannot linger.
    */
   bootstrapSession: () => Promise<void>;
 }
@@ -284,19 +285,14 @@ export const useAuthStore = create<AuthState & AuthActions>()(
       bootstrapSession: async () => {
         if (typeof window === 'undefined') return;
         const current = get();
-        if (current.isAuthenticated || current.isLoading) return;
-
-        let hasToken = false;
-        try {
-          hasToken = !!window.localStorage.getItem('auth_token');
-        } catch {
-          hasToken = false;
-        }
         const sharedCookie = parentDomainAuthCookieEnabled();
-        if (!hasToken && sharedCookie && typeof document !== 'undefined') {
-          hasToken = /(?:^|; )auth_token=([^;]+)/.test(document.cookie);
+        if (!apiClient.getToken()) {
+          // Signed out everywhere this host can see — here, or on the sibling whose session it had followed.
+          // The state yesterday's page left behind must not keep showing it signed in.
+          if (current.isAuthenticated) set({ user: null, isAuthenticated: false, error: null });
+          return;
         }
-        if (!hasToken) return;
+        if (current.isAuthenticated || current.isLoading) return;
 
         try {
           const profileResponse = await accountApi.getProfile();

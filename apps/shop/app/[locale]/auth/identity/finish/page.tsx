@@ -11,7 +11,7 @@
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
-import { accountApi } from '@/lib/api';
+import { accountApi, apiClient, authApi } from '@/lib/api';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useShopTheme } from '@/lib/themes/provider';
@@ -105,10 +105,9 @@ async function exchangeHandoff(code: string, getHref: (path: string) => string):
     return { kind: 'failed', message: describeError(payload?.error?.code ?? null, payload?.error?.message || 'Sign-in could not be completed') };
   }
 
-  localStorage.setItem('auth_token', payload.data.access_token);
-  if (payload.data.refresh_token) {
-    localStorage.setItem('refresh_token', payload.data.refresh_token);
-  }
+  // kept where `login` keeps a session: this host's storage and the family cookie, so the sibling
+  // storefronts are signed in too
+  authApi.storeSession(payload.data.access_token, payload.data.refresh_token);
   dropHandoffFromUrl();
   return { kind: 'signed-in', profile: await loadProfile(), announce: true };
 }
@@ -172,7 +171,7 @@ export default function AuthIdentityFinishPage() {
           // leaving the spinner up for good.
           result = { kind: 'failed', message: describeError('IDENTITY_UNAVAILABLE', 'Sign-in could not be completed') };
         }
-      } else if (localStorage.getItem('auth_token')) {
+      } else if (apiClient.getToken()) {
         // No handoff in the URL. After a successful sign-in the code has been
         // dropped from it, so a signed-in visitor landing here just moves on.
         result = { kind: 'signed-in', profile: await loadProfile(), announce: false };

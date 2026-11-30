@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { cartApi, productsApi } from '@/lib/api';
+import { apiClient, cartApi, productsApi } from '@/lib/api';
 import type { Cart, CartItem } from 'shared/src/types/cart';
 import { getOfflineManager } from '@/lib/pwa/offline-manager';
 
@@ -210,10 +210,11 @@ export const useCartStore = create<CartState & CartActions>()(
       error: null,
       isOpen: false,
 
-      // Check if logged in
+      // Check if logged in — as the client sees it: this host's own token, or the one a sibling subdomain's
+      // sign-in left in the family cookie
       isLoggedIn: () => {
         if (typeof window === 'undefined') return false;
-        return !!localStorage.getItem('auth_token');
+        return !!apiClient.getToken();
       },
 
       // Actions

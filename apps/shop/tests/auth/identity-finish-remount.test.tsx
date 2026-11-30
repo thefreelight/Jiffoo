@@ -31,7 +31,19 @@ vi.mock('@/store/auth', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: (...args: unknown[]) => toast(...args) }) }));
-vi.mock('@/lib/api', () => ({ accountApi: { getProfile: (...args: unknown[]) => getProfile(...args) } }));
+// The page keeps the session through the client, which also mirrors the token into the family cookie on a
+// subdomain; jsdom's page is localhost, where no such cookie can exist, so the client is stood in for by
+// what it does there: the host's own storage.
+vi.mock('@/lib/api', () => ({
+  accountApi: { getProfile: (...args: unknown[]) => getProfile(...args) },
+  authApi: {
+    storeSession: (accessToken: string, refreshToken?: string) => {
+      localStorage.setItem('auth_token', accessToken);
+      if (refreshToken) localStorage.setItem('refresh_token', refreshToken);
+    },
+  },
+  apiClient: { getToken: () => localStorage.getItem('auth_token') },
+}));
 vi.mock('shared/src/i18n/react', () => ({ useT: () => (key: string) => translate(key) }));
 
 const EXPIRED = /expired or was already used/i;

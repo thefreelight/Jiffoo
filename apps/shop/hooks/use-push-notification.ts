@@ -8,6 +8,7 @@ import {
   type NotificationPermissionState,
   type PushSubscriptionInfo,
 } from '@/lib/pwa/notification-manager';
+import { apiClient } from '@/lib/api';
 
 // API endpoint for notifications
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -182,7 +183,7 @@ export const usePushNotification = create<PushNotificationState & PushNotificati
           const subscriptionInfo = manager.getSubscriptionInfo(pushSubscription);
 
           // Send subscription to backend
-          const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+          const authToken = typeof window !== 'undefined' ? apiClient.getToken() : null;
           const response = await fetch(`${API_BASE}/notifications/subscribe`, {
             method: 'POST',
             headers: {
@@ -227,7 +228,7 @@ export const usePushNotification = create<PushNotificationState & PushNotificati
           await manager.unsubscribeFromPush();
 
           // Notify backend
-          const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+          const authToken = typeof window !== 'undefined' ? apiClient.getToken() : null;
           try {
             await fetch(`${API_BASE}/notifications/unsubscribe`, {
               method: 'POST',

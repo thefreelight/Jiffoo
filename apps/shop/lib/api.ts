@@ -36,7 +36,8 @@ import { parentDomainAuthCookieEnabled } from '@/lib/auth-cookie-policy';
 
 /**
  * Lazy initialize API client to avoid environment variable issues during module loading
- * Uses OAuth2 SPA standard storage (localStorage)
+ * Uses OAuth2 SPA standard storage (localStorage), the access token mirrored into the family cookie so a
+ * sibling subdomain's page reads it when it holds no session of its own (see shared/api/storage-adapters).
  */
 let _apiClient: ReturnType<typeof createShopClient> | null = null;
 
@@ -85,6 +86,9 @@ export const authApi = {
   }>> => apiClient.register(data),
 
   logout: () => apiClient.logout(),
+
+  /** Keeps a session the storefront was handed outside `login` (a sign-in finished on another page) where `login` keeps one. */
+  storeSession: (accessToken: string, refreshToken?: string) => apiClient.storeSession(accessToken, refreshToken),
 
   getProfile: () => apiClient.getProfile(),
 
