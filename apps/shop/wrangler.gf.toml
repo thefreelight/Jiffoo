@@ -27,7 +27,7 @@ THEME_SLUG_PIN = "article-portal"
 THEME_VERSION_PIN = "0.0.1"
 # Outage fallback keeps the same theme so a core API blip cannot flip the
 # storefront to another look. The site is Chinese only.
-NEXT_PUBLIC_FALLBACK_STORE_NAME = "GF Articles"
+NEXT_PUBLIC_FALLBACK_STORE_NAME = "哥飞文章阅读器"
 NEXT_PUBLIC_FALLBACK_THEME_SLUG = "article-portal"
 NEXT_PUBLIC_FALLBACK_THEME_VERSION = "0.0.1"
 NEXT_PUBLIC_FALLBACK_DEFAULT_LOCALE = "zh-Hans"
