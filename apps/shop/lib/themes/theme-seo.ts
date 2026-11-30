@@ -9,6 +9,7 @@
  */
 import type { ThemeDynamicPage, ThemeOrganizationSeo, ThemePageSeo, ThemeSeoLocaleEntries, ThemeSeoPages } from 'shared/src/types/theme';
 import esimRouteManifest from '@shop-themes/esim/theme-pack/theme.json';
+import bokmooRouteManifest from '@shop-themes/bokmoo/theme-pack/theme.json';
 
 type RouteManifest = { 'x-jiffoo-seo'?: { default?: unknown; pages?: unknown; dynamicPages?: unknown; organization?: unknown } };
 
@@ -97,16 +98,19 @@ export function parseDynamicPageDeclarations(value: unknown): ThemeDynamicPage[]
 /** Theme slug -> the page metadata its pack declares. */
 export const DECLARED_THEME_SEO: Readonly<Record<string, ThemeSeoPages | undefined>> = {
   esim: readDeclaredSeo(esimRouteManifest),
+  bokmoo: readDeclaredSeo(bokmooRouteManifest),
 };
 
 /** Theme slug -> the data-fed detail pages its pack declares. */
 export const DECLARED_THEME_DYNAMIC_PAGES: Readonly<Record<string, readonly ThemeDynamicPage[] | undefined>> = {
   esim: parseDynamicPageDeclarations((esimRouteManifest as RouteManifest)['x-jiffoo-seo']?.dynamicPages),
+  bokmoo: parseDynamicPageDeclarations((bokmooRouteManifest as RouteManifest)['x-jiffoo-seo']?.dynamicPages),
 };
 
 /** Theme slug -> the business details its pack declares. */
 export const DECLARED_THEME_ORGANIZATION: Readonly<Record<string, ThemeOrganizationSeo | undefined>> = {
   esim: parseOrganizationDeclaration((esimRouteManifest as RouteManifest)['x-jiffoo-seo']?.organization),
+  bokmoo: parseOrganizationDeclaration((bokmooRouteManifest as RouteManifest)['x-jiffoo-seo']?.organization),
 };
 
 /** The page metadata a theme pack declares, or undefined when there is no theme or it declares none. */
