@@ -9,9 +9,14 @@
  * This runs in the worker entry, ahead of the theme assets and the API proxy, so it covers
  * everything the worker answers. It is a shared secret, not an account: for a reader, a preview,
  * or a site whose text is not for the public.
+ *
+ * The passphrase reaches the worker either as a plain variable or, the usual way, as a secret
+ * bound from the Secrets Store — which is a binding the worker reads when it needs the value,
+ * not the value itself.
  */
 
-const COOKIE = 'shop_access';
+/** The cookie a visitor holds after typing the passphrase; the storefront's own server code uses it too (gate-cookie.ts). */
+export const GATE_COOKIE = 'shop_access';
 /** A year, in seconds: a reader signs in once per browser. */
 const MAX_AGE = 60 * 60 * 24 * 365;
 /** A passphrase is a line of text, not a body: anything longer is not read further. */
@@ -22,6 +27,24 @@ const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofoll
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** How the passphrase reaches the worker: a plain variable, or a secret bound from the Secrets Store. */
+export type PassphraseBinding = string | { get(): Promise<string> } | undefined;
+
+/**
+ * The passphrase as text. An empty setting is no passphrase (the storefront is public). A secret
+ * that cannot be read is never treated as empty: that would open the gate. Until it can be read,
+ * the gate stays shut for everyone.
+ */
+export async function readPassphrase(binding: PassphraseBinding): Promise<string> {
+  if (!binding) return '';
+  if (typeof binding === 'string') return binding.trim();
+  try {
+    return (await binding.get()).trim();
+  } catch {
+    return crypto.randomUUID();
+  }
 }
 
 /** What the cookie holds for a passphrase: a hash of it, so the passphrase itself never leaves the worker. */
@@ -110,7 +133,8 @@ async function submittedPassphrase(request: Request): Promise<string | null> {
   if (!(request.headers.get('content-type') ?? '').toLowerCase().includes('application/x-www-form-urlencoded')) return null;
   if (Number(request.headers.get('content-length') ?? 0) > BODY_LIMIT) return '';
   const body = await request.text();
-  return body.length > BODY_LIMIT ? '' : (new URLSearchParams(body).get('access') ?? '');
+  // Trimmed as the passphrase is: a pasted line may carry a newline.
+  return body.length > BODY_LIMIT ? '' : (new URLSearchParams(body).get('access') ?? '').trim();
 }
 
 /**
@@ -118,10 +142,11 @@ async function submittedPassphrase(request: Request): Promise<string | null> {
  * A request that carries the cookie passes; a form with the right passphrase is answered with
  * the cookie and a redirect back to what was asked for; anything else meets the gate.
  */
-export async function privateStorefront(request: Request, passphrase: string | undefined): Promise<Response | null> {
+export async function privateStorefront(request: Request, binding: PassphraseBinding): Promise<Response | null> {
+  const passphrase = await readPassphrase(binding);
   if (!passphrase) return null;
   const ticket = await accessTicket(passphrase);
-  const presented = readCookie(request, COOKIE);
+  const presented = readCookie(request, GATE_COOKIE);
   if (presented !== null && sameDigest(presented, ticket)) return null;
 
   const offered = await submittedPassphrase(request);
@@ -132,7 +157,7 @@ export async function privateStorefront(request: Request, passphrase: string | u
         headers: {
           ...NO_STORE,
           location: request.url,
-          'set-cookie': `${COOKIE}=${ticket}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`,
+          'set-cookie': `${GATE_COOKIE}=${ticket}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`,
         },
       });
     }

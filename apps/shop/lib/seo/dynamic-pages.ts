@@ -11,6 +11,7 @@
  */
 import type { ThemeDynamicPage } from 'shared/src/types/theme';
 import { getDeclaredThemeDynamicPages } from '@/lib/themes/theme-seo';
+import { gateCookieHeader } from '@/lib/cloudflare/gate-cookie';
 
 const FEED_TTL_MS = 10 * 60 * 1000;
 /** A feed that failed to load is not asked again at once: every page would retry it. */
@@ -58,7 +59,8 @@ export function feedUrl(source: string, origin: string): string {
 async function refreshFeed(url: string): Promise<void> {
   const previous = feeds.get(url)?.document;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(FEED_TIMEOUT_MS), headers: { accept: 'application/json' } });
+    // A feed on this storefront's own address meets its passphrase gate like anyone else; the read carries the gate's cookie.
+    const response = await fetch(url, { signal: AbortSignal.timeout(FEED_TIMEOUT_MS), headers: { accept: 'application/json', ...(await gateCookieHeader()) } });
     if (!response.ok) throw new Error(`feed ${url} answered ${response.status}`);
     const document: unknown = await response.json();
     feeds.set(url, { document, fetchedAt: Date.now() });

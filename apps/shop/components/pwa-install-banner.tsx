@@ -191,9 +191,12 @@ export function PwaInstallBanner({
           animate="visible"
           exit="exit"
           className={cn(
-            'fixed left-4 right-4 z-[100] px-4 py-3 rounded-xl mb-4',
+            // The toaster's viewport places the banner and pads it from the screen's edges. Of its own it
+            // is only the box its countdown is positioned in: `fixed` with offsets of its own lost to
+            // `relative` and pushed the page 16px past the edge of a phone screen.
+            'relative px-4 py-3 rounded-xl mb-4',
             'bg-[#1c1c1c]/90 backdrop-blur-md border border-[#2a2a2a] text-[#eaeaea] shadow-2xl',
-            'flex items-center justify-between gap-3 relative overflow-hidden',
+            'flex items-center justify-between gap-3 overflow-hidden',
             positionClass,
             className
           )}
