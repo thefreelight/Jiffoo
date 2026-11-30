@@ -284,7 +284,7 @@ export const Header = React.memo(function Header({
 
           <a
             className={`px-4 md:px-5 py-2 rounded-full bg-[#E5C365] hover:bg-[#F3D482] text-[#111113] text-xs md:text-sm font-semibold transition-all shadow-[0_2px_12px_rgba(229,195,101,0.25)] hover:shadow-[0_4px_16px_rgba(229,195,101,0.4)] bokmoo-header-cta items-center gap-1.5 shrink-0 whitespace-nowrap ${FOCUS_VISIBLE_RING}`}
-            href={`${page('/')}#hardware`}            onClick={(event) => {
+            href={`/${locale}#hardware`}            onClick={(event) => {
               event.preventDefault();
               goToHardware(onNavigate);
             }}
