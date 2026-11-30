@@ -7,10 +7,10 @@
  * into the server graph, which Next refuses to build. The registry exposes the same
  * declarations as `ThemeMeta.seo` for its own (client-side) consumers.
  */
-import type { ThemeDynamicPage, ThemePageSeo, ThemeSeoLocaleEntries, ThemeSeoPages } from 'shared/src/types/theme';
+import type { ThemeDynamicPage, ThemeOrganizationSeo, ThemePageSeo, ThemeSeoLocaleEntries, ThemeSeoPages } from 'shared/src/types/theme';
 import esimRouteManifest from '@shop-themes/esim/theme-pack/theme.json';
 
-type RouteManifest = { 'x-jiffoo-seo'?: { default?: unknown; pages?: unknown; dynamicPages?: unknown } };
+type RouteManifest = { 'x-jiffoo-seo'?: { default?: unknown; pages?: unknown; dynamicPages?: unknown; organization?: unknown } };
 
 /**
  * Target holding the copy for pages that set no metadata of their own. The locale
@@ -18,6 +18,19 @@ type RouteManifest = { 'x-jiffoo-seo'?: { default?: unknown; pages?: unknown; dy
  * brand title. Its shape is identical to a route's.
  */
 export const DEFAULT_THEME_SEO_ROUTE = 'default';
+
+const optionalText = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+
+/** The business details a pack declares (`x-jiffoo-seo.organization`); a field that is not a string is dropped. */
+export function parseOrganizationDeclaration(value: unknown): ThemeOrganizationSeo | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const entry = value as Record<string, unknown>;
+  const logo = optionalText(entry.logo);
+  const email = optionalText(entry.email);
+  const sameAs = Array.isArray(entry.sameAs) ? entry.sameAs.filter((item): item is string => typeof item === 'string' && /^https?:\/\//.test(item)) : [];
+  if (!logo && !email && sameAs.length === 0) return undefined;
+  return { ...(logo ? { logo } : {}), ...(email ? { email } : {}), ...(sameAs.length ? { sameAs } : {}) };
+}
 
 function readLocaleEntries(value: unknown): ThemeSeoLocaleEntries | undefined {
   if (!value || typeof value !== 'object') return undefined;
@@ -65,7 +78,6 @@ export function parseDynamicPageDeclarations(value: unknown): ThemeDynamicPage[]
     if (typeof path !== 'string' || !path.startsWith('/') || !path.includes('/:')) continue;
     if (!Array.isArray(sources) || sources.length === 0 || !sources.every(isFeedSource)) continue;
     if (typeof idField !== 'string' || !idField) continue;
-    const optionalText = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
     const frequency = CHANGE_FREQUENCIES.find((value) => value === entry.changeFrequency);
     pages.push({
       path,
@@ -92,8 +104,14 @@ export const DECLARED_THEME_DYNAMIC_PAGES: Readonly<Record<string, readonly Them
   esim: parseDynamicPageDeclarations((esimRouteManifest as RouteManifest)['x-jiffoo-seo']?.dynamicPages),
 };
 
-/** The page metadata a theme pack declares, or undefined when the pack declares none. */
-export function getDeclaredThemeSeo(slug: string): ThemeSeoPages | undefined {
+/** Theme slug -> the business details its pack declares. */
+export const DECLARED_THEME_ORGANIZATION: Readonly<Record<string, ThemeOrganizationSeo | undefined>> = {
+  esim: parseOrganizationDeclaration((esimRouteManifest as RouteManifest)['x-jiffoo-seo']?.organization),
+};
+
+/** The page metadata a theme pack declares, or undefined when there is no theme or it declares none. */
+export function getDeclaredThemeSeo(slug: string | null | undefined): ThemeSeoPages | undefined {
+  if (!slug) return undefined;
   if (Object.prototype.hasOwnProperty.call(DECLARED_THEME_SEO, slug)) return DECLARED_THEME_SEO[slug];
   const runtime = runtimeDeclaration();
   return runtime?.slug === slug ? runtime.seo : undefined;
@@ -104,6 +122,14 @@ export function getDeclaredThemeDynamicPages(slug: string): readonly ThemeDynami
   if (Object.prototype.hasOwnProperty.call(DECLARED_THEME_DYNAMIC_PAGES, slug)) return DECLARED_THEME_DYNAMIC_PAGES[slug] ?? [];
   const runtime = runtimeDeclaration();
   return runtime?.slug === slug ? runtime.dynamicPages : [];
+}
+
+/** The business details a theme pack declares for the home page's structured data, or undefined. */
+export function getDeclaredThemeOrganization(slug: string | null | undefined): ThemeOrganizationSeo | undefined {
+  if (!slug) return undefined;
+  if (Object.prototype.hasOwnProperty.call(DECLARED_THEME_ORGANIZATION, slug)) return DECLARED_THEME_ORGANIZATION[slug];
+  const runtime = runtimeDeclaration();
+  return runtime?.slug === slug ? runtime.organization : undefined;
 }
 
 /**
@@ -118,6 +144,7 @@ interface RuntimeDeclaration {
   slug: string;
   seo: ThemeSeoPages;
   dynamicPages: readonly ThemeDynamicPage[];
+  organization: ThemeOrganizationSeo | undefined;
 }
 
 let runtimeDeclarationCache: RuntimeDeclaration | null | undefined;
@@ -128,7 +155,7 @@ function runtimeDeclaration(): RuntimeDeclaration | null {
   // An unset variable is not cached: on a worker it can arrive with the request context.
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as { slug?: unknown; default?: unknown; pages?: unknown; dynamicPages?: unknown };
+    const parsed = JSON.parse(raw) as { slug?: unknown; default?: unknown; pages?: unknown; dynamicPages?: unknown; organization?: unknown };
     if (typeof parsed.slug !== 'string' || !parsed.slug) {
       runtimeDeclarationCache = null;
     } else {
@@ -136,6 +163,7 @@ function runtimeDeclaration(): RuntimeDeclaration | null {
         slug: parsed.slug,
         seo: readDeclaredSeo({ 'x-jiffoo-seo': parsed }) ?? {},
         dynamicPages: parseDynamicPageDeclarations(parsed.dynamicPages),
+        organization: parseOrganizationDeclaration(parsed.organization),
       };
     }
   } catch {

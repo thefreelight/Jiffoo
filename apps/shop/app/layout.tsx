@@ -13,6 +13,7 @@ import { ServiceWorkerRegister } from '@/components/service-worker-register';
 import { PwaInstallBanner } from '@/components/pwa-install-banner';
 import { getServerStoreContext } from '@/lib/server-store-context';
 import { NOINDEX_DIRECTIVE, storefrontIsNoindex } from '@/lib/seo/indexing';
+import { ogLocale, resolveSocialImagePath } from '@/lib/seo/public-page-metadata';
 import { AppEmbedInjector } from '@/lib/theme-pack/app-embed-injector';
 import { resolvePublicOrigin } from '@/lib/server-api-url';
 import { generateThemeStyles } from '@/lib/theme-runtime';
@@ -99,11 +100,13 @@ export async function generateMetadata(): Promise<Metadata> {
   const description = resolveMetadataDescription(brandName, themeConfig);
   const publicOrigin = await resolvePublicOrigin();
   const metadataBase = new URL(publicOrigin);
-  // Bokmoo brand family (main storefront + esim.bokmoo.com route-planner
-  // theme) share the bokmoo favicon/social icon set.
+  // The Bokmoo brand family (main storefront + esim.bokmoo.com route-planner
+  // theme) shares the bokmoo favicon/social icon set.
   const isBokmoo = context?.theme?.slug === 'bokmoo' || context?.theme?.slug === 'esim';
-  const socialImagePath = isBokmoo ? '/bokmoo-icon-512x512.png' : '/icon-512x512.png';
+  const socialImagePath = resolveSocialImagePath(context?.theme?.slug);
   const socialImageUrl = new URL(socialImagePath, metadataBase).toString();
+  // The page's language, so a translated page does not announce itself as en_US.
+  const locale = await documentLocale();
 
   return {
     metadataBase,
@@ -112,12 +115,11 @@ export async function generateMetadata(): Promise<Metadata> {
       template: `%s | ${brandName}`,
     },
     description,
-    keywords: [brandName, ...(themeConfig?.site?.headline?.trim() ? [themeConfig.site.headline.trim()] : []), ...(themeConfig?.site?.eyebrow?.trim() ? [themeConfig.site.eyebrow.trim()] : [])],
-    authors: [{ name: 'Jiffoo Team' }],
-    creator: 'Jiffoo Team',
+    // No keywords (search engines ignore them) and no framework author: the
+    // merchant's pages are not written by "Jiffoo Team".
     openGraph: {
       type: 'website',
-      locale: 'en_US',
+      locale: ogLocale(locale),
       url: publicOrigin,
       title: brandName,
       description,

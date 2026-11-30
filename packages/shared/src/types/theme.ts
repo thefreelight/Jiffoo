@@ -64,11 +64,26 @@ export interface ThemeDynamicPage {
   priority?: number;
 }
 
+/**
+ * The business behind the storefront, for the home page's Organization structured
+ * data. Only real profiles and a real support address belong here: an empty
+ * `sameAs` says the store is on no network, so it is left out when unset.
+ */
+export interface ThemeOrganizationSeo {
+  /** Storefront path or absolute URL of the logo. */
+  logo?: string;
+  /** Profiles the store keeps up. */
+  sameAs?: string[];
+  /** Customer support address. */
+  email?: string;
+}
+
 /** What a theme pack declares under `x-jiffoo-seo`. */
 export interface ThemeSeoDeclaration {
   default?: ThemeSeoLocaleEntries;
   pages?: ThemeSeoPages;
   dynamicPages?: ThemeDynamicPage[];
+  organization?: ThemeOrganizationSeo;
 }
 
 /**

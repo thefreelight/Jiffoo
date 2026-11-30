@@ -9,7 +9,9 @@
 import type { Metadata } from 'next';
 import { getServerStoreContext } from '@/lib/server-store-context';
 import { resolvePublicOrigin } from '@/lib/server-api-url';
-import { homeJsonLd, organizationJsonLd } from '@/lib/seo/public-page-metadata';
+import { homeStructuredData, resolveSocialImagePath } from '@/lib/seo/public-page-metadata';
+import { getDeclaredThemeOrganization } from '@/lib/themes/theme-seo';
+import { storeLocales } from '@/lib/store-locales';
 import {
   generateThemePageMetadata,
   resolveBrandName,
@@ -35,9 +37,25 @@ export default async function HomePage({ params }: HomePageProps) {
   const context = await getServerStoreContext({ cache: 'no-store' });
   const brandName = resolveBrandName(context) || 'BOKMOO';
   const origin = await resolvePublicOrigin();
-  // The structured data describes what this storefront's home page actually is.
-  const copy = await resolveThemePageCopy({ route: 'home', locale, brandName, themeSlug: context?.theme?.slug });
-  const structuredData = `${homeJsonLd(origin, brandName, copy?.description)}\n${organizationJsonLd(origin, brandName)}`;
+  const themeSlug = context?.theme?.slug;
+  // The structured data describes what this storefront's home page actually is:
+  // the store itself (logo, support address, profiles) and its search, in the page's language.
+  const copy = await resolveThemePageCopy({ route: 'home', locale, brandName, themeSlug });
+  const site = context?.theme?.config?.site;
+  const supportEmail = typeof site?.supportEmail === 'string' ? site.supportEmail : undefined;
+  const declared = getDeclaredThemeOrganization(themeSlug ?? null);
+  const structuredData = homeStructuredData({
+    origin,
+    brandName,
+    description: copy?.description,
+    locale,
+    organization: {
+      logo: declared?.logo ?? resolveSocialImagePath(themeSlug),
+      sameAs: declared?.sameAs,
+      email: declared?.email ?? supportEmail,
+      languages: storeLocales(),
+    },
+  });
   return (
     <>
       <HomePageClient />
