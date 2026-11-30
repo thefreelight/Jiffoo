@@ -98,7 +98,7 @@ export function parseDynamicPageDeclarations(value: unknown): ThemeDynamicPage[]
 /** Theme slug -> the page metadata its pack declares. */
 export const DECLARED_THEME_SEO: Readonly<Record<string, ThemeSeoPages | undefined>> = {
   esim: readDeclaredSeo(esimRouteManifest),
-  bokmoo: readDeclaredSeo(bokmooRouteManifest),
+  bokmoo: readDeclaredSeo(bokmooRouteManifest as RouteManifest),
 };
 
 /** Theme slug -> the data-fed detail pages its pack declares. */
