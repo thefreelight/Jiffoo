@@ -1,3 +1,4 @@
+import type * as React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,10 +10,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('framer-motion', async () => {
   const React = await import('react');
-  const plain = new Proxy({}, {
-    get: (_target, tag: string) => ({ children, variants: _variants, initial: _initial, animate: _animate, exit: _exit, transition: _transition, whileHover: _whileHover, ...props }) =>
-      React.createElement(tag, props, children),
-  });
+  type MotionProps = { children?: React.ReactNode } & Record<string, unknown>;
+  const handler: ProxyHandler<Record<string, unknown>> = {
+    get: (_target, tag: string) => ({ children, variants: _variants, initial: _initial, animate: _animate, exit: _exit, transition: _transition, whileHover: _whileHover, ...props }: MotionProps) =>
+      React.createElement(tag, props as React.HTMLAttributes<HTMLElement>, children),
+  };
+  const plain = new Proxy<Record<string, unknown>>({}, handler);
   return { motion: plain, AnimatePresence: ({ children }: { children?: React.ReactNode }) => children ?? null };
 });
 vi.mock('next/navigation', () => ({ usePathname: () => '/zh-Hans/articles/100' }));

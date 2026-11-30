@@ -9,21 +9,25 @@
  */
 import { GATE_COOKIE, accessTicket, readPassphrase, type PassphraseBinding } from './private-storefront';
 
-let header: Promise<Record<string, string>> | null = null;
+let header: Promise<Headers> | null = null;
+
+type Headers = Record<string, string>;
+
+async function read(): Promise<Headers> {
+  try {
+    const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+    const env = getCloudflareContext().env as { SHOP_ACCESS_PASSWORD?: PassphraseBinding } | undefined;
+    const passphrase = await readPassphrase(env?.SHOP_ACCESS_PASSWORD);
+    const headers: Headers = {};
+    if (passphrase) headers.cookie = `${GATE_COOKIE}=${await accessTicket(passphrase)}`;
+    return headers;
+  } catch {
+    return {};
+  }
+}
 
 /** The header to send with a read from the storefront's own address; empty when there is no gate. */
-export function gateCookieHeader(): Promise<Record<string, string>> {
-  if (!header) {
-    header = (async () => {
-      try {
-        const { getCloudflareContext } = await import('@opennextjs/cloudflare');
-        const env = getCloudflareContext().env as { SHOP_ACCESS_PASSWORD?: PassphraseBinding } | undefined;
-        const passphrase = await readPassphrase(env?.SHOP_ACCESS_PASSWORD);
-        return passphrase ? { cookie: `${GATE_COOKIE}=${await accessTicket(passphrase)}` } : {};
-      } catch {
-        return {};
-      }
-    })();
-  }
+export function gateCookieHeader(): Promise<Headers> {
+  if (!header) header = read();
   return header;
 }

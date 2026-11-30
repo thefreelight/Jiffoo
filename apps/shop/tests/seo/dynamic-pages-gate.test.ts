@@ -35,12 +35,11 @@ describe('a theme feed on the storefront’s own address', () => {
   });
 
   it('is read as before when the storefront is public', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ articles: [{ id: '1' }] }), { status: 200 }));
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ articles: [{ id: '1' }] }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await loadDynamicPageItems(page('public.json'), ORIGIN);
 
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(init.headers).toEqual({ accept: 'application/json' });
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({ accept: 'application/json' });
   });
 });
