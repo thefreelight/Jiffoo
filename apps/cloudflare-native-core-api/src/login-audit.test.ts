@@ -190,3 +190,49 @@ describe('native login audit', () => {
     })).resolves.toBeUndefined();
   });
 });
+
+describe('a storefront login whose body cannot be logged in with', () => {
+  const cases: Array<[string, string]> = [
+    ['JSON that does not parse', '{not json'],
+    ['an empty object', '{}'],
+    ['an email without a password', JSON.stringify({ email: 'shopper@jiffoo.test' })],
+    ['a password without an email', JSON.stringify({ password: 'correct-horse' })],
+    ['fields of the wrong shape', JSON.stringify({ email: 42, password: ['x'] })],
+  ];
+
+  for (const [name, body] of cases) {
+    it(`answers ${name} with 400 instead of handing it to the fallback`, async () => {
+      const { tryNativeAuth } = await import('./auth');
+      const shopper = makeUser();
+      const state = fakeEnv([shopper]);
+      const proxy = vi.fn(noopProxy);
+      const request = new Request('https://api.bokmoo.test/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9', 'user-agent': 'vitest-agent' },
+        body,
+      });
+
+      const response = await tryNativeAuth(request, state.env as never, proxy);
+
+      expect(response?.status).toBe(400);
+      await expect(response?.json()).resolves.toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
+      // Nothing was looked up, nothing was recorded, and above all the request never fell through
+      // to the CORE_ORIGIN fallback — on a native instance that is this worker's own address.
+      expect(proxy).not.toHaveBeenCalled();
+      expect(state.captured).toHaveLength(0);
+      expect(state.securityEvents).toHaveLength(0);
+    });
+  }
+
+  it('still answers a well-formed login for an unknown email with 401 and records the attempt', async () => {
+    const { tryNativeAuth } = await import('./auth');
+    const state = fakeEnv([]);
+    const proxy = vi.fn(noopProxy);
+    const response = await tryNativeAuth(loginRequest('/api/v1/auth/login', { email: 'nobody@jiffoo.test', password: 'whatever' }), state.env as never, proxy);
+
+    expect(response?.status).toBe(401);
+    await expect(response?.json()).resolves.toMatchObject({ success: false, error: { code: 'LOGIN_FAILED' } });
+    expect(proxy).not.toHaveBeenCalled();
+    expect(state.securityEvents.at(-1)?.bindings).toContain('login.failed');
+  });
+});
