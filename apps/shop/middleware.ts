@@ -275,7 +275,9 @@ export async function middleware(request: ProxyRequest) {
   }
 
   const response = await baseProxy(request);
-  if (response.headers.get('x-middleware-next') !== 'yes') return response;
+  // Next.js marks a pass-through with `x-middleware-next: 1` (not "yes": compared wrongly, the
+  // language below never reached the root layout and every page was served as lang="en").
+  if (response.headers.get('x-middleware-next') !== '1') return response;
   // The root layout reads the page's language off the request; it sits above
   // the [locale] segment and cannot take it from params.
   const requestHeaders = new Headers(request.headers);
