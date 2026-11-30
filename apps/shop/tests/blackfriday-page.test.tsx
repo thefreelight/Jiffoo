@@ -11,6 +11,7 @@ vi.mock('@/hooks/use-localized-navigation', () => ({
 }));
 
 import BlackFridayPageClient from '@/app/[locale]/blackfriday/BlackFridayPageClient';
+import { CARDS, priceCards } from '@/app/[locale]/blackfriday/cards';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,10 +31,14 @@ const HEADLINES: Array<[string, string]> = [
   ['de', '15 % Rabatt auf BOKMOO-Karten, mit Creator-Code noch mehr'],
 ];
 
+// The store's Black Friday promotion as it runs (native_promotions): 15% off the two cards.
+const SALE = { id: 'promo-bf-2026', discountType: 'percent', discountValue: 15, productIds: ['odoo-product-6', 'odoo-product-7'], activeNow: true };
+const cards = (promotions: unknown[] | null) => priceCards(CARDS, promotions as never);
+
 describe('Black Friday 2026 page', () => {
   it.each(HEADLINES)('speaks %s and makes no promise the store withdrew', (locale, headline) => {
     state.locale = locale;
-    const { container } = render(<BlackFridayPageClient />);
+    const { container } = render(<BlackFridayPageClient cards={cards([SALE])} />);
     const text = container.textContent ?? '';
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(headline);
@@ -46,6 +51,34 @@ describe('Black Friday 2026 page', () => {
     expect(screen.getByRole('link', { name: /Black Friday deal|黑五价|黑五價|セールを見る|세일 보기|Black Friday|Angebot/ }).getAttribute('href')).toBe('#bf-cards');
     expect(screen.getByRole('link', { name: /BOKMOO Card/ }).getAttribute('href')).toBe(`/${locale}/products/odoo-product-6`);
     expect(screen.getByRole('link', { name: /Bluetooth Card/ }).getAttribute('href')).toBe(`/${locale}/products/odoo-product-7`);
+  });
+
+  it('shows each card at the price the promotion sells it at — the cards, not only the prose', () => {
+    // The first version of this page carried its own copy of the sale prices. The sale went from 20% to 15%
+    // off; the title and the fine print moved with it, the copy stayed at $16 and $32, and the test below only
+    // asked the page's text for "$17" and "$34" somewhere — which the prose supplied. Now the prices come from
+    // the promotion, and the cards are asked directly.
+    state.locale = 'en';
+    const { container } = render(<BlackFridayPageClient cards={cards([SALE])} />);
+    const tiles = [...container.querySelectorAll<HTMLElement>('#bf-cards a')].map((tile) => tile.textContent ?? '');
+    expect(tiles).toHaveLength(2);
+    expect(tiles[0]).toContain('$17.00');
+    expect(tiles[0]).toContain('$20.00');
+    expect(tiles[1]).toContain('$34.00');
+    expect(tiles[1]).toContain('$40.00');
+    for (const stale of ['$16.00', '$32.00']) expect(container.textContent, `the page must not quote ${stale}`).not.toContain(stale);
+  });
+
+  it('follows the promotion wherever it is set, and shows list prices off a sale or when the promotions cannot be read', () => {
+    const { container, rerender } = render(<BlackFridayPageClient cards={cards([{ ...SALE, discountValue: 20 }])} />);
+    expect(container.querySelector('#bf-cards')?.textContent).toContain('$16.00');
+    expect(container.querySelector('#bf-cards')?.textContent).toContain('$32.00');
+    rerender(<BlackFridayPageClient cards={cards([{ ...SALE, activeNow: false }])} />);
+    expect(container.querySelector('#bf-cards')?.textContent).toContain('$20.00');
+    expect(container.querySelector('#bf-cards')?.textContent).not.toContain('$17.00');
+    rerender(<BlackFridayPageClient cards={cards(null)} />);
+    expect(container.querySelector('#bf-cards')?.textContent).not.toContain('$17.00');
+    expect(container.querySelector('#bf-cards s')).toBeNull();
   });
 
   it('does not send the withdrawn promises through search engines either', () => {

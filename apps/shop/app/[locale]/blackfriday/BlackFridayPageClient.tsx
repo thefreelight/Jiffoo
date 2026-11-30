@@ -5,8 +5,10 @@
  * with a way to reach each card, how creator promo codes add to it, and the
  * fine print. The catalog listing only shows eSIM plans, so for the cards
  * this page is the way in. Self-styled in the
- * bokmoo dark-gold look. Prices and dates here must match the promotion the
- * store runs (native_promotions) — change them together.
+ * bokmoo dark-gold look. The card prices are not written here: the server
+ * page reads the promotion the store runs and hands the cards over priced
+ * (see ./page.tsx and lib/active-promotions.ts). The words that name prices
+ * (the title and the deal) must still match the promotion — change them together.
  */
 
 'use client';
@@ -160,12 +162,13 @@ const COPY = {
   },
 } satisfies Record<string, Copy>;
 
-// The two products the promotion covers. Keep in step with the promotion's
-// product ids and prices (native_promotions).
-const CARDS = [
-  { id: 'odoo-product-6', name: 'BOKMOO Card', listPrice: 20, salePrice: 16 },
-  { id: 'odoo-product-7', name: 'Bokmoo Bluetooth Card', listPrice: 40, salePrice: 32 },
-];
+/** A card the page offers: its list price, and the price it sells at while a promotion covers it (null off a sale, or when the promotions could not be read). */
+export interface CampaignCard {
+  id: string;
+  name: string;
+  listPrice: number;
+  salePrice: number | null;
+}
 
 function pick(locale: string | undefined, copy: Copy): string {
   if (locale === 'zh-Hant' || locale === 'zh-HK') return copy.hant;
@@ -190,7 +193,7 @@ function Section({ title, items, gold, muted = false }: { title: string; items: 
   );
 }
 
-export default function BlackFridayPageClient() {
+export default function BlackFridayPageClient({ cards }: { cards: CampaignCard[] }) {
   const nav = useLocalizedNavigation();
   const L = (copy: Copy) => pick(nav.locale, copy);
   const gold = '#d8b45a';
@@ -216,7 +219,7 @@ export default function BlackFridayPageClient() {
         <section className="mt-8" id="bf-cards">
           <h2 className="text-lg font-bold" style={{ color: gold }}>{L(COPY.cardsTitle)}</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {CARDS.map((card) => (
+            {cards.map((card) => (
               <a
                 key={card.id}
                 href={nav.getHref(`/products/${card.id}`)}
@@ -224,10 +227,14 @@ export default function BlackFridayPageClient() {
                 style={{ borderColor: 'rgba(216, 180, 90, 0.4)' }}
               >
                 <p className="text-base font-bold text-white">{card.name}</p>
-                <p className="mt-1 text-2xl font-black" style={{ color: gold }}>
-                  ${card.salePrice.toFixed(2)}
-                  <s className="ml-2 text-sm font-normal text-white/50">${card.listPrice.toFixed(2)}</s>
-                </p>
+                {card.salePrice !== null ? (
+                  <p className="mt-1 text-2xl font-black" style={{ color: gold }}>
+                    ${card.salePrice.toFixed(2)}
+                    <s className="ml-2 text-sm font-normal text-white/50">${card.listPrice.toFixed(2)}</s>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-2xl font-black" style={{ color: gold }}>${card.listPrice.toFixed(2)}</p>
+                )}
                 <span className="mt-3 inline-block text-sm font-bold" style={{ color: gold }}>{L(COPY.viewCard)} →</span>
               </a>
             ))}
