@@ -15,7 +15,8 @@
  * not the value itself.
  */
 
-const COOKIE = 'shop_access';
+/** The cookie a visitor holds after typing the passphrase; the storefront's own server code uses it too (gate-cookie.ts). */
+export const GATE_COOKIE = 'shop_access';
 /** A year, in seconds: a reader signs in once per browser. */
 const MAX_AGE = 60 * 60 * 24 * 365;
 /** A passphrase is a line of text, not a body: anything longer is not read further. */
@@ -36,7 +37,7 @@ export type PassphraseBinding = string | { get(): Promise<string> } | undefined;
  * that cannot be read is never treated as empty: that would open the gate. Until it can be read,
  * the gate stays shut for everyone.
  */
-async function readPassphrase(binding: PassphraseBinding): Promise<string> {
+export async function readPassphrase(binding: PassphraseBinding): Promise<string> {
   if (!binding) return '';
   if (typeof binding === 'string') return binding.trim();
   try {
@@ -145,7 +146,7 @@ export async function privateStorefront(request: Request, binding: PassphraseBin
   const passphrase = await readPassphrase(binding);
   if (!passphrase) return null;
   const ticket = await accessTicket(passphrase);
-  const presented = readCookie(request, COOKIE);
+  const presented = readCookie(request, GATE_COOKIE);
   if (presented !== null && sameDigest(presented, ticket)) return null;
 
   const offered = await submittedPassphrase(request);
@@ -156,7 +157,7 @@ export async function privateStorefront(request: Request, binding: PassphraseBin
         headers: {
           ...NO_STORE,
           location: request.url,
-          'set-cookie': `${COOKIE}=${ticket}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`,
+          'set-cookie': `${GATE_COOKIE}=${ticket}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`,
         },
       });
     }
