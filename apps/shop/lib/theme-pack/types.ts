@@ -6,7 +6,7 @@
  * optionally ship a storefront runtime bundle for package-managed full themes.
  */
 
-import type { ThemeSeoDeclaration } from 'shared/src/types/theme';
+import type { ThemePageRoute, ThemeSeoDeclaration } from 'shared/src/types/theme';
 
 /**
  * Theme Pack Manifest (theme.json)
@@ -50,6 +50,12 @@ export interface ThemePackManifest {
    * locale layout applies to pages without metadata of their own.
    */
   'x-jiffoo-seo'?: ThemeSeoDeclaration;
+  /**
+   * Pages the pack renders itself (`/community`, `/essays/:slug`), served by
+   * the storefront at those paths with the named components. Read on the
+   * server through lib/themes/theme-pages.ts, which also validates them.
+   */
+  'x-jiffoo-pages'?: ThemePageRoute[];
 }
 
 /**
