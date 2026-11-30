@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown, Globe2, Menu, X } from 'lucide-react';
 import type { HeaderProps } from 'shared/src/types/theme';
 import { pickCopy } from '../site';
+import { officialHomeHref } from '../lib/brand-home';
 
 /* Official BOKMOO logomark (750x82 full lockup, gold #e2c26a) — keep inline so
    the storefront has zero remote brand dependencies. */
@@ -53,6 +54,11 @@ export const Header = React.memo(function Header({
 }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const mobileMenuId = 'esim-mobile-menu';
+  // the logo's real destination: known once the page is in a browser, so the link can be copied or opened in a new tab like any other
+  const [brandHome, setBrandHome] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setBrandHome(officialHomeHref(window.location.hostname, locale));
+  }, [locale]);
   const accountInitial = ((user?.firstName || user?.email || 'B').trim().charAt(0) || 'B').toUpperCase();
   // Desktop account menu (My Account / Log Out)
   const [accountMenuOpen, setAccountMenuOpen] = React.useState(false);
@@ -125,8 +131,9 @@ export const Header = React.memo(function Header({
         <a
           className={`flex items-center gap-3 shrink-0 group py-1 select-none ${FOCUS_VISIBLE_RING}`}
           data-purpose="brand-logo"
-          href="#read"
+          href={brandHome ?? '#read'}
           onClick={(event) => {
+            if (brandHome) return; // a plain link to the brand's home page: the browser takes it (a new tab on a modified click, too)
             event.preventDefault();
             onNavigateToHome();
           }}

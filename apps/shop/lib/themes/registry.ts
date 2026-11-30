@@ -106,7 +106,7 @@ export const BUILTIN_THEMES: ThemeRegistry = {
     meta: {
       slug: 'esim',
       name: 'eSIM Route Mall',
-      version: '0.0.31',
+      version: '0.0.32',
       description: 'Route-first eSIM mall storefront (One trip, one eSIM) on the black-and-gold Bokmoo design language.',
       category: 'esim',
       author: 'Jiffoo',

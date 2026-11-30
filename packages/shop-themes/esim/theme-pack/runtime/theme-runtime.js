@@ -18087,6 +18087,12 @@
     return /^(https?:)?\/\//.test(href);
   }
 
+  // src/lib/brand-home.ts
+  var OFFICIAL_HOME = "https://bokmoo.com";
+  function officialHomeHref(hostname, locale) {
+    return hostname.endsWith(".bokmoo.com") ? `${OFFICIAL_HOME}/${locale || "en"}` : null;
+  }
+
   // src/components/Header.tsx
   function EsimLogoLockup2({ className }) {
     return /* @__PURE__ */ jsx(
@@ -18133,6 +18139,10 @@
   }) {
     const [isMenuOpen, setIsMenuOpen] = react_default.useState(false);
     const mobileMenuId = "esim-mobile-menu";
+    const [brandHome, setBrandHome] = react_default.useState(null);
+    react_default.useEffect(() => {
+      setBrandHome(officialHomeHref(window.location.hostname, locale));
+    }, [locale]);
     const accountInitial = ((user?.firstName || user?.email || "B").trim().charAt(0) || "B").toUpperCase();
     const [accountMenuOpen, setAccountMenuOpen] = react_default.useState(false);
     const accountMenuRef = react_default.useRef(null);
@@ -18198,8 +18208,9 @@
           {
             className: `flex items-center gap-3 shrink-0 group py-1 select-none ${FOCUS_VISIBLE_RING3}`,
             "data-purpose": "brand-logo",
-            href: "#read",
+            href: brandHome ?? "#read",
             onClick: (event) => {
+              if (brandHome) return;
               event.preventDefault();
               onNavigateToHome();
             },
@@ -22703,7 +22714,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "esim",
-      version: "0.0.31",
+      version: "0.0.32",
       target: "shop"
     }
   };
