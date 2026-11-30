@@ -72,6 +72,29 @@ export interface ThemeSeoDeclaration {
 }
 
 /**
+ * A page a theme pack owns. Declared in the pack's `theme.json` under
+ * `x-jiffoo-pages`: `path` is the storefront path it answers (`/community`,
+ * or `/essays/:slug` with `:name` for a segment the page reads), and
+ * `component` names the entry of the pack's runtime that renders it. The
+ * storefront serves each declared path with that component; a path no theme
+ * declares is not found, as before.
+ */
+export interface ThemePageRoute {
+  /** Path shape, `:name` for a segment passed to the page: `/community`, `/essays/:slug`. */
+  path: string;
+  /** Key of the runtime's `components` that renders the page. */
+  component: string;
+}
+
+/** What the storefront passes a theme-owned page: its settings, the language, the router and the path's segments. */
+export interface ThemeOwnedPageProps extends ThemeI18nProps {
+  config?: ThemeConfig;
+  onNavigate?: (path: string) => void;
+  /** The `:name` segments of the declared path, decoded. */
+  params?: Record<string, string>;
+}
+
+/**
  * Theme Metadata (for registry)
  */
 export interface ThemeMeta {
