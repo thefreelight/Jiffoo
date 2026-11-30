@@ -48,7 +48,7 @@ describe('the Smart eSIM Card is not called "Bluetooth card"', () => {
         .split('\n')
         .filter((line) => !/^\s*(\/\/|\*|\/\*\*)/.test(line))
         .join('\n')
-        .replace(/sourceDescriptions: \[[\s\S]*?\n    \],/, '')
+        .replace(/sourceDescriptions: \[[\s\S]*?\n {4}\],/, '')
       // ...and the English description is the catalog's own text too (it follows the catalog, and changes when
       // the catalog is renamed) — only the NAME, which is the site's, must not say Bluetooth in any language.
       .replace(/en: 'Bokmoo (Bluetooth|Smart eSIM) Card — manage multiple eSIM profiles wirelessly[^'\n]*'/, '');
