@@ -147,8 +147,8 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               {[
-                { icon: <AppleIcon />, label: 'App Store', href: '#ios' },
-                { icon: <PlayIcon />, label: 'Google Play', href: '#android' },
+                { icon: <AppleIcon />, label: 'App Store' },
+                { icon: <PlayIcon />, label: 'Google Play' },
                 {
                   icon: (
                     <svg className="h-4 w-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24" aria-hidden="true">
@@ -156,12 +156,11 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                     </svg>
                   ),
                   label: 'Direct APK',
-                  href: '#download-apk',
                 },
               ].map((store) => (
                 <a
                   className="inline-flex items-center gap-2 rounded-full border border-neutral-700 px-5 py-2.5 text-sm font-medium text-neutral-200 transition-colors hover:border-[#E5C365] hover:text-white"
-                  href={store.href}
+                  href={`/${locale}/download/app`}
                   key={store.label}
                   onClick={(event) => {
                     event.preventDefault();
