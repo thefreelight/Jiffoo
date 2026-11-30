@@ -24,12 +24,12 @@ THEME_APP_PROXY_TIMEOUT_MS = "1000"
 # Deployment theme pin: serve the suxin theme from the theme asset
 # library regardless of the instance's themes/active row.
 THEME_SLUG_PIN = "suxin"
-THEME_VERSION_PIN = "0.0.3"
+THEME_VERSION_PIN = "0.0.4"
 # Outage fallback keeps the same theme so a core API blip cannot flip the
 # storefront to another look. The site is Chinese only.
 NEXT_PUBLIC_FALLBACK_STORE_NAME = "素心 SUXIN"
 NEXT_PUBLIC_FALLBACK_THEME_SLUG = "suxin"
-NEXT_PUBLIC_FALLBACK_THEME_VERSION = "0.0.3"
+NEXT_PUBLIC_FALLBACK_THEME_VERSION = "0.0.4"
 NEXT_PUBLIC_FALLBACK_DEFAULT_LOCALE = "zh-Hans"
 NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES = "zh-Hans"
 NEXT_PUBLIC_FALLBACK_POWERED_BY_JIFFOO = "0"
