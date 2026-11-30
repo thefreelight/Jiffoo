@@ -3365,24 +3365,19 @@
   }
   function getClientToken() {
     if (typeof window === "undefined") return null;
+    let localStorageToken = null;
+    let refreshToken = null;
     try {
-      const localStorageToken = window.localStorage.getItem("auth_token");
-      if (localStorageToken) return localStorageToken;
+      localStorageToken = window.localStorage.getItem("auth_token");
+      refreshToken = window.localStorage.getItem("refresh_token");
     } catch {
     }
     const cookieValue = `; ${document.cookie}`;
     const parts = cookieValue.split("; auth_token=");
-    if (parts.length === 2) {
-      const cookieToken = parts.pop()?.split(";").shift() || null;
-      if (cookieToken) {
-        try {
-          window.localStorage.setItem("auth_token", cookieToken);
-        } catch {
-        }
-      }
-      return cookieToken;
-    }
-    return null;
+    const cookieToken = parts.length === 2 ? parts.pop()?.split(";").shift() || null : null;
+    if (!cookieToken) return localStorageToken;
+    if (!localStorageToken || !refreshToken) return cookieToken;
+    return localStorageToken;
   }
   function normalizeResponse(payload) {
     if (payload && typeof payload === "object" && "data" in payload && payload.data !== void 0) {
