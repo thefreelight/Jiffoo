@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const theme = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pictures = [
-  ['hero-bluetooth-card.webp', 'HERO_CARD_IMAGE', 'the Bluetooth card standing on its podium (home page hero)'],
   ['app-reader.webp', 'APP_READER_IMAGE', 'the Bluetooth reader as the app shows it on its card page'],
 ];
 

@@ -101,6 +101,13 @@ export function catalogCardDescription(product: Parameters<typeof knownCardOf>[0
   return knownCardOf(product)?.sourceDescription ?? '';
 }
 
+/** The first paragraph of a card's description, kept short enough for a tile — the lead the catalog page and the home page show. */
+export function cardLead(description: string | null | undefined): string {
+  const paragraph = String(description || '').split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim();
+  if (paragraph.length <= 150) return paragraph;
+  return `${paragraph.slice(0, 149).replace(/\s+\S*$/, '')}…`;
+}
+
 /** The card's name in the storefront language. The catalog's own name is used in English and for unknown products. */
 export function cardName(product: Parameters<typeof knownCardOf>[0], locale: string | undefined): string | null {
   const card = knownCardOf(product);

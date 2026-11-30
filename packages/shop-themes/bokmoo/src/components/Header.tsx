@@ -3,6 +3,7 @@ import { ChevronDown, Globe2, Menu, X } from 'lucide-react';
 import type { HeaderProps } from 'shared/src/types/theme';
 import { pickCopy } from '../site';
 import { OPEN_MOBILE_MENU_EVENT } from '../lib/mobile-menu';
+import { goToHardware } from '../lib/hardware';
 import { PromoBar } from './PromoBar';
 
 /* Official BOKMOO logomark (750x82 full lockup, gold #e2c26a) — keep inline so
@@ -280,12 +281,10 @@ export const Header = React.memo(function Header({
 
           <a
             className={`px-4 md:px-5 py-2 rounded-full bg-[#E5C365] hover:bg-[#F3D482] text-[#111113] text-xs md:text-sm font-semibold transition-all shadow-[0_2px_12px_rgba(229,195,101,0.25)] hover:shadow-[0_4px_16px_rgba(229,195,101,0.4)] bokmoo-header-cta items-center gap-1.5 shrink-0 whitespace-nowrap ${FOCUS_VISIBLE_RING}`}
-            href="https://bokmoo.com/products"
+            href="#hardware"
             onClick={(event) => {
-              if (!window.location.host.includes('bokmoo.com')) {
-                event.preventDefault();
-                onNavigate?.('/products');
-              }
+              event.preventDefault();
+              goToHardware(onNavigate);
             }}
           >
             <span>{pickCopy(locale, { en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' })}</span>

@@ -7,7 +7,12 @@
 
 'use client';
 
+import * as React from 'react';
+
 import { useShopTheme } from '@/lib/themes/provider';
+import { useCartStore } from '@/store/cart';
+import { useToast } from '@/hooks/use-toast';
+import { ProductService } from '@/services/product.service';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useT } from 'shared/src/i18n/react';
 import { TemplateRenderer } from '@/lib/theme-pack';
@@ -31,6 +36,38 @@ export default function HomePageClient() {
   const handleNavigate = (path: string) => {
     nav.push(path);
   };
+
+  // A card ordered from the home page (2026-12): added to the cart, then straight to checkout — the way the
+  // catalog's Buy Now does it, so the shopper does not detour through the cart or the card's own page.
+  // The callback keeps one identity for the theme's memoised home page: what it reads lives in a ref.
+  const { addToCart } = useCartStore();
+  const { toast } = useToast();
+  const latest = React.useRef({ nav, toast, t });
+  latest.current = { nav, toast, t };
+  const handleAddToCart = React.useCallback(
+    async (productId: string) => {
+      const { nav: navigate, toast: notify, t: translate } = latest.current;
+      const say = (key: string, fallback: string) => (translate ? translate(key) : fallback);
+      try {
+        const product = await ProductService.getProduct(productId, navigate.locale);
+        const variantId = product.variants?.find((variant) => variant.isActive)?.id ?? product.variants?.[0]?.id;
+        if (!variantId) {
+          throw new Error(say('shop.cart.addFailed', 'No available SKU for this product'));
+        }
+        await addToCart(productId, 1, variantId);
+        navigate.push('/checkout');
+      } catch (err) {
+        console.error('Failed to add product to cart:', err);
+        notify({
+          title: say('shop.cart.addFailed', 'Failed to add item'),
+          description: err instanceof Error ? err.message : say('common.errors.unknown', 'Unknown error'),
+          variant: 'destructive',
+        });
+        throw err;
+      }
+    },
+    [addToCart],
+  );
 
   // Simplified loading state: no full screen, use local skeleton
   // ThemeProvider already handles main loading UI
@@ -79,7 +116,7 @@ export default function HomePageClient() {
   const HomePageComponent = theme.components.HomePage;
   const defaultHomePage = (
     <>
-      <HomePageComponent config={config} onNavigate={handleNavigate} locale={nav.locale} t={t} />
+      <HomePageComponent config={config} onAddToCart={handleAddToCart} onNavigate={handleNavigate} locale={nav.locale} t={t} />
       {renderDefaultRecommendations ? (
         <div className="container mx-auto px-4">
           <PersonalizedRecommendations limit={8} />

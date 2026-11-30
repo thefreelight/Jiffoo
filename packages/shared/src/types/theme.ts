@@ -276,6 +276,8 @@ export interface ThemeConfig {
 export interface HomePageProps extends ThemeI18nProps {
   config?: ThemeConfig;
   onNavigate?: (path: string) => void;
+  /** Adds the product to the cart and resolves when the store has moved on to checkout (optional: an older store does not hand it over). */
+  onAddToCart?: (productId: string) => Promise<void>;
 }
 
 /**

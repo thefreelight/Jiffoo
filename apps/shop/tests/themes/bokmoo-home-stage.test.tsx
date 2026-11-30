@@ -6,13 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { HomePage } from '@shop-themes/bokmoo/src/components/HomePage';
-import { APP_READER_IMAGE, HERO_CARD_IMAGE } from '@shop-themes/bokmoo/src/lib/embedded-images';
+import { APP_READER_IMAGE } from '@shop-themes/bokmoo/src/lib/embedded-images';
+import { CardOnPodium } from '@shop-themes/bokmoo/src/components/CardArt';
+import { LETTERS, MARK, SITE_LINE, TAGLINE } from '@shop-themes/bokmoo/src/lib/card-art';
 
-// The home page's stage (2026-11-29, bokmoo 1.1.76). The hero's card used to be drawn in CSS, 340 × 390 —
-// squat next to the real 42 × 54 mm card — on a pedestal put together from two outlined ellipses and a
-// rectangle, and it did not line up. It is now the product render itself: the Bluetooth card standing on
-// its podium, one picture. The phone used to show a panel and three list rows; it now shows the app's
-// card page as the app draws it, the sheet that downloads an eSIM onto the card included.
+// The home page's stage (2026-11-29, bokmoo 1.1.76; the card drawn in code 2026-11-30, bokmoo 1.1.77). The
+// hero's card used to be drawn in CSS, 340 × 390 — squat next to the real 42 × 54 mm card — on a pedestal put
+// together from two outlined ellipses and a rectangle, and it did not line up. Then it was the product render
+// as a picture, cut out and carried inside the runtime. It is now drawn again, properly this time: the
+// printed face as outlines taken from the brand's own files (CardArt, lib/card-art.ts), standing on its
+// podium — sharp at any size, and a few kilobytes where the picture was over a hundred. The phone used to
+// show a panel and three list rows; it now shows the app's card page as the app draws it, the sheet that
+// downloads an eSIM onto the card included.
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +35,7 @@ const block = (file: string) => {
 
 const bytesOf = (dataUri: string) => Buffer.from(dataUri.slice(dataUri.indexOf(',') + 1), 'base64');
 const phone = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-purpose="app-phone-mockup"]')!;
+const hero = (container: HTMLElement) => container.querySelector<SVGSVGElement>('[data-purpose="hero-card"] svg[data-purpose="card-art"]');
 const textOf = (element: Element, selector: string) => element.querySelector(selector)?.textContent ?? '';
 
 describe('the stage’s stylesheet', () => {
@@ -69,23 +75,67 @@ describe('the stage’s stylesheet', () => {
   });
 });
 
-describe('the pictures', () => {
-  it('are embedded WebP pictures, small enough to travel inside the runtime', () => {
-    for (const [name, dataUri, budget] of [
-      ['hero', HERO_CARD_IMAGE, 60 * 1024],
-      ['reader', APP_READER_IMAGE, 16 * 1024],
-    ] as const) {
-      expect(dataUri.startsWith('data:image/webp;base64,'), name).toBe(true);
-      const bytes = bytesOf(dataUri);
-      expect(bytes.subarray(0, 4).toString('ascii'), `${name}: a RIFF container`).toBe('RIFF');
-      expect(bytes.subarray(8, 12).toString('ascii'), `${name}: a WebP picture`).toBe('WEBP');
-      expect(bytes.length, `${name}: ${bytes.length} bytes`).toBeLessThan(budget);
-    }
+describe('the one picture left', () => {
+  it('is the reader, an embedded WebP small enough to travel inside the runtime', () => {
+    expect(APP_READER_IMAGE.startsWith('data:image/webp;base64,')).toBe(true);
+    const bytes = bytesOf(APP_READER_IMAGE);
+    expect(bytes.subarray(0, 4).toString('ascii'), 'a RIFF container').toBe('RIFF');
+    expect(bytes.subarray(8, 12).toString('ascii'), 'a WebP picture').toBe('WEBP');
+    expect(bytes.length, `${bytes.length} bytes`).toBeLessThan(16 * 1024);
   });
 
-  it('are the ones in src/assets (the generated module is up to date)', () => {
-    expect(bytesOf(HERO_CARD_IMAGE).equals(readFileSync(path.join(themeRoot, 'src/assets/hero-bluetooth-card.webp')))).toBe(true);
+  it('is the one in src/assets (the generated module is up to date)', () => {
     expect(bytesOf(APP_READER_IMAGE).equals(readFileSync(path.join(themeRoot, 'src/assets/app-reader.webp')))).toBe(true);
+  });
+
+  it('is the only picture: the cards are drawn, and the theme carries no other bitmap', () => {
+    expect(read('src/lib/embedded-images.ts').match(/^export const [A-Z_]+ =/gm)).toEqual(['export const APP_READER_IMAGE =']);
+    expect(read('scripts/embed-assets.mjs').match(/^ {2}\['[a-z0-9-]+\.webp'/gm)).toEqual(["  ['app-reader.webp'"]);
+  });
+});
+
+describe('the hero\u2019s card is drawn', () => {
+  it('is the Bluetooth card on its black podium, named for screen readers, and nothing in the stage is a picture', () => {
+    const { container } = render(<HomePage locale="en" />);
+    const art = hero(container);
+    expect(art?.getAttribute('data-kind')).toBe('bluetooth');
+    expect(art?.getAttribute('data-tone')).toBe('black');
+    expect(art?.getAttribute('role')).toBe('img');
+    expect(art?.getAttribute('aria-label')).toBe('The BOKMOO Bluetooth eSIM card standing on a black and gold podium');
+    expect(art?.getAttribute('viewBox')).toBe('0 0 972 1046');
+    expect(container.querySelector('[data-purpose="hero-card"] img')).toBeNull();
+  });
+
+  it('prints what the card prints: the brand\u2019s mark and wordmark, the Bluetooth rune, the SIM holder with its chip, the two lines', () => {
+    const { container } = render(<CardOnPodium kind="bluetooth" label="card" />);
+    const art = container.querySelector('svg[data-purpose="card-art"]')!;
+    for (const d of MARK.paths) expect(art.querySelector(`path[d="${d}"]`), 'the mark, as the brand draws it').toBeTruthy();
+    for (const d of LETTERS.paths) expect(art.querySelector(`path[d="${d}"]`), 'a letter of the wordmark').toBeTruthy();
+    expect(art.querySelector(`path[d="${TAGLINE.path}"]`)).toBeTruthy();
+    expect(art.querySelector(`path[d="${SITE_LINE.path}"]`)).toBeTruthy();
+    expect([...art.querySelectorAll('path[d^="M494 84"]')], 'the Bluetooth rune').toHaveLength(1);
+    expect([...art.querySelectorAll('path[d^="M68 347"]')], 'the SIM holder\u2019s groove').toHaveLength(2);
+    expect([...art.querySelectorAll('rect[stroke-dasharray]')], 'the SIM outlines, dashed').toHaveLength(1);
+    expect(art.querySelector('rect[fill^="url(#"][stroke="#7a5a16"]'), 'the chip').toBeTruthy();
+  });
+
+  it('gives the plug-in card the white podium and no rune', () => {
+    const { container } = render(<CardOnPodium kind="plug-in" label="card" />);
+    const art = container.querySelector('svg[data-purpose="card-art"]')!;
+    expect(art.getAttribute('data-tone')).toBe('white');
+    expect(art.querySelectorAll('path[d^="M494 84"]')).toHaveLength(0);
+    expect(art.querySelector('rect[transform], rect[x="1.2"]'), 'the printed face is there all the same').toBeTruthy();
+  });
+
+  it('names its gradients and clips apart for every card on the page', () => {
+    const { container } = render(<HomePage locale="en" />);
+    const ids = [...container.querySelectorAll('svg[data-purpose="card-art"] [id]')].map((node) => node.id);
+    expect(ids.length).toBeGreaterThan(10);
+    expect(new Set(ids).size, 'no id is used twice').toBe(ids.length);
+    for (const node of container.querySelectorAll('svg[data-purpose="card-art"] [fill^="url(#"], svg[data-purpose="card-art"] [stroke^="url(#"], svg[data-purpose="card-art"] [clip-path^="url(#"], svg[data-purpose="card-art"] [filter^="url(#"]')) {
+      const ref = (node.getAttribute('fill') ?? node.getAttribute('stroke') ?? node.getAttribute('clip-path') ?? node.getAttribute('filter'))!.slice(5, -1);
+      expect(ids, `${node.tagName} refers to ${ref}`).toContain(ref);
+    }
   });
 });
 
@@ -125,7 +175,7 @@ describe('the phone shows the app’s card page', () => {
     expect(textOf(page, '.bokmoo-phone-nav-title')).toBe('我的 eSIM 卡片');
     expect(textOf(page, '.bokmoo-phone-sheet-title')).toBe('下载 eSIM 到蓝牙卡');
     expect(textOf(page, '.bokmoo-phone-step:last-child span:last-child')).toBe('写入并完成安装');
-    expect(container.querySelector('[data-purpose="hero-card"] img')?.getAttribute('alt')).toBe('BOKMOO 蓝牙 eSIM 卡立在黑金圆台上');
+    expect(hero(container)?.getAttribute('aria-label')).toBe('BOKMOO 蓝牙 eSIM 卡立在黑金圆台上');
   });
 
   it('is a picture of the app: nothing in it takes input, and it names itself for screen readers', () => {
