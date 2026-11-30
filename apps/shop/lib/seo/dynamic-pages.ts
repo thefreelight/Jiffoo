@@ -92,6 +92,23 @@ export async function loadDynamicPageItems(page: ThemeDynamicPage, origin: strin
 }
 
 /**
+ * Whether the page's feeds know an item by its id. True when a feed that was
+ * read holds it. False when every feed was read, named items, and none holds
+ * it. Null otherwise — an unread feed says nothing about the item, and a feed
+ * whose document yields no item is more likely a declaration that misses the
+ * document than a catalogue that emptied, so neither may be read as "not
+ * found": a caller that answers not-found on false must not on null.
+ */
+export async function dynamicPageKnowsItem(page: ThemeDynamicPage, id: string, origin: string): Promise<boolean | null> {
+  const documents = await Promise.all(page.sources.map((source) => loadFeed(source, origin)));
+  const read = documents.flatMap((document) => (document === undefined ? [] : readItems(document, page.items)));
+  const wanted = id.trim();
+  if (wanted && read.some((item) => dynamicPageItemId(page, item) === wanted && dynamicPagePath(page, item) !== null)) return true;
+  if (documents.some((document) => document === undefined) || read.length === 0) return null;
+  return false;
+}
+
+/**
  * The path of one item's page. Each `:name` segment of the declared path is
  * filled from the item field of that name; an item that lacks a value for any
  * of them has no page.
