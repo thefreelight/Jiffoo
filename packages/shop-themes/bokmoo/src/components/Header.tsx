@@ -119,12 +119,15 @@ export const Header = React.memo(function Header({
     window.location.href = `/${next}${rest === '/' ? '' : rest}`;
   };
 
+  // Each item carries the real address of its page, in the page's language; the
+  // click handler below keeps navigation inside the app.
+  const page = (path: string) => `/${locale}${path}`;
   const navItems = [
-    { label: pickCopy(locale, { en: 'Products', hans: '产品', hant: '產品', ja: '製品', ko: '제품', fr: 'Produits', de: 'Produkte' }), onClick: onNavigateToProducts },
-    { label: pickCopy(locale, { en: 'eSIM', hans: 'eSIM', hant: 'eSIM', ja: 'eSIM', ko: 'eSIM', fr: 'eSIM', de: 'eSIM' }), onClick: () => openHref('https://esim.bokmoo.com') },
-    { label: pickCopy(locale, { en: 'Download App', hans: '下载 App', hant: '下載 App', ja: 'アプリをダウンロード', ko: '앱 다운로드', fr: 'Télécharger l’app', de: 'App herunterladen' }), onClick: () => openHref('/download/app') },
-    { label: pickCopy(locale, { en: 'Support', hans: '支持', hant: '支援', ja: 'サポート', ko: '지원', fr: 'Assistance', de: 'Support' }), onClick: () => openHref('/help') },
-    { label: pickCopy(locale, { en: 'Affiliate Program', hans: '联盟计划', hant: '聯盟計劃', ja: 'アフィリエイト', ko: '제휴 프로그램', fr: 'Affiliation', de: 'Partnerprogramm' }), onClick: () => openHref('/affiliate') },
+    { label: pickCopy(locale, { en: 'Products', hans: '产品', hant: '產品', ja: '製品', ko: '제품', fr: 'Produits', de: 'Produkte' }), href: page('/products'), onClick: onNavigateToProducts },
+    { label: pickCopy(locale, { en: 'eSIM', hans: 'eSIM', hant: 'eSIM', ja: 'eSIM', ko: 'eSIM', fr: 'eSIM', de: 'eSIM' }), href: 'https://esim.bokmoo.com', onClick: () => openHref('https://esim.bokmoo.com') },
+    { label: pickCopy(locale, { en: 'Download App', hans: '下载 App', hant: '下載 App', ja: 'アプリをダウンロード', ko: '앱 다운로드', fr: 'Télécharger l’app', de: 'App herunterladen' }), href: page('/download/app'), onClick: () => openHref('/download/app') },
+    { label: pickCopy(locale, { en: 'Support', hans: '支持', hant: '支援', ja: 'サポート', ko: '지원', fr: 'Assistance', de: 'Support' }), href: page('/help'), onClick: () => openHref('/help') },
+    { label: pickCopy(locale, { en: 'Affiliate Program', hans: '联盟计划', hant: '聯盟計劃', ja: 'アフィリエイト', ko: '제휴 프로그램', fr: 'Affiliation', de: 'Partnerprogramm' }), href: page('/affiliate'), onClick: () => openHref('/affiliate') },
   ];
 
   return (
@@ -134,7 +137,7 @@ export const Header = React.memo(function Header({
         <a
           className={`flex items-center gap-3 shrink-0 group py-1 select-none ${FOCUS_VISIBLE_RING}`}
           data-purpose="brand-logo"
-          href="#read"
+          href={`/${locale}`}
           onClick={(event) => {
             event.preventDefault();
             onNavigateToHome();
@@ -148,7 +151,7 @@ export const Header = React.memo(function Header({
             <a
               key={item.label}
               className={`hover:text-[#E5C365] transition-colors whitespace-nowrap ${FOCUS_VISIBLE_RING}`}
-              href="#"
+              href={item.href}
               onClick={(event) => {
                 event.preventDefault();
                 item.onClick();
@@ -247,7 +250,7 @@ export const Header = React.memo(function Header({
           ) : (
             <a
               className={`bokmoo-header-signin text-xs md:text-sm font-medium text-neutral-300 hover:text-[#E5C365] transition-colors px-2 md:px-3 py-1.5 items-center gap-1.5 rounded-full hover:bg-white/[0.04] whitespace-nowrap ${FOCUS_VISIBLE_RING}`}
-              href="#login"
+              href={page('/auth/login')}
               onClick={(event) => {
                 event.preventDefault();
                 onNavigateToLogin();
@@ -281,8 +284,7 @@ export const Header = React.memo(function Header({
 
           <a
             className={`px-4 md:px-5 py-2 rounded-full bg-[#E5C365] hover:bg-[#F3D482] text-[#111113] text-xs md:text-sm font-semibold transition-all shadow-[0_2px_12px_rgba(229,195,101,0.25)] hover:shadow-[0_4px_16px_rgba(229,195,101,0.4)] bokmoo-header-cta items-center gap-1.5 shrink-0 whitespace-nowrap ${FOCUS_VISIBLE_RING}`}
-            href="#hardware"
-            onClick={(event) => {
+            href={`/${locale}#hardware`}            onClick={(event) => {
               event.preventDefault();
               goToHardware(onNavigate);
             }}

@@ -57,11 +57,16 @@ export const Footer = React.memo(function Footer({
     [onNavigate]
   );
 
+  // Every item carries its real address in the page's language, so a crawler that
+  // reads the HTML — or a visitor opening the link in a new tab — lands somewhere.
+  // The click handler keeps navigation inside the app where the host provides one.
+  const page = (path: string) => `/${locale}${path}`;
   const footerLinks = [
-    { label: pickCopy(locale, { en: 'Products', hans: '产品', hant: '產品', ja: '製品', ko: '제품', fr: 'Produits', de: 'Produkte' }), onClick: onNavigateToProducts },
-    { label: pickCopy(locale, { en: 'Support', hans: '支持', hant: '支援', ja: 'サポート', ko: '지원', fr: 'Assistance', de: 'Support' }), onClick: onNavigateToHelp },
-    { label: pickCopy(locale, { en: 'Terms', hans: '条款', hant: '條款', ja: '利用規約', ko: '이용약관', fr: 'Conditions d’utilisation', de: 'AGB' }), onClick: onNavigateToTerms },
-    { label: pickCopy(locale, { en: 'Privacy', hans: '隐私', hant: '隱私', ja: 'プライバシー', ko: '개인정보', fr: 'Confidentialité', de: 'Datenschutz' }), onClick: onNavigateToPrivacy },
+    { label: pickCopy(locale, { en: 'Products', hans: '产品', hant: '產品', ja: '製品', ko: '제품', fr: 'Produits', de: 'Produkte' }), href: page('/products'), onClick: onNavigateToProducts },
+    { label: pickCopy(locale, { en: 'Support', hans: '支持', hant: '支援', ja: 'サポート', ko: '지원', fr: 'Assistance', de: 'Support' }), href: page('/help'), onClick: onNavigateToHelp },
+    { label: pickCopy(locale, { en: 'Contact', hans: '联系', hant: '聯絡', ja: 'お問い合わせ', ko: '문의', fr: 'Contact', de: 'Kontakt' }), href: page('/contact'), onClick: onNavigateToContact },
+    { label: pickCopy(locale, { en: 'Terms', hans: '条款', hant: '條款', ja: '利用規約', ko: '이용약관', fr: 'Conditions d’utilisation', de: 'AGB' }), href: page('/terms'), onClick: onNavigateToTerms },
+    { label: pickCopy(locale, { en: 'Privacy', hans: '隐私', hant: '隱私', ja: 'プライバシー', ko: '개인정보', fr: 'Confidentialité', de: 'Datenschutz' }), href: page('/privacy'), onClick: onNavigateToPrivacy },
   ];
 
   return (
@@ -80,10 +85,11 @@ export const Footer = React.memo(function Footer({
               <a
                 className="hover:text-[#E5C365] transition-colors cursor-pointer"
                 onClick={(event) => {
+                  if (!link.onClick) return;
                   event.preventDefault();
-                  link.onClick?.();
+                  link.onClick();
                 }}
-                href="#"
+                href={link.href}
                 key={link.label}
               >
                 {link.label}

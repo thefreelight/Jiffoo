@@ -95,12 +95,9 @@ export const ProductDetailPage = React.memo(function ProductDetailPage({
     ? pickCopy(locale, { en: 'iPhone and Android devices with eSIM support', hans: '支持 eSIM 的 iPhone 与 Android 设备', hant: '支援 eSIM 的 iPhone 與 Android 裝置' })
     : pickCopy(locale, { en: 'iPhone and Android devices', hans: 'iPhone 与 Android 设备', hant: 'iPhone 與 Android 裝置' });
 
-  // SSR metadata still carries the raw catalog name until the next worker
-  // deploy; keep the visible tab title on the cleaned storefront name.
-  React.useEffect(() => {
-    if (!shownName) return;
-    document.title = `${shownName} | ${site.brandName}`;
-  }, [shownName, site.brandName]);
+  // The tab title is the one the server renders for the page (the cleaned name,
+  // the brand once). A client effect used to overwrite it after hydration, so
+  // what crawlers read after rendering differed from what the server sent.
   const effectiveSelectedVariant = selectedVariant || normalizedProduct?.variants?.[0]?.id || null;
   const currentVariant = React.useMemo(() => {
     if (!normalizedProduct?.variants?.length || !effectiveSelectedVariant) return null;
