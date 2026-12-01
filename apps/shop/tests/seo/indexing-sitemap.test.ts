@@ -63,11 +63,55 @@ describe('sitemap', () => {
   it('announces alternates only when the store offers a choice', async () => {
     vi.stubEnv('NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES', 'en,zh-Hans');
     const [home] = await sitemap();
+    expect(home.url).toBe(`${ORIGIN}/en`);
     expect(home.alternates?.languages).toEqual({
       en: `${ORIGIN}/en`,
       'zh-Hans': `${ORIGIN}/zh-Hans`,
       'x-default': `${ORIGIN}/en`,
     });
+  });
+
+  it('lists every localized page as its own entry, not only as an alternate of the default locale', async () => {
+    vi.stubEnv('NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES', 'en,zh-Hans,ja');
+    const entries = await sitemap();
+    const paths = entries.map((entry) => new URL(entry.url).pathname);
+    // Six marketing pages × three locales; the default locale's copy of each comes first.
+    expect(paths.slice(0, 6)).toEqual(['/en', '/zh-Hans', '/ja', '/en/products', '/zh-Hans/products', '/ja/products']);
+    expect(paths).toHaveLength(18);
+    expect(new Set(paths).size).toBe(18);
+    for (const locale of ['en', 'zh-Hans', 'ja']) {
+      expect(paths).toContain(`/${locale}/contact`);
+    }
+    // Each localized entry still carries the whole set of alternates, pointing at the same page.
+    const jaHome = entries.find((entry) => entry.url === `${ORIGIN}/ja`)!;
+    expect(jaHome.alternates?.languages).toEqual({
+      en: `${ORIGIN}/en`, 'zh-Hans': `${ORIGIN}/zh-Hans`, ja: `${ORIGIN}/ja`, 'x-default': `${ORIGIN}/en`,
+    });
+    // And keeps the page's own settings.
+    expect(jaHome).toMatchObject({ changeFrequency: 'weekly', priority: 1.0 });
+  });
+
+  it('lists the product pages of every locale with the same lastmod and alternates', async () => {
+    vi.stubEnv('NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES', 'en,zh-Hans');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/api/v1/plugins/seo/store/sitemap')) {
+        return new Response(JSON.stringify({ success: true, data: { items: [{ id: 'odoo-product-7', lastmod: '2026-11-30T10:00:00Z' }] } }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }));
+    const entries = await sitemap();
+    const products = entries.filter((entry) => entry.url.includes('/products/'));
+    expect(products.map((entry) => new URL(entry.url).pathname)).toEqual(['/en/products/odoo-product-7', '/zh-Hans/products/odoo-product-7']);
+    expect(products[0].lastModified).toEqual(products[1].lastModified);
+    expect(products[1].priority).toBe(0.8);
+    expect(products[1].alternates?.languages?.['zh-Hans']).toBe(`${ORIGIN}/zh-Hans/products/odoo-product-7`);
+  });
+
+  it('lists a page the active theme feeds itself in every locale', async () => {
+    vi.stubEnv('NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES', 'en,ja');
+    registerFeedTheme();
+    const entries = await sitemap();
+    expect(entries.filter((entry) => entry.url.includes('/games/2048')).map((entry) => new URL(entry.url).pathname)).toEqual(['/en/games/2048', '/ja/games/2048']);
   });
 
   it('lists every item of the pages the active theme feeds itself', async () => {
