@@ -1,67 +1,45 @@
 /**
- * Black Friday 2026 campaign page, in the seven storefront languages.
+ * A campaign's rules page, in the seven storefront languages, written from the promotion the store runs.
  *
- * Static content: the window, the automatic discount on the two BOKMOO cards
- * with a way to reach each card, how creator promo codes add to it, and the
- * fine print. The catalog listing only shows eSIM plans, so for the cards
- * this page is the way in. Self-styled in the
- * bokmoo dark-gold look. The card prices are not written here: the server
- * page reads the promotion the store runs and hands the cards over priced
- * (see ./page.tsx and lib/active-promotions.ts). The words that name prices
- * (the title and the deal) must still match the promotion — change them together.
+ * What the page says about the sale — its name, when it runs, what it takes off, the cards on sale and
+ * their prices — is read from the promotion on each request (see ./page.tsx, ./cards.ts and
+ * ./campaign.ts); nothing about the sale is written here. What stays is the part every sale has in
+ * common: how creator codes add to the discount, and the fine print. The catalog listing only shows
+ * eSIM plans, so for the cards this page is the way in. Self-styled in the bokmoo dark-gold look.
  */
 
 'use client';
 
 import React from 'react';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
+import { campaignDeal, campaignWindow, type CampaignLang } from './campaign';
 
-type Lang = 'en' | 'hans' | 'hant' | 'ja' | 'ko' | 'fr' | 'de';
+type Lang = CampaignLang;
 type Copy = Record<Lang, string>;
+
+/** What the page says about a sale, built from the promotion it describes. */
+export interface CampaignWords {
+  /** The sale's name: the banner's title. */
+  title: string;
+  /** When it runs. */
+  window: string;
+  /** The button that jumps to the cards: the banner's call to action. */
+  cta: string;
+  /** The first line under "The deal": the window and the discount. */
+  deal: string;
+}
 
 const COPY = {
   eyebrow: {
-    en: 'Black Friday 2026', hans: '2026 黑五活动', hant: '2026 黑五活動', ja: 'ブラックフライデー 2026',
-    ko: '2026 블랙 프라이데이', fr: 'Black Friday 2026', de: 'Black Friday 2026',
-  },
-  title: {
-    en: '15% off BOKMOO cards, and more off with a creator code',
-    hans: 'BOKMOO 实体卡 8.5 折，凭创作者折扣码还可再优惠',
-    hant: 'BOKMOO 實體卡 8.5 折，憑創作者折扣碼還可再優惠',
-    ja: 'BOKMOOカードが15%オフ、クリエイターコードでさらに割引',
-    ko: 'BOKMOO 카드 15% 할인, 크리에이터 코드로 추가 할인',
-    fr: '15 % de réduction sur les cartes BOKMOO, et davantage avec un code créateur',
-    de: '15 % Rabatt auf BOKMOO-Karten, mit Creator-Code noch mehr',
+    en: 'Campaign', hans: '活动', hant: '活動', ja: 'キャンペーン', ko: '프로모션', fr: 'Offre', de: 'Aktion',
   },
   windowLabel: {
     en: 'Campaign window', hans: '活动时间', hant: '活動時間', ja: 'キャンペーン期間',
     ko: '프로모션 기간', fr: 'Période de l’offre', de: 'Zeitraum der Aktion',
   },
-  window: {
-    en: 'Nov 27, 2026 00:00 — Nov 30, 2026 23:59 (UTC)',
-    hans: '2026 年 11 月 27 日 00:00 — 11 月 30 日 23:59（UTC）',
-    hant: '2026 年 11 月 27 日 00:00 — 11 月 30 日 23:59（UTC）',
-    ja: '2026年11月27日 00:00 — 11月30日 23:59（UTC）',
-    ko: '2026년 11월 27일 00:00 — 11월 30일 23:59 (UTC)',
-    fr: '27 novembre 2026 00:00 — 30 novembre 2026 23:59 (UTC)',
-    de: '27. November 2026 00:00 — 30. November 2026 23:59 (UTC)',
-  },
-  shopCta: {
-    en: 'Shop the Black Friday deal', hans: '去抢黑五价', hant: '去搶黑五價', ja: 'ブラックフライデーのセールを見る',
-    ko: '블랙 프라이데이 세일 보기', fr: 'Voir l’offre Black Friday', de: 'Zum Black-Friday-Angebot',
-  },
   dealTitle: {
     en: 'The deal', hans: '优惠详情', hant: '優惠詳情', ja: 'セール内容', ko: '할인 내용',
     fr: 'L’offre', de: 'Das Angebot',
-  },
-  deal1: {
-    en: 'From Nov 27 to Nov 30 the BOKMOO Card drops from $20 to $17, and the Bokmoo Bluetooth Card from $40 to $34 — 15% off.',
-    hans: '11 月 27 日至 30 日，BOKMOO 卡从 $20 降到 $17，Bokmoo 蓝牙卡从 $40 降到 $34，即 8.5 折。',
-    hant: '11 月 27 日至 30 日，BOKMOO 卡從 $20 降到 $17，Bokmoo 藍牙卡從 $40 降到 $34，即 8.5 折。',
-    ja: '11月27日〜30日、BOKMOOカードは$20→$17、Bokmoo Bluetoothカードは$40→$34の15%オフ。',
-    ko: '11월 27일부터 30일까지 BOKMOO 카드는 $20에서 $17으로, Bokmoo 블루투스 카드는 $40에서 $34으로 15% 할인됩니다.',
-    fr: 'Du 27 au 30 novembre, la carte BOKMOO passe de 20 $ à 17 $ et la carte Bluetooth Bokmoo de 40 $ à 34 $ : 15 % de réduction.',
-    de: 'Vom 27. bis 30. November sinkt die BOKMOO-Karte von 20 $ auf 17 $ und die Bokmoo Bluetooth-Karte von 40 $ auf 34 $ — 15 % Rabatt.',
   },
   deal2: {
     en: 'The discount is applied automatically at checkout. No code is needed.',
@@ -193,7 +171,7 @@ function Section({ title, items, gold, muted = false }: { title: string; items: 
   );
 }
 
-export default function BlackFridayPageClient({ cards }: { cards: CampaignCard[] }) {
+export default function BlackFridayPageClient({ cards, words }: { cards: CampaignCard[]; words: CampaignWords }) {
   const nav = useLocalizedNavigation();
   const L = (copy: Copy) => pick(nav.locale, copy);
   const gold = '#d8b45a';
@@ -202,17 +180,17 @@ export default function BlackFridayPageClient({ cards }: { cards: CampaignCard[]
     <div className="min-h-screen bg-[#08070a] text-white">
       <div className="mx-auto w-full max-w-3xl px-5 pb-16 pt-12">
         <p className="text-xs font-semibold uppercase tracking-[0.3em]" style={{ color: gold }}>{L(COPY.eyebrow)}</p>
-        <h1 className="mt-3 text-3xl font-black leading-tight sm:text-4xl" style={{ color: gold }}>{L(COPY.title)}</h1>
+        <h1 className="mt-3 text-3xl font-black leading-tight sm:text-4xl" style={{ color: gold }}>{words.title}</h1>
 
         <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-5">
           <p className="text-xs font-semibold uppercase tracking-wider text-white/60">{L(COPY.windowLabel)}</p>
-          <p className="mt-1 text-lg font-bold">{L(COPY.window)}</p>
+          <p className="mt-1 text-lg font-bold">{words.window}</p>
           <a
             href="#bf-cards"
             className="mt-4 inline-block rounded-full px-5 py-2.5 text-sm font-bold text-[#0b0c10] transition hover:opacity-90"
             style={{ backgroundColor: gold }}
           >
-            {L(COPY.shopCta)} →
+            {words.cta} →
           </a>
         </div>
 
@@ -242,7 +220,7 @@ export default function BlackFridayPageClient({ cards }: { cards: CampaignCard[]
         </section>
 
         <section className="mt-8">
-          <Section title={L(COPY.dealTitle)} items={[L(COPY.deal1), L(COPY.deal2), L(COPY.deal3)]} gold={gold} />
+          <Section title={L(COPY.dealTitle)} items={[words.deal, L(COPY.deal2), L(COPY.deal3)].filter(Boolean)} gold={gold} />
         </section>
 
         <section className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-5">

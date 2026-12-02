@@ -63,16 +63,35 @@ describe('reading the promotions the store runs', () => {
 
   it('asks the core for the active promotions and keeps the ones that carry a discount', async () => {
     const promotions = await getActivePromotions();
-    expect(fetch).toHaveBeenCalledWith('https://api.example.test/api/v1/promotions/active', expect.objectContaining({ cache: 'no-store' }));
+    expect(fetch).toHaveBeenCalledWith('https://api.example.test/api/v1/promotions/active?locale=en', expect.objectContaining({ cache: 'no-store' }));
     expect(promotions).toEqual([
-      { id: 'promo-bf-2026', discountType: 'percent', discountValue: 15, productIds: ['odoo-product-6', 'odoo-product-7'], activeNow: true },
+      {
+        id: 'promo-bf-2026', discountType: 'percent', discountValue: 15, productIds: ['odoo-product-6', 'odoo-product-7'], activeNow: true,
+        startsAt: '2026-11-27T00:00:00.000Z', endsAt: '2026-12-01T00:00:00.000Z', banner: { title: 'Black Friday — 15% off', body: 'Nov 27 – Nov 30' },
+      },
     ]);
   });
 
-  it('caches them for a minute', async () => {
-    await getActivePromotions();
-    await getActivePromotions();
-    expect(fetch).toHaveBeenCalledTimes(1);
+  it('asks in the page’s language, so the banner comes in that language, and caches each language apart', async () => {
+    await getActivePromotions({ locale: 'zh-Hans' });
+    expect(fetch).toHaveBeenLastCalledWith('https://api.example.test/api/v1/promotions/active?locale=zh-Hans', expect.objectContaining({ cache: 'no-store' }));
+    await getActivePromotions({ locale: 'zh-Hans' });
+    expect(fetch, 'the same language is read once').toHaveBeenCalledTimes(1);
+    await getActivePromotions({ locale: 'ja' });
+    expect(fetch, 'another language is read again').toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith('https://api.example.test/api/v1/promotions/active?locale=ja', expect.anything());
+  });
+
+  it('keeps only the words of a banner, and nothing when the core sent none', async () => {
+    respond({ success: true, data: { items: [
+      { id: 'words', discountType: 'percent', discountValue: 10, startsAt: 12, banner: { title: 'Sale', body: '', cta: 5, extra: 'x' } },
+      { id: 'no-banner', discountType: 'percent', discountValue: 10 },
+    ] } });
+    resetActivePromotionsForTests();
+    const promotions = await getActivePromotions() ?? [];
+    expect(promotions[0].banner).toEqual({ title: 'Sale', body: '' });
+    expect(promotions[0].startsAt, 'a window that is not a string is left out').toBeUndefined();
+    expect(promotions[1].banner).toBeUndefined();
   });
 
   it('is null when they cannot be read, so a page shows list prices rather than a sale price it cannot vouch for', async () => {
