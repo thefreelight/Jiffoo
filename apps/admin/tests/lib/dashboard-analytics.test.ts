@@ -5,6 +5,7 @@ import {
   percentChange,
   sparkline,
   trendPoints,
+  trendPointsBetween,
   type TrendRange,
 } from '../../lib/dashboard-analytics'
 import type { DashboardData } from '../../lib/api'
@@ -37,6 +38,28 @@ describe('sales trend points', () => {
 
   it('draws nothing without a series', () => {
     expect(trendPoints([], '30d', TODAY)).toEqual([])
+  })
+
+  it('reads a range given by its two ends, beside the same number of days before it', () => {
+    // Five days, the fourteenth through the tenth before today; the five before them are the
+    // nineteenth through the fifteenth, so the sale twenty days ago is outside both.
+    const series = [point(14, 10), point(12, 5), point(19, 7), point(20, 1)]
+    const points = trendPointsBetween(series, daysAgo(14), daysAgo(10))
+    expect(points.map((entry) => entry.date)).toEqual([daysAgo(14), daysAgo(13), daysAgo(12), daysAgo(11), daysAgo(10)])
+    expect(points[0]).toMatchObject({ current: 10, previous: 7 })
+    expect(points[2]).toMatchObject({ current: 5, previous: 0 })
+    expect(points.reduce((sum, entry) => sum + entry.current, 0)).toBe(15)
+    expect(points.reduce((sum, entry) => sum + entry.previous, 0)).toBe(7)
+    // A range that ends before it begins has no points.
+    expect(trendPointsBetween(series, daysAgo(3), daysAgo(10))).toEqual([])
+  })
+
+  it('reads a long range by its ends one week a point, like the year tab', () => {
+    const series = Array.from({ length: 400 }, (_, index) => point(index, 1))
+    const points = trendPointsBetween(series, daysAgo(364), daysAgo(0))
+    expect(points).toHaveLength(53)
+    // The newest week holds seven days of one each.
+    expect(points.at(-1)).toMatchObject({ date: `${daysAgo(6)} – ${daysAgo(0)}`, current: 7, previous: 7 })
   })
 
   it('takes the last days for the small line under a number', () => {
