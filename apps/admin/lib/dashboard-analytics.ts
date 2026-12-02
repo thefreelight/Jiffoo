@@ -69,6 +69,44 @@ export function trendPoints(
   return points
 }
 
+/**
+ * The chart's points for a range given by its two ends (UTC days, both inclusive), beside the same
+ * number of days right before it. One bar a day up to ninety days, one a week beyond that, so a
+ * year by its ends reads like the year tab.
+ */
+export function trendPointsBetween(
+  series: Array<{ day: string; revenue: number }>,
+  from: string,
+  to: string,
+): TrendPoint[] {
+  const fromIndex = dayIndex(from)
+  const toIndex = dayIndex(to)
+  if (toIndex < fromIndex) return []
+  const days = toIndex - fromIndex + 1
+  const bucket = days > 90 ? 7 : 1
+  // Whole buckets only, counting back from the last day, like the tabs do.
+  const points: TrendPoint[] = []
+  for (let end = toIndex; end >= fromIndex; end -= bucket) {
+    const start = Math.max(end - bucket + 1, fromIndex)
+    const first = dayKey(start)
+    const last = dayKey(end)
+    points.push({
+      date: bucket === 1 ? first : `${first} – ${last}`,
+      label: `${Number(first.slice(5, 7))}/${Number(first.slice(8, 10))}`,
+      current: round2(sumDays(series, start, end)),
+      previous: round2(sumDays(series, start - days, end - days)),
+    })
+  }
+  return points.reverse()
+}
+
+function sumDays(series: Array<{ day: string; revenue: number }>, from: number, to: number): number {
+  const revenueOn = new Map(series.map((point) => [point.day, point.revenue]))
+  let total = 0
+  for (let index = from; index <= to; index += 1) total += revenueOn.get(dayKey(index)) ?? 0
+  return total
+}
+
 /** The last `days` daily figures, for the small line under a headline number. */
 export function sparkline(series: Array<{ revenue: number; orders: number }>, field: 'revenue' | 'orders', days: number): number[] {
   return series.slice(-days).map((point) => point[field])

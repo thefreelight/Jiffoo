@@ -6,7 +6,7 @@
 
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import {
   Bar,
   CartesianGrid,
@@ -18,17 +18,12 @@ import {
   YAxis,
 } from 'recharts'
 import { SectionCard } from './section-card'
-import { trendPoints, type TrendPoint, type TrendRange } from '@/lib/dashboard-analytics'
+import { trendPoints, trendPointsBetween, type TrendPoint } from '@/lib/dashboard-analytics'
+import type { DashboardRangeSelection } from './dashboard-range-picker'
 import { formatCurrency } from '@/lib/utils'
 import { useT } from 'shared/src/i18n/react'
-import { cn } from '@/lib/utils'
 
-const RANGE_TABS = [
-  { key: '7d', labelKey: 'merchant.dashboard.overview.range7d', labelFallback: '7天' },
-  { key: '30d', labelKey: 'merchant.dashboard.overview.range30d', labelFallback: '30天' },
-  { key: '90d', labelKey: 'merchant.dashboard.overview.range90d', labelFallback: '90天' },
-  { key: '1y', labelKey: 'merchant.dashboard.overview.range1y', labelFallback: '1年' },
-] as const
+const TAB_RANGE: Record<number, '7d' | '30d' | '90d' | '1y'> = { 7: '7d', 30: '30d', 90: '90d', 365: '1y' }
 
 interface TrendTooltipPayloadEntry {
   dataKey?: string | number
@@ -40,6 +35,8 @@ interface SalesTrendCardProps {
   /** Paid revenue per UTC day, as the core reports it. */
   series?: Array<{ day: string; revenue: number }>
   currency?: string
+  /** The period the page reads over; the card draws it and the same length right before. */
+  range: DashboardRangeSelection
 }
 
 function TrendTooltip({
@@ -86,9 +83,8 @@ function TrendTooltip({
   )
 }
 
-export function SalesTrendCard({ series, currency }: SalesTrendCardProps) {
+export function SalesTrendCard({ series, currency, range }: SalesTrendCardProps) {
   const t = useT()
-  const [range, setRange] = useState<TrendRange>('30d')
 
   const getText = (key: string, fallback: string): string => {
     if (!t) return fallback
@@ -96,7 +92,10 @@ export function SalesTrendCard({ series, currency }: SalesTrendCardProps) {
     return translated === key ? fallback : translated
   }
 
-  const points = useMemo(() => trendPoints(series ?? [], range), [series, range])
+  const points = useMemo(
+    () => (range.kind === 'custom' ? trendPointsBetween(series ?? [], range.from, range.to) : trendPoints(series ?? [], TAB_RANGE[range.days])),
+    [series, range],
+  )
   const currentTotal = points.reduce((sum, point) => sum + point.current, 0)
   const previousTotal = points.reduce((sum, point) => sum + point.previous, 0)
   // With no paid revenue in either period there is nothing honest to draw.
@@ -111,27 +110,6 @@ export function SalesTrendCard({ series, currency }: SalesTrendCardProps) {
       className="min-h-[380px]"
       bodyClassName="min-h-0 flex-1"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-        <div className="flex items-center rounded-lg border border-[#eef1f6] bg-[#f8fafc] p-0.5" data-testid="sales-range">
-          {RANGE_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setRange(tab.key)}
-              data-range={tab.key}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                range === tab.key
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800',
-              )}
-            >
-              {getText(tab.labelKey, tab.labelFallback)}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {hasFigures ? (
         <>
           <div className="h-[240px] w-full">

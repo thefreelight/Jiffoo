@@ -5,7 +5,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiClient, PaginationParams, productsApi, ordersApi, redemptionsApi, usersApi, pluginsApi, themesApi, marketApi, managedPackageApi, platformConnectionApi, uploadApi, dashboardApi, inventoryApi, accountApi, authApi, healthApi, errorsApi, promotionsApi, redirectsApi, staffApi, gameStatsApi, trafficApi, settingsApi, TRAFFIC_COLLECTION_SETTING, unwrapApiResponse, isAdminApiError, ProductStatsData, OrderStatsData, UserStatsData, InventoryStatsData, type SeoRedirect, type Promotion, type PromotionForm as PromotionFormData, type StaffCreatePayload, type StaffMutationPayload } from '../api';
+import { apiClient, PaginationParams, productsApi, ordersApi, redemptionsApi, usersApi, pluginsApi, themesApi, marketApi, managedPackageApi, platformConnectionApi, uploadApi, dashboardApi, inventoryApi, accountApi, authApi, healthApi, errorsApi, promotionsApi, redirectsApi, staffApi, gameStatsApi, trafficApi, settingsApi, TRAFFIC_COLLECTION_SETTING, unwrapApiResponse, isAdminApiError, ProductStatsData, type DashboardRangeQuery, OrderStatsData, UserStatsData, InventoryStatsData, type SeoRedirect, type Promotion, type PromotionForm as PromotionFormData, type StaffCreatePayload, type StaffMutationPayload } from '../api';
 import { toast } from 'sonner';
 import { ProductForm, DashboardStats, Product, Order, OrderDetail, User, OrderItem, ThemeMeta, ActiveTheme, HealthMetricsResponse, HealthSummaryResponse, ErrorLog, ErrorListParams } from '../types';
 import { PageResult } from 'shared';
@@ -1125,11 +1125,11 @@ export function useDashboardStats() {
   });
 }
 
-export function useAdminDashboard() {
+export function useAdminDashboard(range?: DashboardRangeQuery) {
   return useQuery({
-    queryKey: queryKeys.adminDashboard,
+    queryKey: [...queryKeys.adminDashboard, range ?? 'default'],
     queryFn: async () => {
-      const response = await dashboardApi.get();
+      const response = await dashboardApi.get(range);
       return unwrapApiResponse(response);
     },
     staleTime: 1 * 60 * 1000,
