@@ -4,6 +4,7 @@ import { requireAdminPermission } from './admin-access';
 import { attachShipments, upsertSupplierShipment } from './shipments';
 import { processBossPaidOrder } from './boss-orders';
 import { attachOrderNumbers, type OrderNumberEnv } from './order-numbers';
+import { enqueueEsimIssuedEmail, enqueueShipmentEmail } from './mail-outbox';
 
 type AdminOrderEnv = NativeAuthEnv & OrderNumberEnv
 interface AdminOrderRow { id: string; status: string; payload: string; source_updated_at: string; order_number: string | null; imported_at: string }
@@ -45,6 +46,18 @@ function applyFulfillmentKind(order: AdminOrder): void {
   }
   const physical = items.some((item) => item.productKind === 'goods' || item.productKind === 'consumable');
   order.fulfillmentKind = physical ? 'shipping' : 'digital';
+}
+
+/** What the issued mail names: the order's BOSS eSIM lines, by name, variant and quantity. */
+function esimItemsOf(order: AdminOrder): Array<{ name: string; variant: string | null; quantity: number }> {
+  const items = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
+  return items
+    .filter((item) => typeof item.productId === 'string' && item.productId.startsWith('boss-'))
+    .map((item) => ({
+      name: typeof item.productName === 'string' && item.productName ? item.productName : 'eSIM',
+      variant: typeof item.variantName === 'string' && item.variantName ? item.variantName : null,
+      quantity: Number(item.quantity) || 1,
+    }));
 }
 
 interface BossFulfillmentRow {
@@ -238,6 +251,11 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
           .bind('PROCESSING', JSON.stringify(order), now, orderId),
         audit('PROCESSING', { kind: 'esim', note, placed: result.placed, manual: true, unpaid: String(order.paymentStatus ?? '') !== 'PAID' }),
       ]);
+      // The customer hears it from us by mail — only when this call actually
+      // placed the order upstream; a re-drive that found nothing to place stays silent.
+      if (result.placed > 0) {
+        await enqueueEsimIssuedEmail(env, { orderId, items: esimItemsOf(order) });
+      }
       const refreshed = await attachCustomer(env.DB, await attachShipments(env.DB, order));
       applyShippingAddressDisplay(refreshed);
       applyItemsSummary(refreshed);
@@ -279,6 +297,9 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
         `Order ${orderId} has shipped via ${carrier}. Tracking: ${trackingNumber}${trackingUrl ? ` (${trackingUrl})` : ''}`,
         JSON.stringify({ orderId, trackingNumber, carrier, scope, provider: 'manual' }), now),
     ]);
+    // The customer hears it from us by mail as well; the shipment's own key keeps a
+    // re-submit of the same shipment from sending it twice.
+    await enqueueShipmentEmail(env, { orderId, shipmentId: created, status: 'SHIPPED', carrier, trackingNumber, trackingUrl });
     const refreshed = await attachCustomer(env.DB, await attachShipments(env.DB, order));
     applyShippingAddressDisplay(refreshed);
     applyItemsSummary(refreshed);

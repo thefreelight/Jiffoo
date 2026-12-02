@@ -12,6 +12,11 @@ vi.mock('./auth', () => ({
 vi.mock('./boss-orders', () => ({
   processBossPaidOrder,
 }));
+// The outbox is real; only the SMTP transport is replaced — it talks to a
+// Cloudflare-only socket module that does not load under vitest, and the
+// queued mail is what the tests read.
+vi.mock('cloudflare:sockets', () => ({ connect: vi.fn() }));
+vi.mock('./smtp', () => ({ sendSmtpEmail: vi.fn(async () => '<sent@test.local>') }));
 
 const { tryNativeAdminOrders } = await import('./admin-orders');
 
@@ -31,44 +36,56 @@ interface UserRow {
 
 function fakeEnv(orders: OrderRow[], users: UserRow[]) {
   // Each bound statement remembers its values so a test can assert what a
-  // batched write actually stores, not only that some SQL ran.
-  const prepare = (sql: string) => ({
+  // batched write actually stores, not only that some SQL ran. A mail queued
+  // through the outbox is recorded the same way, by what its INSERT binds.
+  const mailed: Array<Record<string, unknown>> = [];
+  // A statement, bound or not — real D1 lets `prepare(sql).first()` run without
+  // a bind, and `nativeSiteName` does exactly that.
+  const statement = (sql: string, args: unknown[]) => ({
     sql,
-    bind: (...args: unknown[]) => {
-      const bound = {
-        sql,
-        values: args,
-        run: async () => ({ meta: {} }),
-        first: async () => {
-          if (sql.includes('COUNT(*) AS total')) return { total: orders.length };
-          if (sql.includes('FROM native_order_snapshots WHERE id =')) {
-            const row = orders.find((order) => order.id === args[0]);
-            return row ? { payload: row.payload } : null;
-          }
-          if (sql.includes('FROM native_users WHERE id =')) {
-            return users.find((user) => user.id === args[0]) ?? null;
-          }
-          if (sql.includes('FROM native_users WHERE id IN')) {
-            return null;
-          }
-          return null;
-        },
-        all: async () => {
-          if (sql.includes('FROM native_order_snapshots') && sql.includes('ORDER BY')) {
-            return { results: orders.map((order) => ({ payload: order.payload })) };
-          }
-          if (sql.includes('FROM native_users WHERE id IN')) {
-            return { results: users.filter((user) => (args as string[]).includes(user.id)) };
-          }
-          if (sql.includes('FROM native_shipments WHERE')) return { results: [] };
-          if (sql.includes('FROM native_shipment_events WHERE')) return { results: [] };
-          if (sql.includes('INSERT INTO native_shipments')) return { meta: {} };
-          return { results: [] };
-        },
-      };
-      return bound;
+    values: args,
+    bind: (...next: unknown[]) => statement(sql, next),
+    run: async () => {
+      if (sql.includes('INSERT INTO native_email_outbox')) {
+        const [id, dedupeKey, messageType, orderId, recipient, subject, text] = args as string[];
+        mailed.push({ id, dedupeKey, messageType, orderId, recipient, subject, text });
+      }
+      return { meta: {} };
+    },
+    first: async () => {
+      if (sql.includes('FROM native_order_metadata metadata')) {
+        // The outbox's recipient lookup: the order's metadata row joined to its user.
+        const owner = orders.find((order) => order.id === args[0]);
+        const user = users.find((candidate) => JSON.parse(owner?.payload ?? '{}').userId === candidate.id);
+        return user ? { email: user.email } : null;
+      }
+      if (sql.includes('COUNT(*) AS total')) return { total: orders.length };
+      if (sql.includes('FROM native_order_snapshots WHERE id =')) {
+        const row = orders.find((order) => order.id === args[0]);
+        return row ? { payload: row.payload } : null;
+      }
+      if (sql.includes('FROM native_users WHERE id =')) {
+        return users.find((user) => user.id === args[0]) ?? null;
+      }
+      if (sql.includes('FROM native_users WHERE id IN')) {
+        return null;
+      }
+      return null;
+    },
+    all: async () => {
+      if (sql.includes('FROM native_order_snapshots') && sql.includes('ORDER BY')) {
+        return { results: orders.map((order) => ({ payload: order.payload })) };
+      }
+      if (sql.includes('FROM native_users WHERE id IN')) {
+        return { results: users.filter((user) => (args as string[]).includes(user.id)) };
+      }
+      if (sql.includes('FROM native_shipments WHERE')) return { results: [] };
+      if (sql.includes('FROM native_shipment_events WHERE')) return { results: [] };
+      if (sql.includes('INSERT INTO native_shipments')) return { meta: {} };
+      return { results: [] };
     },
   });
+  const prepare = (sql: string) => statement(sql, []);
   const batched: string[] = [];
   const batchedValues: Array<unknown[]> = [];
   const DB = {
@@ -79,7 +96,7 @@ function fakeEnv(orders: OrderRow[], users: UserRow[]) {
       return statements;
     },
   };
-  return { DB: DB as unknown as Parameters<typeof tryNativeAdminOrders>[1], batched, batchedValues };
+  return { DB: DB as unknown as Parameters<typeof tryNativeAdminOrders>[1], batched, batchedValues, mailed };
 }
 
 function nativeCheckoutPayload(orderId: string, userId: string, email: string, items: Array<Record<string, unknown>> = [], status = 'PAID') {
@@ -345,5 +362,70 @@ describe('manual fulfilment (POST /fulfill)', () => {
       async () => new Response('{}'),
     );
     expect(response.status).toBe(401);
+  });
+
+  // The customer is told by mail, through the outbox, as for every other order event.
+  describe('mail to the customer', () => {
+    const namedEsim = { ...esimItem, productName: '新加坡流量包 1GB/7天（新加坡）', variantName: '新加坡', quantity: 2 };
+    const shopper = [{ id: 'u-1', email: 'shopper@jiffoo.test', username: 'shopper', avatar: null }];
+
+    it('queues an "issued" mail to the customer when the eSIM is actually placed', async () => {
+      processBossPaidOrder.mockResolvedValue({ placed: 1, skipped: false });
+      const env = fakeEnv(
+        [{ id: 'ord-esim-mail', user_id: 'u-1', payload: nativeCheckoutPayload('ord-esim-mail', 'u-1', 'shopper@jiffoo.test', [namedEsim], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
+        shopper,
+      );
+      const response = await tryNativeAdminOrders(fulfillRequest('/api/v1/admin/orders/ord-esim-mail/fulfill', { note: '大V 测试套餐' }), env, async () => new Response('{}'));
+      expect(response?.status).toBe(200);
+      // What the outbox INSERT binds — the customer's address, the order, and a key that names the order once.
+      expect(env.mailed).toHaveLength(1);
+      expect(env.mailed[0]).toMatchObject({ orderId: 'ord-esim-mail', recipient: 'shopper@jiffoo.test', messageType: 'esim.issued', dedupeKey: 'esim-issued:ord-esim-mail' });
+      // The mail says what was issued, and is written for a Chinese order.
+      expect(String(env.mailed[0]!.subject)).toContain('eSIM');
+      expect(String(env.mailed[0]!.text)).toContain('新加坡流量包 1GB/7天（新加坡）');
+      expect(String(env.mailed[0]!.text)).toContain('ord-esim-mail');
+      // The administrator's note is for the record, not for the customer.
+      expect(String(env.mailed[0]!.text)).not.toContain('大V');
+      expect(env.mailed[0]!.text).not.toContain('测试套餐');
+    });
+
+    it('stays silent when the re-drive placed nothing', async () => {
+      processBossPaidOrder.mockResolvedValue({ placed: 0, skipped: true });
+      const env = fakeEnv(
+        [{ id: 'ord-esim-silent', user_id: 'u-1', payload: nativeCheckoutPayload('ord-esim-silent', 'u-1', 'shopper@jiffoo.test', [esimItem], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
+        shopper,
+      );
+      const response = await tryNativeAdminOrders(fulfillRequest('/api/v1/admin/orders/ord-esim-silent/fulfill', { note: 'x' }), env, async () => new Response('{}'));
+      expect(response?.status).toBe(200);
+      expect(env.mailed).toHaveLength(0);
+    });
+
+    it('queues the shipment mail for an order shipped by hand', async () => {
+      const env = fakeEnv(
+        [{ id: 'ord-ship-mail', user_id: 'u-1', payload: nativeCheckoutPayload('ord-ship-mail', 'u-1', 'shopper@jiffoo.test', [physicalItem], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
+        shopper,
+      );
+      const response = await tryNativeAdminOrders(
+        fulfillRequest('/api/v1/admin/orders/ord-ship-mail/fulfill', { carrier: '顺丰速运', trackingNumber: 'SF1234567890', note: '换货补发' }),
+        env,
+        async () => new Response('{}'),
+      );
+      expect(response?.status).toBe(200);
+      expect(env.mailed).toHaveLength(1);
+      expect(env.mailed[0]).toMatchObject({ orderId: 'ord-ship-mail', recipient: 'shopper@jiffoo.test', messageType: 'shipment.shipped' });
+      expect(String(env.mailed[0]!.text)).toContain('SF1234567890');
+    });
+
+    it('queues nothing when the order has no customer address to write to', async () => {
+      processBossPaidOrder.mockResolvedValue({ placed: 1, skipped: false });
+      const env = fakeEnv(
+        [{ id: 'ord-no-user', user_id: 'u-gone', payload: nativeCheckoutPayload('ord-no-user', 'u-gone', 'gone@jiffoo.test', [esimItem], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
+        [],
+      );
+      const response = await tryNativeAdminOrders(fulfillRequest('/api/v1/admin/orders/ord-no-user/fulfill', { note: 'x' }), env, async () => new Response('{}'));
+      // The order is still issued; only the mail has nowhere to go.
+      expect(response?.status).toBe(200);
+      expect(env.mailed).toHaveLength(0);
+    });
   });
 });

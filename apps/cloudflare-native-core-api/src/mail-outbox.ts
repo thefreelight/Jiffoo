@@ -453,6 +453,57 @@ export async function enqueueShipmentEmail(
   });
 }
 
+/** The eSIM an administrator issued by hand is on its way: what was ordered, and where to find it. */
+export function esimIssuedEmailCopy(
+  locale: MailLocale,
+  input: { siteName: string; orderId: string; items: Array<{ name: string; variant?: string | null; quantity: number }> },
+): { subject: string; text: string; html: string } {
+  const zh = locale === 'zh-CN';
+  const lines = input.items.length > 0 ? input.items : [{ name: zh ? 'eSIM 流量包' : 'eSIM data plan', variant: null, quantity: 1 }];
+  const pairs = [{ label: zh ? '订单号' : 'Order number', value: input.orderId }];
+  const listHtml = `<ul style="margin:0;padding-left:18px;font-size:14px;color:#1d2433;line-height:1.7;">${lines
+    .map((item) => `<li>${escapeHtml(item.name)}${item.variant ? ` <span style="font-size:12px;color:#8a90a3;">(${escapeHtml(item.variant)})</span>` : ''}${item.quantity > 1 ? ` &times; ${item.quantity}` : ''}</li>`)
+    .join('')}</ul>`;
+  const names = lines.map((item) => item.name).join(zh ? '、' : ', ');
+  const text = zh
+    ? `你的 ${input.siteName} 订单 ${input.orderId} 的 eSIM 已下发：${names}。请留意后续邮件，其中包含 eSIM 的激活方式；如需帮助，直接回复本邮件即可。`
+    : `The eSIM for your ${input.siteName} order ${input.orderId} has been issued: ${names}. A follow-up email with activation instructions is on its way; if you need help, just reply to this email.`;
+  return {
+    subject: zh ? `${input.siteName} 你的 eSIM 已下发` : `${input.siteName}: your eSIM has been issued`,
+    text,
+    html: transactionEmailHtml(input.siteName, locale, {
+      badge: { text: zh ? '已下发' : 'Issued', tone: 'success' },
+      heading: zh ? '你的 eSIM 已下发' : 'Your eSIM has been issued',
+      intro: zh
+        ? '你的 eSIM 已经下发，激活方式会随后发到这个邮箱。'
+        : 'Your eSIM has been issued. Activation instructions will follow to this mailbox.',
+      bodyHtml: detailRows(pairs) + listHtml,
+    }),
+  };
+}
+
+/**
+ * Queues the "your eSIM has been issued" mail for an order an administrator issued by hand.
+ * The dedupe key is the order alone: a re-drive that places more lines for the same
+ * order must not send the customer a second copy.
+ */
+export async function enqueueEsimIssuedEmail(
+  env: MailEnv,
+  input: { orderId: string; items: Array<{ name: string; variant?: string | null; quantity: number }> },
+): Promise<void> {
+  const recipient = await env.DB.prepare(
+    `SELECT users.email FROM native_order_metadata metadata
+     JOIN native_users users ON users.id = metadata.user_id WHERE metadata.order_id = ?1`,
+  ).bind(input.orderId).first<{ email: string }>();
+  if (!recipient?.email) return;
+  const siteName = await nativeSiteName(env);
+  const { subject, text, html } = esimIssuedEmailCopy(await orderLocale(env, input.orderId), { ...input, siteName });
+  await enqueueEmail(env, {
+    orderId: input.orderId, recipient: recipient.email, subject, text, html,
+    messageType: 'esim.issued', dedupeKey: `esim-issued:${input.orderId}`,
+  });
+}
+
 export async function processNativeEmailOutbox(env: MailEnv, limit = 25): Promise<MailRunResult> {
   const now = new Date().toISOString();
   const rows = await env.DB.prepare(

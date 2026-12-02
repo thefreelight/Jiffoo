@@ -13,6 +13,10 @@ vi.mock('./auth', () => ({ authenticateNativeUser, authenticateNativeAdmin }));
 vi.mock('./plugin-settings', () => ({ getNativeStripeSecret, getNativePluginConfig, getNativePluginSecret: vi.fn() }));
 vi.mock('./bokmoo-promotions', () => ({ resolveActivePromotion: vi.fn().mockResolvedValue(null) }));
 vi.mock('./native-wallet', () => ({ settleNativeWalletCheckout: vi.fn() }));
+// The admin orders module queues mail through the outbox, which imports the
+// SMTP transport; that one talks to a Cloudflare-only socket module.
+vi.mock('cloudflare:sockets', () => ({ connect: vi.fn() }));
+vi.mock('./smtp', () => ({ sendSmtpEmail: vi.fn(async () => '<sent@test.local>') }));
 
 import { tryNativeAdminOrders } from './admin-orders';
 import { tryNativeCheckout } from './checkout';
