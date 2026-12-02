@@ -56,6 +56,48 @@ const ZH_HANS: Record<string, ExtensionCatalogLocalization> = {
   'google-auth': { name: 'Google 登录', description: '使用 Google 账号注册、登录与绑定。' },
   'facebook-auth': { name: 'Facebook 登录', description: '使用 Facebook 账号注册、登录与绑定。' },
   'apple-auth': { name: 'Apple 登录', description: '使用 Apple 账号注册、登录与绑定。' },
+  'ai-api-hub': {
+    name: 'AI API 中心',
+    description: '统一接入 OpenAI 兼容、火山方舟、Gemini 和 Anthropic 风格的模型服务，提供对话与图片生成接口。',
+  },
+  'content-archive': {
+    name: '内容归档',
+    description: '把从社交和对话平台采集的内容按用户归档，支持搜索、版本记录和导出 Markdown。',
+  },
+  'currency': { name: '多币种与汇率', description: '维护店面的多币种列表和汇率，并提供供主题使用的价格换算接口。' },
+  'email-inbox': { name: '邮件收件箱', description: '通过 IMAP 把邮箱来信同步到后台收件箱，按会话查看并记录回复。' },
+  'firepath-core': {
+    name: 'FirePath 核心',
+    description: '为 FirePath 用户提供收支记账、FIRE 进度看板和每日任务的 API。',
+  },
+  'girls-importer': {
+    name: 'Girls 资料导入',
+    description: '从支持的外部站点抓取个人资料，本地化图片与文案，审核后批量建档。',
+  },
+  'hermes-bridge': {
+    name: 'Hermes 桥接',
+    description: '在工作区隔离下把 Agentra 营销活动交给 Hermes 执行，并回收规范化的潜在客户数据。',
+  },
+  'paypal': {
+    name: 'PayPal 收款',
+    description: '通过 PayPal 收款，支持退款和基于 Webhook 的订单状态跟踪。',
+  },
+  'pdf-invoice': { name: 'PDF 发票', description: '订单支付后自动生成 PDF 发票，供客户自行下载。' },
+  'push': { name: '推送通知', description: '订单付款、发货、取消或退款时，通过 FCM 向顾客的手机推送通知。' },
+  'remoteradar-applications': {
+    name: 'RemoteRadar 求职申请',
+    description: '管理简历证据、经审批的求职材料包，并跟踪每个职位的申请进度。',
+  },
+  'remoteradar-jobs': {
+    name: 'RemoteRadar 职位',
+    description: '从多个授权来源采集远程职位，支持按技能、薪资、地区等条件搜索和保存搜索条件。',
+  },
+  'resend': {
+    name: 'Resend 邮件',
+    description: '通过 Resend 发送订单确认、发货通知等事务邮件，支持自定义邮件模板。',
+  },
+  'wishlist': { name: '心愿单', description: '让顾客收藏商品到心愿单，并在商品页和账户中心查看与移除。' },
+  'yipay': { name: '易支付', description: '通过易支付网关收款，使用签名跳转结账和异步通知确认订单。' },
 };
 
 const ZH_HANT: Record<string, ExtensionCatalogLocalization> = {
@@ -103,6 +145,48 @@ const ZH_HANT: Record<string, ExtensionCatalogLocalization> = {
   'google-auth': { name: 'Google 登入', description: '使用 Google 帳號註冊、登入與綁定。' },
   'facebook-auth': { name: 'Facebook 登入', description: '使用 Facebook 帳號註冊、登入與綁定。' },
   'apple-auth': { name: 'Apple 登入', description: '使用 Apple 帳號註冊、登入與綁定。' },
+  'ai-api-hub': {
+    name: 'AI API 中樞',
+    description: '統一接入 OpenAI 相容、火山方舟、Gemini 和 Anthropic 風格的模型服務，提供對話與圖片產生介面。',
+  },
+  'content-archive': {
+    name: '內容封存',
+    description: '把從社交和對話平台擷取的內容依使用者封存，支援搜尋、版本記錄和匯出 Markdown。',
+  },
+  'currency': { name: '多幣別與匯率', description: '維護店面的多幣別清單和匯率，並提供供主題呼叫的價格換算介面。' },
+  'email-inbox': { name: '郵件收件匣', description: '透過 IMAP 把信箱來信同步到後台收件匣，依對話檢視並記錄回覆。' },
+  'firepath-core': {
+    name: 'FirePath 核心',
+    description: '為 FirePath 使用者提供收支記帳、FIRE 進度儀表板和每日任務的 API。',
+  },
+  'girls-importer': {
+    name: 'Girls 檔案匯入',
+    description: '從支援的外部網站擷取檔案，在地化圖片與文案，審核後批次建立檔案。',
+  },
+  'hermes-bridge': {
+    name: 'Hermes 橋接',
+    description: '在工作區隔離下把 Agentra 行銷活動交給 Hermes 執行，並回收標準化的潛在客戶資料。',
+  },
+  'paypal': {
+    name: 'PayPal 收款',
+    description: '透過 PayPal 收款，支援退款和基於 Webhook 的訂單狀態追蹤。',
+  },
+  'pdf-invoice': { name: 'PDF 發票', description: '訂單付款後自動產生 PDF 發票，供顧客自行下載。' },
+  'push': { name: '推播通知', description: '訂單付款、出貨、取消或退款時，透過 FCM 向顧客的手機推播通知。' },
+  'remoteradar-applications': {
+    name: 'RemoteRadar 求職申請',
+    description: '管理履歷證據、經審核的求職資料包，並追蹤每個職位的申請進度。',
+  },
+  'remoteradar-jobs': {
+    name: 'RemoteRadar 職缺',
+    description: '從多個授權來源擷取遠端職缺，支援依技能、薪資、地區等條件搜尋和儲存搜尋設定檔。',
+  },
+  'resend': {
+    name: 'Resend 郵件',
+    description: '透過 Resend 傳送訂單確認、出貨通知等交易郵件，支援自訂郵件範本。',
+  },
+  'wishlist': { name: '願望清單', description: '讓顧客收藏商品到願望清單，並在商品頁和帳戶中心檢視與移除。' },
+  'yipay': { name: '易支付', description: '透過易支付閘道收款，使用簽名轉址結帳和非同步通知確認訂單。' },
 };
 
 /**
