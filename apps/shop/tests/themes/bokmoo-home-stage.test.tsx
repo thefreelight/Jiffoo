@@ -71,6 +71,14 @@ describe('the stage’s stylesheet', () => {
     // the SIM holder is drawn at the design's width, and its rule is not overridden by a second one
     expect(css.match(/^\.bokmoo-hero-card-tray \{/gm)).toHaveLength(1);
     expect(css).toMatch(/^\.bokmoo-hero-card-tray \{[^}]*width: 54cqw;/m);
+    // the face and its logo row are boxes of the design's kind (border-box: the width is the outer one, padding
+    // inside). As content-box the padding and the row's own padding would widen them past the design's measures,
+    // and every part of the card would sit off its place: tray 69% of the card instead of 79%.
+    for (const selector of ['.bokmoo-hero-card-face', '.bokmoo-hero-card-logo-row']) {
+      expect(css).toMatch(new RegExp(`^${selector.replace(/\./g, '\\.')} \\{[^}]*\\n  box-sizing: border-box;`, 'm'));
+    }
+    // the card keeps the design's proportions: 340 wide, 390 high, the face 68cqw of the stage
+    expect(css).toMatch(/^\.bokmoo-hero-card-face \{[^}]*\n  width: 68cqw;[^}]*\n  height: 78cqw;/m);
   });
 
   it('gives the phone the proportions of the app’s 393-point screen, at either width of the frame', () => {
@@ -130,11 +138,33 @@ describe('the hero\u2019s card is drawn', () => {
     for (const d of LETTERS.paths) expect(art.querySelector(`path[d="${d}"]`), 'a letter of the wordmark').toBeTruthy();
     expect([...art.querySelectorAll('path[d^="M489.7 84"]')], 'the Bluetooth mark, filled as the outline of its strokes').toHaveLength(1);
     const tray = art.querySelector('svg.bokmoo-hero-card-tray')!;
-    expect([...tray.querySelectorAll('path[stroke="#f5f5f5"]')], 'the holder, one light line in two stretches').toHaveLength(2);
-    expect([...tray.querySelectorAll('path[stroke-dasharray]')], 'the SIM outlines, dashed').toHaveLength(2);
-    expect(tray.querySelector('rect[fill^="url(#"][stroke="#7a5a16"]'), 'the chip').toBeTruthy();
-    expect(tray.querySelector('rect[fill^="url(#"][rx="10.7"]'), 'the chip, a rounded square').toBeTruthy();
-    expect([...tray.querySelectorAll('g[stroke="#6e5212"] > path')], 'the chip\u2019s pad and feeds').toHaveLength(13);
+    // The holder and its chip are the design\u2019s own markup (the "late version v1" screen): the outline is five
+    // light strokes — open above and below the middle, running out at the chamfered corner bottom-right — and
+    // every path is the design\u2019s, to the digit.
+    const outline = [...tray.querySelectorAll('path[stroke="#f5f5f5"]')].map((path) => path.getAttribute('d'));
+    expect(outline, 'the holder\u2019s outline, five strokes as the design draws it').toEqual([
+      'M 28 8 H 118',
+      'M 134 8 H 236 A 16 16 0 0 1 252 24 V 68',
+      'M 252 84 V 110 L 224 146 H 134',
+      'M 118 146 H 28 A 16 16 0 0 1 12 130 V 84',
+      'M 12 68 V 24 A 16 16 0 0 1 28 8',
+    ]);
+    expect([...tray.querySelectorAll('path[stroke-dasharray]')].map((path) => path.getAttribute('d')), 'the SIM outlines, dashed').toEqual([
+      'M 46 22 H 178 A 10 10 0 0 1 188 32 V 96 L 168 126 H 46 A 10 10 0 0 1 36 116 V 32 A 10 10 0 0 1 46 22 Z',
+      'M 50 26 H 158 A 8 8 0 0 1 166 34 V 86 L 150 110 H 50 A 8 8 0 0 1 42 102 V 34 A 8 8 0 0 1 50 26 Z',
+    ]);
+    const chip = tray.querySelector('rect[fill^="url(#"]')!;
+    expect(chip.getAttribute('width'), 'the chip, 50 by 44').toBe('50');
+    expect(chip.getAttribute('height')).toBe('44');
+    expect(chip.getAttribute('rx'), 'the chip, the design\u2019s rounding').toBe('7');
+    expect(chip.parentElement!.getAttribute('transform'), 'the chip where the design puts it, inside the nano outline').toBe('translate(54, 34)');
+    expect([...tray.querySelectorAll('g[transform] > path[stroke="#694e0e"]')].map((path) => path.getAttribute('d')), 'the chip\u2019s pad and feeds').toEqual([
+      'M 0 15 H 18 M 0 29 H 18',
+      'M 32 15 H 50 M 32 29 H 50',
+      'M 18 15 C 18 8 32 8 32 15 V 29 C 32 36 18 36 18 29 Z',
+      'M 25 0 V 10 M 25 34 V 44',
+      'M 21 19 L 29 25 M 29 19 L 21 25',
+    ]);
     expect(textOf(art, '.bokmoo-hero-card-line1')).toBe('YOUR GLOBAL PARTNER.');
     expect(textOf(art, '.bokmoo-hero-card-line2')).toBe('BOKMOO.COM');
   });

@@ -1093,6 +1093,7 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hero-card-face {
+  box-sizing: border-box;
   position: relative;
   z-index: 20;
   width: 68cqw;
@@ -1104,7 +1105,8 @@ body[data-theme='bokmoo'] ::selection {
   justify-content: space-between;
   background: #0e0e0e;
   border: 1px solid rgba(38, 38, 38, .9);
-  box-shadow: 0 4.8cqw 10cqw rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .04);
+  box-shadow: 0 4.8cqw 10cqw rgba(0, 0, 0, .95);
+  overflow: hidden;
 }
 
 .bokmoo-hero-card-rings {
@@ -1117,10 +1119,14 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hero-card-logo-row {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto;
+  width: 100%;
+  padding: 1.6cqw 1.6cqw 0;
 }
 
 .bokmoo-hero-card-logo {
@@ -1134,14 +1140,15 @@ body[data-theme='bokmoo'] ::selection {
 
 .bokmoo-hero-card-rune {
   position: absolute;
+  z-index: 20;
   right: 1.6cqw;
   top: 1.6cqw;
 }
 
 .bokmoo-hero-card-rune svg {
   display: block;
-  width: 6.3cqw;
-  height: 8cqw;
+  width: 4cqw;
+  height: 4cqw;
   filter: drop-shadow(0 1px 0.8cqw rgba(212, 175, 55, 0.35));
 }
 
@@ -1152,13 +1159,13 @@ body[data-theme='bokmoo'] ::selection {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: 1.6cqw;
-  padding-bottom: 1.6cqw;
+  padding: 1.6cqw 0;
   width: 100%;
 }
 
 .bokmoo-hero-card-tray {
   position: relative;
+  display: block;
   width: 54cqw;
   height: 32.4cqw;
   filter: drop-shadow(0 0.8cqw 2.4cqw rgba(0, 0, 0, .85));
@@ -1176,21 +1183,27 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hero-card-lines p {
-  margin: 1.6cqw 0;
+  margin: 0;
+}
+
+.bokmoo-hero-card-lines p + p {
+  margin-top: 1.6cqw;
 }
 
 .bokmoo-hero-card-line1 {
   color: #e5c365;
   font-size: 2.6cqw;
+  line-height: 3.2cqw;
   letter-spacing: .22em;
   font-weight: 500;
   text-transform: uppercase;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .8));
+  filter: drop-shadow(0 1px 0.6cqw rgba(0, 0, 0, .8));
 }
 
 .bokmoo-hero-card-line2 {
   color: rgba(229, 195, 101, .9);
   font-size: 2cqw;
+  line-height: 3cqw;
   letter-spacing: .24em;
   font-weight: 300;
   text-transform: uppercase;

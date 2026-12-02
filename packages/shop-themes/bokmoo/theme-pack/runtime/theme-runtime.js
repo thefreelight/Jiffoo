@@ -18523,38 +18523,35 @@
               /* @__PURE__ */ jsx("circle", { cx: "240", cy: "280", r: "130", stroke: "#201e1a", strokeWidth: "40" }),
               /* @__PURE__ */ jsx("path", { d: "M-20 180 C40 60, 160 30, 240 160", stroke: "#22201b", strokeLinecap: "round", strokeWidth: "36" })
             ] }),
-            /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-hero-card-logo-row", children: /* @__PURE__ */ jsxs("svg", { className: "bokmoo-hero-card-logo", fill: "#e2c26a", viewBox: "0 0 750 82", children: [
-              /* @__PURE__ */ jsx("g", { transform: "translate(0 0) scale(.08) translate(-49.42 -140.06)", children: MARK.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) }),
-              /* @__PURE__ */ jsx("g", { transform: "translate(270 15) scale(.9) translate(-42.62 -30)", children: LETTERS.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) })
-            ] }) }),
-            /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-hero-card-rune", children: /* @__PURE__ */ jsx("svg", { viewBox: "469.6 84 52.1 82", children: /* @__PURE__ */ jsx("path", { d: BLUETOOTH_MARK, fill: "#e5c365", fillRule: "evenodd" }) }) }),
-            /* @__PURE__ */ jsx("div", { className: "bokmoo-hero-card-tray-row", children: /* @__PURE__ */ jsxs("svg", { "aria-hidden": "true", className: "bokmoo-hero-card-tray", fill: "none", viewBox: "0 0 270 162", xmlns: "http://www.w3.org/2000/svg", children: [
-              /* @__PURE__ */ jsx("path", { d: "M 28 8 H 236 A 16 16 0 0 1 252 24 V 110 L 224 146 H 28 A 16 16 0 0 1 12 130 V 98", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-              /* @__PURE__ */ jsx("path", { d: "M 12 64 V 24 A 16 16 0 0 1 28 8", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }),
-              /* @__PURE__ */ jsx("path", { d: "M 46 22 H 178 A 10 10 0 0 1 188 32 V 96 L 168 126 H 46 A 10 10 0 0 1 36 116 V 32 A 10 10 0 0 1 46 22 Z", stroke: "#b5b5b5", strokeDasharray: "6 4", strokeLinecap: "round", strokeWidth: "1.4" }),
-              /* @__PURE__ */ jsx("path", { d: "M 50 26 H 158 A 8 8 0 0 1 166 34 V 86 L 150 110 H 50 A 8 8 0 0 1 42 102 V 34 A 8 8 0 0 1 50 26 Z", stroke: "#b5b5b5", strokeDasharray: "5 3.5", strokeLinecap: "round", strokeWidth: "1.4" }),
-              /* @__PURE__ */ jsxs("g", { children: [
-                /* @__PURE__ */ jsx("rect", { fill: `url(#${id3}-chip)`, height: 44.6, rx: 10.7, stroke: "#7a5a16", strokeWidth: "1.2", width: 50.8, x: 49.5, y: 21 }),
-                /* @__PURE__ */ jsxs("g", { fill: "none", stroke: "#6e5212", strokeOpacity: "0.8", strokeLinejoin: "round", strokeWidth: "1.1", children: [
-                  /* @__PURE__ */ jsx("path", { d: "M67.8 34.4H82.0L85.1 37.0V49.5L82.0 52.2H67.8L64.7 49.5V37.0Z" }),
-                  /* @__PURE__ */ jsx("path", { d: "M74.9 21.0L74.9 28.1" }),
-                  /* @__PURE__ */ jsx("path", { d: "M74.9 28.1L67.8 34.4" }),
-                  /* @__PURE__ */ jsx("path", { d: "M74.9 28.1L82.0 34.4" }),
-                  /* @__PURE__ */ jsx("path", { d: "M74.9 65.6L74.9 58.4" }),
-                  /* @__PURE__ */ jsx("path", { d: "M74.9 58.4L67.8 52.2" }),
-                  /* @__PURE__ */ jsx("path", { d: "M74.9 58.4L82.0 52.2" }),
-                  /* @__PURE__ */ jsx("path", { d: "M49.5 37.0L67.8 37.0" }),
-                  /* @__PURE__ */ jsx("path", { d: "M49.5 49.5L67.8 49.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M56.6 37.0L56.6 49.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M100.3 37.0L82.0 37.0" }),
-                  /* @__PURE__ */ jsx("path", { d: "M100.3 49.5L82.0 49.5" }),
-                  /* @__PURE__ */ jsx("path", { d: "M93.2 37.0L93.2 49.5" })
-                ] })
+            /* @__PURE__ */ jsxs("div", { "aria-hidden": "true", className: "bokmoo-hero-card-logo-row", children: [
+              /* @__PURE__ */ jsxs("svg", { className: "bokmoo-hero-card-logo", fill: "#e2c26a", viewBox: "0 0 750 82", children: [
+                /* @__PURE__ */ jsx("g", { transform: "translate(0 0) scale(.08) translate(-49.42 -140.06)", children: MARK.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) }),
+                /* @__PURE__ */ jsx("g", { transform: "translate(270 15) scale(.9) translate(-42.62 -30)", children: LETTERS.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) })
               ] }),
-              /* @__PURE__ */ jsx("defs", { children: /* @__PURE__ */ jsxs("linearGradient", { id: `${id3}-chip`, x1: "0", x2: "1", y1: "0", y2: "1", children: [
-                /* @__PURE__ */ jsx("stop", { offset: "0", stopColor: "#f6df8d" }),
-                /* @__PURE__ */ jsx("stop", { offset: "0.55", stopColor: "#dcb44e" }),
-                /* @__PURE__ */ jsx("stop", { offset: "1", stopColor: "#c3922c" })
+              /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-hero-card-rune", children: /* @__PURE__ */ jsx("svg", { viewBox: "469.6 84 52.1 82", children: /* @__PURE__ */ jsx("path", { d: BLUETOOTH_MARK, fill: "#e5c365", fillRule: "evenodd" }) }) })
+            ] }),
+            /* @__PURE__ */ jsx("div", { className: "bokmoo-hero-card-tray-row", children: /* @__PURE__ */ jsxs("svg", { "aria-hidden": "true", className: "bokmoo-hero-card-tray", fill: "none", viewBox: "0 0 270 162", xmlns: "http://www.w3.org/2000/svg", children: [
+              /* @__PURE__ */ jsx("path", { d: "M 28 8 H 118", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }, "holder-0"),
+              /* @__PURE__ */ jsx("path", { d: "M 134 8 H 236 A 16 16 0 0 1 252 24 V 68", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }, "holder-1"),
+              /* @__PURE__ */ jsx("path", { d: "M 252 84 V 110 L 224 146 H 134", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }, "holder-2"),
+              /* @__PURE__ */ jsx("path", { d: "M 118 146 H 28 A 16 16 0 0 1 12 130 V 84", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }, "holder-3"),
+              /* @__PURE__ */ jsx("path", { d: "M 12 68 V 24 A 16 16 0 0 1 28 8", stroke: "#f5f5f5", strokeLinecap: "round", strokeWidth: "4.5" }, "holder-4"),
+              /* @__PURE__ */ jsx("path", { d: "M 46 22 H 178 A 10 10 0 0 1 188 32 V 96 L 168 126 H 46 A 10 10 0 0 1 36 116 V 32 A 10 10 0 0 1 46 22 Z", stroke: "#b5b5b5", strokeDasharray: "6 4", strokeLinecap: "round", strokeWidth: "1.4" }, "holder-5"),
+              /* @__PURE__ */ jsx("path", { d: "M 50 26 H 158 A 8 8 0 0 1 166 34 V 86 L 150 110 H 50 A 8 8 0 0 1 42 102 V 34 A 8 8 0 0 1 50 26 Z", stroke: "#b5b5b5", strokeDasharray: "5 3.5", strokeLinecap: "round", strokeWidth: "1.4" }, "holder-6"),
+              /* @__PURE__ */ jsxs("g", { transform: "translate(54, 34)", children: [
+                /* @__PURE__ */ jsx("rect", { fill: `url(#${id3}-chip)`, height: "44", rx: "7", stroke: "#7c5e15", strokeWidth: "1", width: "50", x: "0", y: "0" }),
+                /* @__PURE__ */ jsx("rect", { fill: "none", height: "42", opacity: "0.6", rx: "6", stroke: "#ffe89c", strokeWidth: "0.6", width: "48", x: "1", y: "1" }),
+                /* @__PURE__ */ jsx("path", { d: "M 0 15 H 18 M 0 29 H 18", stroke: "#694e0e", strokeWidth: "1.1" }, "holder-7"),
+                /* @__PURE__ */ jsx("path", { d: "M 32 15 H 50 M 32 29 H 50", stroke: "#694e0e", strokeWidth: "1.1" }, "holder-8"),
+                /* @__PURE__ */ jsx("path", { d: "M 18 15 C 18 8 32 8 32 15 V 29 C 32 36 18 36 18 29 Z", fill: "none", stroke: "#694e0e", strokeWidth: "1.1" }, "holder-9"),
+                /* @__PURE__ */ jsx("path", { d: "M 25 0 V 10 M 25 34 V 44", stroke: "#694e0e", strokeWidth: "1.1" }, "holder-10"),
+                /* @__PURE__ */ jsx("path", { d: "M 21 19 L 29 25 M 29 19 L 21 25", opacity: "0.5", stroke: "#694e0e", strokeWidth: "0.8" }, "holder-11")
+              ] }),
+              /* @__PURE__ */ jsx("defs", { children: /* @__PURE__ */ jsxs("linearGradient", { id: `${id3}-chip`, x1: "0%", x2: "100%", y1: "0%", children: [
+                /* @__PURE__ */ jsx("stop", { offset: 0, stopColor: "#f7dd88" }),
+                /* @__PURE__ */ jsx("stop", { offset: 0.3, stopColor: "#e4bf5b" }),
+                /* @__PURE__ */ jsx("stop", { offset: 0.65, stopColor: "#c89b2f" }),
+                /* @__PURE__ */ jsx("stop", { offset: 1, stopColor: "#e9c669" })
               ] }) })
             ] }) }),
             /* @__PURE__ */ jsxs("div", { className: "bokmoo-hero-card-lines", children: [
@@ -22138,6 +22135,7 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hero-card-face {
+  box-sizing: border-box;
   position: relative;
   z-index: 20;
   width: 68cqw;
@@ -22149,7 +22147,8 @@ body[data-theme='bokmoo'] ::selection {
   justify-content: space-between;
   background: #0e0e0e;
   border: 1px solid rgba(38, 38, 38, .9);
-  box-shadow: 0 4.8cqw 10cqw rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .04);
+  box-shadow: 0 4.8cqw 10cqw rgba(0, 0, 0, .95);
+  overflow: hidden;
 }
 
 .bokmoo-hero-card-rings {
@@ -22162,10 +22161,14 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hero-card-logo-row {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto;
+  width: 100%;
+  padding: 1.6cqw 1.6cqw 0;
 }
 
 .bokmoo-hero-card-logo {
@@ -22179,14 +22182,15 @@ body[data-theme='bokmoo'] ::selection {
 
 .bokmoo-hero-card-rune {
   position: absolute;
+  z-index: 20;
   right: 1.6cqw;
   top: 1.6cqw;
 }
 
 .bokmoo-hero-card-rune svg {
   display: block;
-  width: 6.3cqw;
-  height: 8cqw;
+  width: 4cqw;
+  height: 4cqw;
   filter: drop-shadow(0 1px 0.8cqw rgba(212, 175, 55, 0.35));
 }
 
@@ -22197,13 +22201,13 @@ body[data-theme='bokmoo'] ::selection {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: 1.6cqw;
-  padding-bottom: 1.6cqw;
+  padding: 1.6cqw 0;
   width: 100%;
 }
 
 .bokmoo-hero-card-tray {
   position: relative;
+  display: block;
   width: 54cqw;
   height: 32.4cqw;
   filter: drop-shadow(0 0.8cqw 2.4cqw rgba(0, 0, 0, .85));
@@ -22221,21 +22225,27 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hero-card-lines p {
-  margin: 1.6cqw 0;
+  margin: 0;
+}
+
+.bokmoo-hero-card-lines p + p {
+  margin-top: 1.6cqw;
 }
 
 .bokmoo-hero-card-line1 {
   color: #e5c365;
   font-size: 2.6cqw;
+  line-height: 3.2cqw;
   letter-spacing: .22em;
   font-weight: 500;
   text-transform: uppercase;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .8));
+  filter: drop-shadow(0 1px 0.6cqw rgba(0, 0, 0, .8));
 }
 
 .bokmoo-hero-card-line2 {
   color: rgba(229, 195, 101, .9);
   font-size: 2cqw;
+  line-height: 3cqw;
   letter-spacing: .24em;
   font-weight: 300;
   text-transform: uppercase;
@@ -23232,7 +23242,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.82",
+      version: "1.1.83",
       target: "shop"
     }
   };

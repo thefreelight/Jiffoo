@@ -45,48 +45,41 @@ export const HeroCardArt = React.memo(function HeroCardArt({ label }: { label?: 
               ))}
             </g>
           </svg>
-        </div>
-        <div aria-hidden="true" className="bokmoo-hero-card-rune">
-          {/* The mark's own box on the printed card (x 469.6–521.7, y 84–166), as CardArt draws it. */}
-          <svg viewBox="469.6 84 52.1 82">
-            <path d={BLUETOOTH_MARK} fill="#e5c365" fillRule="evenodd" />
-          </svg>
+          <div aria-hidden="true" className="bokmoo-hero-card-rune">
+            {/* The mark's own box on the printed card (x 469.6–521.7, y 84–166), as CardArt draws it. */}
+            <svg viewBox="469.6 84 52.1 82">
+              <path d={BLUETOOTH_MARK} fill="#e5c365" fillRule="evenodd" />
+            </svg>
+          </div>
         </div>
         <div className="bokmoo-hero-card-tray-row">
+          {/* The SIM holder with its chip exactly as the design's screen ("late version v1") marks it up: five light
+              strokes — the outline is open above and below its middle and runs out at the chamfered corner
+              bottom-right — two dashed outlines (the full-size SIM, the nano-SIM) and the chip inside the nano one.
+              Every path and number below is the design's own, read from its markup by the evidence script. */}
           <svg aria-hidden="true" className="bokmoo-hero-card-tray" fill="none" viewBox="0 0 270 162" xmlns="http://www.w3.org/2000/svg">
-            {/* The holder as the design draws it: one light line around the full-size SIM outline (rounded corners,
-                a chamfered corner bottom-right, one notch in the middle of the left side to lift the card out),
-                and two dashed outlines inside — the full-size SIM and the nano-SIM. */}
-            <path d="M 28 8 H 236 A 16 16 0 0 1 252 24 V 110 L 224 146 H 28 A 16 16 0 0 1 12 130 V 98" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
-            <path d="M 12 64 V 24 A 16 16 0 0 1 28 8" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
-            <path d="M 46 22 H 178 A 10 10 0 0 1 188 32 V 96 L 168 126 H 46 A 10 10 0 0 1 36 116 V 32 A 10 10 0 0 1 46 22 Z" stroke="#b5b5b5" strokeDasharray="6 4" strokeLinecap="round" strokeWidth="1.4" />
-            <path d="M 50 26 H 158 A 8 8 0 0 1 166 34 V 86 L 150 110 H 50 A 8 8 0 0 1 42 102 V 34 A 8 8 0 0 1 50 26 Z" stroke="#b5b5b5" strokeDasharray="5 3.5" strokeLinecap="round" strokeWidth="1.4" />
-            {/* The chip as the design shows it: the CardArt layout (a rounded square, an octagonal pad in the
-                middle fed from every edge), at the size and place measured on the design image against the
-                nano-SIM outline (see the evidence scripts). */}
-            <g>
-              <rect fill={`url(#${id}-chip)`} height={44.6} rx={10.7} stroke="#7a5a16" strokeWidth="1.2" width={50.8} x={49.5} y={21} />
-              <g fill="none" stroke="#6e5212" strokeOpacity="0.8" strokeLinejoin="round" strokeWidth="1.1">
-                <path d="M67.8 34.4H82.0L85.1 37.0V49.5L82.0 52.2H67.8L64.7 49.5V37.0Z" />
-                <path d="M74.9 21.0L74.9 28.1" />
-                <path d="M74.9 28.1L67.8 34.4" />
-                <path d="M74.9 28.1L82.0 34.4" />
-                <path d="M74.9 65.6L74.9 58.4" />
-                <path d="M74.9 58.4L67.8 52.2" />
-                <path d="M74.9 58.4L82.0 52.2" />
-                <path d="M49.5 37.0L67.8 37.0" />
-                <path d="M49.5 49.5L67.8 49.5" />
-                <path d="M56.6 37.0L56.6 49.5" />
-                <path d="M100.3 37.0L82.0 37.0" />
-                <path d="M100.3 49.5L82.0 49.5" />
-                <path d="M93.2 37.0L93.2 49.5" />
+            <path d="M 28 8 H 118" key="holder-0" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
+            <path d="M 134 8 H 236 A 16 16 0 0 1 252 24 V 68" key="holder-1" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
+            <path d="M 252 84 V 110 L 224 146 H 134" key="holder-2" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
+            <path d="M 118 146 H 28 A 16 16 0 0 1 12 130 V 84" key="holder-3" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
+            <path d="M 12 68 V 24 A 16 16 0 0 1 28 8" key="holder-4" stroke="#f5f5f5" strokeLinecap="round" strokeWidth="4.5" />
+            <path d="M 46 22 H 178 A 10 10 0 0 1 188 32 V 96 L 168 126 H 46 A 10 10 0 0 1 36 116 V 32 A 10 10 0 0 1 46 22 Z" key="holder-5" stroke="#b5b5b5" strokeDasharray="6 4" strokeLinecap="round" strokeWidth="1.4" />
+            <path d="M 50 26 H 158 A 8 8 0 0 1 166 34 V 86 L 150 110 H 50 A 8 8 0 0 1 42 102 V 34 A 8 8 0 0 1 50 26 Z" key="holder-6" stroke="#b5b5b5" strokeDasharray="5 3.5" strokeLinecap="round" strokeWidth="1.4" />
+            <g transform="translate(54, 34)">
+              <rect fill={`url(#${id}-chip)`} height="44" rx="7" stroke="#7c5e15" strokeWidth="1" width="50" x="0" y="0" />
+              <rect fill="none" height="42" opacity="0.6" rx="6" stroke="#ffe89c" strokeWidth="0.6" width="48" x="1" y="1" />
+                <path d="M 0 15 H 18 M 0 29 H 18" key="holder-7" stroke="#694e0e" strokeWidth="1.1" />
+                <path d="M 32 15 H 50 M 32 29 H 50" key="holder-8" stroke="#694e0e" strokeWidth="1.1" />
+                <path d="M 18 15 C 18 8 32 8 32 15 V 29 C 32 36 18 36 18 29 Z" key="holder-9" fill="none" stroke="#694e0e" strokeWidth="1.1" />
+                <path d="M 25 0 V 10 M 25 34 V 44" key="holder-10" stroke="#694e0e" strokeWidth="1.1" />
+                <path d="M 21 19 L 29 25 M 29 19 L 21 25" key="holder-11" opacity="0.5" stroke="#694e0e" strokeWidth="0.8" />
               </g>
-            </g>
             <defs>
-              <linearGradient id={`${id}-chip`} x1="0" x2="1" y1="0" y2="1">
-                <stop offset="0" stopColor="#f6df8d" />
-                <stop offset="0.55" stopColor="#dcb44e" />
-                <stop offset="1" stopColor="#c3922c" />
+              <linearGradient id={`${id}-chip`} x1="0%" x2="100%" y1="0%">
+                <stop offset={0} stopColor="#f7dd88" />
+                <stop offset={0.3} stopColor="#e4bf5b" />
+                <stop offset={0.65} stopColor="#c89b2f" />
+                <stop offset={1} stopColor="#e9c669" />
               </linearGradient>
             </defs>
           </svg>
