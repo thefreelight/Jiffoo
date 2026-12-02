@@ -28,7 +28,9 @@ export interface DashboardData {
   };
   ordersByStatus: Record<string, number>;
   recentOrders: Order[];
-  /** The last thirty days against the thirty days before. Cloudflare Native reports it; absent elsewhere. */
+  /** The days the figures were read over, and the same number of days before them. */
+  range?: { from: string; to: string; days: number; kind: number | 'custom' }
+  /** The period against the one before it (thirty days by default). Cloudflare Native reports it; absent elsewhere. */
   period?: {
     days: number;
     /** The currency most paid revenue came in. */
@@ -147,8 +149,14 @@ export interface InventoryDashboardData {
 // Type definitions (Admin specific)
 
 // Dashboard API
+/** The days the dashboard is read over: one of the chart's tabs, or two dates (UTC days, both inclusive). */
+export type DashboardRangeQuery = { kind: 'tab'; days: 7 | 30 | 90 | 365 } | { kind: 'custom'; from: string; to: string }
+
 export const dashboardApi = {
-  get: (): Promise<ApiResponse<DashboardData>> => apiClient.get('/admin/dashboard'),
+  get: (range?: DashboardRangeQuery): Promise<ApiResponse<DashboardData>> =>
+    apiClient.get('/admin/dashboard', {
+      params: range?.kind === 'custom' ? { from: range.from, to: range.to } : range ? { days: range.days } : undefined,
+    }),
 };
 
 // Health Monitoring API

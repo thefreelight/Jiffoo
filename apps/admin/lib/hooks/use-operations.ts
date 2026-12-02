@@ -21,6 +21,7 @@ import {
   settingsApi,
   TRAFFIC_COLLECTION_SETTING,
   unwrapApiResponse,
+  type DashboardRangeQuery,
   type InventoryStatsData,
   type SeoRedirect,
   type Promotion,
@@ -391,11 +392,11 @@ export function useDashboardStats() {
   });
 }
 
-export function useAdminDashboard() {
+export function useAdminDashboard(range?: DashboardRangeQuery) {
   return useQuery({
-    queryKey: queryKeys.adminDashboard,
+    queryKey: [...queryKeys.adminDashboard, range ?? 'default'],
     queryFn: async () => {
-      const response = await dashboardApi.get();
+      const response = await dashboardApi.get(range);
       return unwrapApiResponse(response);
     },
     staleTime: 1 * 60 * 1000,

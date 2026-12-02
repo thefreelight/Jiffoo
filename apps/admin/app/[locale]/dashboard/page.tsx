@@ -12,7 +12,7 @@
 
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { AlertTriangle, ClipboardList, ShoppingBag, Users } from 'lucide-react'
 import { WelcomeBanner } from '@/components/dashboard/overview/welcome-banner'
 import { OverviewStatCard } from '@/components/dashboard/overview/stat-cards'
@@ -29,6 +29,7 @@ import { useAdminDashboard, useProductStats, useHealthSummary } from '@/lib/hook
 import { useT, useLocale } from 'shared/src/i18n/react'
 import { LoadingState } from '@/components/ui/state-components'
 import { overviewFigures, percentChange, sparkline } from '@/lib/dashboard-analytics'
+import { DashboardRangePicker, DEFAULT_RANGE, toRangeQuery, customRangeComplete, type DashboardRangeSelection } from '@/components/dashboard/overview/dashboard-range-picker'
 import { formatRelativeTime } from '@/lib/support-inbox'
 
 /** What the dashboard reads off a recent order; the payload is the order as the core stores it. */
@@ -59,17 +60,41 @@ export default function DashboardPage() {
     return translated === key ? fallback : translated
   }
 
-  const { data, isLoading, error, refetch } = useAdminDashboard()
+  // The period every figure is read over. An unfinished custom range keeps the last finished one on screen.
+  const [selection, setSelection] = useState<DashboardRangeSelection>(DEFAULT_RANGE)
+  const [applied, setApplied] = useState<DashboardRangeSelection>(DEFAULT_RANGE)
+  const changeRange = (next: DashboardRangeSelection) => {
+    setSelection(next)
+    // A tab applies at once; a custom range once both of its ends are given.
+    if (next.kind === 'tab' || customRangeComplete(next)) setApplied(next)
+  }
+  const { data, isLoading, error, refetch } = useAdminDashboard(toRangeQuery(applied))
   const { data: productStats } = useProductStats()
   const { data: healthSummary } = useHealthSummary()
 
   const series = data?.series ?? []
   const currency = data?.period?.currency ?? data?.metrics?.currency
   const figures = overviewFigures(data, productStats?.metrics?.lowStockProducts)
-  const comparisonLabel = getText('merchant.dashboard.overview.vsLastMonth', '较上月同期')
+  // The cards speak of the days they were read over: the tab's length, or the two dates.
+  const days = data?.range?.days ?? (applied.kind === 'tab' ? applied.days : undefined)
+  const shown = data?.range
+  const periodName = shown?.kind === 'custom'
+    ? getText('merchant.dashboard.overview.rangeCustomNamed', '{from} 至 {to}').replace('{from}', shown.from).replace('{to}', shown.to)
+    : days
+      ? getText('merchant.dashboard.overview.rangeDaysNamed', '近 {days} 天').replace('{days}', String(days))
+      : null
+  const comparisonLabel = periodName
+    ? getText('merchant.dashboard.overview.vsPreviousPeriod', '较上期同期')
+    : getText('merchant.dashboard.overview.vsLastMonth', '较上月同期')
   // A period is labelled as one; a core's running totals keep their plainer names.
   const cardLabels = figures.periodBased
-    ? {
+    ? periodName
+      ? {
+          revenue: getText('merchant.dashboard.overview.salesInPeriod', '{period}销售额').replace('{period}', periodName),
+          orders: getText('merchant.dashboard.overview.ordersInPeriod', '{period}订单').replace('{period}', periodName),
+          newCustomers: getText('merchant.dashboard.overview.newCustomersInPeriod', '{period}新顾客').replace('{period}', periodName),
+        }
+      : {
         revenue: getText('merchant.dashboard.overview.salesLast30d', '近 30 天销售额'),
         orders: getText('merchant.dashboard.overview.ordersLast30d', '近 30 天订单'),
         newCustomers: getText('merchant.dashboard.overview.newCustomersLast30d', '近 30 天新顾客'),
@@ -145,7 +170,9 @@ export default function DashboardPage() {
           </div>
         ) : null}
 
-        {/* Stat cards: the last thirty days against the thirty days before */}
+        <DashboardRangePicker selection={selection} onChange={changeRange} />
+
+        {/* Stat cards: the chosen period against the same number of days before */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <OverviewStatCard
             testId="stat-revenue"
@@ -155,7 +182,7 @@ export default function DashboardPage() {
             comparisonLabel={comparisonLabel}
             icon={ShoppingBag}
             tone="blue"
-            sparkline={sparkline(series, 'revenue', 30)}
+            sparkline={sparkline(series, 'revenue', days ?? 30)}
             sparkGradientId="sparkBlue"
           />
           <OverviewStatCard
@@ -166,7 +193,7 @@ export default function DashboardPage() {
             comparisonLabel={comparisonLabel}
             icon={ClipboardList}
             tone="green"
-            sparkline={sparkline(series, 'orders', 30)}
+            sparkline={sparkline(series, 'orders', days ?? 30)}
             sparkGradientId="sparkGreen"
           />
           <OverviewStatCard
@@ -194,7 +221,7 @@ export default function DashboardPage() {
         {/* Trend + orders by status */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
           <div className="xl:col-span-2">
-            <SalesTrendCard series={series} currency={currency} />
+            <SalesTrendCard series={series} currency={currency} range={applied} />
           </div>
           <div className="flex flex-col gap-4">
             <OrdersByStatusCard byStatus={data?.ordersByStatus} />
