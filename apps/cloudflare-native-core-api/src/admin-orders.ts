@@ -4,6 +4,7 @@ import { requireAdminPermission } from './admin-access';
 import { attachShipments, upsertSupplierShipment } from './shipments';
 import { processBossPaidOrder } from './boss-orders';
 import { attachOrderNumbers, type OrderNumberEnv } from './order-numbers';
+import { enqueueShipmentEmail } from './mail-outbox';
 
 type AdminOrderEnv = NativeAuthEnv & OrderNumberEnv
 interface AdminOrderRow { id: string; status: string; payload: string; source_updated_at: string; order_number: string | null; imported_at: string }
@@ -178,11 +179,115 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
   const url = new URL(request.url);
   const isShipPost = /^\/api\/v1\/admin\/orders\/[^/]+\/ship$/.test(url.pathname) && request.method === 'POST';
   const isRedeliverPost = /^\/api\/v1\/admin\/orders\/[^/]+\/esim\/redeliver$/.test(url.pathname) && request.method === 'POST';
-  if (request.method !== 'GET' && !isShipPost && !isRedeliverPost) return null;
-  if (!/^\/api\/v1\/admin\/orders(?:\/[^/]+(?:\/(?:ship|esim\/redeliver))?)?$/.test(url.pathname)) return null;
-  const gate = await requireAdminPermission(request, env, ADMIN_PERMISSIONS.ORDERS_READ);
+  const isFulfillPost = /^\/api\/v1\/admin\/orders\/[^/]+\/fulfill$/.test(url.pathname) && request.method === 'POST';
+  if (request.method !== 'GET' && !isShipPost && !isRedeliverPost && !isFulfillPost) return null;
+  if (!/^\/api\/v1\/admin\/orders(?:\/[^/]+(?:\/(?:ship|esim\/redeliver|fulfill))?)?$/.test(url.pathname)) return null;
+  const fulfillMatch = isFulfillPost ? url.pathname.match(/^\/api\/v1\/admin\/orders\/([^/]+)\/fulfill$/) : null;
+  const gate = await requireAdminPermission(request, env, fulfillMatch ? ADMIN_PERMISSIONS.ORDERS_WRITE : ADMIN_PERMISSIONS.ORDERS_READ);
   if (!gate.ok) return gate.response;
   const admin = gate.admin;
+
+  // Manual fulfilment by an administrator, for any order that has not been
+  // cancelled — paid or not. The payment hook, the outbox and the redeliver
+  // path above only ever serve a paid order; this is the deliberate, audited
+  // exception for an order that is issued without a payment (a reviewer's
+  // sample, a replacement). It routes by what the order holds: a BOSS eSIM
+  // line is ordered upstream, physical goods take a carrier shipment, and
+  // every call records the note, the actor and the before/after status.
+  if (fulfillMatch) {
+    const orderId = decodeURIComponent(fulfillMatch[1]!);
+    const body = await request.json<Record<string, unknown>>().catch(() => null);
+    const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 500) : '';
+    const row = await env.DB.prepare('SELECT payload, user_id FROM native_order_snapshots WHERE id = ?1').bind(orderId).first<{ payload: string; user_id: string }>();
+    if (!row) {
+      return Response.json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found' } }, { status: 404, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+    }
+    let order: Record<string, unknown>;
+    try { order = JSON.parse(row.payload) as Record<string, unknown>; } catch {
+      return Response.json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found' } }, { status: 404, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+    }
+    const fromStatus = String(order.status ?? '');
+    if (fromStatus === 'CANCELLED') {
+      return Response.json({ success: false, error: { code: 'ORDER_CANCELLED', message: 'Cancelled orders cannot be fulfilled' } }, { status: 409, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+    }
+    const items = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
+    const isEsim = items.some((item) => typeof item.productId === 'string' && item.productId.startsWith('boss-'));
+    const hasPhysical = items.some((item) => item.productKind === 'goods' || item.productKind === 'consumable');
+    const now = new Date().toISOString();
+    const audit = (toStatus: string, payload: Record<string, unknown>) => env.DB.prepare(
+      `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+       VALUES (?1, ?2, ?3, 'order.fulfill', ?4, ?5, ?6, ?7)`,
+    ).bind(crypto.randomUUID(), orderId, admin.id, fromStatus, toStatus, JSON.stringify(payload), now);
+
+    if (isEsim) {
+      // Order the eSIM upstream. The order moves to PROCESSING so the status
+      // sweep advances it to DELIVERED once provisioning completes; its
+      // payment record is left exactly as it was.
+      let result: Awaited<ReturnType<typeof processBossPaidOrder>>;
+      try {
+        result = await processBossPaidOrder(env, orderId, `admin-fulfill-${crypto.randomUUID()}`, { manual: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const code = message.includes('UNVERIFIED') ? 'ESIM_UNVERIFIED' : message.includes('NOT_ELIGIBLE') ? 'NOT_ESIM_ORDER' : 'FULFILL_FAILED';
+        return Response.json({ success: false, error: { code, message } }, { status: 409, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+      }
+      order.status = 'PROCESSING';
+      order.updatedAt = now;
+      order.adminNote = note || order.adminNote;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE native_order_snapshots SET status = ?, payload = ?, source_updated_at = ? WHERE id = ?')
+          .bind('PROCESSING', JSON.stringify(order), now, orderId),
+        audit('PROCESSING', { kind: 'esim', note, placed: result.placed, manual: true, unpaid: String(order.paymentStatus ?? '') !== 'PAID' }),
+      ]);
+      const refreshed = await attachCustomer(env.DB, await attachShipments(env.DB, order));
+      applyShippingAddressDisplay(refreshed);
+      applyItemsSummary(refreshed);
+      applyFulfillmentKind(refreshed);
+      await attachEsimFulfillment(env.DB, refreshed);
+      return response(refreshed);
+    }
+
+    if (!hasPhysical) {
+      return Response.json({ success: false, error: { code: 'DIGITAL_NO_SHIPMENT', message: 'Digital orders deliver without a carrier shipment' } }, { status: 409, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+    }
+    const carrier = typeof body?.carrier === 'string' ? body.carrier.trim() : '';
+    const trackingNumber = typeof body?.trackingNumber === 'string' ? body.trackingNumber.trim() : '';
+    if (!trackingNumber || !carrier) {
+      return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'carrier and trackingNumber are required' } }, { status: 400, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+    }
+    const shipTo = order.shippingAddress as Record<string, unknown> | null | undefined;
+    const country = shipTo && typeof shipTo === 'object' ? String((shipTo as Record<string, unknown>).country ?? '') : '';
+    const scope = body?.scope === 'international' || body?.scope === 'domestic' ? String(body.scope) : country.toUpperCase() === 'CN' ? 'domestic' : 'international';
+    const trackingUrl = typeof body?.trackingUrl === 'string' && body.trackingUrl.trim() ? body.trackingUrl.trim() : null;
+    const created = await upsertSupplierShipment(env.DB, {
+      orderId, carrierName: carrier,
+      carrierCode: typeof body?.carrierCode === 'string' && body.carrierCode.trim() ? body.carrierCode.trim() : scope,
+      trackingNumber, trackingUrl, status: 'SHIPPED',
+    });
+    if (!created) {
+      return Response.json({ success: false, error: { code: 'SHIPMENT_FAILED', message: 'Shipment could not be recorded' } }, { status: 500, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+    }
+    Object.assign(order, { status: 'SHIPPED', updatedAt: now });
+    order.adminNote = note || order.adminNote;
+    await env.DB.batch([
+      env.DB.prepare('UPDATE native_order_snapshots SET status = ?, payload = ?, source_updated_at = ? WHERE id = ?')
+        .bind('SHIPPED', JSON.stringify(order), now, orderId),
+      audit('SHIPPED', { kind: 'shipping', note, carrier, trackingNumber, scope, manual: true, unpaid: String(order.paymentStatus ?? '') !== 'PAID' }),
+      env.DB.prepare(
+        `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
+         VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
+      ).bind(crypto.randomUUID(), row.user_id, 'Order shipped',
+        `Order ${orderId} has shipped via ${carrier}. Tracking: ${trackingNumber}${trackingUrl ? ` (${trackingUrl})` : ''}`,
+        JSON.stringify({ orderId, trackingNumber, carrier, scope, provider: 'manual' }), now),
+    ]);
+    // The customer hears it from us by mail as well; the shipment's own key keeps a
+    // re-submit of the same shipment from sending it twice.
+    await enqueueShipmentEmail(env, { orderId, shipmentId: created, status: 'SHIPPED', carrier, trackingNumber, trackingUrl });
+    const refreshed = await attachCustomer(env.DB, await attachShipments(env.DB, order));
+    applyShippingAddressDisplay(refreshed);
+    applyItemsSummary(refreshed);
+    return response(refreshed);
+  }
   const detail = url.pathname.match(/^\/api\/v1\/admin\/orders\/([^/]+)$/);
   if (detail) {
     const row = await env.DB.prepare('SELECT id, payload, order_number, imported_at FROM native_order_snapshots WHERE id = ?1')

@@ -108,6 +108,9 @@ export interface AdminEsimFulfillment {
 // Admin order detail DTO
 export interface AdminOrderDetailDTO {
   id: string;
+  // The order's formal number (BM + UTC date + sequence); missing only for an
+  // order that has not been given one yet, when the id shows in its place.
+  orderNumber?: string | null;
   userId: string;
   status: string;
   paymentStatus: string;
@@ -120,6 +123,8 @@ export interface AdminOrderDetailDTO {
   createdAt: string;
   updatedAt: string;
   notes?: string | null;
+  // What the administrator wrote when they issued the order by hand.
+  adminNote?: string | null;
   paymentMethod?: string | null;
   paymentAttempts?: number;
   lastPaymentAttemptAt?: string | null;
