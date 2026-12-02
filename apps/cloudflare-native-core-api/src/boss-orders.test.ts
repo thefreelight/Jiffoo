@@ -168,6 +168,26 @@ describe('BOSS paid-order fulfillment', () => {
     await expect(processBossPaidOrder(env(db), 'ord_1', 'evt_1')).rejects.toThrow('BOSS_ORDER_NOT_ELIGIBLE');
   });
 
+  it('refuses an unpaid order on its own, and orders it only when an administrator fulfils it by hand', async () => {
+    const fetchMock = vi.fn(async () => bossOk({ orderNo: 'BOSS-M1', odooOrderName: 'S00124', status: 'CREATED', amount: 4.9, productName: 'SG 1GB 7D', quantity: 1 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const unpaid = { user_id: 'user-1', payment_status: 'PENDING' };
+    // The automated paths call it as they always did: an unpaid order is not a target.
+    const refused = makeDb({ items, metadata: unpaid });
+    await expect(processBossPaidOrder(env(refused.db), 'ord_1', 'evt_1')).rejects.toThrow('BOSS_ORDER_NOT_PAID');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(refused.lines).toHaveLength(0);
+    // The manual fulfil says so explicitly, and the eSIM is ordered upstream.
+    const manual = makeDb({ items, metadata: unpaid });
+    const result = await processBossPaidOrder(env(manual.db), 'ord_1', 'admin-fulfill-evt', { manual: true });
+    expect(result).toEqual({ placed: 1, skipped: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(manual.lines).toHaveLength(1);
+    expect(manual.lines[0]).toMatchObject({ status: 'created', boss_order_no: 'BOSS-M1' });
+    // The payment record is never rewritten: the order stays what it was, only the eSIM is issued.
+    expect(manual.metadataUpdates ?? []).toHaveLength(0);
+  });
+
   it('places a BOSS order for a paid eSIM line and records the orderNo', async () => {
     const fetchMock = vi.fn(async () => bossOk({ orderNo: 'BOSS-1', odooOrderName: 'S00123', status: 'CREATED', amount: 4.9, productName: 'HK/MO 1GB 7D', quantity: 1 }));
     vi.stubGlobal('fetch', fetchMock);

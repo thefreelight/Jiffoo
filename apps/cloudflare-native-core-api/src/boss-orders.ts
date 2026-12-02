@@ -115,6 +115,7 @@ export async function processBossPaidOrder(
   env: BossOrderEnv,
   orderId: string,
   providerEventId: string,
+  options: { manual?: boolean } = {},
 ): Promise<{ placed: number; skipped: boolean }> {
   if (!env.BOSS_API_KEY?.trim()) throw new Error('BOSS_NOT_CONFIGURED');
 
@@ -122,7 +123,12 @@ export async function processBossPaidOrder(
     'SELECT user_id, payment_status FROM native_order_metadata WHERE order_id = ?1',
   ).bind(orderId).first<OrderMetadataRow>();
   if (!metadata) throw new Error('BOSS_ORDER_NOT_FOUND');
-  if (metadata.payment_status !== 'PAID') throw new Error('BOSS_ORDER_NOT_PAID');
+  // The automated paths (payment hook, outbox, redeliver) only ever serve a
+  // paid order. An administrator who fulfils an unpaid order by hand — a
+  // reviewer's sample, a replacement — passes `manual`: that is a deliberate,
+  // audited decision to issue the eSIM without a payment, so the payment
+  // check is waived for this call alone.
+  if (metadata.payment_status !== 'PAID' && !options.manual) throw new Error('BOSS_ORDER_NOT_PAID');
 
   const items = await env.DB.prepare(
     'SELECT id, product_id, quantity, payload FROM native_order_items WHERE order_id = ?1 ORDER BY id',
