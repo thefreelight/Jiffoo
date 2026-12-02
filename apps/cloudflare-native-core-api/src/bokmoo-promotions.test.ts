@@ -11,7 +11,7 @@ vi.mock('./auth', () => ({
   tryNativeAuth: vi.fn(),
 }));
 
-import { promotionPayload, resolveActivePromotion, tryNativeBokmooPromotions } from './bokmoo-promotions';
+import { resolveActivePromotion, tryNativeBokmooPromotions } from './bokmoo-promotions';
 
 const validPromotion = {
   slug: 'black-friday-2026',
@@ -23,47 +23,27 @@ const validPromotion = {
   banner: { en: { title: 'Black Friday', body: '20% off' }, 'zh-Hans': { title: '黑五', body: '8 折' } },
 };
 
+// The core only reads promotions: the public active list, and the discount a cart gets. Creating and
+// editing them is the promotions plugin's work, so a write that reaches this double is a failure.
 function adminDb(rows: Record<string, unknown>[] = []) {
   const table = rows.map((row) => ({ ...row }));
+  const refuse = async (sql: string) => { throw new Error(`the core must not write promotions: ${sql.slice(0, 90)}`); };
   return {
     table,
     prepare: (sql: string) => ({
       bind: (...values: unknown[]) => ({
         first: async () => {
-          if (sql.includes('WHERE slug = ?1 AND id != ?2')) {
-            return table.find((row) => row.slug === values[0] && row.id !== values[1]) ?? null;
-          }
-          if (sql.includes('WHERE id = ?1')) return table.find((row) => row.id === values[0]) ?? null;
           if (sql.includes('COUNT(*) AS n FROM native_order_metadata')) {
             return { n: table.filter((row) => row.user_id === values[0] && row.promotion_id === values[1]).length };
           }
           return null;
         },
         all: async () => ({ results: [...table] }),
-        run: async () => {
-          // SQLite numbers a bare "?" one past the highest number assigned so far: a statement that mixes the two
-          // styles has fewer parameters than bindings, and D1 refuses it. The real database would; so does this one.
-          if (/(?<![\w?])\?(?!\d)/.test(sql) && /\?\d+/.test(sql)) throw new Error(`a statement mixes "?" and "?1" placeholders: ${sql.slice(0, 90)}`);
-          if (sql.startsWith('INSERT INTO native_promotions')) {
-            const [id, slug, name, startsAt, endsAt, discountType, discountValue, productIds, perUserLimit, banner, bannerTemplate, rulesUrl, now] = values;
-            table.push({
-              id, slug, name, status: 'draft', starts_at: startsAt, ends_at: endsAt,
-              discount_type: discountType, discount_value: discountValue,
-              product_ids_json: productIds, per_user_limit: perUserLimit,
-              banner_json: banner, banner_template: bannerTemplate, rules_url: rulesUrl, created_at: now, updated_at: now,
-            });
-          }
-          if (sql.startsWith('UPDATE native_promotions')) {
-            const columns = ['slug', 'name', 'status', 'starts_at', 'ends_at', 'discount_type', 'discount_value', 'product_ids_json', 'per_user_limit', 'banner_json', 'banner_template', 'rules_url', 'updated_at'];
-            const row = table.find((entry) => entry.id === values[columns.length]);
-            if (row) Object.assign(row, Object.fromEntries(columns.map((column, index) => [column, values[index]])));
-          }
-          return { success: true };
-        },
+        run: () => refuse(sql),
       }),
       all: async () => ({ results: [...table] }),
       first: async () => null,
-      run: async () => ({ success: true }),
+      run: () => refuse(sql),
     }),
   };
 }
@@ -80,16 +60,6 @@ function request(method: string, path: string, body?: unknown): Request {
   });
 }
 
-describe('promotionPayload', () => {
-  it('accepts the Black Friday shape and rejects bad slugs, windows and discounts', () => {
-    expect(promotionPayload(validPromotion)?.slug).toBe('black-friday-2026');
-    expect(promotionPayload({ ...validPromotion, slug: 'Bad Slug' })).toBeNull();
-    expect(promotionPayload({ ...validPromotion, endsAt: '2026-11-20T00:00:00.000Z' })).toBeNull();
-    expect(promotionPayload({ ...validPromotion, discountType: 'percent', discountValue: 120 })).toBeNull();
-    expect(promotionPayload({ ...validPromotion, discountType: 'coupon' })).toBeNull();
-  });
-});
-
 describe('the banner of a promotion: a template and its words', () => {
   const campaign = {
     ...validPromotion,
@@ -99,18 +69,6 @@ describe('the banner of a promotion: a template and its words', () => {
       'zh-Hans': { title: '黑五', body: '8 折', badge: '🔥 黑五限时礼遇', highlight: '8 折' },
     },
   };
-
-  it('keeps the template and the words, trimmed and bounded', () => {
-    const payload = promotionPayload(campaign);
-    expect(payload?.bannerTemplate).toBe('campaign');
-    expect(payload?.banner?.en).toEqual({ title: 'Black Friday', body: '20% off', badge: '🔥 Black Friday Sale', subject: 'Physical eSIM & Bluetooth Smart Card', lead: 'Save up to', highlight: '20% OFF', cta: 'Claim 20% OFF' });
-    // a language may give only some of the words
-    expect(payload?.banner?.['zh-Hans']).toEqual({ title: '黑五', body: '8 折', badge: '🔥 黑五限时礼遇', highlight: '8 折' });
-    // a template that does not exist is the plain bar; blank and overlong words are dropped or cut
-    expect(promotionPayload({ ...validPromotion, bannerTemplate: 'nonsense' })?.bannerTemplate).toBe('default');
-    const odd = promotionPayload({ ...validPromotion, banner: { en: { title: 'T', body: 'B', badge: '   ', cta: 'x'.repeat(80), subject: 42 } } });
-    expect(odd?.banner?.en).toEqual({ title: 'T', body: 'B', cta: 'x'.repeat(60) });
-  });
 
   it('the storefront is told which template draws the banner, and gets its words in its language', async () => {
     const db = adminDb([{
@@ -127,89 +85,22 @@ describe('the banner of a promotion: a template and its words', () => {
     expect(older.data.items[0].bannerTemplate).toBe('default');
     expect(older.data.items[0].banner.cta).toBe('Claim 20% OFF');
   });
-
-  it('a campaign can be changed whole: words, template, discount, products, limit, link and slug', async () => {
-    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
-    const db = adminDb();
-    const created = await (await tryNativeBokmooPromotions(request('POST', '/api/v1/admin/promotions', validPromotion), env(db))).json();
-    const changed = await tryNativeBokmooPromotions(
-      request('PATCH', `/api/v1/admin/promotions/${created.data.id}`, {
-        slug: 'black-friday-2027', name: 'Black Friday 2027', discountValue: 25, productIds: ['odoo-product-6'], perUserLimit: 1,
-        rulesUrl: 'https://bokmoo.com/blackfriday-2027', bannerTemplate: 'campaign',
-        banner: { en: { title: 'BF 2027', body: '25% off', badge: '🔥 Black Friday', cta: 'Claim 25% OFF' } },
-      }),
-      env(db),
-    );
-    expect(changed.status).toBe(200);
-    expect((await changed.json()).data).toMatchObject({
-      slug: 'black-friday-2027', name: 'Black Friday 2027', discountValue: 25, productIds: ['odoo-product-6'], perUserLimit: 1,
-      rulesUrl: 'https://bokmoo.com/blackfriday-2027', bannerTemplate: 'campaign', banner: { title: 'BF 2027', cta: 'Claim 25% OFF' },
-      // not sent: kept
-      status: 'draft', startsAt: validPromotion.startsAt, discountType: 'percent',
-    });
-    expect(db.table[0]!.banner_template).toBe('campaign');
-    expect(JSON.parse(String(db.table[0]!.banner_json))).toEqual({ en: { title: 'BF 2027', body: '25% off', badge: '🔥 Black Friday', cta: 'Claim 25% OFF' } });
-
-    // clearing: no words, no link, every product
-    const cleared = await tryNativeBokmooPromotions(
-      request('PATCH', `/api/v1/admin/promotions/${created.data.id}`, { banner: {}, rulesUrl: '', productIds: null }),
-      env(db),
-    );
-    expect((await cleared.json()).data).toMatchObject({ banner: null, rulesUrl: null, productIds: null });
-  });
-
-  it('refuses what it cannot store, and changes nothing', async () => {
-    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
-    const db = adminDb([{
-      id: 'p1', slug: 'black-friday-2026', name: 'Black Friday', status: 'active',
-      starts_at: '2026-11-27T00:00:00.000Z', ends_at: '2026-12-01T00:00:00.000Z',
-      discount_type: 'percent', discount_value: 20, product_ids_json: null, per_user_limit: 0,
-      banner_json: null, rules_url: null, created_at: '', updated_at: '',
-    }, { ...{}, id: 'p2', slug: 'cyber-monday', name: 'Cyber Monday', status: 'draft', starts_at: '', ends_at: '', discount_type: 'percent', discount_value: 10, per_user_limit: 0, banner_json: null, rules_url: null, created_at: '', updated_at: '' }]);
-    const before = JSON.stringify(db.table);
-    const patch = (body: unknown) => tryNativeBokmooPromotions(request('PATCH', '/api/v1/admin/promotions/p1', body), env(db));
-    expect((await patch({ status: 'whenever' })).status).toBe(400);
-    expect((await patch({ perUserLimit: 1.5 })).status).toBe(400);
-    expect((await patch({ perUserLimit: -1 })).status).toBe(400);
-    expect((await patch({ endsAt: '2026-11-01T00:00:00.000Z' })).status).toBe(400);
-    expect((await patch({ slug: 'cyber-monday' })).status).toBe(409);
-    expect((await patch({ banner: { en: { title: 'no body' } } })).status).toBe(400);
-    expect((await patch({ discountValue: 150 })).status).toBe(400);
-    expect((await tryNativeBokmooPromotions(request('PATCH', '/api/v1/admin/promotions/none', { status: 'draft' }), env(db))).status).toBe(404);
-    expect(JSON.stringify(db.table)).toBe(before);
-  });
 });
 
-describe('admin promotions routes', () => {
-  it('creates, lists and updates a promotion', async () => {
-    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
-    const db = adminDb();
-    const created = await tryNativeBokmooPromotions(request('POST', '/api/v1/admin/promotions', validPromotion), env(db));
-    expect(created.status).toBe(201);
-    expect(db.table).toHaveLength(1);
-    expect(db.table[0]!.status).toBe('draft');
-
-    const listed = await tryNativeBokmooPromotions(request('GET', '/api/v1/admin/promotions'), env(db));
-    const listedPayload = await listed.json();
-    expect(listedPayload.data.items).toHaveLength(1);
-
-    const updated = await tryNativeBokmooPromotions(
-      request('PATCH', `/api/v1/admin/promotions/${db.table[0]!.id}`, { status: 'active' }),
-      env(db),
-    );
-    const updatedPayload = await updated.json();
-    expect(updatedPayload.data.status).toBe('active');
-    // publicPromotion returns the locale-picked banner (PATCH path uses 'en')
-    expect(updatedPayload.data.banner.title).toBe('Black Friday');
+describe('the admin routes belong to the promotions plugin, not the core', () => {
+  it('lets every admin promotions route through, so the request goes on to the plugin modules', async () => {
+    // A null here is how a core handler says "not mine": index.ts then tries the plugin modules.
+    // It must not depend on the login, the method or the body — the plugin decides all of that.
+    for (const admin of [{ id: 'admin-1' }, null]) {
+      authenticateNativeAdmin.mockResolvedValue(admin);
+      expect(await tryNativeBokmooPromotions(request('GET', '/api/v1/admin/promotions'), env(adminDb()))).toBeNull();
+      expect(await tryNativeBokmooPromotions(request('POST', '/api/v1/admin/promotions', validPromotion), env(adminDb()))).toBeNull();
+      expect(await tryNativeBokmooPromotions(request('PATCH', '/api/v1/admin/promotions/p1', { status: 'active' }), env(adminDb()))).toBeNull();
+      expect(await tryNativeBokmooPromotions(request('DELETE', '/api/v1/admin/promotions/p1'), env(adminDb()))).toBeNull();
+    }
+    // the core does not even look at the login for these routes
+    expect(authenticateNativeAdmin).not.toHaveBeenCalled();
   });
-
-  it('rejects anonymous admin access and invalid payloads', async () => {
-    authenticateNativeAdmin.mockResolvedValue(null);
-    expect((await tryNativeBokmooPromotions(request('POST', '/api/v1/admin/promotions', validPromotion), env(adminDb()))).status).toBe(401);
-    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
-    expect((await tryNativeBokmooPromotions(request('POST', '/api/v1/admin/promotions', { name: 'x' }), env(adminDb()))).status).toBe(400);
-  });
-
 
   it('answers CORS preflight for allowed storefront origins only', async () => {
     const preflight = (origin?: string) => new Request('https://api.bokmoo.com/api/v1/promotions/active', {
