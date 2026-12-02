@@ -846,9 +846,11 @@ h6 {
 
 /* >>> Home stage (the card on its podium, and the phone's card page). Keep this block byte-identical
    in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
-/* The hero: the Bluetooth card standing on its podium is drawn in code (CardArt: the face as outlines, the
-   podium as shapes — no picture to load); around it only light — the gold field behind and the shadow the
-   podium casts. The drawing keeps its own proportions (972 × 1046), so the width sets the height. */
+/* The hero: the Bluetooth card standing on its black-and-gold podium, drawn in code (HeroCardArt) — the face
+   an HTML box carrying the brand's own paths, the podium CSS shapes, nothing to load. Around it only light:
+   the gold field behind and the shadow the podium casts. The card is sized in container-query units against
+   .bokmoo-stage-card (the query container, 100cqw wide), so the whole picture scales as one piece from a
+   phone to the hero's full width. */
 .bokmoo-stage {
   position: relative;
   display: grid;
@@ -885,13 +887,278 @@ h6 {
   pointer-events: none;
 }
 
+/* The query container the card's units resolve against. A full-width flex column: a grid item under
+   place-items: center shrinks to its content, which would make 100cqw the width of the widest line of print. */
 .bokmoo-stage-card {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   width: 100%;
-  height: auto;
+  container-type: inline-size;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+/* The card, as the design draws it: the face (HTML) and the podium (CSS shapes). All sizes are in cqw of the
+   container above (500 = its full width); the hairlines, the gold rims' 3px and the pill radii stay in px. */
+.bokmoo-hero-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding-top: 3.2cqw;
+  padding-bottom: 3.2cqw;
+  pointer-events: none;
+}
+
+.bokmoo-hero-card-face {
+  position: relative;
+  z-index: 20;
+  width: 68cqw;
+  height: 78cqw;
+  border-radius: 4.8cqw;
+  padding: 4.8cqw;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #0e0e0e;
+  border: 1px solid rgba(38, 38, 38, .9);
+  box-shadow: 0 4.8cqw 10cqw rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+
+.bokmoo-hero-card-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: .4;
+  pointer-events: none;
+}
+
+.bokmoo-hero-card-logo-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.bokmoo-hero-card-logo {
+  height: 3.6cqw;
+  width: auto;
+  aspect-ratio: 750 / 82;
+  fill: #e2c26a;
+  filter: drop-shadow(0 1px 0.8cqw rgba(212, 175, 55, .35));
+  flex-shrink: 0;
+}
+
+.bokmoo-hero-card-rune {
+  position: absolute;
+  right: 1.6cqw;
+  top: 1.6cqw;
+}
+
+.bokmoo-hero-card-rune svg {
+  display: block;
+  width: 6.3cqw;
+  height: 8cqw;
+  filter: drop-shadow(0 1px 0.8cqw rgba(212, 175, 55, 0.35));
+}
+
+.bokmoo-hero-card-tray-row {
+  position: relative;
+  z-index: 20;
+  margin: auto auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 1.6cqw;
+  padding-bottom: 1.6cqw;
+  width: 100%;
+}
+
+.bokmoo-hero-card-tray {
+  position: relative;
+  width: 54cqw;
+  height: 32.4cqw;
+  filter: drop-shadow(0 0.8cqw 2.4cqw rgba(0, 0, 0, .85));
+}
+
+.bokmoo-hero-card-lines {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding-bottom: 1.6cqw;
+}
+
+.bokmoo-hero-card-lines p {
+  margin: 1.6cqw 0;
+}
+
+.bokmoo-hero-card-line1 {
+  color: #e5c365;
+  font-size: 2.6cqw;
+  letter-spacing: .22em;
+  font-weight: 500;
+  text-transform: uppercase;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .8));
+}
+
+.bokmoo-hero-card-line2 {
+  color: rgba(229, 195, 101, .9);
+  font-size: 2cqw;
+  letter-spacing: .24em;
+  font-weight: 300;
+  text-transform: uppercase;
+}
+
+.bokmoo-hero-card-podium {
+  position: relative;
+  margin-top: -4.8cqw;
+  z-index: 10;
+  width: 100cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.bokmoo-hero-card-podium-shadow {
+  width: 70cqw;
+  height: 2.8cqw;
+  background: #000;
+  filter: blur(3px);
+  border-radius: 9999px;
+  margin-bottom: -1.6cqw;
+  z-index: 30;
+  opacity: .95;
+}
+
+.bokmoo-hero-card-podium-top {
+  position: relative;
+  width: 100%;
+  height: 12.4cqw;
+  z-index: 20;
+}
+
+.bokmoo-hero-card-podium-top-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  padding: 3px;
+  box-shadow: 0 1.2cqw 4cqw rgba(0, 0, 0, .9);
+  background: linear-gradient(90deg, #44320e 0%, #997828 15%, #f6e29a 45%, #ffd978 52%, #b58d34 78%, #3e2e0c 100%);
+}
+
+.bokmoo-hero-card-podium-top-face {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .1);
+  background: radial-gradient(ellipse at 50% 32%, #222226 0%, #131316 60%, #0a0a0c 100%);
+}
+
+.bokmoo-hero-card-podium-top-glint {
+  position: absolute;
+  left: 9.6cqw;
+  right: 9.6cqw;
+  top: 0.8cqw;
+  height: 2px;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, .6), transparent);
+  filter: blur(1px);
+}
+
+.bokmoo-hero-card-podium-top-inner {
+  width: 96%;
+  height: 84%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .05);
+}
+
+.bokmoo-hero-card-podium-top-cardshadow {
+  width: 62cqw;
+  height: 1.6cqw;
+  background: rgba(0, 0, 0, .8);
+  filter: blur(2px);
+  border-radius: 9999px;
+  margin-top: 0.8cqw;
+  opacity: .9;
+}
+
+.bokmoo-hero-card-podium-side {
+  width: 99.6%;
+  height: 10cqw;
+  margin-top: -6.2cqw;
+  z-index: 10;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+  box-shadow: 0 2cqw 5cqw rgba(0, 0, 0, .8);
+  background: linear-gradient(90deg, #101013 0%, #1c1c20 16%, #28282e 38%, #1a1a1f 65%, #0e0e11 90%, #08080a 100%);
+  border-left: 1px solid rgba(229, 195, 101, .35);
+  border-right: 1px solid rgba(229, 195, 101, .25);
+}
+
+.bokmoo-hero-card-podium-side-l {
+  width: 19.2cqw;
+  height: 100%;
+  background: linear-gradient(to right, rgba(255, 255, 255, .14), rgba(255, 255, 255, .04), transparent);
+}
+
+.bokmoo-hero-card-podium-side-r {
+  width: 16cqw;
+  height: 100%;
+  background: linear-gradient(to left, rgba(0, 0, 0, .7), transparent);
+}
+
+.bokmoo-hero-card-podium-base {
+  width: 100%;
+  height: 12.4cqw;
+  border-radius: 50%;
+  margin-top: -6.2cqw;
+  z-index: 20;
+  padding: 3px;
+  box-shadow: 0 4cqw 8cqw rgba(0, 0, 0, .95);
+  background: linear-gradient(90deg, #3d2c0b 0%, #8c6c22 18%, #f3da88 48%, #ffdf8d 55%, #a8832d 80%, #36260a 100%);
+}
+
+.bokmoo-hero-card-podium-base-face {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #19150d 0%, #0c0a06 100%);
+}
+
+.bokmoo-hero-card-podium-base-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+
+.bokmoo-hero-card-podium-floor {
+  width: 100%;
+  height: 11.2cqw;
+  background: radial-gradient(closest-side, #000, rgba(0, 0, 0, .85), transparent);
+  filter: blur(4.8cqw);
+  margin-top: -6.4cqw;
+  opacity: .95;
 }
 
 /* The phone shows the app's card page — the Bluetooth card panel, the eSIM list and the sheet that

@@ -1,11 +1,11 @@
 import React from 'react';
 import { pickCopy } from '../site';
-import { CardOnPodium } from './CardArt';
+import { HeroCardArt } from './HeroCardArt';
 
 /**
- * The hero's picture: the Bluetooth card standing on its black-and-gold podium, drawn in code (CardArt) at
- * the card's printed proportions; around it there is only light — the gold field behind and the shadow the
- * podium casts (see the "Home stage" block of the stylesheet).
+ * The hero's picture: the Bluetooth card standing on its black-and-gold podium, as the design draws it
+ * (HeroCardArt: the face an HTML box, the podium CSS shapes); around it there is only light — the gold field
+ * behind and the shadow the podium casts (see the "Home stage" block of the stylesheet).
  */
 export const HomeStage = React.memo(function HomeStage({ locale }: { locale?: string }) {
   const alt = pickCopy(locale, {
@@ -22,7 +22,9 @@ export const HomeStage = React.memo(function HomeStage({ locale }: { locale?: st
     <div className="bokmoo-stage" data-purpose="hero-card">
       <div aria-hidden="true" className="bokmoo-stage-glow" />
       <div aria-hidden="true" className="bokmoo-stage-floor" />
-      <CardOnPodium className="bokmoo-stage-card" kind="bluetooth" label={alt} />
+      <div className="bokmoo-stage-card">
+        <HeroCardArt label={alt} />
+      </div>
     </div>
   );
 });
