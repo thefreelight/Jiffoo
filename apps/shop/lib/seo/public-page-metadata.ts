@@ -14,16 +14,16 @@ import { storeDefaultLocale, storeLocales } from '@/lib/store-locales';
 /* ------------------------------------------------------------------ */
 
 const PAGE_META = {
+  // The rules page reads the promotion the store runs, so its title and description say nothing about a
+  // sale: a number written here outlived the Black Friday sale it described.
   blackfriday: {
     en: {
-      title: '{brand} Black Friday 2026 — 15% off BOKMOO cards',
-      description:
-        'Black Friday 2026: 15% off the BOKMOO Card and the Bluetooth Card, Nov 27 – Nov 30, applied automatically at checkout. Extra off with a creator code — details inside.',
+      title: '{brand} Campaign – Rules and Offers',
+      description: 'The sale {brand} is running now: when it runs, what it takes off and which products are in it.',
     },
     'zh-Hant': {
-      title: '{brand} 黑五 2026 — BOKMOO 實體卡 8.5 折',
-      description:
-        '2026 黑五：11 月 27 日至 30 日 BOKMOO 卡與藍牙卡 8.5 折，結帳時自動生效，憑創作者折扣碼再享額外優惠，詳見頁面。',
+      title: '{brand} 活動 — 活動規則與優惠',
+      description: '{brand} 目前進行中的促銷活動：活動時間、優惠內容與參與商品。',
     },
   },
   home: {

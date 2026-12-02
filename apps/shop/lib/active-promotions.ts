@@ -16,11 +16,28 @@ export interface ActivePromotion {
   /** Product ids the promotion covers; one that names none covers every product. */
   productIds: string[] | null;
   activeNow: boolean;
+  /** When it runs, as ISO instants; absent when the core did not say. */
+  startsAt?: string;
+  endsAt?: string;
+  /** The banner's words, already in the language the list was asked for. */
+  banner?: PromotionBanner | null;
+}
+
+/** The banner a promotion shows on the storefront, in one language. */
+export interface PromotionBanner {
+  title?: string;
+  body?: string;
+  badge?: string;
+  subject?: string;
+  lead?: string;
+  highlight?: string;
+  cta?: string;
 }
 
 const CACHE_TTL_MS = 60_000;
 const FETCH_TIMEOUT_MS = 2000;
-const cache: { expiresAt: number; promotions: ActivePromotion[] | null } = { expiresAt: 0, promotions: null };
+// One cache per language: a promotion's banner comes in the language the list was asked for.
+const cache = new Map<string, { expiresAt: number; promotions: ActivePromotion[] | null }>();
 
 function parsePromotion(raw: unknown): ActivePromotion | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -33,22 +50,38 @@ function parsePromotion(raw: unknown): ActivePromotion | null {
     discountValue: value,
     productIds: Array.isArray(row.productIds) ? row.productIds.filter((id): id is string => typeof id === 'string') : null,
     activeNow: row.activeNow === true,
+    ...(typeof row.startsAt === 'string' ? { startsAt: row.startsAt } : {}),
+    ...(typeof row.endsAt === 'string' ? { endsAt: row.endsAt } : {}),
+    ...(row.banner && typeof row.banner === 'object' ? { banner: bannerCopy(row.banner) } : {}),
   };
 }
 
+/** The words of a banner that are strings; anything else in the object is left out. */
+function bannerCopy(raw: object): PromotionBanner {
+  const copy: PromotionBanner = {};
+  for (const key of ['title', 'body', 'badge', 'subject', 'lead', 'highlight', 'cta'] as const) {
+    const value = (raw as Record<string, unknown>)[key];
+    if (typeof value === 'string') copy[key] = value;
+  }
+  return copy;
+}
+
 /**
- * The promotions running right now, read on the server and cached for a minute. Null when they could not be
- * read: a page then shows list prices rather than a sale price it cannot vouch for.
+ * The promotions running right now, read on the server and cached for a minute. The banner of each comes in
+ * `locale` (English when none is given). Null when they could not be read: a page then shows list prices
+ * rather than a sale price it cannot vouch for.
  */
-export async function getActivePromotions(options: { apiOrigin?: string } = {}): Promise<ActivePromotion[] | null> {
-  if (cache.expiresAt > Date.now()) return cache.promotions;
+export async function getActivePromotions(options: { apiOrigin?: string; locale?: string } = {}): Promise<ActivePromotion[] | null> {
+  const language = (options.locale ?? 'en').trim() || 'en';
+  const cached = cache.get(language);
+  if (cached && cached.expiresAt > Date.now()) return cached.promotions;
   let promotions: ActivePromotion[] | null = null;
   try {
     const origin = (options.apiOrigin ?? (await resolveServerApiOrigin())).replace(/\/$/, '');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch(`${origin}/api/v1/promotions/active`, { signal: controller.signal, cache: 'no-store', headers: { accept: 'application/json' } });
+      const response = await fetch(`${origin}/api/v1/promotions/active?locale=${encodeURIComponent(language)}`, { signal: controller.signal, cache: 'no-store', headers: { accept: 'application/json' } });
       if (response.ok) {
         const payload = (await response.json()) as { success?: boolean; data?: { items?: unknown[] } };
         if (payload?.success) promotions = (Array.isArray(payload.data?.items) ? payload.data.items : []).map(parsePromotion).filter((row): row is ActivePromotion => row !== null);
@@ -59,8 +92,7 @@ export async function getActivePromotions(options: { apiOrigin?: string } = {}):
   } catch {
     promotions = null;
   }
-  cache.expiresAt = Date.now() + CACHE_TTL_MS;
-  cache.promotions = promotions;
+  cache.set(language, { expiresAt: Date.now() + CACHE_TTL_MS, promotions });
   return promotions;
 }
 
@@ -81,6 +113,5 @@ export function saleUnitPrice(promotion: ActivePromotion, unitPrice: number): nu
 
 /** Test seam: forget the cached promotions. */
 export function resetActivePromotionsForTests(): void {
-  cache.expiresAt = 0;
-  cache.promotions = null;
+  cache.clear();
 }
