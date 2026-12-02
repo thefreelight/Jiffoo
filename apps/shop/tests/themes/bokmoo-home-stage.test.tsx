@@ -78,7 +78,7 @@ describe('the stage’s stylesheet', () => {
       expect(css).toMatch(new RegExp(`^${selector.replace(/\./g, '\\.')} \\{[^}]*\\n  box-sizing: border-box;`, 'm'));
     }
     // the card keeps the design's proportions: 340 wide, 390 high, the face 68cqw of the stage
-    expect(css).toMatch(/^\.bokmoo-hero-card-face \{[^}]*\n  width: 68cqw;[^}]*\n  height: 78cqw;/m);
+    expect(css).toMatch(/^\.bokmoo-hero-card-face \{[^}]*\n {2}width: 68cqw;[^}]*\n {2}height: 78cqw;/m);
   });
 
   it('gives the phone the proportions of the app’s 393-point screen, at either width of the frame', () => {
