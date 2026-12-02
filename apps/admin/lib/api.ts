@@ -530,6 +530,18 @@ export const ordersApi = {
   redeliverEsim: (id: string): Promise<ApiResponse<{ triggered: boolean; placed: number; skipped: boolean; esimFulfillment: EsimFulfillment }>> =>
     apiClient.post(`/admin/orders/${id}/esim/redeliver`),
 
+  // Manual fulfilment by an administrator — paid or not. A BOSS eSIM order is
+  // ordered upstream (note only); physical goods take a carrier shipment.
+  fulfillOrder: (id: string, data: {
+    note?: string;
+    carrier?: string;
+    carrierCode?: string;
+    trackingNumber?: string;
+    trackingUrl?: string;
+    scope?: 'domestic' | 'international';
+  }): Promise<ApiResponse<OrderDetail>> =>
+    apiClient.post(`/admin/orders/${id}/fulfill`, data),
+
   cancelOrder: (id: string, cancelReason: string): Promise<ApiResponse<OrderDetail>> =>
     apiClient.post(`/admin/orders/${id}/cancel`, { cancelReason }),
 

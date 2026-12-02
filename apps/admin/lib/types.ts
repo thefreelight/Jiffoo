@@ -102,6 +102,9 @@ export interface EsimFulfillment {
 // Order types - Flattened list format
 export interface Order {
   id: string
+  // The order's formal number (BM + UTC date + sequence); missing only for an
+  // order that has not been given one yet, when the id shows in its place.
+  orderNumber?: string | null
   status: OrderStatus | string
   paymentStatus?: string
   totalAmount: number
@@ -112,6 +115,8 @@ export interface Order {
   itemsSummary?: Array<{ name: string | null; quantity: number }>
   fulfillmentKind?: FulfillmentKind
   esimFulfillment?: EsimFulfillment
+  // What the administrator wrote when they issued the order by hand.
+  adminNote?: string | null
 
   // Flattened customer info (for list). Native order payloads carry only a
   // top-level customerEmail, so customer and its fields are all optional.
@@ -126,11 +131,14 @@ export interface Order {
 // Order detail type - Projected detail format
 export interface OrderDetail {
   id: string
+  orderNumber?: string | null
   status: OrderStatus | string
   paymentStatus?: string
   totalAmount: number
   currency: string
   notes?: string | null
+  // What the administrator wrote when they issued the order by hand.
+  adminNote?: string | null
   cancelReason?: string | null
   cancelledAt?: string | null
   createdAt: string

@@ -112,14 +112,17 @@ export default function OrderDetailPage() {
   const statusKey = String(order.status || '').toUpperCase()
   const statusPill = STATUS_PILL[statusKey] ?? 'bg-orange-50 text-orange-600'
   const fulfillmentKind = order?.fulfillmentKind ?? 'shipping'
-  const canShip = (statusKey === 'PAID' || statusKey === 'PROCESSING') && fulfillmentKind === 'shipping'
-  const esimRedeliverable = isEsimOrder && esimLabel.text !== '自动发货成功'
   const isDigitalOrder = fulfillmentKind === 'digital'
+  // Manual issue is open to any order that has not been cancelled and has not
+  // gone out — paid or not (a review SIM for a creator), with a note. The
+  // dialog tells an eSIM order from a shipped one and calls the right endpoint.
+  const canFulfill = statusKey !== 'CANCELLED' && statusKey !== 'SHIPPED' && statusKey !== 'DELIVERED' && statusKey !== 'COMPLETED' && !isDigitalOrder
+  const esimRedeliverable = isEsimOrder && esimLabel.text !== '自动发货成功' && !canFulfill
 
   return (
     <PageShell
       title={getText('merchant.orders.orderDetails', 'Order Details')}
-      description={`#${order.id.toUpperCase()}`}
+      description={order.orderNumber ? order.orderNumber : `#${order.id.toUpperCase()}`}
       actions={
         <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', statusPill)}>
           {getText(`merchant.orders.status${statusKey.charAt(0)}${statusKey.slice(1).toLowerCase()}`, statusKey)}
@@ -228,6 +231,14 @@ export default function OrderDetailPage() {
               </Card>
             )}
 
+            {/* What the administrator wrote when they issued this order by hand — an eSIM
+                issued for a reviewer leaves no shipment, so the note is the only record. */}
+            {order.adminNote && (
+              <Card icon={Zap} title={getText('merchant.orders.detail.adminNote', 'Fulfilment note')}>
+                <p className="whitespace-pre-wrap text-sm text-slate-700">{order.adminNote}</p>
+              </Card>
+            )}
+
             {/* Payment */}
             <Card icon={CreditCard} title={getText('merchant.orders.payment', 'Payment')}>
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -330,13 +341,15 @@ export default function OrderDetailPage() {
 
             {/* Actions */}
             <div className="space-y-2 rounded-2xl border border-[#eef1f6] bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
-              {canShip && (
+              {canFulfill && (
                 <Button
                   className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700 active:scale-[0.99] transition-all"
                   onClick={() => setShowShipDialog(true)}
                 >
-                  <Truck className="mr-2 h-4 w-4" />
-                  {getText('merchant.orders.ship.title', 'Ship order')}
+                  {isEsimOrder ? <Zap className="mr-2 h-4 w-4" /> : <Truck className="mr-2 h-4 w-4" />}
+                  {isEsimOrder
+                    ? getText('merchant.orders.ship.esimAction', 'Issue eSIM')
+                    : getText('merchant.orders.ship.title', 'Ship order')}
                 </Button>
               )}
               {isDigitalOrder && (

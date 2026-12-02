@@ -737,6 +737,44 @@ export function useShipOrder() {
   });
 }
 
+// Manual fulfilment by an administrator, for any order that is not cancelled
+// — paid or not. A BOSS eSIM order is ordered upstream (a note is all it
+// takes); physical goods also take a carrier and tracking number. The note,
+// the actor and the before/after status are recorded on the order.
+export function useFulfillOrder() {
+  const t = useT();
+  const getText = (key: string, fallback: string): string => {
+    if (!t) return fallback;
+    const translated = t(key);
+    return translated === key ? fallback : translated;
+  };
+
+  const queryClient = useQueryClient();
+  const { getErrorMessage } = useLocalizedApiFeedback();
+
+  return useMutation({
+    mutationFn: async ({ id, data }: {
+      id: string;
+      data: { note?: string; carrier?: string; carrierCode?: string; trackingNumber?: string; trackingUrl?: string; scope?: 'domestic' | 'international' };
+    }) => {
+      const response = await ordersApi.fulfillOrder(id, data);
+      return unwrapApiResponse(response);
+    },
+    onSuccess: (data, { id }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.orders });
+      queryClient.invalidateQueries({ queryKey: queryKeys.order(id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.orderStats });
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard });
+      toast.success(data?.status === 'SHIPPED'
+        ? getText('merchant.orders.ship.shippedToast', 'Order issued by hand')
+        : getText('merchant.orders.ship.esimIssuedToast', 'Issued by hand: the eSIM is being provisioned'));
+    },
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error));
+    },
+  });
+}
+
 // Users hooks
 export function useUsers(params: PaginationParams = {}) {
   return useQuery({

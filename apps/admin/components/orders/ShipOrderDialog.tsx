@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ScanSearch, Truck } from 'lucide-react'
+import { ChevronDown, ScanSearch, Truck, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
     Dialog,
@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useT } from 'shared/src/i18n/react'
 import { shipFormApi } from '@/lib/api'
-import { useShipOrder } from '@/lib/hooks/use-api'
+import { useFulfillOrder } from '@/lib/hooks/use-api'
 import type { ShipFormCarrier, ShipFormOptions } from '@/lib/types'
 import { toast } from 'sonner'
 
@@ -29,6 +29,16 @@ interface ShipOrderDialogProps {
 interface ResolvedCarrier {
     code: string
     name: string
+}
+
+// A BOSS eSIM order is issued upstream; it takes a note and nothing else.
+function isEsimOrder(order: any): boolean {
+    return Array.isArray(order?.items) && order.items.some((item: any) => typeof item?.productId === 'string' && item.productId.startsWith('boss-'))
+}
+
+function isUnpaidOrder(order: any): boolean {
+    const payment = String(order?.paymentStatus ?? '').toUpperCase()
+    return payment !== 'PAID' && payment !== 'PARTIALLY_REFUNDED'
 }
 
 function carrierDisplayName(entry: { name: string; nameZh: string }): string {
@@ -53,9 +63,10 @@ function resolveCarrierLabel(label: string, carriers: ShipFormCarrier[]): Resolv
 
 export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOrderDialogProps) {
     const t = useT()
-    const shipOrderMutation = useShipOrder()
+    const fulfillOrderMutation = useFulfillOrder()
     const [carrier, setCarrier] = useState('')
     const [trackingNumber, setTrackingNumber] = useState('')
+    const [note, setNote] = useState('')
     const [shipForm, setShipForm] = useState<ShipFormOptions | null>(null)
     const [pickerOpen, setPickerOpen] = useState(false)
     const [selected, setSelected] = useState<ResolvedCarrier | null>(null)
@@ -64,6 +75,8 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     // Once the operator types or picks a carrier deliberately, tracking
     // auto-detection no longer overwrites their choice.
     const carrierTouched = useRef(false)
+    const esim = isEsimOrder(order)
+    const unpaid = isUnpaidOrder(order)
 
     const getText = (key: string, fallback: string): string => {
         if (!t) return fallback
@@ -79,6 +92,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
             setPickerOpen(false)
             setDetected(null)
             setSelected(null)
+            setNote('')
             carrierTouched.current = false
             return
         }
@@ -151,30 +165,31 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     }
 
     const handleShip = async () => {
-        if (!carrier || !trackingNumber) {
+        // An eSIM order is issued upstream: a note is all it takes, and the
+        // carrier/tracking fields are not shown at all.
+        if (!esim && (!carrier || !trackingNumber)) {
             toast.error(getText('merchant.orders.ship.errorEmpty', 'Please fill in both carrier and tracking number'))
             return
         }
 
         try {
-            await shipOrderMutation.mutateAsync({
+            await fulfillOrderMutation.mutateAsync({
                 id: order.id,
                 data: {
-                    carrier,
-                    ...(resolvedCarrier?.code ? { carrierCode: resolvedCarrier.code } : {}),
-                    trackingNumber,
-                    ...(selectedTemplate ? { trackingUrl: selectedTemplate.replace('{trackingNumber}', encodeURIComponent(trackingNumber.trim().toUpperCase())) } : {}),
-                    items: order.items?.map((item: any) => ({
-                        orderItemId: item.id,
-                        quantity: item.quantity
-                    }))
+                    ...(note.trim() ? { note: note.trim() } : {}),
+                    ...(esim ? {} : {
+                        carrier,
+                        ...(resolvedCarrier?.code ? { carrierCode: resolvedCarrier.code } : {}),
+                        trackingNumber,
+                        ...(selectedTemplate ? { trackingUrl: selectedTemplate.replace('{trackingNumber}', encodeURIComponent(trackingNumber.trim().toUpperCase())) } : {}),
+                    }),
                 }
             })
 
             onOpenChange(false)
             if (onSuccess) onSuccess()
         } catch (error: any) {
-            console.error('Ship order error:', error)
+            console.error('Fulfill order error:', error)
         }
     }
 
@@ -183,14 +198,38 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <Truck className="w-5 h-5 text-blue-600" />
-                        {getText('merchant.orders.ship.title', 'Ship Order')}
+                        {esim ? <Zap className="w-5 h-5 text-amber-600" /> : <Truck className="w-5 h-5 text-blue-600" />}
+                        {esim ? getText('merchant.orders.ship.esimTitle', 'Issue eSIM manually') : getText('merchant.orders.ship.title', 'Ship Order')}
                     </DialogTitle>
                     <DialogDescription>
-                        {getText('merchant.orders.ship.description', 'Enter shipping details to mark this order as shipped.')}
+                        {esim
+                            ? getText('merchant.orders.ship.esimDescription', 'Place the order with the supplier and issue this eSIM by hand. The action is written to the audit log.')
+                            : getText('merchant.orders.ship.description', 'Enter shipping details to mark this order as shipped.')}
                     </DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 py-4">
+                    {unpaid ? (
+                        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                            {getText('merchant.orders.ship.unpaidWarning', 'This order has not been paid. Issuing it by hand will {effect}. The action is written to the audit log and the payment status is left as it is.')
+                                .replace('{effect}', esim
+                                    ? getText('merchant.orders.ship.unpaidEffectEsim', 'issue a real SIM without collecting payment (the supplier still charges for it)')
+                                    : getText('merchant.orders.ship.unpaidEffectShipping', 'ship it without collecting payment'))}
+                        </p>
+                    ) : null}
+                    <div className="grid gap-2">
+                        <Label htmlFor="fulfillNote">{getText('merchant.orders.ship.note', 'Note')}</Label>
+                        <Input
+                            id="fulfillNote"
+                            placeholder={getText('merchant.orders.ship.notePlaceholder', 'e.g. review SIM for a creator — not charged')}
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                            maxLength={500}
+                            autoComplete="off"
+                        />
+                        <p className="text-xs text-gray-400">{getText('merchant.orders.ship.noteHint', 'Kept on the order; administrators only.')}</p>
+                    </div>
+                    {!esim ? (
+                        <>
                     <div className="grid gap-2">
                         <Label htmlFor="carrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
                         <div className="relative">
@@ -263,13 +302,21 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                             </p>
                         ) : null}
                     </div>
+                        </>
+                    ) : null}
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={shipOrderMutation.isPending}>
+                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={fulfillOrderMutation.isPending}>
                         {getText('common.actions.cancel', 'Cancel')}
                     </Button>
-                    <Button onClick={handleShip} disabled={shipOrderMutation.isPending} className="bg-blue-600 hover:bg-blue-700">
-                        {shipOrderMutation.isPending ? getText('common.actions.processing', 'Processing...') : getText('merchant.orders.ship.confirm', 'Confirm Shipment')}
+                    <Button
+                        onClick={handleShip}
+                        disabled={fulfillOrderMutation.isPending}
+                        className={esim ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}
+                    >
+                        {fulfillOrderMutation.isPending
+                            ? getText('common.actions.processing', 'Processing...')
+                            : esim ? getText('merchant.orders.ship.esimConfirm', 'Confirm — issue eSIM') : getText('merchant.orders.ship.confirm', 'Confirm Shipment')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

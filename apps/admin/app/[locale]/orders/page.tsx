@@ -90,6 +90,22 @@ function esimRedeliverable(order: Order): boolean {
   return meta.label !== '自动发货成功'
 }
 
+// What the operator calls an order: its formal number when it has one. The
+// internal id is shown only for an order that has not been given a number
+// yet (it gets one the next time it is read).
+function orderLabel(order: Partial<Order>): string {
+  const number = typeof order.orderNumber === 'string' ? order.orderNumber.trim() : ''
+  if (number) return number
+  return `#${String(order.id ?? '').replace(/^#/, '').slice(0, 8)}`
+}
+
+// Manual fulfilment is open to any order that has not been cancelled and has
+// not already gone out — paid or not. The administrator decides.
+function fulfillEligible(order: Order): boolean {
+  const status = String(order.status || '').toUpperCase()
+  return status !== 'CANCELLED' && status !== 'SHIPPED' && status !== 'DELIVERED' && status !== 'COMPLETED'
+}
+
 function itemInitial(name: unknown): string {
   if (typeof name !== 'string' || !name.trim()) return '?'
   const cleaned = name.replace(/\[[^\]]*\]\s*/g, '').trim()
@@ -179,7 +195,7 @@ export default function OrdersPage() {
     const header = ['Order No.', 'Customer', 'Amount', 'Status', 'Created At']
     const lines = rows.map((order) => {
       return [
-        `#${String(order.id ?? '').replace(/^#/, '').slice(0, 8)}`,
+        orderLabel(order),
         `"${order.customer?.username || order.customer?.email || '--'}"`,
         String(order.totalAmount ?? 0),
         String(order.status ?? ''),
@@ -311,7 +327,9 @@ export default function OrdersPage() {
                 {rows.map((order, index) => {
                   // A real order never borrows a sample value: what it lacks shows as blank.
                   const demo = usingDemoRows ? DEMO_ROWS[index % DEMO_ROWS.length] : undefined
-                  const code = `#${String(order.id || demo?.code || '').replace(/^#/, '').slice(0, 8)}`
+                  // The order's formal number; the internal id shows only for an order that has
+                  // not been given one yet (a sample row, or a real one just created).
+                  const code = order.id ? orderLabel(order) : `#${String(demo?.code || '').replace(/^#/, '').slice(0, 8)}`
                   const customer = order.customer?.username || order.customer?.email || demo?.customer || '--'
                   const meta = statusMeta(String(order.status || demo?.status || ''), getText)
                   const created = order.createdAt ? formatDateTime(order.createdAt) : demo?.createdAt || '--'
@@ -362,7 +380,20 @@ export default function OrdersPage() {
                                 <Zap className="h-3 w-3" />
                                 {esimMeta(order).label}
                               </span>
-                              {shipEligible(String(order.status || demo?.status || '')) && esimRedeliverable(order) && (
+                              {/* Manual issue: for an order that has not gone out — paid or not, e.g. a
+                                  review SIM for a creator — with a note for the record. */}
+                              {fulfillEligible(order) && (
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-100"
+                                  onClick={() => setShipTarget(order)}
+                                >
+                                  <Zap className="h-3.5 w-3.5" />
+                                  {getText('merchant.orders.ship.action', '发货')}
+                                </button>
+                              )}
+                              {/* Re-drive the paid order's automation when it failed or stalled. */}
+                              {!fulfillEligible(order) && shipEligible(String(order.status || demo?.status || '')) && esimRedeliverable(order) && (
                                 <button
                                   type="button"
                                   title="重新触发自动化发货"
@@ -370,7 +401,7 @@ export default function OrdersPage() {
                                   className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100 disabled:opacity-50"
                                   onClick={() => {
                                     if (!order.id) return
-                                    if (!window.confirm(`对订单 ${order.id} 重新触发 eSIM 自动发货？`)) return
+                                    if (!window.confirm(`对订单 ${orderLabel(order)} 重新触发 eSIM 自动发货？`)) return
                                     setRedeliveringId(order.id)
                                     redeliverEsim.mutate(order.id, { onSettled: () => setRedeliveringId(null) })
                                   }}
@@ -381,7 +412,7 @@ export default function OrdersPage() {
                               )}
                             </>
                           ) : (order.fulfillmentKind ?? 'shipping') === 'shipping' ? (
-                            shipEligible(String(order.status || demo?.status || '')) && (
+                            fulfillEligible(order) && (
                               <button
                                 type="button"
                                 className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-100"
