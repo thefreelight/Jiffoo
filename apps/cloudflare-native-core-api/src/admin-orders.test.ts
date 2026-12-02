@@ -369,35 +369,21 @@ describe('manual fulfilment (POST /fulfill)', () => {
     const namedEsim = { ...esimItem, productName: '新加坡流量包 1GB/7天（新加坡）', variantName: '新加坡', quantity: 2 };
     const shopper = [{ id: 'u-1', email: 'shopper@jiffoo.test', username: 'shopper', avatar: null }];
 
-    it('queues an "issued" mail to the customer when the eSIM is actually placed', async () => {
-      processBossPaidOrder.mockResolvedValue({ placed: 1, skipped: false });
-      const env = fakeEnv(
-        [{ id: 'ord-esim-mail', user_id: 'u-1', payload: nativeCheckoutPayload('ord-esim-mail', 'u-1', 'shopper@jiffoo.test', [namedEsim], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
-        shopper,
-      );
-      const response = await tryNativeAdminOrders(fulfillRequest('/api/v1/admin/orders/ord-esim-mail/fulfill', { note: '大V 测试套餐' }), env, async () => new Response('{}'));
-      expect(response?.status).toBe(200);
-      // What the outbox INSERT binds — the customer's address, the order, and a key that names the order once.
-      expect(env.mailed).toHaveLength(1);
-      expect(env.mailed[0]).toMatchObject({ orderId: 'ord-esim-mail', recipient: 'shopper@jiffoo.test', messageType: 'esim.issued', dedupeKey: 'esim-issued:ord-esim-mail' });
-      // The mail says what was issued, and is written for a Chinese order.
-      expect(String(env.mailed[0]!.subject)).toContain('eSIM');
-      expect(String(env.mailed[0]!.text)).toContain('新加坡流量包 1GB/7天（新加坡）');
-      expect(String(env.mailed[0]!.text)).toContain('ord-esim-mail');
-      // The administrator's note is for the record, not for the customer.
-      expect(String(env.mailed[0]!.text)).not.toContain('大V');
-      expect(env.mailed[0]!.text).not.toContain('测试套餐');
-    });
-
-    it('stays silent when the re-drive placed nothing', async () => {
-      processBossPaidOrder.mockResolvedValue({ placed: 0, skipped: true });
-      const env = fakeEnv(
-        [{ id: 'ord-esim-silent', user_id: 'u-1', payload: nativeCheckoutPayload('ord-esim-silent', 'u-1', 'shopper@jiffoo.test', [esimItem], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
-        shopper,
-      );
-      const response = await tryNativeAdminOrders(fulfillRequest('/api/v1/admin/orders/ord-esim-silent/fulfill', { note: 'x' }), env, async () => new Response('{}'));
-      expect(response?.status).toBe(200);
-      expect(env.mailed).toHaveLength(0);
+    it('queues no mail when an eSIM is issued by hand — the install code does not exist yet', async () => {
+      // Issuing only places the order upstream; the code the customer installs with
+      // arrives when provisioning completes, and the mail with the QR code is
+      // queued there (see boss-orders.test.ts). Issuing by hand must not send a
+      // mail of its own, or the customer would get two.
+      for (const placed of [1, 0]) {
+        processBossPaidOrder.mockResolvedValue({ placed, skipped: placed === 0 });
+        const env = fakeEnv(
+          [{ id: `ord-esim-nomail-${placed}`, user_id: 'u-1', payload: nativeCheckoutPayload(`ord-esim-nomail-${placed}`, 'u-1', 'shopper@jiffoo.test', [namedEsim], 'PENDING'), source_updated_at: '2026-10-01T00:00:00Z' }],
+          shopper,
+        );
+        const response = await tryNativeAdminOrders(fulfillRequest(`/api/v1/admin/orders/ord-esim-nomail-${placed}/fulfill`, { note: '大V 测试套餐' }), env, async () => new Response('{}'));
+        expect(response?.status).toBe(200);
+        expect(env.mailed).toHaveLength(0);
+      }
     });
 
     it('queues the shipment mail for an order shipped by hand', async () => {

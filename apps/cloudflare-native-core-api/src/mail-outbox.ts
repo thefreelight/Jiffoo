@@ -1,6 +1,8 @@
 import type { NativeSmtpEnv } from './auth';
 import { sendSmtpEmail } from './smtp';
 import { nativeSiteName } from './site-name';
+import { normalizeInstallCredentials } from './esim-assets';
+import { qrSvgDataUri } from './qr-svg';
 
 interface MailEnv extends NativeSmtpEnv { DB: D1Database; JWT_SECRET: SecretsStoreSecret }
 
@@ -453,10 +455,31 @@ export async function enqueueShipmentEmail(
   });
 }
 
-/** The eSIM an administrator issued by hand is on its way: what was ordered, and where to find it. */
+/** What the customer needs to install the eSIM, as the order's records hold it. */
+export interface EsimInstallFacts {
+  iccid: string;
+  lpaString: string;
+  smdpAddress: string;
+  matchingId: string;
+}
+
+/**
+ * The eSIM is issued and its install code is known: the code to scan, the same
+ * code as text (for clients that do not render the QR image, and for copying),
+ * what was ordered, and — for a buyer who holds a store card — that the plan
+ * is on its way to the card as well.
+ */
 export function esimIssuedEmailCopy(
   locale: MailLocale,
-  input: { siteName: string; orderId: string; items: Array<{ name: string; variant?: string | null; quantity: number }> },
+  input: {
+    siteName: string;
+    orderId: string;
+    items: Array<{ name: string; variant?: string | null; quantity: number }>;
+    install: EsimInstallFacts;
+    qrDataUri: string | null;
+    /** True when the order was issued by an administrator rather than paid for; changes nothing the customer sees. */
+    manual?: boolean;
+  },
 ): { subject: string; text: string; html: string } {
   const zh = locale === 'zh-CN';
   const lines = input.items.length > 0 ? input.items : [{ name: zh ? 'eSIM 流量包' : 'eSIM data plan', variant: null, quantity: 1 }];
@@ -465,42 +488,86 @@ export function esimIssuedEmailCopy(
     .map((item) => `<li>${escapeHtml(item.name)}${item.variant ? ` <span style="font-size:12px;color:#8a90a3;">(${escapeHtml(item.variant)})</span>` : ''}${item.quantity > 1 ? ` &times; ${item.quantity}` : ''}</li>`)
     .join('')}</ul>`;
   const names = lines.map((item) => item.name).join(zh ? '、' : ', ');
+  const qr = input.qrDataUri
+    ? `<div style="margin:24px 0 8px;text-align:center;"><img src="${input.qrDataUri}" width="220" height="220" alt="QR code" style="width:220px;height:220px;display:inline-block;border:1px solid #eef0f6;border-radius:12px;"/></div>`
+      + `<p style="margin:0 0 4px;text-align:center;font-size:12px;color:#8a90a3;">${zh ? '用手机相机扫码安装' : 'Scan with your phone camera to install'}</p>`
+    : '';
+  const codeHtml = `<div style="margin-top:20px;">`
+    + `<div style="font-size:12px;font-weight:700;color:#8a90a3;letter-spacing:.08em;">${zh ? '激活码' : 'Activation code'}</div>`
+    + `<div style="margin-top:6px;padding:12px 14px;background:#f7f8fc;border:1px solid #eef0f6;border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#1d2433;word-break:break-all;line-height:1.6;">${escapeHtml(input.install.lpaString)}</div>`
+    + `<p style="margin:8px 0 0;font-size:12px;color:#8a90a3;">${zh ? '设置 → 蜂窝网络 → 添加 eSIM → 使用激活码' : 'Settings → Cellular → Add eSIM → Enter activation code'}</p>`
+    + `</div>`;
   const text = zh
-    ? `你的 ${input.siteName} 订单 ${input.orderId} 的 eSIM 已下发：${names}。请留意后续邮件，其中包含 eSIM 的激活方式；如需帮助，直接回复本邮件即可。`
-    : `The eSIM for your ${input.siteName} order ${input.orderId} has been issued: ${names}. A follow-up email with activation instructions is on its way; if you need help, just reply to this email.`;
+    ? `你的 ${input.siteName} 订单 ${input.orderId} 的 eSIM 已下发：${names}。\n\n激活码：${input.install.lpaString}\n\n用手机相机扫描邮件中的二维码，或在「设置 → 蜂窝网络 → 添加 eSIM」里输入激活码即可安装。如果你有 ${input.siteName} 卡，套餐也会下发到卡上，打开 App 即可使用。如需帮助，请回复本邮件。`
+    : `The eSIM for your ${input.siteName} order ${input.orderId} has been issued: ${names}.\n\nActivation code: ${input.install.lpaString}\n\nScan the QR code in this email with your phone camera, or enter the activation code under Settings → Cellular → Add eSIM. If you hold a ${input.siteName} card, the plan is pushed to the card as well — open the app to use it. Need help? Just reply to this email.`;
   return {
-    subject: zh ? `${input.siteName} 你的 eSIM 已下发` : `${input.siteName}: your eSIM has been issued`,
+    subject: zh ? `${input.siteName} 你的 eSIM 已下发 — 扫码安装` : `${input.siteName}: your eSIM is ready — scan to install`,
     text,
     html: transactionEmailHtml(input.siteName, locale, {
       badge: { text: zh ? '已下发' : 'Issued', tone: 'success' },
       heading: zh ? '你的 eSIM 已下发' : 'Your eSIM has been issued',
       intro: zh
-        ? '你的 eSIM 已经下发，激活方式会随后发到这个邮箱。'
-        : 'Your eSIM has been issued. Activation instructions will follow to this mailbox.',
-      bodyHtml: detailRows(pairs) + listHtml,
+        ? '扫描下方二维码即可安装，也可以手动输入激活码。'
+        : 'Scan the QR code below to install, or enter the activation code by hand.',
+      bodyHtml: detailRows(pairs) + listHtml + qr + codeHtml,
     }),
   };
 }
 
 /**
- * Queues the "your eSIM has been issued" mail for an order an administrator issued by hand.
- * The dedupe key is the order alone: a re-drive that places more lines for the same
- * order must not send the customer a second copy.
+ * Queues the "your eSIM has been issued" mail, with the install code, for an
+ * order whose provisioning has just completed. The code is read the same way
+ * the storefront's install session reads it — from the order's BOSS record,
+ * or the copy cached on its line — so the mail and the order page always show
+ * the same code. Queued only when a code is known; the dedupe key is the order
+ * alone, so a later line completing for the same order never sends a second
+ * copy.
  */
-export async function enqueueEsimIssuedEmail(
-  env: MailEnv,
-  input: { orderId: string; items: Array<{ name: string; variant?: string | null; quantity: number }> },
-): Promise<void> {
+export async function enqueueEsimIssuedEmail(env: MailEnv, orderId: string): Promise<void> {
+  const row = await env.DB.prepare(
+    `SELECT line_item_id, payload_json FROM native_boss_order_lines WHERE order_id = ?1 ORDER BY id`,
+  ).bind(orderId).all<{ line_item_id: string | null; payload_json: string | null }>();
+  const facts: Record<string, unknown> = {};
+  for (const line of row.results) {
+    let payload: Record<string, unknown> = {};
+    try { payload = JSON.parse(line.payload_json ?? '{}') as Record<string, unknown>; } catch { payload = {}; }
+    const record = payload.lastStatusRecord as Record<string, unknown> | undefined;
+    const bossOrder = payload.bossOrder as Record<string, unknown> | undefined;
+    const cached = payload.installCredentials as Record<string, unknown> | undefined;
+    for (const source of [record, bossOrder, cached]) {
+      if (source && typeof source === 'object') Object.assign(facts, source);
+    }
+  }
+  const credentials = normalizeInstallCredentials(facts);
+  if (!credentials.lpaString) return;
   const recipient = await env.DB.prepare(
     `SELECT users.email FROM native_order_metadata metadata
      JOIN native_users users ON users.id = metadata.user_id WHERE metadata.order_id = ?1`,
-  ).bind(input.orderId).first<{ email: string }>();
+  ).bind(orderId).first<{ email: string }>();
   if (!recipient?.email) return;
+  const snapshot = await env.DB.prepare('SELECT payload FROM native_order_snapshots WHERE id = ?1').bind(orderId).first<{ payload: string }>();
+  let items: Array<{ name: string; variant: string | null; quantity: number }> = [];
+  if (snapshot) {
+    try {
+      const order = JSON.parse(snapshot.payload) as Record<string, unknown>;
+      items = (Array.isArray(order.items) ? order.items : [] as Array<Record<string, unknown>>)
+        .filter((item) => typeof item.productId === 'string' && item.productId.startsWith('boss-'))
+        .map((item) => ({
+          name: typeof item.productName === 'string' && item.productName ? item.productName : 'eSIM',
+          variant: typeof item.variantName === 'string' && item.variantName ? item.variantName : null,
+          quantity: Number(item.quantity) || 1,
+        }));
+    } catch { items = []; }
+  }
   const siteName = await nativeSiteName(env);
-  const { subject, text, html } = esimIssuedEmailCopy(await orderLocale(env, input.orderId), { ...input, siteName });
+  const { subject, text, html } = esimIssuedEmailCopy(await orderLocale(env, orderId), {
+    siteName, orderId, items,
+    install: { iccid: credentials.matchingId, lpaString: credentials.lpaString, smdpAddress: credentials.smdpAddress, matchingId: credentials.matchingId },
+    qrDataUri: qrSvgDataUri(credentials.lpaString),
+  });
   await enqueueEmail(env, {
-    orderId: input.orderId, recipient: recipient.email, subject, text, html,
-    messageType: 'esim.issued', dedupeKey: `esim-issued:${input.orderId}`,
+    orderId, recipient: recipient.email, subject, text, html,
+    messageType: 'esim.issued', dedupeKey: `esim-issued:${orderId}`,
   });
 }
 

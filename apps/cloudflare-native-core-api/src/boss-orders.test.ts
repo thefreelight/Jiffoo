@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The sweep queues the customer's install mail through the outbox, which
+// imports the SMTP transport; that one talks to a Cloudflare-only socket
+// module that does not load under vitest. The outbox itself is real.
+vi.mock('cloudflare:sockets', () => ({ connect: vi.fn() }));
+vi.mock('./smtp', () => ({ sendSmtpEmail: vi.fn(async () => '<sent@test.local>') }));
+
 const { processBossPaidOrder, syncBossOrderStatuses } = await import('./boss-orders');
 
 type LineStatus = 'pending' | 'created' | 'completed' | 'failed' | 'unverified';
@@ -59,18 +65,31 @@ function makeDb(options: {
   productSnapshot?: Record<string, unknown> | null;
   orderSnapshot?: Record<string, unknown>;
   lines?: LineRow[];
+  /** The customer's address as the outbox's recipient lookup would find it; null = no address. */
+  recipientEmail?: string | null;
 } = {}) {
   const metadataRow = options.metadata === undefined ? metadata : options.metadata;
   const productSnapshotRow = options.productSnapshot === undefined ? bossProductSnapshot : options.productSnapshot;
   const orderSnapshotRow = options.orderSnapshot === undefined ? orderSnapshot : options.orderSnapshot;
   const lines: LineRow[] = options.lines ?? [];
+  const recipientEmail = options.recipientEmail === undefined ? 'buyer@example.com' : options.recipientEmail;
   const snapshotUpdates: Array<{ sql: string; values: unknown[] }> = [];
+  // Every mail the outbox is asked to queue, by what its INSERT binds.
+  const mailed: Array<Record<string, string>> = [];
+  // A statement, bound or not — real D1 lets `prepare(sql).first()` run
+  // without a bind, and the outbox's site-name lookup does exactly that.
   const db = {
-    prepare: vi.fn((sql: string) => ({
-      bind: vi.fn((...values: unknown[]) => ({
+    prepare: vi.fn((sql: string) => {
+      const statement = (values: unknown[]) => ({
         sql,
         values,
+        bind: vi.fn((...next: unknown[]) => statement(next)),
         first: vi.fn(async () => {
+          // The outbox's recipient lookup (metadata joined to users), before
+          // the bare metadata read below — it is the more specific SQL.
+          if (sql.includes('SELECT users.email FROM native_order_metadata metadata')) {
+            return recipientEmail ? { email: recipientEmail } : null;
+          }
           if (sql.includes('FROM native_order_metadata')) return metadataRow;
           if (sql.includes('FROM native_order_snapshots')) return orderSnapshotRow;
           if (sql.includes('FROM core_api_snapshots')) return productSnapshotRow;
@@ -85,11 +104,21 @@ function makeDb(options: {
         all: vi.fn(async () => {
           if (sql.includes('FROM native_order_items')) return { results: options.items ?? [] };
           if (sql.includes('FROM native_boss_order_lines')) {
+            // The sweep reads the lines still open on a placed order; the
+            // issued mail reads every line of the order, whatever its status.
+            if (sql.includes('ORDER BY id')) {
+              return { results: lines.filter((line) => line.order_id === String(values[0])) };
+            }
             return { results: lines.filter((line) => line.status === 'created' && line.boss_order_no) };
           }
           return { results: [] };
         }),
         run: vi.fn(async () => {
+          if (sql.includes('INSERT INTO native_email_outbox')) {
+            const [id, dedupeKey, messageType, orderId, recipient, subject, text] = values as string[];
+            mailed.push({ id, dedupeKey, messageType, orderId, recipient, subject, text });
+            return { success: true, meta: { changes: 1 } };
+          }
           if (sql.includes('INSERT INTO native_boss_order_lines')) {
             lines.push({
               id: String(values[0]),
@@ -143,10 +172,11 @@ function makeDb(options: {
           }
           return { success: true, meta: { changes: 0 } };
         }),
-      })),
-    })),
+      });
+      return statement([]);
+    }),
   };
-  return { db, lines, snapshotUpdates };
+  return { db, lines, snapshotUpdates, mailed };
 }
 
 const env = (db: unknown, apiKey = 'boss-key') => ({ DB: db, JWT_SECRET: 'jwt', BOSS_API_KEY: apiKey }) as never;
@@ -341,6 +371,81 @@ describe('BOSS order status sweep', () => {
     expect(JSON.parse(String(snapshotUpdates[0]!.values[1]))).toMatchObject({
       status: 'DELIVERED',
       items: [{ productId: 'boss-HKMO-1GB-7D', fulfillmentStatus: 'delivered' }],
+    });
+  });
+
+  // The install mail: queued when provisioning completes, carrying the code
+  // the storefront's install session would show for the same order.
+  describe('the install mail', () => {
+    const LPA = 'LPA:1$smdp.example.test$MATCH-1234-ABCD';
+    const deliveredSnapshot = {
+      payload: JSON.stringify({
+        id: 'ord_1', status: 'PROCESSING', paymentStatus: 'PAID', locale: 'zh-CN',
+        items: [{ id: 'line-1', productId: 'boss-HKMO-1GB-7D', productName: 'HK/MO 1GB 7D', quantity: 1, fulfillmentStatus: 'pending' }],
+      }),
+    };
+    const createdLine = (payload: Record<string, unknown>) => ({
+      id: 'boss_line_1', order_id: 'ord_1', line_item_id: 'line-1', status: 'created' as const, boss_order_no: 'BOSS-1',
+      boss_odoo_order_name: null, error: null, payload_json: JSON.stringify(payload),
+    });
+    const done = () => vi.stubGlobal('fetch', vi.fn(async () => bossOk({ found: true, status: 'INVOICED', upstreamStatus: 'DONE' })));
+
+    it('is queued with the activation code and a QR code once the order is delivered', async () => {
+      done();
+      // The code as BOSS hands it back at placement: the LPA string, plus its split parts.
+      const { db, mailed } = makeDb({ orderSnapshot: deliveredSnapshot, lines: [createdLine({ bossOrder: { activationCode: LPA, smdpAddress: 'smdp.example.test', matchingId: 'MATCH-1234-ABCD' } })] });
+      await syncBossOrderStatuses(env(db));
+      expect(mailed).toHaveLength(1);
+      const mail = mailed[0]!;
+      expect(mail).toMatchObject({ orderId: 'ord_1', recipient: 'buyer@example.com', messageType: 'esim.issued', dedupeKey: 'esim-issued:ord_1' });
+      // The code is in the text, so a client that shows no image still lets the customer install.
+      expect(mail.text).toContain(LPA);
+      expect(mail.text).toContain('HK/MO 1GB 7D');
+      // Written for the order's language, and says how to install.
+      expect(mail.subject).toContain('eSIM');
+      expect(mail.text).toContain('用手机相机扫描邮件中的二维码');
+    });
+
+    it('finds the code on the status record when the placement record carried none', async () => {
+      // The other shape seen in production: the split parts arrive with the
+      // status poll, and the LPA string has to be assembled from them.
+      vi.stubGlobal('fetch', vi.fn(async () => bossOk({ found: true, status: 'INVOICED', upstreamStatus: 'DONE', smdpAddress: 'smdp.example.test', matchingId: 'MATCH-1234-ABCD' })));
+      const { db, mailed } = makeDb({ orderSnapshot: deliveredSnapshot, lines: [createdLine({ bossOrder: { iccid: '89000001' } })] });
+      await syncBossOrderStatuses(env(db));
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0]!.text).toContain(LPA);
+    });
+
+    it('is not queued while no code is known — the order is still delivered', async () => {
+      done();
+      // A top-up answers DONE with the ICCID alone; there is nothing to install by code.
+      const { db, mailed, snapshotUpdates } = makeDb({ orderSnapshot: deliveredSnapshot, lines: [createdLine({ bossOrder: { iccid: '89000001' } })] });
+      await syncBossOrderStatuses(env(db));
+      expect(snapshotUpdates).toHaveLength(1);
+      expect(snapshotUpdates[0]!.values[0]).toBe('DELIVERED');
+      expect(mailed).toHaveLength(0);
+    });
+
+    it('is not queued twice when the order is already delivered', async () => {
+      done();
+      const { db, mailed } = makeDb({
+        orderSnapshot: { payload: JSON.stringify({ ...JSON.parse(deliveredSnapshot.payload), status: 'DELIVERED' }) },
+        lines: [createdLine({ bossOrder: { activationCode: LPA, smdpAddress: 'smdp.example.test', matchingId: 'MATCH-1234-ABCD' } })],
+      });
+      await syncBossOrderStatuses(env(db));
+      // A line already completed is not swept again, so there is no second mail.
+      expect(mailed).toHaveLength(0);
+    });
+
+    it('is not queued when the customer has no address to write to', async () => {
+      done();
+      const { db, mailed, snapshotUpdates } = makeDb({
+        orderSnapshot: deliveredSnapshot, recipientEmail: null,
+        lines: [createdLine({ bossOrder: { activationCode: LPA, smdpAddress: 'smdp.example.test', matchingId: 'MATCH-1234-ABCD' } })],
+      });
+      await syncBossOrderStatuses(env(db));
+      expect(snapshotUpdates).toHaveLength(1);
+      expect(mailed).toHaveLength(0);
     });
   });
 

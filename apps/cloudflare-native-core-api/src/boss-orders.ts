@@ -1,4 +1,5 @@
 import { createBossOrder, getBossOrderStatus } from './boss-upstream';
+import { enqueueEsimIssuedEmail } from './mail-outbox';
 
 /**
  * BOSS paid-order fulfillment (eSIM mall Phase 2).
@@ -18,7 +19,7 @@ import { createBossOrder, getBossOrderStatus } from './boss-upstream';
  * upstream completion.
  */
 
-type BossOrderEnv = Pick<Cloudflare.Env, 'DB' | 'JWT_SECRET'> & { BOSS_API_KEY?: string; BOSS_BASE_URL?: string };
+type BossOrderEnv = Pick<Cloudflare.Env, 'DB' | 'JWT_SECRET'> & { BOSS_API_KEY?: string; BOSS_BASE_URL?: string; SITE_NAME?: string };
 
 interface OrderMetadataRow {
   user_id: string;
@@ -346,6 +347,7 @@ export async function syncBossOrderStatuses(
           'SELECT payload FROM native_order_snapshots WHERE id = ?1',
         ).bind(line.order_id).first<{ payload: string }>();
         if (orderRow) {
+          let delivered = false;
           try {
             const order = JSON.parse(orderRow.payload) as Record<string, unknown>;
             const orderStatus = String(order.status ?? '').toUpperCase();
@@ -359,9 +361,21 @@ export async function syncBossOrderStatuses(
               await env.DB.prepare(
                 'UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4',
               ).bind('DELIVERED', JSON.stringify(order), now, line.order_id).run();
+              delivered = true;
             }
           } catch (error) {
             console.error(JSON.stringify({ message: 'BOSS order completion status advance failed', orderId: line.order_id, error: errorMessage(error) }));
+          }
+          // The customer gets the install code by mail once the order is
+          // delivered — paid or issued by hand, it is the same mail. A failure
+          // to queue it must not undo the delivery; it is logged and the
+          // outbox's own retry never sees it, so it is worth seeing.
+          if (delivered) {
+            try {
+              await enqueueEsimIssuedEmail(env, line.order_id);
+            } catch (error) {
+              console.error(JSON.stringify({ message: 'eSIM issued mail could not be queued', orderId: line.order_id, error: errorMessage(error) }));
+            }
           }
         }
       }
