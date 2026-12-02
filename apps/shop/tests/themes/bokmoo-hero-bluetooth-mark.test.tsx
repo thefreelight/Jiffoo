@@ -43,13 +43,14 @@ function outlineIconsWithoutStroke(source: string): string[] {
 
 describe('bokmoo hero card', () => {
   it('is the drawn Bluetooth card, its mark filled in its own shape, with words for what it shows', () => {
-    // Since 1.1.77 the hero's card is drawn again (CardArt): the product render as a picture had put 60 KB
-    // in the runtime and blurred on high-density screens. The mark that once shipped invisible (#604) is a
-    // filled outline now, line for line the one CardArt keeps (1.1.79: the stroked version had a spike above
-    // and below, and first a line the mark does not have) — its fill is checked to be a colour that exists —
-    // and a reader gets words.
+    // Since 1.1.77 the hero's card is drawn in code: the product render as a picture had put 60 KB in the
+    // runtime and blurred on high-density screens. Since 1.1.82 it is the design's own construction
+    // (HeroCardArt: the face an HTML box, the podium CSS shapes, the lockup, the rune and the SIM holder
+    // SVG). The mark that once shipped invisible (#604) is a filled outline now, line for line the one
+    // CardArt keeps (1.1.79: the stroked version had a spike above and below, and first a line the mark does
+    // not have) — its fill is checked to be a colour that exists — and a reader gets words.
     const { container } = render(<HomePage locale="en" />);
-    const art = container.querySelector<SVGSVGElement>('[data-purpose="hero-card"] svg.bokmoo-stage-card[data-purpose="card-art"]');
+    const art = container.querySelector<HTMLElement>('[data-purpose="hero-card"] [data-purpose="card-art"]');
 
     expect(art, 'the hero carries the drawn card').toBeTruthy();
     expect(art?.getAttribute('role')).toBe('img');
@@ -59,9 +60,10 @@ describe('bokmoo hero card', () => {
     const mark = [...art!.querySelectorAll('path')].find((path) => path.getAttribute('d')?.startsWith('M489.7 84'));
     expect(mark?.getAttribute('d'), 'the mark, line for line').toBe(BLUETOOTH_MARK);
     expect(mark, 'the Bluetooth mark, as the outline of its three strokes').toBeTruthy();
+    // filled with a colour of its own, or with a gradient that exists — either way it is painted, not left to inherit
     const fill = mark!.getAttribute('fill') ?? '';
-    expect(fill, 'the mark is filled, not left to inherit').toMatch(/^url\(#.+\)$/);
-    expect(document.getElementById(fill.slice(5, -1)), 'and what fills it exists').toBeTruthy();
+    const painted = /^#[0-9a-f]{3,8}$/i.test(fill) || (fill.startsWith('url(#') && Boolean(document.getElementById(fill.slice(5, -1))));
+    expect(painted, `the mark is filled, not left to inherit (fill="${fill}")`).toBe(true);
     expect(mark!.getAttribute('fill-rule')).toBe('evenodd');
     // once around the outside, and the two triangles of the bows left open: three subpaths, not a line more
     expect(BLUETOOTH_MARK.match(/M/g)).toHaveLength(3);

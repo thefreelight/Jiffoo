@@ -2,22 +2,27 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
 
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { HomePage } from '@shop-themes/bokmoo/src/components/HomePage';
 import { APP_READER_IMAGE } from '@shop-themes/bokmoo/src/lib/embedded-images';
 import { CardOnPodium } from '@shop-themes/bokmoo/src/components/CardArt';
-import { LETTERS, MARK, SITE_LINE, TAGLINE } from '@shop-themes/bokmoo/src/lib/card-art';
+import { HeroCardArt } from '@shop-themes/bokmoo/src/components/HeroCardArt';
+import { LETTERS, MARK } from '@shop-themes/bokmoo/src/lib/card-art';
 
-// The home page's stage (2026-11-29, bokmoo 1.1.76; the card drawn in code 2026-11-30, bokmoo 1.1.77). The
-// hero's card used to be drawn in CSS, 340 × 390 — squat next to the real 42 × 54 mm card — on a pedestal put
-// together from two outlined ellipses and a rectangle, and it did not line up. Then it was the product render
-// as a picture, cut out and carried inside the runtime. It is now drawn again, properly this time: the
-// printed face as outlines taken from the brand's own files (CardArt, lib/card-art.ts), standing on its
-// podium — sharp at any size, and a few kilobytes where the picture was over a hundred. The phone used to
-// show a panel and three list rows; it now shows the app's card page as the app draws it, the sheet that
-// downloads an eSIM onto the card included.
+// The home page's stage (2026-11-29, bokmoo 1.1.76; the card drawn in code 2026-11-30, bokmoo 1.1.77; the
+// card rebuilt as HTML and CSS from the design 2026-12-02, bokmoo 1.1.82). The hero's card used to be drawn in
+// CSS, 340 × 390 — squat next to the real 42 × 54 mm card — on a pedestal put together from two outlined
+// ellipses and a rectangle, and it did not line up. Then it was the product render as a picture, cut out and
+// carried inside the runtime; then outlines from the brand's own files (CardArt). It is now the design's own
+// construction (HeroCardArt): the printed face as an HTML box carrying the lockup, the Bluetooth rune, the SIM
+// holder with its chip and the two lines of print, standing on a podium built from CSS shapes — sharp at any
+// size, and a few kilobytes where the picture was over a hundred. The phone used to show a panel and three
+// list rows; it now shows the app's card page as the app draws it, the sheet that downloads an eSIM onto the
+// card included.
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,7 +40,7 @@ const block = (file: string) => {
 
 const bytesOf = (dataUri: string) => Buffer.from(dataUri.slice(dataUri.indexOf(',') + 1), 'base64');
 const phone = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-purpose="app-phone-mockup"]')!;
-const hero = (container: HTMLElement) => container.querySelector<SVGSVGElement>('[data-purpose="hero-card"] svg[data-purpose="card-art"]');
+const hero = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-purpose="hero-card"] [data-purpose="card-art"]');
 const textOf = (element: Element, selector: string) => element.querySelector(selector)?.textContent ?? '';
 
 describe('the stage’s stylesheet', () => {
@@ -55,6 +60,17 @@ describe('the stage’s stylesheet', () => {
     const selectors = [...css.matchAll(/^(\.[^{]*?) \{\s*$/gm)].map((match) => match[1]);
     expect(selectors.length).toBeGreaterThan(30);
     expect(new Set(selectors).size, 'no rule is declared twice').toBe(selectors.length);
+    // the card is one piece scaled in container-query units (its own width is the query's), so none of its
+    // sizes may be in pixels: a px would stay put while the rest of the card scales. Lines and shadows stay
+    // in px on purpose (a hairline does not get thicker on a wider screen), so only the sizes are checked.
+    for (const rule of css.matchAll(/^(\.bokmoo-hero-card[^{]*) \{([^}]*)\}/gm)) {
+      const sizes = [...rule[2].matchAll(/^\s*(?:width|height|min-width|min-height|max-width|max-height|padding(?:-\w+)?|margin(?:-\w+)?|(?:top|right|bottom|left)|gap|border-radius)\s*:\s*([^;]+);/gm)];
+      const px = sizes.filter(([, , value]) => /(^|[^a-z0-9.])-?\d*\.?\d+px\b/.test(value!)).map((m) => m[0].trim());
+      expect(px, `${rule[1].trim()} sizes in px`).toEqual([]);
+    }
+    // the SIM holder is drawn at the design's width, and its rule is not overridden by a second one
+    expect(css.match(/^\.bokmoo-hero-card-tray \{/gm)).toHaveLength(1);
+    expect(css).toMatch(/^\.bokmoo-hero-card-tray \{[^}]*width: 54cqw;/m);
   });
 
   it('gives the phone the proportions of the app’s 393-point screen, at either width of the frame', () => {
@@ -102,21 +118,25 @@ describe('the hero\u2019s card is drawn', () => {
     expect(art?.getAttribute('data-tone')).toBe('black');
     expect(art?.getAttribute('role')).toBe('img');
     expect(art?.getAttribute('aria-label')).toBe('The BOKMOO Bluetooth eSIM card standing on a black and gold podium');
-    expect(art?.getAttribute('viewBox')).toBe('0 0 972 1046');
+    expect(art?.querySelector('.bokmoo-hero-card-face'), 'the printed face, a box').toBeTruthy();
+    expect(art?.querySelector('.bokmoo-hero-card-podium'), 'the podium, boxes').toBeTruthy();
     expect(container.querySelector('[data-purpose="hero-card"] img')).toBeNull();
   });
 
   it('prints what the card prints: the brand\u2019s mark and wordmark, the Bluetooth rune, the SIM holder with its chip, the two lines', () => {
-    const { container } = render(<CardOnPodium kind="bluetooth" label="card" />);
-    const art = container.querySelector('svg[data-purpose="card-art"]')!;
+    const { container } = render(<HeroCardArt label="card" />);
+    const art = container.querySelector('[data-purpose="card-art"]')!;
     for (const d of MARK.paths) expect(art.querySelector(`path[d="${d}"]`), 'the mark, as the brand draws it').toBeTruthy();
     for (const d of LETTERS.paths) expect(art.querySelector(`path[d="${d}"]`), 'a letter of the wordmark').toBeTruthy();
-    expect(art.querySelector(`path[d="${TAGLINE.path}"]`)).toBeTruthy();
-    expect(art.querySelector(`path[d="${SITE_LINE.path}"]`)).toBeTruthy();
     expect([...art.querySelectorAll('path[d^="M489.7 84"]')], 'the Bluetooth mark, filled as the outline of its strokes').toHaveLength(1);
-    expect([...art.querySelectorAll('path[d^="M68 347"]')], 'the SIM holder\u2019s groove').toHaveLength(2);
-    expect([...art.querySelectorAll('rect[stroke-dasharray]')], 'the SIM outlines, dashed').toHaveLength(1);
-    expect(art.querySelector('rect[fill^="url(#"][stroke="#7a5a16"]'), 'the chip').toBeTruthy();
+    const tray = art.querySelector('svg.bokmoo-hero-card-tray')!;
+    expect([...tray.querySelectorAll('path[stroke="#f5f5f5"]')], 'the holder, one light line in two stretches').toHaveLength(2);
+    expect([...tray.querySelectorAll('path[stroke-dasharray]')], 'the SIM outlines, dashed').toHaveLength(2);
+    expect(tray.querySelector('rect[fill^="url(#"][stroke="#7a5a16"]'), 'the chip').toBeTruthy();
+    expect(tray.querySelector('rect[fill^="url(#"][rx="10.7"]'), 'the chip, a rounded square').toBeTruthy();
+    expect([...tray.querySelectorAll('g[stroke="#6e5212"] > path')], 'the chip\u2019s pad and feeds').toHaveLength(13);
+    expect(textOf(art, '.bokmoo-hero-card-line1')).toBe('YOUR GLOBAL PARTNER.');
+    expect(textOf(art, '.bokmoo-hero-card-line2')).toBe('BOKMOO.COM');
   });
 
   it('gives the plug-in card the white podium and no rune', () => {
@@ -129,13 +149,79 @@ describe('the hero\u2019s card is drawn', () => {
 
   it('names its gradients and clips apart for every card on the page', () => {
     const { container } = render(<HomePage locale="en" />);
-    const ids = [...container.querySelectorAll('svg[data-purpose="card-art"] [id]')].map((node) => node.id);
-    expect(ids.length).toBeGreaterThan(10);
+    const ids = [...container.querySelectorAll('svg[data-purpose="card-art"] [id], .bokmoo-hero-card [id]')].map((node) => node.id);
+    expect(ids.length).toBeGreaterThan(0);
     expect(new Set(ids).size, 'no id is used twice').toBe(ids.length);
-    for (const node of container.querySelectorAll('svg[data-purpose="card-art"] [fill^="url(#"], svg[data-purpose="card-art"] [stroke^="url(#"], svg[data-purpose="card-art"] [clip-path^="url(#"], svg[data-purpose="card-art"] [filter^="url(#"]')) {
+    for (const node of container.querySelectorAll('svg[data-purpose="card-art"] [fill^="url(#"], svg[data-purpose="card-art"] [stroke^="url(#"], svg[data-purpose="card-art"] [clip-path^="url(#"], svg[data-purpose="card-art"] [filter^="url(#"], .bokmoo-hero-card [fill^="url(#"], .bokmoo-hero-card [stroke^="url(#"], .bokmoo-hero-card [clip-path^="url(#"], .bokmoo-hero-card [filter^="url(#"]')) {
       const ref = (node.getAttribute('fill') ?? node.getAttribute('stroke') ?? node.getAttribute('clip-path') ?? node.getAttribute('filter'))!.slice(5, -1);
       expect(ids, `${node.tagName} refers to ${ref}`).toContain(ref);
     }
+  });
+});
+
+describe('the bundle that ships', () => {
+  // The storefront does not read src/: it loads theme-pack/runtime/theme-runtime.js, a bundle built from
+  // src (build-theme-runtime.mjs) with the whole stylesheet inlined. A change to src that is not followed by
+  // a rebuild reaches no storefront - two earlier versions of the theme shipped a bundle older than their
+  // source. So the artifact itself is run here, the way the storefront runs it, with the host's React on
+  // the bridge, and the hero is rendered through it.
+  const require = createRequire(import.meta.url);
+  const runBundle = () => {
+    // The bundle reaches the page through the browser's own globals (document, window, requestAnimationFrame),
+    // so it runs in a context that carries them: a copy of this test's global, plus the host bridge the
+    // storefront provides. The stylesheet it injects is caught from the style element it creates.
+    const injected: Record<string, string> = {};
+    const realCreateElement = document.createElement.bind(document);
+    const host = (globalThis as { __JIFFOO_THEME_HOST__?: unknown }).__JIFFOO_THEME_HOST__;
+    Object.assign(globalThis, { __JIFFOO_THEME_HOST__: { React, jsxRuntime: require('react/jsx-runtime') } });
+    const realGetElementById = document.getElementById.bind(document);
+    document.getElementById = (id: string) => (id === 'bokmoo-runtime-tokens' ? null : realGetElementById(id));
+    document.createElement = ((tag: string) => {
+      const element = realCreateElement(tag);
+      if (tag === 'style') {
+        Object.defineProperty(element, 'textContent', {
+          get: () => injected.tokens ?? '',
+          set: (value: string) => { injected.tokens = value; },
+        });
+      }
+      return element;
+    }) as typeof document.createElement;
+    // the home page reads the URL's hash on mount (it scrolls to #hardware when the page arrives with it),
+    // so the window the bundle sees is this test's window with a location of its own
+    const runtimeWindow = { location: { hash: '' } } as Record<string, unknown>;
+    const sandbox: Record<string, unknown> = { ...globalThis, window: runtimeWindow, document, console };
+    sandbox.globalThis = sandbox;
+    try {
+      vm.runInNewContext(read('theme-pack/runtime/theme-runtime.js'), sandbox, { filename: 'theme-runtime.js' });
+    } finally {
+      document.getElementById = realGetElementById;
+      document.createElement = realCreateElement;
+      Object.assign(globalThis, { __JIFFOO_THEME_HOST__: host });
+    }
+    const head = document.head.querySelector('style#bokmoo-runtime-tokens');
+    head?.remove();
+    return { css: injected.tokens, runtime: runtimeWindow.__JIFFOO_THEME_RUNTIME__ as { meta?: Record<string, string>; components?: Record<string, unknown> } };
+  };
+
+  it('carries the source it was built from: the stylesheet inlined is the source stylesheet, and the version is the manifest\u2019s', () => {
+    const { css, runtime } = runBundle();
+    expect(typeof css, 'the bundle injects its tokens').toBe('string');
+    expect(css, 'the bundle is built from this source - rebuild it with build:theme-runtime').toBe(read('src/tokens.css'));
+    expect(runtime?.meta?.version).toBe(JSON.parse(read('theme-pack/theme.json')).version);
+  });
+
+  it('renders the hero\u2019s card through the bundle, as the storefront gets it', () => {
+    const { runtime } = runBundle();
+    const BundledHomePage = runtime?.components?.HomePage as React.ComponentType<{ locale?: string }> | undefined;
+    expect(BundledHomePage, 'the bundle exports its home page').toBeTruthy();
+    const Page = BundledHomePage!;
+    const { container } = render(<Page locale="en" />);
+    const art = hero(container);
+    expect(art?.getAttribute('role')).toBe('img');
+    expect(art?.querySelector('.bokmoo-hero-card-face'), 'the card face').toBeTruthy();
+    expect(art?.querySelector('svg.bokmoo-hero-card-tray rect[fill^="url(#"]'), 'the chip').toBeTruthy();
+    expect(textOf(art!, '.bokmoo-hero-card-line1')).toBe('YOUR GLOBAL PARTNER.');
+    expect(container.querySelector('[data-purpose="hero-card"] img'), 'no picture in the hero').toBeNull();
   });
 });
 
