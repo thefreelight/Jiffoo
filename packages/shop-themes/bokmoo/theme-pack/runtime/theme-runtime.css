@@ -1,6 +1,6 @@
 @import "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700;800&display=swap";
 
-/* packages/shop-themes/bokmoo/src/tokens.css */
+/* src/tokens.css */
 :root {
   --bokmoo-bg: #0d0d0d;
   --bokmoo-bg-elevated: #141414;
