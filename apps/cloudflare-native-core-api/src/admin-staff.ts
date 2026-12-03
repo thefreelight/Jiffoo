@@ -17,7 +17,7 @@ import {
   titleCaseFromKey,
   type AdminRole,
   type ResolvedAdminAccess,
-} from './native-rbac';
+} from '../../../packages/shared/src/domain/rbac';
 
 type StaffEnv = NativeAuthEnv;
 

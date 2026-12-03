@@ -97,6 +97,10 @@
       "types": "./dist/shared/src/domain/qrcode/index.d.ts",
       "default": "./dist/shared/src/domain/qrcode/index.js"
     },
+    "./domain/rbac": {
+      "types": "./dist/shared/src/domain/rbac/index.d.ts",
+      "default": "./dist/shared/src/domain/rbac/index.js"
+    },
     "./domain/*": {
       "types": "./dist/shared/src/domain/*.d.ts",
       "default": "./dist/shared/src/domain/*.js"

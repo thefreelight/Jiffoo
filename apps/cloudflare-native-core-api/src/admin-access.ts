@@ -14,7 +14,7 @@ import {
   type AdminPermission,
   type ResolvedAdminAccess,
   resolveAdminAccess,
-} from './native-rbac';
+} from '../../../packages/shared/src/domain/rbac';
 
 interface MembershipRow {
   role: string;

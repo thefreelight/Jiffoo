@@ -1,11 +1,10 @@
 /**
- * Native admin RBAC primitives for Cloudflare-native instances.
+ * Admin RBAC policy & access resolution (Single Source of Truth).
  *
- * Ported from packages/shared/src/security/admin-rbac.ts and
- * apps/api/src/core/auth/admin-access.ts so the Staff management contract
- * (roles, permission catalog, legacy role aliases, effective permission
- * resolution) stays identical on D1 runtimes without bundling the shared
- * workspace package.
+ * Pure, runtime-neutral TypeScript shared directly by:
+ *  - `apps/api` (Node/Fastify)
+ *  - `apps/cloudflare-native-core-api` (Cloudflare Workers)
+ *  - `apps/admin` (Next.js Admin UI via `shared` / `@shared/security`)
  */
 
 export const ADMIN_ROLES = {
@@ -64,7 +63,10 @@ export const ADMIN_PERMISSION_GROUPS = {
     ADMIN_PERMISSIONS.CUSTOMERS_WRITE,
     ADMIN_PERMISSIONS.CUSTOMERS_CREDENTIALS_RESET,
   ],
-  STAFF: [ADMIN_PERMISSIONS.STAFF_READ, ADMIN_PERMISSIONS.STAFF_WRITE],
+  STAFF: [
+    ADMIN_PERMISSIONS.STAFF_READ,
+    ADMIN_PERMISSIONS.STAFF_WRITE,
+  ],
   PRODUCTS: [
     ADMIN_PERMISSIONS.PRODUCTS_READ,
     ADMIN_PERMISSIONS.PRODUCTS_WRITE,
@@ -80,17 +82,35 @@ export const ADMIN_PERMISSION_GROUPS = {
     ADMIN_PERMISSIONS.INVENTORY_WRITE,
     ADMIN_PERMISSIONS.INVENTORY_FORECAST,
   ],
-  THEMES: [ADMIN_PERMISSIONS.THEMES_READ, ADMIN_PERMISSIONS.THEMES_WRITE],
-  PLUGINS: [ADMIN_PERMISSIONS.PLUGINS_READ, ADMIN_PERMISSIONS.PLUGINS_WRITE],
-  MARKET: [ADMIN_PERMISSIONS.MARKET_READ, ADMIN_PERMISSIONS.MARKET_INSTALL],
+  THEMES: [
+    ADMIN_PERMISSIONS.THEMES_READ,
+    ADMIN_PERMISSIONS.THEMES_WRITE,
+  ],
+  PLUGINS: [
+    ADMIN_PERMISSIONS.PLUGINS_READ,
+    ADMIN_PERMISSIONS.PLUGINS_WRITE,
+  ],
+  MARKET: [
+    ADMIN_PERMISSIONS.MARKET_READ,
+    ADMIN_PERMISSIONS.MARKET_INSTALL,
+  ],
   PLATFORM_CONNECTION: [
     ADMIN_PERMISSIONS.PLATFORM_CONNECTION_READ,
     ADMIN_PERMISSIONS.PLATFORM_CONNECTION_WRITE,
   ],
-  STORE: [ADMIN_PERMISSIONS.STORE_READ, ADMIN_PERMISSIONS.STORE_WRITE],
-  SETTINGS: [ADMIN_PERMISSIONS.SETTINGS_READ, ADMIN_PERMISSIONS.SETTINGS_WRITE],
+  STORE: [
+    ADMIN_PERMISSIONS.STORE_READ,
+    ADMIN_PERMISSIONS.STORE_WRITE,
+  ],
+  SETTINGS: [
+    ADMIN_PERMISSIONS.SETTINGS_READ,
+    ADMIN_PERMISSIONS.SETTINGS_WRITE,
+  ],
   HEALTH: [ADMIN_PERMISSIONS.HEALTH_READ],
-  WEBHOOKS: [ADMIN_PERMISSIONS.WEBHOOKS_READ, ADMIN_PERMISSIONS.WEBHOOKS_WRITE],
+  WEBHOOKS: [
+    ADMIN_PERMISSIONS.WEBHOOKS_READ,
+    ADMIN_PERMISSIONS.WEBHOOKS_WRITE,
+  ],
   CATALOG_IMPORT: [ADMIN_PERMISSIONS.CATALOG_IMPORT_RUN],
   SUPPORT: [
     ADMIN_PERMISSIONS.SUPPORT_READ,
@@ -102,6 +122,8 @@ const ALL_ADMIN_PERMISSIONS = Object.values(ADMIN_PERMISSIONS) as AdminPermissio
 
 export const DEFAULT_ADMIN_ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[]> = {
   OWNER: ALL_ADMIN_PERMISSIONS,
+  // ADMIN holds staff permissions too; owner-only actions (granting owner or
+  // staff-management access) are enforced by the staff-management service.
   ADMIN: ALL_ADMIN_PERMISSIONS,
   CATALOG_MANAGER: [
     ADMIN_PERMISSIONS.DASHBOARD_READ,
@@ -155,14 +177,80 @@ const LEGACY_ADMIN_ROLE_ALIASES: Record<string, AdminRole> = {
 const ADMIN_ROLE_SET = new Set<string>(Object.values(ADMIN_ROLES));
 const KNOWN_ADMIN_PERMISSION_SET = new Set<string>(ALL_ADMIN_PERMISSIONS);
 
+export interface AdminAccessProfile {
+  role: AdminRole;
+  permissions: readonly AdminPermission[];
+  isOwner?: boolean;
+  status?: 'ACTIVE' | 'SUSPENDED';
+}
+
+export interface ResolvedAdminAccess {
+  role: AdminRole;
+  status: 'ACTIVE' | 'SUSPENDED';
+  isOwner: boolean;
+  permissions: AdminPermission[];
+  extraPermissions: string[];
+  revokedPermissions: string[];
+}
+
 export function getDefaultPermissionsForAdminRole(role: AdminRole): readonly AdminPermission[] {
   return DEFAULT_ADMIN_ROLE_PERMISSIONS[role];
 }
 
+export function hasAdminPermission(
+  grantedPermissions: readonly string[] | undefined,
+  requiredPermission: AdminPermission,
+): boolean {
+  if (!grantedPermissions || grantedPermissions.length === 0) {
+    return false;
+  }
+  const granted = new Set(grantedPermissions);
+  return granted.has('*') || granted.has(requiredPermission);
+}
+
+export function hasAnyAdminPermission(
+  grantedPermissions: readonly string[] | undefined,
+  requiredPermissions: readonly AdminPermission[],
+): boolean {
+  if (!grantedPermissions || grantedPermissions.length === 0) {
+    return false;
+  }
+  return requiredPermissions.some((permission) =>
+    hasAdminPermission(grantedPermissions, permission),
+  );
+}
+
+export function hasAllAdminPermissions(
+  grantedPermissions: readonly string[] | undefined,
+  requiredPermissions: readonly AdminPermission[],
+): boolean {
+  if (!grantedPermissions || grantedPermissions.length === 0) {
+    return false;
+  }
+  return requiredPermissions.every((permission) =>
+    hasAdminPermission(grantedPermissions, permission),
+  );
+}
+
 export function resolveAdminRole(role?: string | null): AdminRole | null {
   if (!role) return null;
-  if (role in LEGACY_ADMIN_ROLE_ALIASES) return LEGACY_ADMIN_ROLE_ALIASES[role]!;
+  if (role in LEGACY_ADMIN_ROLE_ALIASES) {
+    return LEGACY_ADMIN_ROLE_ALIASES[role];
+  }
   return ADMIN_ROLE_SET.has(role) ? (role as AdminRole) : null;
+}
+
+export function hasAdminAccessRole(role?: string | null): boolean {
+  return resolveAdminRole(role) !== null;
+}
+
+export function isOwnerAdminRole(role?: string | null): boolean {
+  return resolveAdminRole(role) === ADMIN_ROLES.OWNER;
+}
+
+export function resolveAdminPermissionsForRole(role?: string | null): AdminPermission[] {
+  const adminRole = resolveAdminRole(role);
+  return adminRole ? [...getDefaultPermissionsForAdminRole(adminRole)] : [];
 }
 
 export function normalizeAdminStatus(status?: string | null): 'ACTIVE' | 'SUSPENDED' {
@@ -179,15 +267,6 @@ export function normalizePermissionList(value: unknown): string[] {
         .filter((item) => item.length > 0 && KNOWN_ADMIN_PERMISSION_SET.has(item)),
     ),
   );
-}
-
-export interface ResolvedAdminAccess {
-  role: AdminRole;
-  status: 'ACTIVE' | 'SUSPENDED';
-  isOwner: boolean;
-  permissions: AdminPermission[];
-  extraPermissions: string[];
-  revokedPermissions: string[];
 }
 
 export function resolveAdminAccess(input: {

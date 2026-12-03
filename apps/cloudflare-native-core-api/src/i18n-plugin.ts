@@ -1,6 +1,6 @@
 import type { NativeAuthEnv } from './auth';
 import { requireAdminPermission } from './admin-access';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 
 /**
  * Store Localization (i18n) plugin on the Cloudflare-native stack.

@@ -75,6 +75,9 @@
       "shared/domain/qrcode": [
         "../../packages/shared/dist/shared/src/domain/qrcode/index"
       ],
+      "shared/domain/rbac": [
+        "../../packages/shared/dist/shared/src/domain/rbac/index"
+      ],
       "shared/domain/*": [
         "../../packages/shared/dist/shared/src/domain/*"
       ]

@@ -1,5 +1,5 @@
 import { applyJobTitleTranslations, detectJobLocale } from './jobs-translate';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { adminHasPermission, resolveNativeAdminAccess } from './admin-access';
 
 export interface NativeJobsProxyEnv {

@@ -32,7 +32,7 @@
 
 import { type NativeAuthEnv, getNativeJwtSecret } from './auth';
 import { requireAdminPermission } from './admin-access';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { isNativePluginEnabled } from './plugin-enabled';
 import {
   TRAFFIC_CHANNELS,

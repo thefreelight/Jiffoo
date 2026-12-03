@@ -101,7 +101,22 @@ function makeTempRepo() {
   }
 }
 
-// 6. Real repository passes
+// 6. Detects duplicate ADMIN_PERMISSIONS table outside packages/shared/src/domain/rbac
+{
+  const repo = makeTempRepo();
+  try {
+    fs.writeFileSync(
+      path.join(repo, 'apps/cloudflare-native-core-api/src/custom-rbac.ts'),
+      'export const ADMIN_PERMISSIONS = { DASHBOARD_READ: "dashboard.read" } as const;\n',
+    );
+    const violations = runArchitectureGuards(repo);
+    assert.ok(violations.some((v) => v.includes('[rbac-ssot]') && v.includes('custom-rbac.ts')));
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+// 7. Real repository passes
 {
   const realViolations = runArchitectureGuards();
   assert.deepEqual(realViolations, [], `Expected 0 violations in repo, got: ${realViolations.join('; ')}`);

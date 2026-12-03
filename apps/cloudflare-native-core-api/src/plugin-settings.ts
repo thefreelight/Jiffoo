@@ -1,5 +1,5 @@
 import { authenticateNativeAdmin, getNativeJwtSecret, type NativeAuthEnv } from './auth';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { adminHasPermission, resolveNativeAdminAccess } from './admin-access';
 import { nativeModuleSettings, nativeModulesWithSettings } from './native-plugin-modules/settings';
 

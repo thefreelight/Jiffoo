@@ -1,5 +1,5 @@
 import { type NativeAuthEnv } from './auth';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { requireAdminPermission } from './admin-access';
 import { attachShipments } from './shipments';
 import { getNativePluginConfig, getNativeStripeSecret } from './plugin-settings';

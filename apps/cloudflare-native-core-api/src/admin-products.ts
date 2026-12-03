@@ -1,5 +1,5 @@
 import { type NativeAuthEnv, type NativeSessionUser } from './auth';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { requireAdminPermission } from './admin-access';
 import { loadProductCopyOverrides } from './product-copy';
 

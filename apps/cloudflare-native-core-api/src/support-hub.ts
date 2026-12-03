@@ -20,7 +20,7 @@
 
 import { type NativeAuthEnv, type PublicUser } from './auth';
 import { isNativePluginEnabled } from './plugin-enabled';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { requireAdminPermission } from './admin-access';
 
 type SupportHubEnv = NativeAuthEnv & { DB: D1Database };
