@@ -277,12 +277,22 @@ export function homeJsonLd(
 }
 
 export interface OrganizationDetails {
+  /** Schema.org business type (e.g. OnlineStore, Organization, LocalBusiness). */
+  businessType?: string;
   /** Storefront path of the logo, 512×512 or larger. */
   logo?: string;
   /** Profiles the store keeps up; only real ones. */
   sameAs?: string[];
   /** Customer support address. */
   email?: string;
+  /** Customer support phone. */
+  telephone?: string;
+  /** Real operating city. */
+  city?: string;
+  /** Real operating country. */
+  country?: string;
+  /** Founding year (e.g. 2024). */
+  foundingYear?: number;
   /** Store locales offered, for `availableLanguage`. */
   languages?: readonly string[];
 }
@@ -290,21 +300,33 @@ export interface OrganizationDetails {
 export function organizationJsonLd(origin: string, brandName = 'BOKMOO', details: OrganizationDetails = {}): string {
   const base = new URL(origin);
   const languages = (details.languages ?? []).map((language) => language.split('-')[0]).filter(Boolean);
+  const schemaType = details.businessType?.trim() || 'Organization';
   return JSON.stringify({
     '@context': 'https://schema.org',
-    '@type': 'Organization',
+    '@type': schemaType,
     '@id': `${base.toString()}#organization`,
     name: brandName,
     url: base.toString(),
     logo: new URL(details.logo ?? '/icon-512x512.png', base).toString(),
+    ...(details.foundingYear && Number.isInteger(details.foundingYear) ? { foundingDate: String(details.foundingYear) } : {}),
+    ...(details.city || details.country
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            ...(details.city ? { addressLocality: details.city } : {}),
+            ...(details.country ? { addressCountry: details.country } : {}),
+          },
+        }
+      : {}),
     // An empty list says "this store is on no network", which is worse than saying nothing.
     ...(details.sameAs && details.sameAs.length > 0 ? { sameAs: details.sameAs } : {}),
-    ...(details.email || languages.length
+    ...(details.email || details.telephone || languages.length
       ? {
           contactPoint: {
             '@type': 'ContactPoint',
             contactType: 'customer support',
             ...(details.email ? { email: details.email } : {}),
+            ...(details.telephone ? { telephone: details.telephone } : {}),
             ...(languages.length ? { availableLanguage: [...new Set(languages)] } : {}),
           },
         }

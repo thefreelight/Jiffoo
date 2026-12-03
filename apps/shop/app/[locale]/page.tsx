@@ -10,6 +10,7 @@ import type { Metadata } from 'next';
 import { getServerStoreContext } from '@/lib/server-store-context';
 import { resolvePublicOrigin } from '@/lib/server-api-url';
 import { homeStructuredData, resolveSocialImagePath } from '@/lib/seo/public-page-metadata';
+import { fetchSeoBrandProfile } from '@/lib/seo/plugin-overrides';
 import { getDeclaredThemeOrganization } from '@/lib/themes/theme-seo';
 import { storeLocales } from '@/lib/store-locales';
 import {
@@ -40,19 +41,31 @@ export default async function HomePage({ params }: HomePageProps) {
   const themeSlug = context?.theme?.slug;
   // The structured data describes what this storefront's home page actually is:
   // the store itself (logo, support address, profiles) and its search, in the page's language.
-  const copy = await resolveThemePageCopy({ route: 'home', locale, brandName, themeSlug });
+  const [copy, brandProfile] = await Promise.all([
+    resolveThemePageCopy({ route: 'home', locale, brandName, themeSlug }),
+    fetchSeoBrandProfile(origin),
+  ]);
   const site = context?.theme?.config?.site;
   const supportEmail = typeof site?.supportEmail === 'string' ? site.supportEmail : undefined;
   const declared = getDeclaredThemeOrganization(themeSlug ?? null);
+  const resolvedSameAs =
+    brandProfile?.socialProfiles && brandProfile.socialProfiles.length > 0
+      ? brandProfile.socialProfiles
+      : declared?.sameAs;
   const structuredData = homeStructuredData({
     origin,
-    brandName,
+    brandName: brandProfile?.organizationName?.trim() || brandName,
     description: copy?.description,
     locale,
     organization: {
-      logo: declared?.logo ?? resolveSocialImagePath(themeSlug),
-      sameAs: declared?.sameAs,
-      email: declared?.email ?? supportEmail,
+      businessType: brandProfile?.businessType,
+      logo: brandProfile?.logoUrl || declared?.logo || resolveSocialImagePath(themeSlug),
+      sameAs: resolvedSameAs,
+      email: brandProfile?.supportEmail || declared?.email || supportEmail,
+      telephone: brandProfile?.supportPhone,
+      city: brandProfile?.city,
+      country: brandProfile?.country,
+      foundingYear: brandProfile?.foundingYear,
       languages: storeLocales(),
     },
   });
