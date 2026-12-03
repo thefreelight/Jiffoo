@@ -55,7 +55,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          # Native D1 SQLite integration tests require Node 22's built-in `node:sqlite`.
+          node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Type-check Cloudflare Native API
