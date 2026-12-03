@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemeDynamicPage } from 'shared/src/types/theme';
-import { declaredDynamicPages, dynamicPageCopy, dynamicPageItemId, dynamicPagePath } from '@/lib/seo/dynamic-pages';
+import { declaredDynamicPages, dynamicPageCopy, dynamicPageItemId, dynamicPagePath, feedTtlMs } from '@/lib/seo/dynamic-pages';
 import { parseDynamicPageDeclarations } from '@/lib/themes/theme-seo';
 
 const ORIGIN = 'https://shop.example';
@@ -101,6 +101,87 @@ describe('loadDynamicPageItems', () => {
     expect(first.map((item) => item.id)).toEqual(['featured-1', 'featured-2']);
     expect(second).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('how long a read feed is kept', () => {
+  const ESSAYS: ThemeDynamicPage = { path: '/essays/:slug', sources: ['/api/v1/cms/documents'], items: 'data.items', idField: 'slug' };
+  /** One feed, answering with the given `Cache-Control`; `count` lets a test change what it serves. */
+  const serve = (cacheControl: string | null, count = { value: 1 }) => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { items: Array.from({ length: count.value }, (_, i) => ({ slug: `essay-${i}` })) } }), { status: 200, headers: cacheControl === null ? {} : { 'cache-control': cacheControl } }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+  const minutesLater = async (minutes: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + minutes * 60 * 1000);
+  };
+
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reads the max-age of the feed, within the default of ten minutes and never under a second', () => {
+    expect(feedTtlMs(null)).toBe(10 * 60 * 1000);
+    expect(feedTtlMs('public, max-age=30, stale-while-revalidate=120')).toBe(30 * 1000);
+    expect(feedTtlMs('max-age="300"')).toBe(300 * 1000);
+    // Longer than the default is cut to it; no caching at all is raised to the minimum, or every page would read the feed.
+    expect(feedTtlMs('max-age=86400')).toBe(10 * 60 * 1000);
+    expect(feedTtlMs('no-store')).toBe(1_000);
+    expect(feedTtlMs('max-age=0')).toBe(1_000);
+    expect(feedTtlMs('max-age=abc')).toBe(10 * 60 * 1000);
+  });
+
+  it('keeps a feed for the default ten minutes when it says nothing, as a packaged catalog does', async () => {
+    const fetchMock = serve(null);
+    const fresh = await import('@/lib/seo/dynamic-pages');
+    await fresh.loadDynamicPageItems(ESSAYS, ORIGIN);
+    await minutesLater(9);
+    expect(await fresh.loadDynamicPageItems(ESSAYS, ORIGIN)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await minutesLater(11);
+    await fresh.loadDynamicPageItems(ESSAYS, ORIGIN);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads a feed within the time its own Cache-Control names, so an essay published in the cms reaches the sitemap in thirty seconds', async () => {
+    const fetchMock = serve('public, max-age=30, stale-while-revalidate=120');
+    const fresh = await import('@/lib/seo/dynamic-pages');
+    expect(await fresh.loadDynamicPageItems(ESSAYS, ORIGIN)).toHaveLength(1);
+    // Still fresh at twenty seconds: no second read.
+    await minutesLater(1 / 3);
+    expect(await fresh.loadDynamicPageItems(ESSAYS, ORIGIN)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Stale past thirty: read again, and the new answer is what the page gets.
+    await minutesLater(1);
+    await fresh.loadDynamicPageItems(ESSAYS, ORIGIN);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await minutesLater(1);
+    expect(await fresh.loadDynamicPageItems(ESSAYS, ORIGIN)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry a short-lived feed on every page when its refresh fails: the minute is counted against its own ttl', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { items: [{ slug: 'essay-0' }] } }), { status: 200, headers: { 'cache-control': 'max-age=30' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const fresh = await import('@/lib/seo/dynamic-pages');
+    await fresh.loadDynamicPageItems(ESSAYS, ORIGIN);
+    // Past its thirty seconds the read fails: the previous items stay, and the next page does not ask again at once…
+    vi.mocked(fetch).mockImplementation(async () => new Response('down', { status: 503 }));
+    await minutesLater(1);
+    expect((await fresh.loadDynamicPageItems(ESSAYS, ORIGIN)).map((item) => item.slug)).toEqual(['essay-0']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await minutesLater(0.5);
+    expect(await fresh.loadDynamicPageItems(ESSAYS, ORIGIN)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // …but a minute after the failure it is asked again — not ten minutes after.
+    await minutesLater(1);
+    await fresh.loadDynamicPageItems(ESSAYS, ORIGIN);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 
