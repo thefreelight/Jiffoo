@@ -16,8 +16,7 @@ vi.mock('./auth', () => ({ authenticateNativeAdmin, getNativeJwtSecret }));
 const { modules } = vi.hoisted(() => ({ modules: [] as Array<Record<string, unknown>> }));
 vi.mock('./native-plugin-modules/registry', () => ({ NATIVE_PLUGIN_MODULES: modules }));
 
-import { TRAFFIC_SESSION_GAP_MS, TRAFFIC_CHANNELS } from './traffic-core';
-import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+import { TRAFFIC_SESSION_GAP_MS, TRAFFIC_CHANNELS, DEFAULT_TRAFFIC_RULES } from '../../../packages/shared/src/domain/traffic';
 import { linkOrderToVisit, pruneNativeTraffic, resetNativeTrafficCaches, tryNativeTraffic } from './traffic';
 
 const migrations = resolve(import.meta.dirname, '../migrations');

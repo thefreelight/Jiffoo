@@ -32,7 +32,7 @@
 
 import { type NativeAuthEnv, getNativeJwtSecret } from './auth';
 import { requireAdminPermission } from './admin-access';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { isNativePluginEnabled } from './plugin-enabled';
 import {
   TRAFFIC_CHANNELS,
@@ -64,8 +64,8 @@ import {
   type TrafficDimension,
   type TrafficPageview,
   type TrafficReportQuery,
-} from './traffic-core';
-import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+  DEFAULT_TRAFFIC_RULES,
+} from '../../../packages/shared/src/domain/traffic';
 import { nativePluginModuleCrawlerTokens } from './native-plugin-modules/runtime';
 
 type TrafficEnv = NativeAuthEnv & { DB: D1Database };

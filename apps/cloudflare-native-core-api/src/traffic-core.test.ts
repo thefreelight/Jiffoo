@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Traffic collection core (pure half): what a beacon keeps, how hosts match
@@ -28,8 +28,8 @@ import {
   TRAFFIC_CLICK_PARAMS,
   type TrafficChannel,
   type TrafficChannelRules,
-} from './traffic-core';
-import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+  DEFAULT_TRAFFIC_RULES,
+} from '../../../packages/shared/src/domain/traffic';
 
 const OWN_HOST = 'www.bokmoo.com';
 
@@ -527,17 +527,14 @@ describe('default channel rules', () => {
   });
 });
 
-describe('mirror guard', () => {
-  const nodeCopy = (file: string) => readFileSync(new URL(`../../api/src/core/traffic/${file}`, import.meta.url), 'utf8');
-
-  it('keeps the native and Node copies of the traffic core identical', () => {
-    expect(nodeCopy('traffic-core.ts')).toBe(readFileSync(new URL('./traffic-core.ts', import.meta.url), 'utf8'));
-  });
-
-  it('keeps the native and Node copies of the default channel rules identical', () => {
-    expect(nodeCopy('traffic-default-rules.ts')).toBe(
-      readFileSync(new URL('./traffic-default-rules.ts', import.meta.url), 'utf8'),
-    );
+describe('single source of truth guard', () => {
+  it('ensures neither backend keeps a duplicated local copy of traffic-core or traffic-default-rules', () => {
+    expect(existsSync(new URL('./traffic-core.ts', import.meta.url))).toBe(false);
+    expect(existsSync(new URL('./traffic-default-rules.ts', import.meta.url))).toBe(false);
+    expect(existsSync(new URL('../../api/src/core/traffic/traffic-core.ts', import.meta.url))).toBe(false);
+    expect(existsSync(new URL('../../api/src/core/traffic/traffic-default-rules.ts', import.meta.url))).toBe(false);
+    expect(existsSync(new URL('../../../packages/shared/src/domain/traffic/traffic-core.ts', import.meta.url))).toBe(true);
+    expect(existsSync(new URL('../../../packages/shared/src/domain/traffic/traffic-default-rules.ts', import.meta.url))).toBe(true);
   });
 });
 

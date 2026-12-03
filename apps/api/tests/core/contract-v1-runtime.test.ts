@@ -21,7 +21,7 @@ vi.mock('@/core/traffic/service', () => ({
   cachedTrafficRules: cachedRules,
 }));
 
-import { DEFAULT_TRAFFIC_RULES } from '@/core/traffic/traffic-default-rules';
+import { DEFAULT_TRAFFIC_RULES } from 'shared/domain/traffic';
 
 import {
   clearContractV1EventHandlers,

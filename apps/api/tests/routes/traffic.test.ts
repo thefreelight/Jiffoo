@@ -23,8 +23,7 @@ vi.hoisted(() => {
 });
 
 import { systemSettingsService } from '@/core/admin/system-settings/service';
-import { TRAFFIC_SESSION_GAP_MS } from '@/core/traffic/traffic-core';
-import { DEFAULT_TRAFFIC_RULES } from '@/core/traffic/traffic-default-rules';
+import { TRAFFIC_SESSION_GAP_MS, DEFAULT_TRAFFIC_RULES } from 'shared/domain/traffic';
 import {
   cachedPluginCrawlerTokens,
   clearTrafficCrawlerTokens,

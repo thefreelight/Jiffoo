@@ -27,8 +27,8 @@ import {
   type TrafficCrawlHit,
   type TrafficDevice,
   type TrafficPageview,
-} from './traffic-core';
-import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+  DEFAULT_TRAFFIC_RULES,
+} from 'shared/domain/traffic';
 
 // Collection belongs to the Traffic Analytics plugin.
 export const TRAFFIC_PLUGIN_SLUG = 'traffic-analytics';

@@ -5,7 +5,7 @@ vi.mock('./admin-access', () => ({ requireAdminPermission }));
 
 const { tryNativeAdminInventory, catalogInventory, itemStock, alertPageOf, alertPage } = await import('./admin-inventory');
 const { lowStockThresholdOf, DEFAULT_LOW_STOCK_THRESHOLD } = await import('./admin-products');
-const { ADMIN_PERMISSIONS } = await import('./native-rbac');
+const { ADMIN_PERMISSIONS } = await import('../../../packages/shared/src/domain/rbac');
 
 afterEach(() => vi.clearAllMocks());
 

@@ -33,7 +33,7 @@ import {
   trafficOriginHost,
   trafficReportHost,
   trafficVisitorKey,
-} from './traffic-core';
+} from 'shared/domain/traffic';
 import {
   cachedPluginCrawlerTokens,
   cachedTrafficRules,

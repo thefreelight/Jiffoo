@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '@/config/database';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
 import { cachedTrafficRules, registerTrafficCrawlerTokens, clearTrafficCrawlerTokens } from '@/core/traffic/service';
-import { classifyTraffic, type TrafficAcquisition } from '@/core/traffic/traffic-core';
+import { classifyTraffic, type TrafficAcquisition } from 'shared/domain/traffic';
 
 type JsonObject = Record<string, unknown>;
 

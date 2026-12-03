@@ -1,6 +1,6 @@
 import { prisma } from '@/config/database';
 import { isMissingDatabaseObjectError } from '@/utils/prisma-errors';
-import { resolveAdminAccess, type ResolvedAdminAccess } from './admin-access';
+import { resolveAdminAccess, type ResolvedAdminAccess } from 'shared/domain/rbac';
 
 const adminMembershipSelect = {
   id: true,

@@ -1,5 +1,5 @@
 import { authenticateNativeAdmin, type NativeAuthEnv, type NativeSessionUser } from './auth';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { requireAdminPermission } from './admin-access';
 import { requestIp } from './auth-rate-limit';
 import { recordNativeSecurityEvent } from './security-audit';

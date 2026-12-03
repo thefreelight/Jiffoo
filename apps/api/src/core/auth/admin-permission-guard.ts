@@ -5,7 +5,7 @@ import {
   type AdminPermission,
 } from '@shared/security';
 import { sendError } from '@/utils/response';
-import { hasAdminAccessRole, resolveAdminPermissionsForRole } from './admin-access';
+import { hasAdminAccessRole, resolveAdminPermissionsForRole } from 'shared/domain/rbac';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 

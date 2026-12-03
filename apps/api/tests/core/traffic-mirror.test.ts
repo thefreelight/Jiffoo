@@ -1,17 +1,36 @@
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_TRAFFIC_RULES, classifyTraffic } from 'shared/domain/traffic';
 
-// The traffic core and the default channel lists are kept as byte-identical
-// copies in the native worker and here, because the worker imports no
-// workspace packages. Either copy may be edited; copy it over the other
-// before these tests are run again.
-describe('traffic core mirrors', () => {
+describe('traffic domain single source of truth', () => {
+  const sharedDomain = path.resolve(__dirname, '../../../../packages/shared/src/domain/traffic');
   const nativeSource = path.resolve(__dirname, '../../../cloudflare-native-core-api/src');
   const nodeSource = path.resolve(__dirname, '../../src/core/traffic');
-  const read = (directory: string, file: string) => readFileSync(path.join(directory, file), 'utf8');
 
-  it.each(['traffic-core.ts', 'traffic-default-rules.ts'])('keeps %s identical to the native worker copy', (file) => {
-    expect(read(nodeSource, file)).toBe(read(nativeSource, file));
+  it.each(['traffic-core.ts', 'traffic-default-rules.ts'])(
+    'keeps %s solely in packages/shared/src/domain/traffic with no per-backend duplicates',
+    (file) => {
+      expect(existsSync(path.join(sharedDomain, file))).toBe(true);
+      expect(existsSync(path.join(nodeSource, file))).toBe(false);
+      expect(existsSync(path.join(nativeSource, file))).toBe(false);
+    },
+  );
+
+  it('resolves canonical traffic helpers from shared/domain/traffic', () => {
+    expect(DEFAULT_TRAFFIC_RULES.version).toBeGreaterThan(0);
+    expect(
+      classifyTraffic(
+        {
+          utmSource: null,
+          utmMedium: null,
+          utmCampaign: null,
+          referrerHost: 'google.com',
+          clickIds: [],
+          hasAffiliate: false,
+        },
+        DEFAULT_TRAFFIC_RULES,
+      ),
+    ).toBe('search');
   });
 });

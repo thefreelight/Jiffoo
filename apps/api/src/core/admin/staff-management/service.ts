@@ -16,7 +16,7 @@ import {
   normalizePermissionList,
   resolveAdminAccess,
   resolveAdminRole,
-} from '@/core/auth/admin-access';
+} from 'shared/domain/rbac';
 
 const KNOWN_ADMIN_PERMISSIONS = Object.values(ADMIN_PERMISSIONS) as AdminPermission[];
 const STAFF_MANAGEMENT_PERMISSIONS = new Set<AdminPermission>([

@@ -19,7 +19,7 @@
 
 import type { NativeAuthEnv } from './auth';
 import { requireAdminPermission } from './admin-access';
-import { ADMIN_PERMISSIONS } from './native-rbac';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { requestIp } from './auth-rate-limit';
 
 type GameStatsEnv = NativeAuthEnv & { DB: D1Database };
