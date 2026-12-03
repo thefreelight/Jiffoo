@@ -116,7 +116,45 @@ function makeTempRepo() {
   }
 }
 
-// 7. Real repository passes
+// 7. A native plugin module's relative import of a framework path that does not exist fails the guard
+//    (the v1.0.181 shape: a listed module imports '../../../native-rbac' after the file moved away)
+{
+  const repo = makeTempRepo();
+  try {
+    const modules = path.join(repo, 'apps/cloudflare-native-core-api/src/native-modules');
+    fs.mkdirSync(path.join(modules, 'demo/native'), { recursive: true });
+    fs.writeFileSync(
+      path.join(modules, 'demo/native/index.ts'),
+      "import { ADMIN_PERMISSIONS } from '../../../native-rbac';\nexport const x = ADMIN_PERMISSIONS;\n",
+    );
+    const violations = runArchitectureGuards(repo);
+    assert.ok(
+      violations.some(
+        (v) => v.includes('[native-module-contract]') && v.includes('native-modules/demo/native/index.ts') && v.includes('../../../native-rbac'),
+      ),
+      `expected the missing framework path to be reported, got: ${violations.join('; ')}`,
+    );
+    // the same import resolves once a forwarder directory answers that path, and the forwarder itself passes
+    const forwarder = path.join(repo, 'apps/cloudflare-native-core-api/src/native-rbac');
+    fs.mkdirSync(path.join(repo, 'packages/shared/src/domain/rbac'), { recursive: true });
+    fs.mkdirSync(forwarder);
+    fs.writeFileSync(
+      path.join(forwarder, 'index.ts'),
+      "export * from '../../../../packages/shared/src/domain/rbac';\n",
+    );
+    assert.deepEqual(runArchitectureGuards(repo), []);
+    // a forwarder that keeps a copy of a table, or a second file, is refused
+    fs.writeFileSync(path.join(forwarder, 'index.ts'), "export const ADMIN_PERMISSIONS = {};\nexport * from '../../../../packages/shared/src/domain/rbac';\n");
+    assert.ok(runArchitectureGuards(repo).some((v) => v.includes('[native-module-contract]') && v.includes('src/native-rbac')));
+    fs.writeFileSync(path.join(forwarder, 'index.ts'), "export * from '../../../../packages/shared/src/domain/rbac';\n");
+    fs.writeFileSync(path.join(forwarder, 'extra.ts'), 'export const y = 1;\n');
+    assert.ok(runArchitectureGuards(repo).some((v) => v.includes('[native-module-contract]') && v.includes('src/native-rbac')));
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+// 8. Real repository passes
 {
   const realViolations = runArchitectureGuards();
   assert.deepEqual(realViolations, [], `Expected 0 violations in repo, got: ${realViolations.join('; ')}`);
