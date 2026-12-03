@@ -10,6 +10,10 @@
  *   4. Runtime-neutral shared domain modules (`packages/shared/src/domain/**`) must remain
  *      free of Node.js built-ins, Prisma, Fastify, or Axios so they run in Workers, Node, and browsers.
  *   5. Tracked monolith hotspots must not exceed their ratcheted line-count ceilings.
+ *   6. Canonical shared domain modules must not be duplicated in apps or themes.
+ *   7. Admin RBAC role/permission tables must have a single source of truth.
+ *   8. Every framework path a native plugin module imports by relative path must exist in the core app, and
+ *      a forwarder kept for those modules must forward and nothing else.
  */
 
 import fs from 'node:fs';
@@ -189,6 +193,54 @@ export function runArchitectureGuards(rootDir = DEFAULT_ROOT) {
           `[rbac-ssot] ${rel} redefines ADMIN_PERMISSIONS; import from packages/shared/src/domain/rbac instead`,
         );
       }
+    }
+  }
+
+  // Guard 8: A native plugin module imports the framework by relative path. The repository compiles no module
+  // in, so nothing else fails when one of those paths moves: only a deployment that lists modules does, which
+  // is how v1.0.181 lost `native-rbac`, `traffic-core` and `traffic-default-rules`. Resolve each relative
+  // import of a listed module's location the way a bundler does, and refuse the ones that land on nothing.
+  const nativeModulesDir = path.join(rootDir, 'apps/cloudflare-native-core-api/src/native-modules');
+  const resolveLikeBundler = (fromDir, spec) => {
+    const base = path.resolve(fromDir, spec);
+    return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]
+      .find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+  };
+  if (fs.existsSync(nativeModulesDir)) {
+    for (const file of walkFiles(nativeModulesDir, (f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('.d.ts'))) {
+      const rel = path.relative(rootDir, file).replace(/\\/g, '/');
+      const source = fs.readFileSync(file, 'utf8');
+      for (const spec of extractImportSpecifiers(source)) {
+        if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+        if (!resolveLikeBundler(path.dirname(file), spec)) {
+          violations.push(
+            `[native-module-contract] ${rel} imports "${spec}", which does not exist in the core app; a build that lists plugin modules cannot resolve it`,
+          );
+        }
+      }
+    }
+  }
+  // ...and the paths kept for those modules forward to the shared package and hold nothing of their own.
+  const NATIVE_MODULE_FORWARDERS = Object.freeze({
+    'apps/cloudflare-native-core-api/src/native-rbac': 'rbac',
+    'apps/cloudflare-native-core-api/src/traffic-core': 'traffic',
+    'apps/cloudflare-native-core-api/src/traffic-default-rules': 'traffic',
+  });
+  for (const [rel, domain] of Object.entries(NATIVE_MODULE_FORWARDERS)) {
+    const dir = path.join(rootDir, rel);
+    if (!fs.existsSync(dir)) continue;
+    const files = walkFiles(dir, () => true).map((f) => path.relative(rootDir, f).replace(/\\/g, '/'));
+    const forwarder = path.join(dir, 'index.ts');
+    const body = fs.existsSync(forwarder)
+      ? fs.readFileSync(forwarder, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+      : '';
+    const forwardsOnly = files.length === 1 && files[0] === `${rel}/index.ts`
+      && /^\s*export \* from '\.\.\/\.\.\/\.\.\/\.\.\/packages\/shared\/src\/domain\/[a-z-]+';\s*$/.test(body)
+      && body.includes(`/packages/shared/src/domain/${domain}'`);
+    if (!forwardsOnly) {
+      violations.push(
+        `[native-module-contract] ${rel} is kept only as a forwarder to packages/shared/src/domain/${domain} for native plugin modules: it must hold index.ts alone, and that file nothing but the one export`,
+      );
     }
   }
 
