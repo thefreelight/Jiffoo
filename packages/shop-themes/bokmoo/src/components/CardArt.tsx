@@ -62,37 +62,50 @@ const NANO = 'M136 414V292Q136 283 145 283H293Q302.5 283 302.5 292V388L279 414Z'
  */
 export const BLUETOOTH_MARK =
   'M489.7 84.0L489.7 115.2L475.4 102.1L469.6 108.5L487.6 125.0L469.6 141.5L475.4 147.9L489.7 134.8L489.7 166.0L500.1 166.0L521.7 144.6L500.4 125.0L521.7 105.4L500.1 84.0ZM498.3 94.3L509.3 105.2L498.3 115.2ZM498.3 155.7L509.3 144.8L498.3 134.8Z';
+/**
+ * The mark's box as the path draws it (x 469.6–521.7, y 84–166), and how large it is drawn on the card: the
+ * design sets it against the brand's mark beside it — on the home page's card the rune's box is 20px tall
+ * where the mark is 17px (read from the design's own page: 0.05882 of the face's width against 0.04997).
+ * The card had it at twice that, towering over the lockup. It is scaled about its own centre, so it stays
+ * where it was, and its top comes level with the lockup's.
+ */
+export const BLUETOOTH_BOX = { x: 469.6, y: 84, width: 52.1, height: 82 } as const;
+const MARK_HEIGHT = MARK.height * (MARK_WIDTH / MARK.width) * MARK_STRETCH;
+const BLUETOOTH_SCALE = ((MARK_HEIGHT * 0.05882) / 0.04997) / BLUETOOTH_BOX.height;
+const BLUETOOTH_CX = BLUETOOTH_BOX.x + BLUETOOTH_BOX.width / 2;
+const BLUETOOTH_CY = BLUETOOTH_BOX.y + BLUETOOTH_BOX.height / 2;
+const BLUETOOTH_TRANSFORM = `translate(${BLUETOOTH_CX} ${BLUETOOTH_CY}) scale(${BLUETOOTH_SCALE}) translate(${-BLUETOOTH_CX} ${-BLUETOOTH_CY})`;
+/**
+ * The chip, as the card prints it: the design's own construction, at the design's own size — a 50 × 44 pad
+ * with a light inner rim, the contacts as lines that run in from the left and the right edge to a rounded
+ * pad in the middle, a lead from the top and from the bottom edge, and a small cross inside the pad. Every
+ * number below is the design's, read from its markup; the pad is scaled as one piece to the box the card
+ * gives its chip (`CHIP`), so the box is where and as large as it always was.
+ */
 const CHIP = { x: 146, y: 302, width: 99.5, height: 94.5 } as const;
-const chipX = (px: number) => (CHIP.x + px * CHIP.width).toFixed(1);
-const chipY = (py: number) => (CHIP.y + py * CHIP.height).toFixed(1);
-const chipPoint = ([px, py]: readonly [number, number]) => `${chipX(px)} ${chipY(py)}`;
-const chipLine = (...points: ReadonlyArray<readonly [number, number]>) => `M${points.map(chipPoint).join('L')}`;
-/** The chip's contacts: a pad in the middle, fed from every edge. */
-const CHIP_LINES = [
-  chipLine([0.5, 0], [0.5, 0.16]),
-  chipLine([0.5, 0.16], [0.36, 0.3]),
-  chipLine([0.5, 0.16], [0.64, 0.3]),
-  chipLine([0.5, 1], [0.5, 0.84]),
-  chipLine([0.5, 0.84], [0.36, 0.7]),
-  chipLine([0.5, 0.84], [0.64, 0.7]),
-  chipLine([0, 0.36], [0.36, 0.36]),
-  chipLine([0, 0.64], [0.36, 0.64]),
-  chipLine([0.14, 0.36], [0.14, 0.64]),
-  chipLine([1, 0.36], [0.64, 0.36]),
-  chipLine([1, 0.64], [0.64, 0.64]),
-  chipLine([0.86, 0.36], [0.86, 0.64]),
-];
-const CHIP_PAD = [
-  `M${chipPoint([0.36, 0.3])}`,
-  `H${chipX(0.64)}`,
-  `L${chipPoint([0.7, 0.36])}`,
-  `V${chipY(0.64)}`,
-  `L${chipPoint([0.64, 0.7])}`,
-  `H${chipX(0.36)}`,
-  `L${chipPoint([0.3, 0.64])}`,
-  `V${chipY(0.36)}`,
-  'Z',
-].join('');
+const CHIP_DESIGN = { width: 50, height: 44 } as const;
+const CHIP_SCALE_X = CHIP.width / CHIP_DESIGN.width;
+const CHIP_SCALE_Y = CHIP.height / CHIP_DESIGN.height;
+// The scales are written in full: rounded, the box would come out a ten-thousandth off the one the cards gave the chip.
+const CHIP_TRANSFORM = `translate(${CHIP.x} ${CHIP.y}) scale(${CHIP_SCALE_X} ${CHIP_SCALE_Y})`;
+const CHIP_CONTACT_LINES = ['M 0 15 H 18 M 0 29 H 18', 'M 32 15 H 50 M 32 29 H 50'];
+const CHIP_CONTACT_PAD = 'M 18 15 C 18 8 32 8 32 15 V 29 C 32 36 18 36 18 29 Z';
+const CHIP_LEADS = 'M 25 0 V 10 M 25 34 V 44';
+const CHIP_CROSS = 'M 21 19 L 29 25 M 29 19 L 21 25';
+
+/** The chip's pad and its contacts, in the design's 50 × 44 units. */
+function ChipContacts() {
+  return (
+    <>
+      <rect fill="none" height="42" opacity="0.6" rx="6" stroke="#ffe89c" strokeWidth="0.6" width="48" x="1" y="1" />
+      <path d={CHIP_CONTACT_LINES[0]} stroke="#694e0e" strokeWidth="1.1" />
+      <path d={CHIP_CONTACT_LINES[1]} stroke="#694e0e" strokeWidth="1.1" />
+      <path d={CHIP_CONTACT_PAD} fill="none" stroke="#694e0e" strokeWidth="1.1" />
+      <path d={CHIP_LEADS} stroke="#694e0e" strokeWidth="1.1" />
+      <path d={CHIP_CROSS} opacity="0.5" stroke="#694e0e" strokeWidth="0.8" />
+    </>
+  );
+}
 
 /** The strip of the cylinder's side between two offsets below the rim, front half only. */
 function bandPath(from: number, to: number): string {
@@ -142,10 +155,11 @@ function CardFace({ id, bluetooth }: { id: string; bluetooth: boolean }) {
         <stop offset="0.5" stopColor="#fff" stopOpacity="0.08" />
         <stop offset="1" stopColor="#fff" stopOpacity="0.16" />
       </linearGradient>
-      <linearGradient id={`${id}-chip`} x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0" stopColor="#f6df8d" />
-        <stop offset="0.55" stopColor="#dcb44e" />
-        <stop offset="1" stopColor="#c3922c" />
+      <linearGradient id={`${id}-chip`} x1="0%" x2="100%" y1="0%">
+        <stop offset={0} stopColor="#f7dd88" />
+        <stop offset={0.3} stopColor="#e4bf5b" />
+        <stop offset={0.65} stopColor="#c89b2f" />
+        <stop offset={1} stopColor="#e9c669" />
       </linearGradient>
       <g clipPath={`url(#${id}-face)`}>
         <rect fill="#121214" height={CARD_FACE.height} width={CARD_FACE.width} />
@@ -181,17 +195,18 @@ function CardFace({ id, bluetooth }: { id: string; bluetooth: boolean }) {
           ))}
         </g>
       </g>
-      {bluetooth ? <path d={BLUETOOTH_MARK} fill={ref('gold')} fillRule="evenodd" /> : null}
+      {bluetooth ? (
+        <g transform={BLUETOOTH_TRANSFORM}>
+          <path d={BLUETOOTH_MARK} fill={ref('gold')} fillRule="evenodd" />
+        </g>
+      ) : null}
       <path d={GROOVE} fill="none" stroke="#fff" strokeOpacity="0.17" strokeLinecap="round" strokeWidth="13" />
       <path d={GROOVE} fill="none" stroke="#050506" strokeLinecap="round" strokeWidth="10" />
       <rect fill="none" height="173.7" rx="10" stroke="#dcd9d2" strokeDasharray="7 4.5" strokeWidth="1.6" width="204.7" x="118.6" y="277.9" />
       <path d={NANO} fill="none" stroke="#dcd9d2" strokeDasharray="7 4.5" strokeLinejoin="round" strokeWidth="1.6" />
-      <rect fill={ref('chip')} height={CHIP.height} rx="21" stroke="#7a5a16" strokeWidth="1.2" width={CHIP.width} x={CHIP.x} y={CHIP.y} />
-      <g fill="none" stroke="#6e5212" strokeOpacity="0.8" strokeLinejoin="round" strokeWidth="1.1">
-        <path d={CHIP_PAD} />
-        {CHIP_LINES.map((d) => (
-          <path d={d} key={d} />
-        ))}
+      <g transform={CHIP_TRANSFORM}>
+        <rect fill={ref('chip')} height={CHIP_DESIGN.height} rx="7" stroke="#7c5e15" strokeWidth="1" width={CHIP_DESIGN.width} x="0" y="0" />
+        <ChipContacts />
       </g>
       <path d={TAGLINE.path} fill="#ead287" />
       <path d={SITE_LINE.path} fill="#e2c26a" />
