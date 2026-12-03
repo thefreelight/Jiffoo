@@ -168,8 +168,8 @@ addCheck('market, plugin, and theme pages mount the manager surfaces', () => {
 addCheck('staff RBAC Admin surfaces are wired', () => {
   const staffPage = read('apps/admin/app/[locale]/staff/page.tsx');
   const detailPage = read('apps/admin/app/[locale]/staff/[id]/page.tsx');
-  const hooks = read('apps/admin/lib/hooks/use-api.ts');
-  const api = read('apps/admin/lib/api.ts');
+  const hooks = read('apps/admin/lib/hooks/use-operations.ts');
+  const api = read('apps/admin/lib/api/system.ts');
 
   for (const token of [
     'useStaff',
@@ -201,7 +201,7 @@ addCheck('staff RBAC Admin surfaces are wired', () => {
 
 addCheck('system update center exposes release truth and updater state', () => {
   const settingsPage = read('apps/admin/app/[locale]/settings/page.tsx');
-  const api = read('apps/admin/lib/api.ts');
+  const api = read('apps/admin/lib/api/system.ts');
   const selfHostedRunbook = read('docs/operations/self-hosted-updater-runbook.md');
 
   for (const token of [
@@ -263,8 +263,8 @@ addCheck('system update center exposes release truth and updater state', () => {
 });
 
 addCheck('admin API client exposes official market, plugin, and theme lifecycle methods', () => {
-  const api = read('apps/admin/lib/api.ts');
-  const hooks = read('apps/admin/lib/hooks/use-api.ts');
+  const api = read('apps/admin/lib/api/extensions.ts');
+  const hooks = read('apps/admin/lib/hooks/use-extensions.ts');
 
   for (const token of [
     'export const marketApi',
@@ -372,7 +372,7 @@ addCheck('API market/theme/upgrade tests cover bound official install flow', () 
 });
 
 addCheck('admin lifecycle mutations refresh canonical market, plugin, and theme state', () => {
-  const hooks = read('apps/admin/lib/hooks/use-api.ts');
+  const hooks = read('apps/admin/lib/hooks/use-extensions.ts');
 
   const pluginRefresh = section(
     hooks,

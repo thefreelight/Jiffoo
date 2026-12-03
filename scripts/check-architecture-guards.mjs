@@ -30,8 +30,8 @@ const FORBIDDEN_DOMAIN_IMPORT_PATTERNS = [
  */
 export const LINE_CEILINGS = Object.freeze({
   'apps/cloudflare-native-core-api/src/index.ts': 560,
-  'apps/admin/lib/api.ts': 2000,
-  'apps/admin/lib/hooks/use-api.ts': 2850,
+  'apps/admin/lib/api.ts': 60,
+  'apps/admin/lib/hooks/use-api.ts': 60,
 });
 
 function walkFiles(dir, predicate, results = []) {
