@@ -6,8 +6,9 @@
  * catalog, say — declares where the feed lives. The host reads it for the
  * sitemap and for each page's title and description, so neither needs
  * per-page code. Feeds are fetched server-side and kept per isolate for ten
- * minutes; a feed that cannot be read contributes no items and never fails
- * the page that asked for it.
+ * minutes, or for as long as the feed's own `Cache-Control` says; a feed that
+ * cannot be read contributes no items and never fails the page that asked
+ * for it.
  */
 import type { ThemeDynamicPage } from 'shared/src/types/theme';
 import { getDeclaredThemeDynamicPages } from '@/lib/themes/theme-seo';
@@ -19,11 +20,36 @@ const FEED_RETRY_MS = 60 * 1000;
 const FEED_TIMEOUT_MS = 8_000;
 /** Same ceiling as the product surface, so one theme cannot make the sitemap unbounded. */
 const MAX_ITEMS_PER_PAGE = 5000;
+/** A feed may ask to be kept for less time than the default, but not for longer, and never for less than this. */
+const FEED_MIN_TTL_MS = 1_000;
 
 type Item = Record<string, unknown>;
 
-const feeds = new Map<string, { document: unknown; fetchedAt: number }>();
+interface FeedEntry {
+  document: unknown;
+  fetchedAt: number;
+  /** How long this read stays fresh; each read carries its own, read from the feed's `Cache-Control`. */
+  ttl: number;
+}
+
+const feeds = new Map<string, FeedEntry>();
 const inflight = new Map<string, Promise<void>>();
+
+/**
+ * How long a feed says a read may be kept: the `max-age` of its `Cache-Control`,
+ * within the default's bounds. A feed that names no `max-age` and no directive
+ * against caching keeps the default, as a packaged file does. A feed that forbids
+ * caching — `no-store`, `max-age=0` — is still kept for the minimum: without that,
+ * every page would read it.
+ */
+export function feedTtlMs(cacheControl: string | null | undefined): number {
+  if (!cacheControl) return FEED_TTL_MS;
+  const maxAge = /\bmax-age\s*=\s*"?(\d+)"?/i.exec(cacheControl);
+  // A feed that forbids caching (`no-store`, `max-age=0`) is kept for the minimum all the same.
+  if (!maxAge) return /\bno-store\b/i.test(cacheControl) ? FEED_MIN_TTL_MS : FEED_TTL_MS;
+  const seconds = Number(maxAge[1]);
+  return Math.min(FEED_TTL_MS, Math.max(FEED_MIN_TTL_MS, seconds * 1000));
+}
 
 /** The theme whose pages apply on this deployment: the active theme, else the pinned or fallback slug. */
 export function dynamicPagesThemeSlug(activeThemeSlug?: string | null): string | undefined {
@@ -57,25 +83,27 @@ export function feedUrl(source: string, origin: string): string {
 }
 
 async function refreshFeed(url: string): Promise<void> {
-  const previous = feeds.get(url)?.document;
+  const previous = feeds.get(url);
   try {
     // A feed on this storefront's own address meets its passphrase gate like anyone else; the read carries the gate's cookie.
     const response = await fetch(url, { signal: AbortSignal.timeout(FEED_TIMEOUT_MS), headers: { accept: 'application/json', ...(await gateCookieHeader()) } });
     if (!response.ok) throw new Error(`feed ${url} answered ${response.status}`);
     const document: unknown = await response.json();
-    feeds.set(url, { document, fetchedAt: Date.now() });
+    feeds.set(url, { document, fetchedAt: Date.now(), ttl: feedTtlMs(response.headers.get('cache-control')) });
   } catch {
     // Keep serving what was read before, if any, and count the failure as a load
     // that stays fresh for a minute — so the feed is neither hammered nor
-    // retried on every page until it answers again.
-    feeds.set(url, { document: previous, fetchedAt: Date.now() - FEED_TTL_MS + FEED_RETRY_MS });
+    // retried on every page until it answers again. The minute is counted against
+    // the ttl the feed last carried: a feed kept for thirty seconds must not, by
+    // failing once, be left stale for ten minutes.
+    feeds.set(url, { document: previous?.document, fetchedAt: Date.now() - (previous?.ttl ?? FEED_TTL_MS) + FEED_RETRY_MS, ttl: previous?.ttl ?? FEED_TTL_MS });
   }
 }
 
 async function loadFeed(source: string, origin: string): Promise<unknown> {
   const url = feedUrl(source, origin);
   const cached = feeds.get(url);
-  if (cached && Date.now() - cached.fetchedAt < FEED_TTL_MS) return cached.document;
+  if (cached && Date.now() - cached.fetchedAt < cached.ttl) return cached.document;
   let pending = inflight.get(url);
   if (!pending) {
     pending = refreshFeed(url).finally(() => inflight.delete(url));
