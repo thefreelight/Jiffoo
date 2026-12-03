@@ -75,6 +75,8 @@
     "verify:branded-storefront-runtime": "node scripts/verify-branded-storefront-runtime.mjs",
     "verify:theme-clients": "node scripts/verify-theme-client-contracts.mjs",
     "verify:theme-clients:strict": "node scripts/verify-theme-client-contracts.mjs --strict-cross-repo",
+    "verify:architecture-guards": "node scripts/check-architecture-guards.mjs",
+    "test:architecture-guards": "node scripts/test-check-architecture-guards.mjs",
     "release:update-feed:build": "node scripts/build-update-feed.mjs --output-dir .release/self-hosted",
     "release:oss:patch": "node scripts/release-oss-patch.mjs",
     "changeset": "changeset",
