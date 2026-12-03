@@ -44,7 +44,7 @@ import { tryNativeMailBounces } from './mail-bounces';
 import { tryNativeMailReceipts } from './mail-receipts';
 import { processScheduledOdooCatalogSync, tryNativeOdooCatalogSync } from './odoo-catalog';
 import { processScheduledBossCatalogSync } from './boss-upstream';
-import { readSnapshot, readSnapshotWithProductCopy, type Snapshot } from './snapshot-read';
+import { readSnapshotWithProductCopy, type Snapshot } from './snapshot-read';
 import { tryNativeEsimAssets, tryNativeEsimInstallSession } from './esim-assets';
 import { syncBossOrderStatuses } from './boss-orders';
 import { authenticateNativeAdmin } from './auth';
@@ -75,6 +75,8 @@ import { tryNativeFirepathCore } from './firepath-core';
 import { tryNativeCrosspilotBridge } from './crosspilot-bridge';
 import { processNativeGameStats, tryNativeGameStats } from './game-stats';
 import { tryNativeTraffic } from './traffic';
+import { dispatchNativeRoute, type NativeRouteHandler } from './route-dispatcher';
+import { runNamedScheduledJobs, type NamedScheduledJob } from './scheduled-jobs';
 
 type WorkerEnv = Cloudflare.Env & NativeAuthEnv & NativeJobsProxyEnv & {
   DEMO_MODE?: string;
@@ -257,10 +259,29 @@ export async function serveOdooMedia(url: URL, env: WorkerEnv, ctx: ExecutionCon
   return new Response(responseBody, { headers: runtimeHeaders('cloudflare-native-origin-stream', { 'content-type': contentType, 'cache-control': 'public, max-age=86400, s-maxage=604800, immutable' }) });
 }
 
-async function routeNativeRequest(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
-    const nativeRequest = normalizePublicApiRequest(request);
-    const url = new URL(nativeRequest.url);
-    if (url.pathname === '/health') {
+interface NativeRouteContext {
+  request: Request;
+  nativeRequest: Request;
+  url: URL;
+  env: WorkerEnv;
+  ctx: ExecutionContext;
+}
+
+/**
+ * Ordered native route dispatch table.
+ *
+ * Each entry declares its architectural domain so core framework endpoints,
+ * embedded plugins, legacy product-specific modules, and compiled
+ * `NativePluginModule` hooks remain explicitly visible while preserving exact
+ * path-matching precedence.
+ */
+export const NATIVE_ROUTE_HANDLERS: readonly NativeRouteHandler<NativeRouteContext>[] = [
+  // --- Core health, version, and upgrade ---
+  {
+    name: 'health',
+    domain: 'core',
+    handle: async ({ url, env }) => {
+      if (url.pathname !== '/health') return null;
       const row = await env.DB.prepare("SELECT value FROM runtime_metadata WHERE key = 'core_schema_version'")
         .first<{ value: string }>();
       const schemaHealthy = isExpectedNativeSchemaVersion(row?.value, env.EXPECTED_D1_SCHEMA_VERSION);
@@ -272,175 +293,193 @@ async function routeNativeRequest(request: Request, env: WorkerEnv, ctx: Executi
         d1Schema: row?.value ?? null,
         pluginModules: compiledNativePluginModules(),
       }, { status: schemaHealthy ? 200 : 503, headers: runtimeHeaders('cloudflare-native') });
-    }
-    if (nativeRequest.method === 'GET' && nativeRequest.url.includes('/api/v1/upgrade/version')) {
-      return nativeUpgradeVersion(env);
-    }
-    if (nativeRequest.method === 'GET' && url.pathname === '/api/v1/app/version/latest') {
-      return handleAppVersionLatest(nativeRequest, env);
-    }
-    const nativeUpgradeStatus = await tryNativeUpgradeStatus(nativeRequest, env);
-    if (nativeUpgradeStatus) return nativeUpgradeStatus;
-    const nativeAdminSettings = await tryNativeAdminSettings(nativeRequest, env);
-    if (nativeAdminSettings) return nativeAdminSettings;
-    const nativeAdminThemes = await tryNativeAdminThemes(nativeRequest, env);
-    if (nativeAdminThemes) return nativeAdminThemes;
-    const nativeAdminErrors = await tryNativeAdminErrors(nativeRequest, env);
-    if (nativeAdminErrors) return nativeAdminErrors;
-    const nativeSeoRedirects = await tryNativeSeoRedirects(nativeRequest, env);
-    if (nativeSeoRedirects) return nativeSeoRedirects;
-    const nativeSeoStore = await tryNativeSeoStore(nativeRequest, env);
-    if (nativeSeoStore) return nativeSeoStore;
-    const nativeMailBounces = await tryNativeMailBounces(nativeRequest, env);
-    if (nativeMailBounces) return nativeMailBounces;
-    const nativeMailReceipts = await tryNativeMailReceipts(nativeRequest, env);
-    if (nativeMailReceipts) return nativeMailReceipts;
-    const nativePublicAuthConfig = tryNativePublicAuthConfig(nativeRequest, env);
-    if (nativePublicAuthConfig) return nativePublicAuthConfig;
-    const nativeGatewayFallbacks = tryNativeGatewayFallbacks(nativeRequest);
-    if (nativeGatewayFallbacks) return nativeGatewayFallbacks;
-    if (request.method === 'GET' && (url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/extensions/'))) {
-      return serveAsset(url, env);
-    }
-    if (request.method === 'GET' && url.pathname.startsWith('/media/odoo-product-')) {
-      return serveOdooMedia(url, env, ctx);
-    }
-    const snapshotImport = await importSnapshots(nativeRequest, env);
-    if (snapshotImport) return snapshotImport;
-    const nativeInstall = await tryNativeInstall(nativeRequest, env);
-    if (nativeInstall) return nativeInstall;
-    const nativeJobsProxy = await tryNativeJobsProxy(nativeRequest, env, async (request) => authenticateJobsUser(request, env), (promise) => ctx.waitUntil(promise));
-    if (nativeJobsProxy) return nativeJobsProxy;
-    const nativeJobsAdminProxy = await tryNativeJobsAdminProxy(nativeRequest, env, async (request) => authenticateNativeAdmin(request, env as never) ?? null);
-    if (nativeJobsAdminProxy) return nativeJobsAdminProxy;
-    const nativeRemoteRadarResumeDocuments = await tryNativeRemoteRadarResumeDocuments(nativeRequest, env);
-    if (nativeRemoteRadarResumeDocuments) return nativeRemoteRadarResumeDocuments;
-    const nativeRemoteRadarAudit = await tryNativeRemoteRadarAudit(nativeRequest, env);
-    if (nativeRemoteRadarAudit) return nativeRemoteRadarAudit;
-    const nativePlatformConnection = await tryNativePlatformConnection(nativeRequest, env);
-    if (nativePlatformConnection) return nativePlatformConnection;
-    const nativeMarketplace = await tryNativeMarketplace(nativeRequest, env);
-    if (nativeMarketplace) return nativeMarketplace;
-    const nativeBokmooConnect = await tryNativeBokmooConnect(nativeRequest, env);
-    if (nativeBokmooConnect) return nativeBokmooConnect;
-    const nativeFirepathCore = await tryNativeFirepathCore(nativeRequest, env);
-    if (nativeFirepathCore) return nativeFirepathCore;
-    const nativeCrosspilotBridge = await tryNativeCrosspilotBridge(nativeRequest, env);
-    if (nativeCrosspilotBridge) return nativeCrosspilotBridge;
-    const nativeGameStats = await tryNativeGameStats(nativeRequest, env);
-    if (nativeGameStats) return nativeGameStats;
-    const nativeTraffic = await tryNativeTraffic(nativeRequest, env, (promise) => ctx.waitUntil(promise));
-    if (nativeTraffic) return nativeTraffic;
-    const nativeRemoteRadarApplications = await tryNativeRemoteRadarApplications(nativeRequest, env);
-    if (nativeRemoteRadarApplications) return nativeRemoteRadarApplications;
-    const nativeWallet = await tryNativeWallet(nativeRequest, env);
-    if (nativeWallet) return nativeWallet;
-    const nativeSubscription = await tryNativeSubscription(nativeRequest, env);
-    if (nativeSubscription) return nativeSubscription;
-    const nativeRemoteRadarEntitlements = await tryNativeRemoteRadarEntitlements(nativeRequest, env);
-    if (nativeRemoteRadarEntitlements) return nativeRemoteRadarEntitlements;
-    const nativeRemoteRadarSmtp = await tryNativeRemoteRadarSmtp(nativeRequest, env);
-    if (nativeRemoteRadarSmtp) return nativeRemoteRadarSmtp;
-    const nativeRemoteRadarExternalApply = await tryNativeRemoteRadarExternalApply(nativeRequest, env);
-    if (nativeRemoteRadarExternalApply) return nativeRemoteRadarExternalApply;
-    const nativeShopperAccount = await tryNativeShopperAccount(nativeRequest, env);
-    if (nativeShopperAccount) return nativeShopperAccount;
-    const nativeAffiliate = await tryNativeAffiliate(nativeRequest, env);
-    if (nativeAffiliate) return nativeAffiliate;
-    const nativeEsimAssets = await tryNativeEsimAssets(nativeRequest, env);
-    if (nativeEsimAssets) return nativeEsimAssets;
-    const nativeEsimInstallSession = await tryNativeEsimInstallSession(nativeRequest, env);
-    if (nativeEsimInstallSession) return nativeEsimInstallSession;
-    const nativeCoupon = await tryNativeCoupon(nativeRequest, env, (productId) => loadProduct(productId, env));
-    if (nativeCoupon) return nativeCoupon;
-    const nativeVideoAi = await tryNativeVideoAi(nativeRequest, env);
-    if (nativeVideoAi) return nativeVideoAi;
-    const nativeImagerAi = await tryNativeImagerAi(nativeRequest, env);
-    if (nativeImagerAi) return nativeImagerAi;
-    const nativeSupportHub = await tryNativeSupportHub(nativeRequest, env, (promise) => ctx.waitUntil(promise));
-    if (nativeSupportHub) return nativeSupportHub;
-    const nativePluginSettings = await tryNativePluginSettings(nativeRequest, env);
-    if (nativePluginSettings) return nativePluginSettings;
-    const nativePlatformOffers = await tryNativePlatformOffers(nativeRequest);
-    if (nativePlatformOffers) return nativePlatformOffers;
-    const nativeIntegrationAdmin = await tryNativeIntegrationAdmin(nativeRequest, env);
-    if (nativeIntegrationAdmin) return nativeIntegrationAdmin;
-    const nativeAvailableMethods = await tryNativeAvailableMethods(nativeRequest, env);
-    if (nativeAvailableMethods) return nativeAvailableMethods;
-    const nativeOdooCatalogSync = await tryNativeOdooCatalogSync(nativeRequest, env);
-    if (nativeOdooCatalogSync) return nativeOdooCatalogSync;
-    const nativeAdminDashboard = await tryNativeAdminDashboard(nativeRequest, env);
-    if (nativeAdminDashboard) return nativeAdminDashboard;
-    const nativeAdminProducts = await tryNativeAdminProducts(nativeRequest, env);
-    if (nativeAdminProducts) return nativeAdminProducts;
-    const nativeAdminInventory = await tryNativeAdminInventory(nativeRequest, env);
-    if (nativeAdminInventory) return nativeAdminInventory;
-    const nativeAdminApiTokens = await tryNativeAdminApiTokens(nativeRequest, env);
-    if (nativeAdminApiTokens) return nativeAdminApiTokens;
-    // Product search must precede the snapshot read path: without it,
-    // `/api/v1/products/search` matches the products-ID snapshot pattern and
-    // reports a missing snapshot instead of a filtered catalog.
-    const nativeProductsSearch = await tryNativeProductsSearch(nativeRequest, env);
-    if (nativeProductsSearch) return nativeProductsSearch;
-    const nativeToolDiscoveryTrending = await tryNativeToolDirectoryTrending(nativeRequest, env);
-    if (nativeToolDiscoveryTrending) return nativeToolDiscoveryTrending;
-    const nativeToolDiscovery = await tryNativeToolDiscovery(nativeRequest, env);
-    if (nativeToolDiscovery) return nativeToolDiscovery;
-    if (isNativeRead(nativeRequest, url)) return serveNativeRead(url, env, ctx);
-    const postoryCompat = await tryPostoryCompat(nativeRequest, env);
-    if (postoryCompat) return postoryCompat;
-    const nativeAuth = await tryNativeAuth(nativeRequest, env, () => proxy(nativeRequest, env), (promise) => ctx.waitUntil(promise));
-    if (nativeAuth) return nativeAuth;
-    const nativeIdentityLogin = await tryNativeIdentityLogin(nativeRequest, env);
-    if (nativeIdentityLogin) return nativeIdentityLogin;
-    const nativeCart = await tryNativeCart(
-      nativeRequest,
-      env,
-      (proxyRequest) => proxy(proxyRequest, env),
-      (productId) => loadProduct(productId, env),
-    );
-    if (nativeCart) return nativeCart;
-    const nativeShipping = await tryNativeShipping(nativeRequest, env);
-    if (nativeShipping) return nativeShipping;
-    const nativeShipmentRead = await tryNativeShipmentRead(nativeRequest, env);
-    if (nativeShipmentRead) return nativeShipmentRead;
-    const nativeCheckout = await tryNativeCheckout(nativeRequest, env, (productId) => loadProduct(productId, env));
-    if (nativeCheckout) return nativeCheckout;
-    const nativeAddressBook = await tryNativeAddressBook(nativeRequest, env);
-    if (nativeAddressBook) return nativeAddressBook;
-    const nativeBokmooNotifications = await tryNativeBokmooNotifications(nativeRequest, env);
-    if (nativeBokmooNotifications) return nativeBokmooNotifications;
-    const nativeBokmooPromotions = await tryNativeBokmooPromotions(nativeRequest, env);
-    if (nativeBokmooPromotions) return nativeBokmooPromotions;
-    const nativeI18nPlugin = await tryNativeI18nPlugin(nativeRequest, env);
-    if (nativeI18nPlugin) return nativeI18nPlugin;
-    const nativeI18nLocales = await tryNativeI18nLocales(nativeRequest, env);
-    if (nativeI18nLocales) return nativeI18nLocales;
-    const nativePluginOrders = await tryNativePluginOrders(nativeRequest, env);
-    if (nativePluginOrders) return nativePluginOrders;
-    const nativeAdminOrders = await tryNativeAdminOrders(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env));
-    if (nativeAdminOrders) return nativeAdminOrders;
-    const nativeAdminWrite = await tryNativeAdminWrites(nativeRequest, env);
-    if (nativeAdminWrite) return nativeAdminWrite;
-    const nativeAdminWebhooks = await tryNativeAdminWebhooks(nativeRequest, env);
-    if (nativeAdminWebhooks) return nativeAdminWebhooks;
-    const nativeExternalOrderSync = await tryNativeExternalOrderSync(nativeRequest, env);
-    if (nativeExternalOrderSync) return nativeExternalOrderSync;
-    const nativeAdminUsers = await tryNativeAdminUsers(nativeRequest, env);
-    if (nativeAdminUsers) return nativeAdminUsers;
-    const nativeAdminStaff = await tryNativeAdminStaff(nativeRequest, env);
-    if (nativeAdminStaff) return nativeAdminStaff;
-    const nativeOrders = await tryNativeOrderRead(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env));
-    if (nativeOrders) return nativeOrders;
-    // The core's own routes answer first; a compiled-in plugin module only sees what none of them
-    // recognised. (The open-source build compiles none in, so this never answers.)
-    const nativePluginModule = await tryNativePluginModuleRoutes(nativeRequest, env, (promise) => ctx.waitUntil(promise));
-    if (nativePluginModule) return nativePluginModule;
-    // Keep legacy /api/* callers on the normalized v1 contract when native
-    // handling declines the request. The original path can hit an incompatible
-    // fallback route and turn a normal auth failure into a Worker exception.
-    return proxy(nativeRequest, env);
+    },
+  },
+  {
+    name: 'upgrade-version',
+    domain: 'core',
+    handle: ({ nativeRequest, env }) =>
+      nativeRequest.method === 'GET' && nativeRequest.url.includes('/api/v1/upgrade/version')
+        ? nativeUpgradeVersion(env)
+        : null,
+  },
+  {
+    name: 'app-version-latest',
+    domain: 'core',
+    handle: ({ nativeRequest, url, env }) =>
+      nativeRequest.method === 'GET' && url.pathname === '/api/v1/app/version/latest'
+        ? handleAppVersionLatest(nativeRequest, env)
+        : null,
+  },
+  { name: 'upgrade-status', domain: 'core', handle: ({ nativeRequest, env }) => tryNativeUpgradeStatus(nativeRequest, env) },
+  { name: 'admin-settings', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminSettings(nativeRequest, env) },
+  { name: 'admin-themes', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminThemes(nativeRequest, env) },
+  { name: 'admin-errors', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminErrors(nativeRequest, env) },
+  { name: 'seo-redirects', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeSeoRedirects(nativeRequest, env) },
+  { name: 'seo-store', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeSeoStore(nativeRequest, env) },
+  { name: 'mail-bounces', domain: 'core', handle: ({ nativeRequest, env }) => tryNativeMailBounces(nativeRequest, env) },
+  { name: 'mail-receipts', domain: 'core', handle: ({ nativeRequest, env }) => tryNativeMailReceipts(nativeRequest, env) },
+  { name: 'public-auth-config', domain: 'core', handle: ({ nativeRequest, env }) => tryNativePublicAuthConfig(nativeRequest, env) },
+  { name: 'gateway-fallbacks', domain: 'core', handle: ({ nativeRequest }) => tryNativeGatewayFallbacks(nativeRequest) },
+  {
+    name: 'r2-assets',
+    domain: 'core',
+    handle: ({ request, url, env }) =>
+      request.method === 'GET' && (url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/extensions/'))
+        ? serveAsset(url, env)
+        : null,
+  },
+  {
+    name: 'odoo-media',
+    domain: 'embedded-plugin',
+    handle: ({ request, url, env, ctx }) =>
+      request.method === 'GET' && url.pathname.startsWith('/media/odoo-product-')
+        ? serveOdooMedia(url, env, ctx)
+        : null,
+  },
+  { name: 'snapshot-import', domain: 'core', handle: ({ nativeRequest, env }) => importSnapshots(nativeRequest, env) },
+  { name: 'install', domain: 'core', handle: ({ nativeRequest, env }) => tryNativeInstall(nativeRequest, env) },
+
+  // --- Embedded product & plugin adapters (pre-snapshot precedence) ---
+  {
+    name: 'remoteradar-jobs-proxy',
+    domain: 'embedded-product',
+    handle: ({ nativeRequest, env, ctx }) =>
+      tryNativeJobsProxy(nativeRequest, env, async (req) => authenticateJobsUser(req, env), (promise) => ctx.waitUntil(promise)),
+  },
+  {
+    name: 'remoteradar-jobs-admin-proxy',
+    domain: 'embedded-product',
+    handle: ({ nativeRequest, env }) =>
+      tryNativeJobsAdminProxy(nativeRequest, env, async (req) => authenticateNativeAdmin(req, env as never) ?? null),
+  },
+  { name: 'remoteradar-resumes', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarResumeDocuments(nativeRequest, env) },
+  { name: 'remoteradar-audit', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarAudit(nativeRequest, env) },
+  { name: 'platform-connection', domain: 'core', handle: ({ nativeRequest, env }) => tryNativePlatformConnection(nativeRequest, env) },
+  { name: 'marketplace', domain: 'core', handle: ({ nativeRequest, env }) => tryNativeMarketplace(nativeRequest, env) },
+  { name: 'bokmoo-connect', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeBokmooConnect(nativeRequest, env) },
+  { name: 'firepath-core', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeFirepathCore(nativeRequest, env) },
+  { name: 'crosspilot-bridge', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeCrosspilotBridge(nativeRequest, env) },
+  { name: 'game-stats', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeGameStats(nativeRequest, env) },
+  { name: 'traffic', domain: 'embedded-plugin', handle: ({ nativeRequest, env, ctx }) => tryNativeTraffic(nativeRequest, env, (promise) => ctx.waitUntil(promise)) },
+  { name: 'remoteradar-applications', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarApplications(nativeRequest, env) },
+  { name: 'wallet', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeWallet(nativeRequest, env) },
+  { name: 'subscription', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeSubscription(nativeRequest, env) },
+  { name: 'remoteradar-entitlements', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarEntitlements(nativeRequest, env) },
+  { name: 'remoteradar-smtp', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarSmtp(nativeRequest, env) },
+  { name: 'remoteradar-external-apply', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarExternalApply(nativeRequest, env) },
+  { name: 'shopper-account', domain: 'storefront', handle: ({ nativeRequest, env }) => tryNativeShopperAccount(nativeRequest, env) },
+  { name: 'affiliate', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeAffiliate(nativeRequest, env) },
+  { name: 'esim-assets', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimAssets(nativeRequest, env) },
+  { name: 'esim-install-session', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimInstallSession(nativeRequest, env) },
+  { name: 'coupon', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeCoupon(nativeRequest, env, (productId) => loadProduct(productId, env)) },
+  { name: 'video-ai', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeVideoAi(nativeRequest, env) },
+  { name: 'imager-ai', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeImagerAi(nativeRequest, env) },
+  { name: 'support-hub', domain: 'embedded-plugin', handle: ({ nativeRequest, env, ctx }) => tryNativeSupportHub(nativeRequest, env, (promise) => ctx.waitUntil(promise)) },
+  { name: 'plugin-settings', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativePluginSettings(nativeRequest, env) },
+  { name: 'platform-offers', domain: 'admin', handle: ({ nativeRequest }) => tryNativePlatformOffers(nativeRequest) },
+  { name: 'integration-admin', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeIntegrationAdmin(nativeRequest, env) },
+  { name: 'available-methods', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeAvailableMethods(nativeRequest, env) },
+  { name: 'odoo-catalog-sync', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeOdooCatalogSync(nativeRequest, env) },
+  { name: 'admin-dashboard', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminDashboard(nativeRequest, env) },
+  { name: 'admin-products', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminProducts(nativeRequest, env) },
+  { name: 'admin-inventory', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminInventory(nativeRequest, env) },
+  { name: 'admin-api-tokens', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminApiTokens(nativeRequest, env) },
+  // Product search must precede the snapshot read path: without it,
+  // `/api/v1/products/search` matches the products-ID snapshot pattern and
+  // reports a missing snapshot instead of a filtered catalog.
+  { name: 'products-search', domain: 'storefront', handle: ({ nativeRequest, env }) => tryNativeProductsSearch(nativeRequest, env) },
+  { name: 'tool-discovery-trending', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeToolDirectoryTrending(nativeRequest, env) },
+  { name: 'tool-discovery', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeToolDiscovery(nativeRequest, env) },
+  {
+    name: 'd1-snapshot-read',
+    domain: 'storefront',
+    handle: ({ nativeRequest, url, env, ctx }) => (isNativeRead(nativeRequest, url) ? serveNativeRead(url, env, ctx) : null),
+  },
+
+  // --- Storefront auth, commerce, and admin operations ---
+  { name: 'postory-compat', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryPostoryCompat(nativeRequest, env) },
+  {
+    name: 'auth',
+    domain: 'core',
+    handle: ({ nativeRequest, env, ctx }) =>
+      tryNativeAuth(nativeRequest, env, () => proxy(nativeRequest, env), (promise) => ctx.waitUntil(promise)),
+  },
+  { name: 'identity-login', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeIdentityLogin(nativeRequest, env) },
+  {
+    name: 'cart',
+    domain: 'commerce',
+    handle: ({ nativeRequest, env }) =>
+      tryNativeCart(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env), (productId) => loadProduct(productId, env)),
+  },
+  { name: 'shipping', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeShipping(nativeRequest, env) },
+  { name: 'shipment-read', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeShipmentRead(nativeRequest, env) },
+  { name: 'checkout', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeCheckout(nativeRequest, env, (productId) => loadProduct(productId, env)) },
+  { name: 'address-book', domain: 'storefront', handle: ({ nativeRequest, env }) => tryNativeAddressBook(nativeRequest, env) },
+  { name: 'bokmoo-notifications', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeBokmooNotifications(nativeRequest, env) },
+  { name: 'bokmoo-promotions', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeBokmooPromotions(nativeRequest, env) },
+  { name: 'i18n-plugin', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeI18nPlugin(nativeRequest, env) },
+  { name: 'i18n-locales', domain: 'storefront', handle: ({ nativeRequest, env }) => tryNativeI18nLocales(nativeRequest, env) },
+  { name: 'plugin-orders', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativePluginOrders(nativeRequest, env) },
+  { name: 'admin-orders', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminOrders(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env)) },
+  { name: 'admin-writes', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminWrites(nativeRequest, env) },
+  { name: 'admin-webhooks', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminWebhooks(nativeRequest, env) },
+  { name: 'external-order-sync', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeExternalOrderSync(nativeRequest, env) },
+  { name: 'admin-users', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminUsers(nativeRequest, env) },
+  { name: 'admin-staff', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminStaff(nativeRequest, env) },
+  { name: 'order-read', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeOrderRead(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env)) },
+
+  // --- Compiled-in NativePluginModule hooks (always after core routes) ---
+  {
+    name: 'native-plugin-modules',
+    domain: 'native-plugin-module',
+    handle: ({ nativeRequest, env, ctx }) => tryNativePluginModuleRoutes(nativeRequest, env, (promise) => ctx.waitUntil(promise)),
+  },
+];
+
+async function routeNativeRequest(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
+  const nativeRequest = normalizePublicApiRequest(request);
+  const url = new URL(nativeRequest.url);
+  const response = await dispatchNativeRoute(NATIVE_ROUTE_HANDLERS, {
+    request,
+    nativeRequest,
+    url,
+    env,
+    ctx,
+  });
+  if (response) return response;
+  // Keep legacy /api/* callers on the normalized v1 contract when native
+  // handling declines the request. The original path can hit an incompatible
+  // fallback route and turn a normal auth failure into a Worker exception.
+  return proxy(nativeRequest, env);
 }
+
+/**
+ * Named scheduled jobs executed on each Cloudflare Worker cron trigger.
+ *
+ * Each job carries its own structured log key so adding or reordering jobs can
+ * never silently shift observability labels.
+ */
+export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
+  { name: 'checkout', run: (env) => processCheckoutOutbox(env) },
+  { name: 'email', run: (env) => processNativeEmailOutbox(env) },
+  { name: 'odooCatalog', run: (env) => processScheduledOdooCatalogSync(env) },
+  { name: 'bossCatalog', run: (env) => processScheduledBossCatalogSync(env) },
+  { name: 'odooShipments', run: (env) => processNativeOdooShipmentPoll(env) },
+  { name: 'odooHandOvers', run: (env) => processNativeExternalOrderRetries(env) },
+  { name: 'refundFollowUps', run: (env) => processNativePendingRefunds(env) },
+  { name: 'jobs', run: (env) => processNativeJobsSync(env) },
+  { name: 'walletReservations', run: (env) => expireNativeWalletReservations(env) },
+  { name: 'currencyReservations', run: (env) => expireNativeCurrencyReservations(env) },
+  { name: 'creditGrants', run: (env) => expireRemoteRadarCreditGrants(env) },
+  { name: 'resumeExtraction', run: (env) => processPendingRemoteRadarResumeDocuments(env) },
+  { name: 'videoTasks', run: (env) => processNativeVideoTasks(env) },
+  { name: 'toolDiscovery', run: (env) => processScheduledToolDiscovery(env) },
+  { name: 'staleReservations', run: (env) => releaseStaleInventoryReservations(env) },
+  { name: 'bossOrders', run: (env) => syncBossOrderStatuses(env) },
+  { name: 'gameStats', run: (env) => processNativeGameStats(env) },
+  { name: 'pluginModules', run: (env) => runNativePluginModuleWork(env) },
+];
 
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
@@ -471,60 +510,10 @@ export default {
     }
   },
   async scheduled(_controller: ScheduledController, env: WorkerEnv): Promise<void> {
-    const [checkout, email, odooCatalog, odooShipments, jobs, walletReservations, currencyReservations, creditGrants, resumeExtraction, videoTasks, toolDiscovery, staleReservations, bossCatalog, bossOrders, gameStats, odooHandOvers, refundFollowUps, pluginModules] = await Promise.allSettled([
-      processCheckoutOutbox(env),
-      processNativeEmailOutbox(env),
-      processScheduledOdooCatalogSync(env),
-      processScheduledBossCatalogSync(env),
-      processNativeOdooShipmentPoll(env),
-      processNativeExternalOrderRetries(env),
-      processNativePendingRefunds(env),
-      processNativeJobsSync(env),
-      expireNativeWalletReservations(env),
-      expireNativeCurrencyReservations(env),
-      expireRemoteRadarCreditGrants(env),
-      processPendingRemoteRadarResumeDocuments(env),
-      processNativeVideoTasks(env),
-      processScheduledToolDiscovery(env),
-      releaseStaleInventoryReservations(env),
-      syncBossOrderStatuses(env),
-      processNativeGameStats(env),
-      runNativePluginModuleWork(env),
-    ]);
+    const results = await runNamedScheduledJobs(NATIVE_SCHEDULED_JOBS, env);
     console.log(JSON.stringify({
       message: 'native scheduled work processed',
-      checkout: checkout.status === 'fulfilled' ? checkout.value : { error: String(checkout.reason) },
-      email: email.status === 'fulfilled' ? email.value : { error: String(email.reason) },
-      odooCatalog: odooCatalog.status === 'fulfilled' ? odooCatalog.value : { error: String(odooCatalog.reason) },
-      odooShipments: odooShipments.status === 'fulfilled' ? odooShipments.value : { error: String(odooShipments.reason) },
-      odooHandOvers: odooHandOvers.status === 'fulfilled' ? odooHandOvers.value : { error: String(odooHandOvers.reason) },
-      refundFollowUps: refundFollowUps.status === 'fulfilled' ? refundFollowUps.value : { error: String(refundFollowUps.reason) },
-      jobs: jobs.status === 'fulfilled' ? jobs.value : { error: String(jobs.reason) },
-      walletReservations: walletReservations.status === 'fulfilled'
-        ? walletReservations.value
-        : { error: String(walletReservations.reason) },
-      currencyReservations: currencyReservations.status === 'fulfilled'
-        ? currencyReservations.value
-        : { error: String(currencyReservations.reason) },
-      creditGrants: creditGrants.status === 'fulfilled'
-        ? creditGrants.value
-        : { error: String(creditGrants.reason) },
-      resumeExtraction: resumeExtraction.status === 'fulfilled'
-        ? resumeExtraction.value
-        : { error: String(resumeExtraction.reason) },
-      videoTasks: videoTasks.status === 'fulfilled'
-        ? videoTasks.value
-        : { error: String(videoTasks.reason) },
-      toolDiscovery: toolDiscovery.status === 'fulfilled'
-        ? toolDiscovery.value
-        : { error: String(toolDiscovery.reason) },
-      staleReservations: staleReservations.status === 'fulfilled'
-        ? staleReservations.value
-        : { error: String(staleReservations.reason) },
-      bossCatalog: bossCatalog.status === 'fulfilled' ? bossCatalog.value : { error: String(bossCatalog.reason) },
-      bossOrders: bossOrders.status === 'fulfilled' ? bossOrders.value : { error: String(bossOrders.reason) },
-      gameStats: gameStats.status === 'fulfilled' ? gameStats.value : { error: String(gameStats.reason) },
-      pluginModules: pluginModules.status === 'fulfilled' ? pluginModules.value : { error: String(pluginModules.reason) },
+      ...results,
     }));
   },
 } satisfies ExportedHandler<WorkerEnv>;
