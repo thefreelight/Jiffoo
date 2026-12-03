@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,14 @@ import { HomePage } from '@shop-themes/bokmoo/src/components/HomePage';
 import { APP_READER_IMAGE } from '@shop-themes/bokmoo/src/lib/embedded-images';
 import { CardOnPodium } from '@shop-themes/bokmoo/src/components/CardArt';
 import { HeroCardArt } from '@shop-themes/bokmoo/src/components/HeroCardArt';
-import { LETTERS, MARK } from '@shop-themes/bokmoo/src/lib/card-art';
+import {
+  LOCKUP_BOX,
+  LOCKUP_MARK_PATHS,
+  LOCKUP_MARK_TRANSFORM,
+  LOCKUP_WORDMARK_PATHS,
+  LOCKUP_WORDMARK_TRANSFORM,
+  RUNE_PATH,
+} from '@shop-themes/bokmoo/src/lib/hero-lockup';
 
 // The home page's stage (2026-11-29, bokmoo 1.1.76; the card drawn in code 2026-11-30, bokmoo 1.1.77; the
 // card rebuilt as HTML and CSS from the design 2026-12-02, bokmoo 1.1.82). The hero's card used to be drawn in
@@ -23,6 +31,7 @@ import { LETTERS, MARK } from '@shop-themes/bokmoo/src/lib/card-art';
 // size, and a few kilobytes where the picture was over a hundred. The phone used to show a panel and three
 // list rows; it now shows the app's card page as the app draws it, the sheet that downloads an eSIM onto the
 // card included.
+
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +47,22 @@ const block = (file: string) => {
   return source.slice(at, until + END.length);
 };
 
+const normalise = (value: string) =>
+  value
+    .replace(/-?\d*\.?\d+(?:e-?\d+)?/g, (number) => String(Math.round(Number(number) * 1e6) / 1e6))
+    .replace(/[\s,]+/g, ' ');
+/** The lockup as the page carries it — mark, its transform, wordmark, its transform — reduced to one digest. */
+const digestOf = (groups: Element[]) =>
+  createHash('sha256')
+    .update(
+      groups
+        .flatMap((group) => [
+          normalise(group.getAttribute('transform') ?? ''),
+          ...[...group.children].map((path) => normalise(path.getAttribute('d') ?? '')),
+        ])
+        .join('|'),
+    )
+    .digest('hex');
 const bytesOf = (dataUri: string) => Buffer.from(dataUri.slice(dataUri.indexOf(',') + 1), 'base64');
 const phone = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-purpose="app-phone-mockup"]')!;
 const hero = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-purpose="hero-card"] [data-purpose="card-art"]');
@@ -134,9 +159,46 @@ describe('the hero\u2019s card is drawn', () => {
   it('prints what the card prints: the brand\u2019s mark and wordmark, the Bluetooth rune, the SIM holder with its chip, the two lines', () => {
     const { container } = render(<HeroCardArt label="card" />);
     const art = container.querySelector('[data-purpose="card-art"]')!;
-    for (const d of MARK.paths) expect(art.querySelector(`path[d="${d}"]`), 'the mark, as the brand draws it').toBeTruthy();
-    for (const d of LETTERS.paths) expect(art.querySelector(`path[d="${d}"]`), 'a letter of the wordmark').toBeTruthy();
-    expect([...art.querySelectorAll('path[d^="M489.7 84"]')], 'the Bluetooth mark, filled as the outline of its strokes').toHaveLength(1);
+    // The lockup is the design's markup, piece for piece: one SVG over a 750 × 82 box, a group that carries the
+    // fill, and inside it the mark's four paths and the wordmark's six, each set under the design's own transform.
+    // The paths and the transforms belong together — each set is drawn in a frame of its own, and the transform
+    // is what places it in the box. 1.1.83 drew the outlines of lib/card-art.ts (another frame) under these
+    // transforms: nothing was missing from the page, only the mark sat in the corner, cut, with the wordmark
+    // over its second arch. So both are read off the page and compared with the design's, to the digit.
+    const lockup = art.querySelector('svg.bokmoo-hero-card-logo')!;
+    expect(lockup.getAttribute('viewBox'), 'the box the lockup is laid out in').toBe(`0 0 ${LOCKUP_BOX.width} ${LOCKUP_BOX.height}`);
+    expect(lockup.getAttribute('fill'), 'the fill is the group\u2019s, where the design puts it, not the SVG\u2019s').toBeNull();
+    const [fillGroup, ...rest] = lockup.querySelectorAll(':scope > g');
+    expect(rest, 'one group inside the SVG').toHaveLength(0);
+    expect(fillGroup!.getAttribute('fill')).toBe('#e2c26a');
+    const groups = [...fillGroup!.children];
+    expect(groups.map((group) => group.tagName), 'two transformed groups').toEqual(['g', 'g']);
+    expect(groups[0]!.getAttribute('transform'), 'where the design puts the mark').toBe(LOCKUP_MARK_TRANSFORM);
+    expect(groups[1]!.getAttribute('transform'), 'where the design puts the wordmark').toBe(LOCKUP_WORDMARK_TRANSFORM);
+    expect([...groups[0]!.children].map((path) => path.getAttribute('d')), 'the mark\u2019s four paths, as the design writes them').toEqual(LOCKUP_MARK_PATHS);
+    expect([...groups[1]!.children].map((path) => path.getAttribute('d')), 'the wordmark\u2019s six paths, as the design writes them').toEqual(LOCKUP_WORDMARK_PATHS);
+    for (const path of groups.flatMap((group) => [...group.children])) {
+      expect(path.getAttribute('fill'), 'a path takes the group\u2019s fill').toBeNull();
+      expect(path.getAttribute('transform'), 'no path is moved on its own').toBeNull();
+    }
+    // A sentinel over the whole lockup — the two transforms and the ten paths off the page, as one piece. The
+    // transforms are what place each set of paths in the box, so paths written in another frame under these
+    // transforms draw in the wrong place while every path is still on the page: that is how 1.1.83 shipped the
+    // mark cut in the corner with the wordmark over its arch. This digest changes whenever any of it changes.
+    // It does not say the result is right — only that the lockup is what was last looked at in a browser; a
+    // change here is a change to look at again (the design's markup beside the theme's card, in one browser).
+    expect(digestOf(groups), 'the lockup as one piece: change this only with the card looked at again').toBe('6ec261a959223ef0fc19132710e0eab212b648b4e2c98dbcebfc7b5891dd2084');
+    // the Bluetooth rune is the design's stroked icon in the logo row, top-right, with no fill of its own
+    const rune = art.querySelector('.bokmoo-hero-card-rune svg')!;
+    expect(rune.getAttribute('viewBox')).toBe('0 0 24 24');
+    expect(rune.getAttribute('fill')).toBe('none');
+    expect(rune.getAttribute('stroke')).toBe('currentColor');
+    expect(rune.getAttribute('stroke-width')).toBe('2.2');
+    expect(rune.getAttribute('stroke-linecap')).toBe('round');
+    const runePath = rune.querySelector('path')!;
+    expect(runePath.getAttribute('d')).toBe(RUNE_PATH);
+    expect(runePath.getAttribute('fill'), 'the rune is stroked, not filled').toBeNull();
+    expect(art.querySelectorAll('path[d^="M489.7 84"]'), 'the hardware card\u2019s filled mark is not the hero\u2019s').toHaveLength(0);
     const tray = art.querySelector('svg.bokmoo-hero-card-tray')!;
     // The holder and its chip are the design\u2019s own markup (the "late version v1" screen): the outline is five
     // light strokes — open above and below the middle, running out at the chamfered corner bottom-right — and

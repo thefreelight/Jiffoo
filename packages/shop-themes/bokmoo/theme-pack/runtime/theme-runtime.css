@@ -1091,7 +1091,6 @@ body[data-theme=bokmoo] ::selection {
   height: 3.6cqw;
   width: auto;
   aspect-ratio: 750 / 82;
-  fill: #e2c26a;
   filter: drop-shadow(0 1px 0.8cqw rgba(212, 175, 55, .35));
   flex-shrink: 0;
 }
@@ -1100,6 +1099,7 @@ body[data-theme=bokmoo] ::selection {
   z-index: 20;
   right: 1.6cqw;
   top: 1.6cqw;
+  color: #e5c365;
 }
 .bokmoo-hero-card-rune svg {
   display: block;
