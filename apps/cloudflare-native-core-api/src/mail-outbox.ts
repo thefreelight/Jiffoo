@@ -2,7 +2,7 @@ import type { NativeSmtpEnv } from './auth';
 import { sendSmtpEmail } from './smtp';
 import { nativeSiteName } from './site-name';
 import { normalizeInstallCredentials } from './esim-assets';
-import { qrSvgDataUri } from './qr-svg';
+import { qrPngDataUri } from './qr-png';
 
 interface MailEnv extends NativeSmtpEnv { DB: D1Database; JWT_SECRET: SecretsStoreSecret }
 
@@ -488,14 +488,17 @@ export function esimIssuedEmailCopy(
     .map((item) => `<li>${escapeHtml(item.name)}${item.variant ? ` <span style="font-size:12px;color:#8a90a3;">(${escapeHtml(item.variant)})</span>` : ''}${item.quantity > 1 ? ` &times; ${item.quantity}` : ''}</li>`)
     .join('')}</ul>`;
   const names = lines.map((item) => item.name).join(zh ? '、' : ', ');
+  // The code comes right under the picture, in a larger size than the rest of
+  // the note: a client that shows no picture at all (the mail view inside the
+  // Chinese super-apps, for one) leaves this text as the only way to install.
   const qr = input.qrDataUri
     ? `<div style="margin:24px 0 8px;text-align:center;"><img src="${input.qrDataUri}" width="220" height="220" alt="QR code" style="width:220px;height:220px;display:inline-block;border:1px solid #eef0f6;border-radius:12px;"/></div>`
-      + `<p style="margin:0 0 4px;text-align:center;font-size:12px;color:#8a90a3;">${zh ? '用手机相机扫码安装' : 'Scan with your phone camera to install'}</p>`
+      + `<p style="margin:0 0 16px;text-align:center;font-size:12px;color:#8a90a3;">${zh ? '用手机相机扫码安装' : 'Scan with your phone camera to install'}</p>`
     : '';
-  const codeHtml = `<div style="margin-top:20px;">`
-    + `<div style="font-size:12px;font-weight:700;color:#8a90a3;letter-spacing:.08em;">${zh ? '激活码' : 'Activation code'}</div>`
-    + `<div style="margin-top:6px;padding:12px 14px;background:#f7f8fc;border:1px solid #eef0f6;border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#1d2433;word-break:break-all;line-height:1.6;">${escapeHtml(input.install.lpaString)}</div>`
-    + `<p style="margin:8px 0 0;font-size:12px;color:#8a90a3;">${zh ? '设置 → 蜂窝网络 → 添加 eSIM → 使用激活码' : 'Settings → Cellular → Add eSIM → Enter activation code'}</p>`
+  const codeHtml = `<div style="margin-top:0;">`
+    + `<div style="font-size:12px;font-weight:700;color:#8a90a3;letter-spacing:.08em;text-align:center;">${zh ? '激活码' : 'Activation code'}</div>`
+    + `<div style="margin-top:6px;padding:12px 14px;background:#f7f8fc;border:1px solid #eef0f6;border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;color:#1d2433;word-break:break-all;line-height:1.6;">${escapeHtml(input.install.lpaString)}</div>`
+    + `<p style="margin:8px 0 0;font-size:12px;color:#8a90a3;">${zh ? '扫不了码？在「设置 → 蜂窝网络 → 添加 eSIM → 使用激活码」里手动输入上面这串' : 'Cannot scan? Enter the code above under Settings → Cellular → Add eSIM'}</p>`
     + `</div>`;
   const text = zh
     ? `你的 ${input.siteName} 订单 ${input.orderId} 的 eSIM 已下发：${names}。\n\n激活码：${input.install.lpaString}\n\n用手机相机扫描邮件中的二维码，或在「设置 → 蜂窝网络 → 添加 eSIM」里输入激活码即可安装。如果你有 ${input.siteName} 卡，套餐也会下发到卡上，打开 App 即可使用。如需帮助，请回复本邮件。`
@@ -563,7 +566,7 @@ export async function enqueueEsimIssuedEmail(env: MailEnv, orderId: string): Pro
   const { subject, text, html } = esimIssuedEmailCopy(await orderLocale(env, orderId), {
     siteName, orderId, items,
     install: { iccid: credentials.matchingId, lpaString: credentials.lpaString, smdpAddress: credentials.smdpAddress, matchingId: credentials.matchingId },
-    qrDataUri: qrSvgDataUri(credentials.lpaString),
+    qrDataUri: qrPngDataUri(credentials.lpaString),
   });
   await enqueueEmail(env, {
     orderId, recipient: recipient.email, subject, text, html,

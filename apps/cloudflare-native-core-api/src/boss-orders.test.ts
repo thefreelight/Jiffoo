@@ -7,6 +7,7 @@ vi.mock('cloudflare:sockets', () => ({ connect: vi.fn() }));
 vi.mock('./smtp', () => ({ sendSmtpEmail: vi.fn(async () => '<sent@test.local>') }));
 
 const { processBossPaidOrder, syncBossOrderStatuses } = await import('./boss-orders');
+const { qrPng } = await import('./qr-png');
 
 type LineStatus = 'pending' | 'created' | 'completed' | 'failed' | 'unverified';
 
@@ -115,8 +116,9 @@ function makeDb(options: {
         }),
         run: vi.fn(async () => {
           if (sql.includes('INSERT INTO native_email_outbox')) {
-            const [id, dedupeKey, messageType, orderId, recipient, subject, text] = values as string[];
-            mailed.push({ id, dedupeKey, messageType, orderId, recipient, subject, text });
+            // The seventh and eighth values are the text and the HTML body.
+            const [id, dedupeKey, messageType, orderId, recipient, subject, text, html] = values as string[];
+            mailed.push({ id, dedupeKey, messageType, orderId, recipient, subject, text, html });
             return { success: true, meta: { changes: 1 } };
           }
           if (sql.includes('INSERT INTO native_boss_order_lines')) {
@@ -404,6 +406,17 @@ describe('BOSS order status sweep', () => {
       // Written for the order's language, and says how to install.
       expect(mail.subject).toContain('eSIM');
       expect(mail.text).toContain('用手机相机扫描邮件中的二维码');
+      // The picture is a PNG in a data address — mail clients show that, where
+      // they do not show an SVG in one — and it decodes back to the same code,
+      // so what the customer scans is what the text says.
+      const image = mail.html.match(/<img src="data:image\/png;base64,([A-Za-z0-9+/=]+)"/);
+      expect(image, 'the mail carries no PNG QR code').not.toBeNull();
+      expect(mail.html).not.toContain('data:image/svg+xml');
+      const qr = qrPng(LPA)!;
+      const picture = Uint8Array.from(atob(image![1]!), (char) => char.charCodeAt(0));
+      expect(picture).toEqual(qr);
+      // The code sits right under the picture, for a client that shows no picture.
+      expect(mail.html.indexOf('alt="QR code"')).toBeLessThan(mail.html.indexOf(LPA));
     });
 
     it('finds the code on the status record when the placement record carried none', async () => {
