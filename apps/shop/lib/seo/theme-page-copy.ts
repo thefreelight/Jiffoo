@@ -23,6 +23,7 @@ import type { ServerStoreContext } from '@/lib/server-store-context';
 import { DEFAULT_THEME_SEO_ROUTE, getDeclaredThemeSeo } from '@/lib/themes/theme-seo';
 import { getThemeMessages } from '@/lib/theme-i18n-server';
 import { generatePublicPageMetadata, type PageCopy, type PageRoute } from './public-page-metadata';
+import { applySeoOverrideToMetadata, fetchSeoOverride } from './plugin-overrides';
 
 type StoreContext = ServerStoreContext | null | undefined;
 
@@ -84,8 +85,12 @@ export async function generateThemePageMetadata({
   origin: string;
 }): Promise<Metadata> {
   const brandName = resolveBrandName(context);
-  const copy = await resolveThemePageCopy({ route, locale, brandName, themeSlug: context?.theme?.slug });
-  return generatePublicPageMetadata({ route, locale, origin, brandName, copy });
+  const [copy, override] = await Promise.all([
+    resolveThemePageCopy({ route, locale, brandName, themeSlug: context?.theme?.slug }),
+    fetchSeoOverride({ entityType: 'page', entityId: route, locale, origin }),
+  ]);
+  const base = generatePublicPageMetadata({ route, locale, origin, brandName, copy });
+  return applySeoOverrideToMetadata(base, override);
 }
 
 /**

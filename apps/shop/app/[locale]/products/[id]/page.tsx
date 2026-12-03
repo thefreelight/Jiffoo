@@ -12,6 +12,11 @@ import { breadcrumbLabel, displayProductTitle, generateBreadcrumbStructuredData,
 import { generateMetadata as generateSeoMetadata } from '@/components/seo/SeoHead';
 import { buildServerApiUrl, resolvePublicOrigin } from '@/lib/server-api-url';
 import { fetchStoreName } from '@/lib/seo/store-context';
+import {
+  applySeoOverrideToMetadata,
+  fetchSeoOverride,
+  mergeJsonLdPreservingReviews,
+} from '@/lib/seo/plugin-overrides';
 import { storeDefaultLocale, storeLocales } from '@/lib/store-locales';
 import type { ApiResponse, ShopProductDetailDTO } from 'shared';
 import ProductDetailClient from './ProductDetailClient';
@@ -68,8 +73,11 @@ async function getServerProduct(id: string, locale: string): Promise<ShopProduct
   );
 }
 
-// Metadata and the page body each need the product: one request per render, not two.
+// Metadata and the page body each need the product and any live SEO override: one request per render.
 const loadProduct = cache(getServerProduct);
+const loadProductSeoOverride = cache((id: string, locale: string, origin: string) =>
+  fetchSeoOverride({ entityType: 'product', entityId: id, locale, origin }),
+);
 
 /**
  * Generate metadata for the product detail page
@@ -127,7 +135,8 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     );
     // The brand is already in this title once; the layout's template must not add it again.
     metadata.title = { absolute: title };
-    return metadata;
+    const override = await loadProductSeoOverride(resolvedParams.id, resolvedParams.locale, publicOrigin);
+    return applySeoOverrideToMetadata(metadata, override);
   } catch (error) {
     // A product that cannot be loaded must not stay in the index under a generic title.
     return {
@@ -167,7 +176,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const sku = product.variants?.find((variant) => variant.skuCode)?.skuCode ?? undefined;
 
   // Structured data for the product, and the trail that leads to it (Home → Products → product).
-  const structuredData = generateProductStructuredData({
+  const baseStructuredData = generateProductStructuredData({
     name: product.name,
     description: product.description || '',
     slug: resolvedParams.id,
@@ -180,6 +189,10 @@ export default async function ProductPage({ params }: ProductPageProps) {
     brand: siteName,
     sku,
   });
+  const override = await loadProductSeoOverride(resolvedParams.id, resolvedParams.locale, publicOrigin);
+  const structuredData = override?.structuredData
+    ? mergeJsonLdPreservingReviews(baseStructuredData, override.structuredData)
+    : baseStructuredData;
   const breadcrumb = generateBreadcrumbStructuredData([
     { name: breadcrumbLabel(resolvedParams.locale, 'home'), url: new URL(`/${resolvedParams.locale}`, publicOrigin).toString() },
     { name: breadcrumbLabel(resolvedParams.locale, 'products'), url: new URL(`/${resolvedParams.locale}/products`, publicOrigin).toString() },
