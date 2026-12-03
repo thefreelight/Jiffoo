@@ -160,6 +160,20 @@ export function runArchitectureGuards(rootDir = DEFAULT_ROOT) {
     }
   }
 
+  // Guard 6: Canonical shared domain modules must not be duplicated in apps or themes
+  const canonicalDomainBasenames = new Set(['traffic-core.ts', 'traffic-default-rules.ts', 'qrcodegen.ts']);
+  for (const scanRoot of ['apps', 'packages']) {
+    const files = walkFiles(path.join(rootDir, scanRoot), (f) => canonicalDomainBasenames.has(path.basename(f)));
+    for (const file of files) {
+      const rel = path.relative(rootDir, file).replace(/\\/g, '/');
+      if (!rel.startsWith('packages/shared/src/domain/')) {
+        violations.push(
+          `[no-domain-duplicates] ${rel} duplicates a canonical shared domain module; import from packages/shared/src/domain instead`,
+        );
+      }
+    }
+  }
+
   return violations;
 }
 

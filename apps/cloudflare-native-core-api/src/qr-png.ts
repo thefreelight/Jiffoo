@@ -1,5 +1,5 @@
 import { zlibSync } from 'fflate';
-import qrcodegen from './qrcodegen';
+import qrcodegen from '../../../packages/shared/src/domain/qrcode';
 
 /**
  * A QR code as a self-contained PNG, for the one place a customer installs an

@@ -1,9 +1,7 @@
 /**
- * Default channel rules for traffic collection.
+ * Default channel rules for traffic collection (Single Source of Truth).
  *
- * Mirrored like traffic-core.ts:
- *   apps/cloudflare-native-core-api/src/traffic-default-rules.ts
- *   apps/api/src/core/traffic/traffic-default-rules.ts
+ * Shared directly by both `apps/api` and `apps/cloudflare-native-core-api`.
  *
  * Hosts are lowercase; `example.com` also matches its subdomains and
  * `example.*` matches the whole top-level-domain family. Entries without a

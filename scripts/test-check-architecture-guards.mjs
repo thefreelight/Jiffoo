@@ -86,7 +86,22 @@ function makeTempRepo() {
   }
 }
 
-// 5. Real repository passes
+// 5. Detects duplicated canonical domain file outside packages/shared/src/domain
+{
+  const repo = makeTempRepo();
+  try {
+    fs.writeFileSync(
+      path.join(repo, 'apps/cloudflare-native-core-api/src/traffic-core.ts'),
+      'export const dup = true;\n',
+    );
+    const violations = runArchitectureGuards(repo);
+    assert.ok(violations.some((v) => v.includes('[no-domain-duplicates]') && v.includes('traffic-core.ts')));
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+// 6. Real repository passes
 {
   const realViolations = runArchitectureGuards();
   assert.deepEqual(realViolations, [], `Expected 0 violations in repo, got: ${realViolations.join('; ')}`);

@@ -68,6 +68,15 @@
       ],
       "@jiffoo/shared/versioning/*": [
         "../../packages/shared/dist/shared/src/versioning/*"
+      ],
+      "shared/domain/traffic": [
+        "../../packages/shared/dist/shared/src/domain/traffic/index"
+      ],
+      "shared/domain/qrcode": [
+        "../../packages/shared/dist/shared/src/domain/qrcode/index"
+      ],
+      "shared/domain/*": [
+        "../../packages/shared/dist/shared/src/domain/*"
       ]
     },
     "moduleResolution": "node",

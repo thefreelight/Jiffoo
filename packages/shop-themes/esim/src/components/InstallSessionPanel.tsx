@@ -1,7 +1,7 @@
 import React from 'react';
 import { Copy, QrCode, Smartphone } from 'lucide-react';
 import type { EsimInstallSession } from '../lib/api';
-import qrcodegen from '../lib/qrcodegen';
+import qrcodegen from 'shared/src/domain/qrcode/qrcodegen';
 import { type ThemeCopy, pickCopy } from '../site';
 import { planTitle } from '../lib/esim/catalog';
 

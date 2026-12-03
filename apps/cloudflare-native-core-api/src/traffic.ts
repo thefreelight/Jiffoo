@@ -64,8 +64,8 @@ import {
   type TrafficDimension,
   type TrafficPageview,
   type TrafficReportQuery,
-} from './traffic-core';
-import { DEFAULT_TRAFFIC_RULES } from './traffic-default-rules';
+  DEFAULT_TRAFFIC_RULES,
+} from '../../../packages/shared/src/domain/traffic';
 import { nativePluginModuleCrawlerTokens } from './native-plugin-modules/runtime';
 
 type TrafficEnv = NativeAuthEnv & { DB: D1Database };

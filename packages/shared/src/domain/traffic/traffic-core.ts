@@ -1,16 +1,12 @@
 /**
- * Traffic collection — pure, dependency-free core.
+ * Traffic collection — pure, runtime-neutral domain core (Single Source of Truth).
  *
- * The native worker does not import workspace packages, so this file is
- * mirrored byte-for-byte instead of shared:
- *   apps/cloudflare-native-core-api/src/traffic-core.ts
- *   apps/api/src/core/traffic/traffic-core.ts
- * A guard test in each package fails when the two copies drift. Edit one,
- * copy it over the other, and run both test suites.
+ * Shared directly by both `apps/api` (Node/Fastify) and
+ * `apps/cloudflare-native-core-api` (Cloudflare Workers).
  *
- * Nothing here touches the network, the database or the clock. It only
- * decides what a pageview means: which fields are worth keeping, whether a
- * request is a machine, and which channel a visit came from.
+ * Nothing here touches the network, the database, Node built-ins, or the clock.
+ * It only decides what a pageview means: which fields are worth keeping,
+ * whether a request is a machine, and which channel a visit came from.
  */
 
 export const TRAFFIC_SETTING_KEY = 'traffic.collection.enabled';
