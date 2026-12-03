@@ -39,13 +39,13 @@
   var useState = React.useState;
   var useTransition = React.useTransition;
 
-  // ../../../../../node_modules/lucide-react/dist/esm/shared/src/utils.js
+  // node_modules/lucide-react/dist/esm/shared/src/utils.js
   var toKebabCase = (string) => string.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
   var mergeClasses = (...classes) => classes.filter((className, index, array) => {
     return Boolean(className) && className.trim() !== "" && array.indexOf(className) === index;
   }).join(" ").trim();
 
-  // ../../../../../node_modules/lucide-react/dist/esm/defaultAttributes.js
+  // node_modules/lucide-react/dist/esm/defaultAttributes.js
   var defaultAttributes = {
     xmlns: "http://www.w3.org/2000/svg",
     width: 24,
@@ -58,7 +58,7 @@
     strokeLinejoin: "round"
   };
 
-  // ../../../../../node_modules/lucide-react/dist/esm/Icon.js
+  // node_modules/lucide-react/dist/esm/Icon.js
   var Icon = forwardRef(
     ({
       color: color2 = "currentColor",
@@ -90,7 +90,7 @@
     }
   );
 
-  // ../../../../../node_modules/lucide-react/dist/esm/createLucideIcon.js
+  // node_modules/lucide-react/dist/esm/createLucideIcon.js
   var createLucideIcon = (iconName, iconNode) => {
     const Component2 = forwardRef(
       ({ className, ...props }, ref) => createElement(Icon, {
@@ -104,7 +104,7 @@
     return Component2;
   };
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/apple.js
+  // node_modules/lucide-react/dist/esm/icons/apple.js
   var Apple = createLucideIcon("Apple", [
     [
       "path",
@@ -116,19 +116,19 @@
     ["path", { d: "M10 2c1 .5 2 2 2 5", key: "fcco2y" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/arrow-left.js
+  // node_modules/lucide-react/dist/esm/icons/arrow-left.js
   var ArrowLeft = createLucideIcon("ArrowLeft", [
     ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
     ["path", { d: "M19 12H5", key: "x3x0zl" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/arrow-right.js
+  // node_modules/lucide-react/dist/esm/icons/arrow-right.js
   var ArrowRight = createLucideIcon("ArrowRight", [
     ["path", { d: "M5 12h14", key: "1ays0h" }],
     ["path", { d: "m12 5 7 7-7 7", key: "xquz4c" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/book-open.js
+  // node_modules/lucide-react/dist/esm/icons/book-open.js
   var BookOpen = createLucideIcon("BookOpen", [
     ["path", { d: "M12 7v14", key: "1akyts" }],
     [
@@ -140,7 +140,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/calendar-days.js
+  // node_modules/lucide-react/dist/esm/icons/calendar-days.js
   var CalendarDays = createLucideIcon("CalendarDays", [
     ["path", { d: "M8 2v4", key: "1cmpym" }],
     ["path", { d: "M16 2v4", key: "4m81vk" }],
@@ -154,25 +154,25 @@
     ["path", { d: "M16 18h.01", key: "kzsmim" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/check.js
+  // node_modules/lucide-react/dist/esm/icons/check.js
   var Check = createLucideIcon("Check", [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/chevron-down.js
+  // node_modules/lucide-react/dist/esm/icons/chevron-down.js
   var ChevronDown = createLucideIcon("ChevronDown", [
     ["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/chevron-left.js
+  // node_modules/lucide-react/dist/esm/icons/chevron-left.js
   var ChevronLeft = createLucideIcon("ChevronLeft", [
     ["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/chevron-right.js
+  // node_modules/lucide-react/dist/esm/icons/chevron-right.js
   var ChevronRight = createLucideIcon("ChevronRight", [
     ["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/chrome.js
+  // node_modules/lucide-react/dist/esm/icons/chrome.js
   var Chrome = createLucideIcon("Chrome", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["circle", { cx: "12", cy: "12", r: "4", key: "4exip2" }],
@@ -181,45 +181,45 @@
     ["line", { x1: "10.88", x2: "15.46", y1: "21.94", y2: "14", key: "1ymyh8" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/circle-check.js
+  // node_modules/lucide-react/dist/esm/icons/circle-check.js
   var CircleCheck = createLucideIcon("CircleCheck", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/circle-help.js
+  // node_modules/lucide-react/dist/esm/icons/circle-help.js
   var CircleHelp = createLucideIcon("CircleHelp", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", key: "1u773s" }],
     ["path", { d: "M12 17h.01", key: "p32p05" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/circle-x.js
+  // node_modules/lucide-react/dist/esm/icons/circle-x.js
   var CircleX = createLucideIcon("CircleX", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "m15 9-6 6", key: "1uzhvr" }],
     ["path", { d: "m9 9 6 6", key: "z0biqf" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/clock-3.js
+  // node_modules/lucide-react/dist/esm/icons/clock-3.js
   var Clock3 = createLucideIcon("Clock3", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["polyline", { points: "12 6 12 12 16.5 12", key: "1aq6pp" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/copy.js
+  // node_modules/lucide-react/dist/esm/icons/copy.js
   var Copy = createLucideIcon("Copy", [
     ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2", key: "17jyea" }],
     ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2", key: "zix9uf" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/credit-card.js
+  // node_modules/lucide-react/dist/esm/icons/credit-card.js
   var CreditCard = createLucideIcon("CreditCard", [
     ["rect", { width: "20", height: "14", x: "2", y: "5", rx: "2", key: "ynyp8z" }],
     ["line", { x1: "2", x2: "22", y1: "10", y2: "10", key: "1b3vmo" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/crown.js
+  // node_modules/lucide-react/dist/esm/icons/crown.js
   var Crown = createLucideIcon("Crown", [
     [
       "path",
@@ -231,7 +231,7 @@
     ["path", { d: "M5 21h14", key: "11awu3" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/earth.js
+  // node_modules/lucide-react/dist/esm/icons/earth.js
   var Earth = createLucideIcon("Earth", [
     ["path", { d: "M21.54 15H17a2 2 0 0 0-2 2v4.54", key: "1djwo0" }],
     [
@@ -245,14 +245,14 @@
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/external-link.js
+  // node_modules/lucide-react/dist/esm/icons/external-link.js
   var ExternalLink = createLucideIcon("ExternalLink", [
     ["path", { d: "M15 3h6v6", key: "1q9fwt" }],
     ["path", { d: "M10 14 21 3", key: "gplh6r" }],
     ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", key: "a6xqqp" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/eye-off.js
+  // node_modules/lucide-react/dist/esm/icons/eye-off.js
   var EyeOff = createLucideIcon("EyeOff", [
     [
       "path",
@@ -272,7 +272,7 @@
     ["path", { d: "m2 2 20 20", key: "1ooewy" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/eye.js
+  // node_modules/lucide-react/dist/esm/icons/eye.js
   var Eye = createLucideIcon("Eye", [
     [
       "path",
@@ -284,7 +284,7 @@
     ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/facebook.js
+  // node_modules/lucide-react/dist/esm/icons/facebook.js
   var Facebook = createLucideIcon("Facebook", [
     [
       "path",
@@ -292,7 +292,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/grid-3x3.js
+  // node_modules/lucide-react/dist/esm/icons/grid-3x3.js
   var Grid3x3 = createLucideIcon("Grid3x3", [
     ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
     ["path", { d: "M3 9h18", key: "1pudct" }],
@@ -301,7 +301,7 @@
     ["path", { d: "M15 3v18", key: "14nvp0" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/headphones.js
+  // node_modules/lucide-react/dist/esm/icons/headphones.js
   var Headphones = createLucideIcon("Headphones", [
     [
       "path",
@@ -312,7 +312,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/house.js
+  // node_modules/lucide-react/dist/esm/icons/house.js
   var House = createLucideIcon("House", [
     ["path", { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", key: "5wwlr5" }],
     [
@@ -324,7 +324,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/key-round.js
+  // node_modules/lucide-react/dist/esm/icons/key-round.js
   var KeyRound = createLucideIcon("KeyRound", [
     [
       "path",
@@ -336,7 +336,7 @@
     ["circle", { cx: "16.5", cy: "7.5", r: ".5", fill: "currentColor", key: "w0ekpg" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/layout-grid.js
+  // node_modules/lucide-react/dist/esm/icons/layout-grid.js
   var LayoutGrid = createLucideIcon("LayoutGrid", [
     ["rect", { width: "7", height: "7", x: "3", y: "3", rx: "1", key: "1g98yp" }],
     ["rect", { width: "7", height: "7", x: "14", y: "3", rx: "1", key: "6d4xhi" }],
@@ -344,7 +344,7 @@
     ["rect", { width: "7", height: "7", x: "3", y: "14", rx: "1", key: "1bb6yr" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/life-buoy.js
+  // node_modules/lucide-react/dist/esm/icons/life-buoy.js
   var LifeBuoy = createLucideIcon("LifeBuoy", [
     ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
     ["path", { d: "m4.93 4.93 4.24 4.24", key: "1ymg45" }],
@@ -354,14 +354,14 @@
     ["circle", { cx: "12", cy: "12", r: "4", key: "4exip2" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/link-2.js
+  // node_modules/lucide-react/dist/esm/icons/link-2.js
   var Link2 = createLucideIcon("Link2", [
     ["path", { d: "M9 17H7A5 5 0 0 1 7 7h2", key: "8i5ue5" }],
     ["path", { d: "M15 7h2a5 5 0 1 1 0 10h-2", key: "1b9ql8" }],
     ["line", { x1: "8", x2: "16", y1: "12", y2: "12", key: "1jonct" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/list.js
+  // node_modules/lucide-react/dist/esm/icons/list.js
   var List = createLucideIcon("List", [
     ["path", { d: "M3 12h.01", key: "nlz23k" }],
     ["path", { d: "M3 18h.01", key: "1tta3j" }],
@@ -371,25 +371,25 @@
     ["path", { d: "M8 6h13", key: "ik3vkj" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/loader-circle.js
+  // node_modules/lucide-react/dist/esm/icons/loader-circle.js
   var LoaderCircle = createLucideIcon("LoaderCircle", [
     ["path", { d: "M21 12a9 9 0 1 1-6.219-8.56", key: "13zald" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/lock-keyhole.js
+  // node_modules/lucide-react/dist/esm/icons/lock-keyhole.js
   var LockKeyhole = createLucideIcon("LockKeyhole", [
     ["circle", { cx: "12", cy: "16", r: "1", key: "1au0dj" }],
     ["rect", { x: "3", y: "10", width: "18", height: "12", rx: "2", key: "6s8ecr" }],
     ["path", { d: "M7 10V7a5 5 0 0 1 10 0v3", key: "1pqi11" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/mail.js
+  // node_modules/lucide-react/dist/esm/icons/mail.js
   var Mail = createLucideIcon("Mail", [
     ["rect", { width: "20", height: "16", x: "2", y: "4", rx: "2", key: "18n3k1" }],
     ["path", { d: "m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7", key: "1ocrg3" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/map-pin.js
+  // node_modules/lucide-react/dist/esm/icons/map-pin.js
   var MapPin = createLucideIcon("MapPin", [
     [
       "path",
@@ -401,24 +401,24 @@
     ["circle", { cx: "12", cy: "10", r: "3", key: "ilqhr7" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/menu.js
+  // node_modules/lucide-react/dist/esm/icons/menu.js
   var Menu = createLucideIcon("Menu", [
     ["line", { x1: "4", x2: "20", y1: "12", y2: "12", key: "1e0a9i" }],
     ["line", { x1: "4", x2: "20", y1: "6", y2: "6", key: "1owob3" }],
     ["line", { x1: "4", x2: "20", y1: "18", y2: "18", key: "yk5zj1" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/minus.js
+  // node_modules/lucide-react/dist/esm/icons/minus.js
   var Minus = createLucideIcon("Minus", [["path", { d: "M5 12h14", key: "1ays0h" }]]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/package-2.js
+  // node_modules/lucide-react/dist/esm/icons/package-2.js
   var Package2 = createLucideIcon("Package2", [
     ["path", { d: "M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z", key: "1ront0" }],
     ["path", { d: "m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9", key: "19h2x1" }],
     ["path", { d: "M12 3v6", key: "1holv5" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/package-check.js
+  // node_modules/lucide-react/dist/esm/icons/package-check.js
   var PackageCheck = createLucideIcon("PackageCheck", [
     ["path", { d: "m16 16 2 2 4-4", key: "gfu2re" }],
     [
@@ -433,7 +433,7 @@
     ["line", { x1: "12", x2: "12", y1: "22", y2: "12", key: "a4e8g8" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/package.js
+  // node_modules/lucide-react/dist/esm/icons/package.js
   var Package = createLucideIcon("Package", [
     [
       "path",
@@ -447,7 +447,7 @@
     ["path", { d: "m7.5 4.27 9 5.15", key: "1c824w" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/pencil-line.js
+  // node_modules/lucide-react/dist/esm/icons/pencil-line.js
   var PencilLine = createLucideIcon("PencilLine", [
     ["path", { d: "M12 20h9", key: "t2du7b" }],
     [
@@ -460,7 +460,7 @@
     ["path", { d: "m15 5 3 3", key: "1w25hb" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/phone.js
+  // node_modules/lucide-react/dist/esm/icons/phone.js
   var Phone = createLucideIcon("Phone", [
     [
       "path",
@@ -471,7 +471,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/plane.js
+  // node_modules/lucide-react/dist/esm/icons/plane.js
   var Plane = createLucideIcon("Plane", [
     [
       "path",
@@ -482,13 +482,13 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/plus.js
+  // node_modules/lucide-react/dist/esm/icons/plus.js
   var Plus = createLucideIcon("Plus", [
     ["path", { d: "M5 12h14", key: "1ays0h" }],
     ["path", { d: "M12 5v14", key: "s699le" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/qr-code.js
+  // node_modules/lucide-react/dist/esm/icons/qr-code.js
   var QrCode = createLucideIcon("QrCode", [
     ["rect", { width: "5", height: "5", x: "3", y: "3", rx: "1", key: "1tu5fj" }],
     ["rect", { width: "5", height: "5", x: "16", y: "3", rx: "1", key: "1v8r4q" }],
@@ -504,7 +504,7 @@
     ["path", { d: "M12 21v-1", key: "1880an" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/receipt-text.js
+  // node_modules/lucide-react/dist/esm/icons/receipt-text.js
   var ReceiptText = createLucideIcon("ReceiptText", [
     [
       "path",
@@ -515,7 +515,7 @@
     ["path", { d: "M13 16H8", key: "wsln4y" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/refresh-cw.js
+  // node_modules/lucide-react/dist/esm/icons/refresh-cw.js
   var RefreshCw = createLucideIcon("RefreshCw", [
     ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
     ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
@@ -523,7 +523,7 @@
     ["path", { d: "M8 16H3v5", key: "1cv678" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/save.js
+  // node_modules/lucide-react/dist/esm/icons/save.js
   var Save = createLucideIcon("Save", [
     [
       "path",
@@ -536,13 +536,13 @@
     ["path", { d: "M7 3v4a1 1 0 0 0 1 1h7", key: "t51u73" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/search.js
+  // node_modules/lucide-react/dist/esm/icons/search.js
   var Search = createLucideIcon("Search", [
     ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }],
     ["path", { d: "m21 21-4.3-4.3", key: "1qie3q" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/settings.js
+  // node_modules/lucide-react/dist/esm/icons/settings.js
   var Settings = createLucideIcon("Settings", [
     [
       "path",
@@ -554,7 +554,7 @@
     ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/shield-check.js
+  // node_modules/lucide-react/dist/esm/icons/shield-check.js
   var ShieldCheck = createLucideIcon("ShieldCheck", [
     [
       "path",
@@ -566,14 +566,14 @@
     ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/shopping-bag.js
+  // node_modules/lucide-react/dist/esm/icons/shopping-bag.js
   var ShoppingBag = createLucideIcon("ShoppingBag", [
     ["path", { d: "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z", key: "hou9p0" }],
     ["path", { d: "M3 6h18", key: "d0wm0j" }],
     ["path", { d: "M16 10a4 4 0 0 1-8 0", key: "1ltviw" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/shopping-cart.js
+  // node_modules/lucide-react/dist/esm/icons/shopping-cart.js
   var ShoppingCart = createLucideIcon("ShoppingCart", [
     ["circle", { cx: "8", cy: "21", r: "1", key: "jimo8o" }],
     ["circle", { cx: "19", cy: "21", r: "1", key: "13723u" }],
@@ -586,7 +586,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/signal.js
+  // node_modules/lucide-react/dist/esm/icons/signal.js
   var Signal = createLucideIcon("Signal", [
     ["path", { d: "M2 20h.01", key: "4haj6o" }],
     ["path", { d: "M7 20v-4", key: "j294jx" }],
@@ -595,13 +595,13 @@
     ["path", { d: "M22 4v16", key: "sih9yq" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/smartphone.js
+  // node_modules/lucide-react/dist/esm/icons/smartphone.js
   var Smartphone = createLucideIcon("Smartphone", [
     ["rect", { width: "14", height: "20", x: "5", y: "2", rx: "2", ry: "2", key: "1yt0o3" }],
     ["path", { d: "M12 18h.01", key: "mhygvu" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/star.js
+  // node_modules/lucide-react/dist/esm/icons/star.js
   var Star = createLucideIcon("Star", [
     [
       "path",
@@ -612,7 +612,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/trash-2.js
+  // node_modules/lucide-react/dist/esm/icons/trash-2.js
   var Trash2 = createLucideIcon("Trash2", [
     ["path", { d: "M3 6h18", key: "d0wm0j" }],
     ["path", { d: "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6", key: "4alrt4" }],
@@ -621,7 +621,7 @@
     ["line", { x1: "14", x2: "14", y1: "11", y2: "17", key: "xtxkd" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/triangle-alert.js
+  // node_modules/lucide-react/dist/esm/icons/triangle-alert.js
   var TriangleAlert = createLucideIcon("TriangleAlert", [
     [
       "path",
@@ -634,7 +634,7 @@
     ["path", { d: "M12 17h.01", key: "p32p05" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/unlink.js
+  // node_modules/lucide-react/dist/esm/icons/unlink.js
   var Unlink = createLucideIcon("Unlink", [
     [
       "path",
@@ -656,7 +656,7 @@
     ["line", { x1: "19", x2: "22", y1: "16", y2: "16", key: "ox905f" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/user-plus.js
+  // node_modules/lucide-react/dist/esm/icons/user-plus.js
   var UserPlus = createLucideIcon("UserPlus", [
     ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", key: "1yyitq" }],
     ["circle", { cx: "9", cy: "7", r: "4", key: "nufk8" }],
@@ -664,20 +664,20 @@
     ["line", { x1: "22", x2: "16", y1: "11", y2: "11", key: "1shjgl" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/user-round.js
+  // node_modules/lucide-react/dist/esm/icons/user-round.js
   var UserRound = createLucideIcon("UserRound", [
     ["circle", { cx: "12", cy: "8", r: "5", key: "1hypcn" }],
     ["path", { d: "M20 21a8 8 0 0 0-16 0", key: "rfgkzh" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/users-round.js
+  // node_modules/lucide-react/dist/esm/icons/users-round.js
   var UsersRound = createLucideIcon("UsersRound", [
     ["path", { d: "M18 21a8 8 0 0 0-16 0", key: "3ypg7q" }],
     ["circle", { cx: "10", cy: "8", r: "5", key: "o932ke" }],
     ["path", { d: "M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3", key: "10s06x" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/users.js
+  // node_modules/lucide-react/dist/esm/icons/users.js
   var Users = createLucideIcon("Users", [
     ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", key: "1yyitq" }],
     ["circle", { cx: "9", cy: "7", r: "4", key: "nufk8" }],
@@ -685,7 +685,7 @@
     ["path", { d: "M16 3.13a4 4 0 0 1 0 7.75", key: "1da9ce" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/volume-2.js
+  // node_modules/lucide-react/dist/esm/icons/volume-2.js
   var Volume2 = createLucideIcon("Volume2", [
     [
       "path",
@@ -698,7 +698,7 @@
     ["path", { d: "M19.364 18.364a9 9 0 0 0 0-12.728", key: "ijwkga" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/wallet-cards.js
+  // node_modules/lucide-react/dist/esm/icons/wallet-cards.js
   var WalletCards = createLucideIcon("WalletCards", [
     ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
     ["path", { d: "M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2", key: "4125el" }],
@@ -711,7 +711,7 @@
     ]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/wallet.js
+  // node_modules/lucide-react/dist/esm/icons/wallet.js
   var Wallet = createLucideIcon("Wallet", [
     [
       "path",
@@ -723,7 +723,7 @@
     ["path", { d: "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4", key: "xoc0q4" }]
   ]);
 
-  // ../../../../../node_modules/lucide-react/dist/esm/icons/x.js
+  // node_modules/lucide-react/dist/esm/icons/x.js
   var X = createLucideIcon("X", [
     ["path", { d: "M18 6 6 18", key: "1bl5f8" }],
     ["path", { d: "m6 6 12 12", key: "d8bk6v" }]
@@ -739,10 +739,10 @@
   var jsxs = runtime.jsxs;
   var jsxDEV = runtime.jsxDEV;
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/LayoutGroupContext.mjs
+  // node_modules/framer-motion/dist/es/context/LayoutGroupContext.mjs
   var LayoutGroupContext = createContext({});
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/use-constant.mjs
+  // node_modules/framer-motion/dist/es/utils/use-constant.mjs
   function useConstant(init) {
     const ref = useRef(null);
     if (ref.current === null) {
@@ -751,17 +751,17 @@
     return ref.current;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/PresenceContext.mjs
+  // node_modules/framer-motion/dist/es/context/PresenceContext.mjs
   var PresenceContext = createContext(null);
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/MotionConfigContext.mjs
+  // node_modules/framer-motion/dist/es/context/MotionConfigContext.mjs
   var MotionConfigContext = createContext({
     transformPagePoint: (p) => p,
     isStatic: false,
     reducedMotion: "never"
   });
 
-  // ../../../../../node_modules/framer-motion/dist/es/components/AnimatePresence/PopChild.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/PopChild.mjs
   var PopChildMeasure = class extends Component {
     getSnapshotBeforeUpdate(prevProps) {
       const element = this.props.childRef.current;
@@ -820,7 +820,7 @@
     return jsx(PopChildMeasure, { isPresent, childRef: ref, sizeRef: size, children: cloneElement(children, { ref }) });
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/components/AnimatePresence/PresenceChild.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/PresenceChild.mjs
   var PresenceChild = ({ children, initial, isPresent, onExitComplete, custom, presenceAffectsLayout, mode }) => {
     const presenceChildren = useConstant(newChildrenMap);
     const id3 = useId();
@@ -866,7 +866,7 @@
     return /* @__PURE__ */ new Map();
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/components/AnimatePresence/use-presence.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/use-presence.mjs
   function usePresence(subscribe = true) {
     const context = useContext(PresenceContext);
     if (context === null)
@@ -881,7 +881,7 @@
     return !isPresent && onExitComplete ? [false, safeToRemove] : [true];
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/components/AnimatePresence/utils.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/utils.mjs
   var getChildKey = (child) => child.key || "";
   function onlyElements(children) {
     const filtered = [];
@@ -892,13 +892,13 @@
     return filtered;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/is-browser.mjs
+  // node_modules/framer-motion/dist/es/utils/is-browser.mjs
   var isBrowser = typeof window !== "undefined";
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/use-isomorphic-effect.mjs
+  // node_modules/framer-motion/dist/es/utils/use-isomorphic-effect.mjs
   var useIsomorphicLayoutEffect = isBrowser ? useLayoutEffect : useEffect;
 
-  // ../../../../../node_modules/framer-motion/dist/es/components/AnimatePresence/index.mjs
+  // node_modules/framer-motion/dist/es/components/AnimatePresence/index.mjs
   var AnimatePresence = ({ children, custom, initial = true, onExitComplete, presenceAffectsLayout = true, mode = "sync", propagate = false }) => {
     const [isParentPresent, safeToRemove] = usePresence(propagate);
     const presentChildren = useMemo(() => onlyElements(children), [children]);
@@ -969,10 +969,10 @@
     }) });
   };
 
-  // ../../../../../node_modules/motion-utils/dist/es/noop.mjs
+  // node_modules/motion-utils/dist/es/noop.mjs
   var noop = /* @__NO_SIDE_EFFECTS__ */ (any) => any;
 
-  // ../../../../../node_modules/motion-utils/dist/es/errors.mjs
+  // node_modules/motion-utils/dist/es/errors.mjs
   var warning = noop;
   var invariant = noop;
   if (true) {
@@ -988,7 +988,7 @@
     };
   }
 
-  // ../../../../../node_modules/motion-utils/dist/es/memo.mjs
+  // node_modules/motion-utils/dist/es/memo.mjs
   // @__NO_SIDE_EFFECTS__
   function memo2(callback) {
     let result;
@@ -999,23 +999,23 @@
     };
   }
 
-  // ../../../../../node_modules/motion-utils/dist/es/progress.mjs
+  // node_modules/motion-utils/dist/es/progress.mjs
   var progress = /* @__NO_SIDE_EFFECTS__ */ (from, to, value) => {
     const toFromDifference = to - from;
     return toFromDifference === 0 ? 1 : (value - from) / toFromDifference;
   };
 
-  // ../../../../../node_modules/motion-utils/dist/es/time-conversion.mjs
+  // node_modules/motion-utils/dist/es/time-conversion.mjs
   var secondsToMilliseconds = /* @__NO_SIDE_EFFECTS__ */ (seconds) => seconds * 1e3;
   var millisecondsToSeconds = /* @__NO_SIDE_EFFECTS__ */ (milliseconds) => milliseconds / 1e3;
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/GlobalConfig.mjs
+  // node_modules/framer-motion/dist/es/utils/GlobalConfig.mjs
   var MotionGlobalConfig = {
     skipAnimations: false,
     useManualTiming: false
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/frameloop/render-step.mjs
+  // node_modules/framer-motion/dist/es/frameloop/render-step.mjs
   function createRenderStep(runNextFrame) {
     let thisFrame = /* @__PURE__ */ new Set();
     let nextFrame = /* @__PURE__ */ new Set();
@@ -1077,7 +1077,7 @@
     return step;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/frameloop/batcher.mjs
+  // node_modules/framer-motion/dist/es/frameloop/batcher.mjs
   var stepsOrder = [
     "read",
     // Read
@@ -1149,13 +1149,13 @@
     return { schedule, cancel, state, steps };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/frameloop/frame.mjs
+  // node_modules/framer-motion/dist/es/frameloop/frame.mjs
   var { schedule: frame, cancel: cancelFrame, state: frameData, steps: frameSteps } = createRenderBatcher(typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : noop, true);
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/LazyContext.mjs
+  // node_modules/framer-motion/dist/es/context/LazyContext.mjs
   var LazyContext = createContext({ strict: false });
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/definitions.mjs
+  // node_modules/framer-motion/dist/es/motion/features/definitions.mjs
   var featureProps = {
     animation: [
       "animate",
@@ -1183,7 +1183,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/load-features.mjs
+  // node_modules/framer-motion/dist/es/motion/features/load-features.mjs
   function loadFeatures(features) {
     for (const key in features) {
       featureDefinitions[key] = {
@@ -1193,7 +1193,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/utils/valid-prop.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/valid-prop.mjs
   var validMotionProps = /* @__PURE__ */ new Set([
     "animate",
     "exit",
@@ -1230,7 +1230,7 @@
     return key.startsWith("while") || key.startsWith("drag") && key !== "draggable" || key.startsWith("layout") || key.startsWith("onTap") || key.startsWith("onPan") || key.startsWith("onLayout") || validMotionProps.has(key);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/filter-props.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/filter-props.mjs
   var shouldForward = (key) => !isValidMotionProp(key);
   function loadExternalIsValidProp(isValidProp) {
     if (!isValidProp)
@@ -1254,7 +1254,7 @@
     return filteredProps;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/warn-once.mjs
+  // node_modules/framer-motion/dist/es/utils/warn-once.mjs
   var warned = /* @__PURE__ */ new Set();
   function warnOnce(condition, message, element) {
     if (condition || warned.has(message))
@@ -1265,7 +1265,7 @@
     warned.add(message);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/components/create-proxy.mjs
+  // node_modules/framer-motion/dist/es/render/components/create-proxy.mjs
   function createDOMMotionComponentProxy(componentFactory) {
     if (typeof Proxy === "undefined") {
       return componentFactory;
@@ -1294,20 +1294,20 @@
     });
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/MotionContext/index.mjs
+  // node_modules/framer-motion/dist/es/context/MotionContext/index.mjs
   var MotionContext = createContext({});
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/is-variant-label.mjs
+  // node_modules/framer-motion/dist/es/render/utils/is-variant-label.mjs
   function isVariantLabel(v) {
     return typeof v === "string" || Array.isArray(v);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/utils/is-animation-controls.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-animation-controls.mjs
   function isAnimationControls(v) {
     return v !== null && typeof v === "object" && typeof v.start === "function";
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/variant-props.mjs
+  // node_modules/framer-motion/dist/es/render/utils/variant-props.mjs
   var variantPriorityOrder = [
     "animate",
     "whileInView",
@@ -1319,7 +1319,7 @@
   ];
   var variantProps = ["initial", ...variantPriorityOrder];
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/is-controlling-variants.mjs
+  // node_modules/framer-motion/dist/es/render/utils/is-controlling-variants.mjs
   function isControllingVariants(props) {
     return isAnimationControls(props.animate) || variantProps.some((name) => isVariantLabel(props[name]));
   }
@@ -1327,7 +1327,7 @@
     return Boolean(isControllingVariants(props) || props.variants);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/MotionContext/utils.mjs
+  // node_modules/framer-motion/dist/es/context/MotionContext/utils.mjs
   function getCurrentTreeVariants(props, context) {
     if (isControllingVariants(props)) {
       const { initial, animate } = props;
@@ -1339,7 +1339,7 @@
     return props.inherit !== false ? context : {};
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/MotionContext/create.mjs
+  // node_modules/framer-motion/dist/es/context/MotionContext/create.mjs
   function useCreateMotionContext(props) {
     const { initial, animate } = getCurrentTreeVariants(props, useContext(MotionContext));
     return useMemo(() => ({ initial, animate }), [variantLabelsAsDependency(initial), variantLabelsAsDependency(animate)]);
@@ -1348,15 +1348,15 @@
     return Array.isArray(prop) ? prop.join(" ") : prop;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/utils/symbol.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/symbol.mjs
   var motionComponentSymbol = /* @__PURE__ */ Symbol.for("motionComponentSymbol");
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/is-ref-object.mjs
+  // node_modules/framer-motion/dist/es/utils/is-ref-object.mjs
   function isRefObject(ref) {
     return ref && typeof ref === "object" && Object.prototype.hasOwnProperty.call(ref, "current");
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/utils/use-motion-ref.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/use-motion-ref.mjs
   function useMotionRef(visualState, visualElement, externalRef) {
     return useCallback(
       (instance) => {
@@ -1387,20 +1387,20 @@
     );
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/camel-to-dash.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/camel-to-dash.mjs
   var camelToDash = (str) => str.replace(/([a-z])([A-Z])/gu, "$1-$2").toLowerCase();
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/optimized-appear/data-id.mjs
+  // node_modules/framer-motion/dist/es/animation/optimized-appear/data-id.mjs
   var optimizedAppearDataId = "framerAppearId";
   var optimizedAppearDataAttribute = "data-" + camelToDash(optimizedAppearDataId);
 
-  // ../../../../../node_modules/framer-motion/dist/es/frameloop/microtask.mjs
+  // node_modules/framer-motion/dist/es/frameloop/microtask.mjs
   var { schedule: microtask, cancel: cancelMicrotask } = createRenderBatcher(queueMicrotask, false);
 
-  // ../../../../../node_modules/framer-motion/dist/es/context/SwitchLayoutGroupContext.mjs
+  // node_modules/framer-motion/dist/es/context/SwitchLayoutGroupContext.mjs
   var SwitchLayoutGroupContext = createContext({});
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
   function useVisualElement(Component2, visualState, props, createVisualElement, ProjectionNodeConstructor) {
     var _a, _b;
     const { visualElement: parent } = useContext(MotionContext);
@@ -1486,7 +1486,7 @@
     return visualElement.options.allowProjection !== false ? visualElement.projection : getClosestProjectingNode(visualElement.parent);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/index.mjs
+  // node_modules/framer-motion/dist/es/motion/index.mjs
   function createRendererMotionComponent({ preloadedFeatures, createVisualElement, useRender, useVisualState, Component: Component2 }) {
     var _a, _b;
     preloadedFeatures && loadFeatures(preloadedFeatures);
@@ -1535,7 +1535,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/lowercase-elements.mjs
+  // node_modules/framer-motion/dist/es/render/svg/lowercase-elements.mjs
   var lowercaseSVGElements = [
     "animate",
     "circle",
@@ -1564,7 +1564,7 @@
     "view"
   ];
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/is-svg-component.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/is-svg-component.mjs
   function isSVGComponent(Component2) {
     if (
       /**
@@ -1591,7 +1591,7 @@
     return false;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/resolve-variants.mjs
+  // node_modules/framer-motion/dist/es/render/utils/resolve-variants.mjs
   function getValueState(visualElement) {
     const state = [{}, {}];
     visualElement === null || visualElement === void 0 ? void 0 : visualElement.values.forEach((value, key) => {
@@ -1615,12 +1615,12 @@
     return definition;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/utils/is-keyframes-target.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-keyframes-target.mjs
   var isKeyframesTarget = (v) => {
     return Array.isArray(v);
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/resolve-value.mjs
+  // node_modules/framer-motion/dist/es/utils/resolve-value.mjs
   var isCustomValue = (v) => {
     return Boolean(v && typeof v === "object" && v.mix && v.toValue);
   };
@@ -1628,16 +1628,16 @@
     return isKeyframesTarget(v) ? v[v.length - 1] || 0 : v;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/utils/is-motion-value.mjs
+  // node_modules/framer-motion/dist/es/value/utils/is-motion-value.mjs
   var isMotionValue = (value) => Boolean(value && value.getVelocity);
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/utils/resolve-motion-value.mjs
+  // node_modules/framer-motion/dist/es/value/utils/resolve-motion-value.mjs
   function resolveMotionValue(value) {
     const unwrappedValue = isMotionValue(value) ? value.get() : value;
     return isCustomValue(unwrappedValue) ? unwrappedValue.toValue() : unwrappedValue;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/utils/use-visual-state.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/use-visual-state.mjs
   function makeState({ scrapeMotionValuesFromProps: scrapeMotionValuesFromProps3, createRenderState, onUpdate }, props, context, presenceContext) {
     const state = {
       latestValues: makeLatestValues(props, context, presenceContext, scrapeMotionValuesFromProps3),
@@ -1698,7 +1698,7 @@
     return values;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/keys-transform.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/keys-transform.mjs
   var transformPropOrder = [
     "transformPerspective",
     "x",
@@ -1720,7 +1720,7 @@
   ];
   var transformProps = new Set(transformPropOrder);
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/is-css-variable.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/is-css-variable.mjs
   var checkStringStartsWith = (token) => (key) => typeof key === "string" && key.startsWith(token);
   var isCSSVariableName = /* @__PURE__ */ checkStringStartsWith("--");
   var startsAsVariableToken = /* @__PURE__ */ checkStringStartsWith("var(--");
@@ -1732,12 +1732,12 @@
   };
   var singleCssVariableRegex = /var\(--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)$/iu;
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/get-as-type.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/get-as-type.mjs
   var getValueAsType = (value, type) => {
     return type && typeof value === "number" ? type.transform(value) : value;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/clamp.mjs
+  // node_modules/framer-motion/dist/es/utils/clamp.mjs
   var clamp = (min, max, v) => {
     if (v > max)
       return max;
@@ -1746,7 +1746,7 @@
     return v;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/numbers/index.mjs
+  // node_modules/framer-motion/dist/es/value/types/numbers/index.mjs
   var number = {
     test: (v) => typeof v === "number",
     parse: parseFloat,
@@ -1761,7 +1761,7 @@
     default: 1
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/numbers/units.mjs
+  // node_modules/framer-motion/dist/es/value/types/numbers/units.mjs
   var createUnitType = (unit) => ({
     test: (v) => typeof v === "string" && v.endsWith(unit) && v.split(" ").length === 1,
     parse: parseFloat,
@@ -1778,7 +1778,7 @@
     transform: (v) => percent.transform(v * 100)
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/number-browser.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/number-browser.mjs
   var browserNumberValueTypes = {
     // Border props
     borderWidth: px,
@@ -1817,7 +1817,7 @@
     backgroundPositionY: px
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/transform.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/transform.mjs
   var transformValueTypes = {
     rotate: degrees,
     rotateX: degrees,
@@ -1845,13 +1845,13 @@
     originZ: px
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/type-int.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/type-int.mjs
   var int = {
     ...number,
     transform: Math.round
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/number.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/number.mjs
   var numberValueTypes = {
     ...browserNumberValueTypes,
     ...transformValueTypes,
@@ -1863,7 +1863,7 @@
     numOctaves: int
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/build-transform.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/build-transform.mjs
   var translateAlias = {
     x: "translateX",
     y: "translateY",
@@ -1906,7 +1906,7 @@
     return transformString;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/build-styles.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/build-styles.mjs
   function buildHTMLStyles(state, latestValues, transformTemplate) {
     const { style, vars, transformOrigin } = state;
     let hasTransform2 = false;
@@ -1942,7 +1942,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/path.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/path.mjs
   var dashKeys = {
     offset: "stroke-dashoffset",
     array: "stroke-dasharray"
@@ -1960,7 +1960,7 @@
     attrs[keys.array] = `${pathLength} ${pathSpacing}`;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/transform-origin.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/transform-origin.mjs
   function calcOrigin(origin, offset, size) {
     return typeof origin === "string" ? origin : px.transform(offset + size * origin);
   }
@@ -1970,7 +1970,7 @@
     return `${pxOriginX} ${pxOriginY}`;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/build-attrs.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/build-attrs.mjs
   function buildSVGAttrs(state, {
     attrX,
     attrY,
@@ -2012,7 +2012,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/create-render-state.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/create-render-state.mjs
   var createHtmlRenderState = () => ({
     style: {},
     transform: {},
@@ -2020,16 +2020,16 @@
     vars: {}
   });
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/create-render-state.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/create-render-state.mjs
   var createSvgRenderState = () => ({
     ...createHtmlRenderState(),
     attrs: {}
   });
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/is-svg-tag.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/is-svg-tag.mjs
   var isSVGTag = (tag) => typeof tag === "string" && tag.toLowerCase() === "svg";
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/render.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/render.mjs
   function renderHTML(element, { style, vars }, styleProp, projection) {
     Object.assign(element.style, style, projection && projection.getProjectionStyles(styleProp));
     for (const key in vars) {
@@ -2037,7 +2037,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/camel-case-attrs.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/camel-case-attrs.mjs
   var camelCaseAttributes = /* @__PURE__ */ new Set([
     "baseFrequency",
     "diffuseConstant",
@@ -2064,7 +2064,7 @@
     "lengthAdjust"
   ]);
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/render.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/render.mjs
   function renderSVG(element, renderState, _styleProp, projection) {
     renderHTML(element, renderState, void 0, projection);
     for (const key in renderState.attrs) {
@@ -2072,18 +2072,18 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/styles/scale-correction.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/scale-correction.mjs
   var scaleCorrectors = {};
   function addScaleCorrector(correctors) {
     Object.assign(scaleCorrectors, correctors);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/utils/is-forced-motion-value.mjs
+  // node_modules/framer-motion/dist/es/motion/utils/is-forced-motion-value.mjs
   function isForcedMotionValue(key, { layout: layout2, layoutId }) {
     return transformProps.has(key) || key.startsWith("origin") || (layout2 || layoutId !== void 0) && (!!scaleCorrectors[key] || key === "opacity");
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/scrape-motion-values.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/scrape-motion-values.mjs
   function scrapeMotionValuesFromProps(props, prevProps, visualElement) {
     var _a;
     const { style } = props;
@@ -2096,7 +2096,7 @@
     return newValues;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/utils/scrape-motion-values.mjs
+  // node_modules/framer-motion/dist/es/render/svg/utils/scrape-motion-values.mjs
   function scrapeMotionValuesFromProps2(props, prevProps, visualElement) {
     const newValues = scrapeMotionValuesFromProps(props, prevProps, visualElement);
     for (const key in props) {
@@ -2108,7 +2108,7 @@
     return newValues;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/config-motion.mjs
+  // node_modules/framer-motion/dist/es/render/svg/config-motion.mjs
   function updateSVGDimensions(instance, renderState) {
     try {
       renderState.dimensions = typeof instance.getBBox === "function" ? instance.getBBox() : instance.getBoundingClientRect();
@@ -2162,7 +2162,7 @@
     })
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/config-motion.mjs
+  // node_modules/framer-motion/dist/es/render/html/config-motion.mjs
   var htmlMotionConfig = {
     useVisualState: makeUseVisualState({
       scrapeMotionValuesFromProps,
@@ -2170,7 +2170,7 @@
     })
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/use-props.mjs
+  // node_modules/framer-motion/dist/es/render/html/use-props.mjs
   function copyRawValuesOnly(target, source, props) {
     for (const key in source) {
       if (!isMotionValue(source[key]) && !isForcedMotionValue(key, props)) {
@@ -2207,7 +2207,7 @@
     return htmlProps;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/use-props.mjs
+  // node_modules/framer-motion/dist/es/render/svg/use-props.mjs
   function useSVGProps(props, visualState, _isStatic, Component2) {
     const visualProps = useMemo(() => {
       const state = createSvgRenderState();
@@ -2225,7 +2225,7 @@
     return visualProps;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/use-render.mjs
+  // node_modules/framer-motion/dist/es/render/dom/use-render.mjs
   function createUseRender(forwardMotionProps = false) {
     const useRender = (Component2, props, ref, { latestValues }, isStatic) => {
       const useVisualProps = isSVGComponent(Component2) ? useSVGProps : useHTMLProps;
@@ -2242,7 +2242,7 @@
     return useRender;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/components/create-factory.mjs
+  // node_modules/framer-motion/dist/es/render/components/create-factory.mjs
   function createMotionComponentFactory(preloadedFeatures, createVisualElement) {
     return function createMotionComponent2(Component2, { forwardMotionProps } = { forwardMotionProps: false }) {
       const baseConfig = isSVGComponent(Component2) ? svgMotionConfig : htmlMotionConfig;
@@ -2257,7 +2257,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/shallow-compare.mjs
+  // node_modules/framer-motion/dist/es/utils/shallow-compare.mjs
   function shallowCompare(next, prev) {
     if (!Array.isArray(prev))
       return false;
@@ -2271,16 +2271,16 @@
     return true;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/resolve-dynamic-variants.mjs
+  // node_modules/framer-motion/dist/es/render/utils/resolve-dynamic-variants.mjs
   function resolveVariant(visualElement, definition, custom) {
     const props = visualElement.getProps();
     return resolveVariantFromProps(props, definition, custom !== void 0 ? custom : props.custom, visualElement);
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/utils/supports/scroll-timeline.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/scroll-timeline.mjs
   var supportsScrollTimeline = memo2(() => window.ScrollTimeline !== void 0);
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/controls/BaseGroup.mjs
+  // node_modules/motion-dom/dist/es/animation/controls/BaseGroup.mjs
   var BaseGroupPlaybackControls = class {
     constructor(animations2) {
       this.stop = () => this.runAll("stop");
@@ -2357,19 +2357,19 @@
     }
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/controls/Group.mjs
+  // node_modules/motion-dom/dist/es/animation/controls/Group.mjs
   var GroupPlaybackControls = class extends BaseGroupPlaybackControls {
     then(onResolve, onReject) {
       return Promise.all(this.animations).then(onResolve).catch(onReject);
     }
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/utils/get-value-transition.mjs
+  // node_modules/motion-dom/dist/es/animation/utils/get-value-transition.mjs
   function getValueTransition(transition, key) {
     return transition ? transition[key] || transition["default"] || transition : void 0;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/generators/utils/calc-duration.mjs
+  // node_modules/motion-dom/dist/es/animation/generators/utils/calc-duration.mjs
   var maxGeneratorDuration = 2e4;
   function calcGeneratorDuration(generator) {
     let duration = 0;
@@ -2382,26 +2382,26 @@
     return duration >= maxGeneratorDuration ? Infinity : duration;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/generators/utils/is-generator.mjs
+  // node_modules/motion-dom/dist/es/animation/generators/utils/is-generator.mjs
   function isGenerator(type) {
     return typeof type === "function";
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/waapi/utils/attach-timeline.mjs
+  // node_modules/motion-dom/dist/es/animation/waapi/utils/attach-timeline.mjs
   function attachTimeline(animation3, timeline) {
     animation3.timeline = timeline;
     animation3.onfinish = null;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/utils/is-bezier-definition.mjs
+  // node_modules/motion-dom/dist/es/utils/is-bezier-definition.mjs
   var isBezierDefinition = (easing) => Array.isArray(easing) && typeof easing[0] === "number";
 
-  // ../../../../../node_modules/motion-dom/dist/es/utils/supports/flags.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/flags.mjs
   var supportsFlags = {
     linearEasing: void 0
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/utils/supports/memo.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/memo.mjs
   function memoSupports(callback, supportsFlag) {
     const memoized = memo2(callback);
     return () => {
@@ -2410,7 +2410,7 @@
     };
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/utils/supports/linear-easing.mjs
+  // node_modules/motion-dom/dist/es/utils/supports/linear-easing.mjs
   var supportsLinearEasing = /* @__PURE__ */ memoSupports(() => {
     try {
       document.createElement("div").animate({ opacity: 0 }, { easing: "linear(0, 1)" });
@@ -2420,7 +2420,7 @@
     return true;
   }, "linearEasing");
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/waapi/utils/linear.mjs
+  // node_modules/motion-dom/dist/es/animation/waapi/utils/linear.mjs
   var generateLinearEasing = (easing, duration, resolution = 10) => {
     let points = "";
     const numPoints = Math.max(Math.round(duration / resolution), 2);
@@ -2430,7 +2430,7 @@
     return `linear(${points.substring(0, points.length - 2)})`;
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/animation/waapi/utils/easing.mjs
+  // node_modules/motion-dom/dist/es/animation/waapi/utils/easing.mjs
   function isWaapiSupportedEasing(easing) {
     return Boolean(typeof easing === "function" && supportsLinearEasing() || !easing || typeof easing === "string" && (easing in supportedWaapiEasing || supportsLinearEasing()) || isBezierDefinition(easing) || Array.isArray(easing) && easing.every(isWaapiSupportedEasing));
   }
@@ -2460,7 +2460,7 @@
     }
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/drag/state/is-active.mjs
+  // node_modules/motion-dom/dist/es/gestures/drag/state/is-active.mjs
   var isDragging = {
     x: false,
     y: false
@@ -2469,7 +2469,7 @@
     return isDragging.x || isDragging.y;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/utils/resolve-elements.mjs
+  // node_modules/motion-dom/dist/es/utils/resolve-elements.mjs
   function resolveElements(elementOrSelector, scope, selectorCache) {
     var _a;
     if (elementOrSelector instanceof Element) {
@@ -2485,7 +2485,7 @@
     return Array.from(elementOrSelector);
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/utils/setup.mjs
+  // node_modules/motion-dom/dist/es/gestures/utils/setup.mjs
   function setupGesture(elementOrSelector, options) {
     const elements = resolveElements(elementOrSelector);
     const gestureAbortController = new AbortController();
@@ -2498,7 +2498,7 @@
     return [elements, eventOptions, cancel];
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/hover.mjs
+  // node_modules/motion-dom/dist/es/gestures/hover.mjs
   function filterEvents(callback) {
     return (event) => {
       if (event.pointerType === "touch" || isDragActive())
@@ -2525,7 +2525,7 @@
     return cancel;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/utils/is-node-or-child.mjs
+  // node_modules/motion-dom/dist/es/gestures/utils/is-node-or-child.mjs
   var isNodeOrChild = (parent, child) => {
     if (!child) {
       return false;
@@ -2536,7 +2536,7 @@
     }
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/utils/is-primary-pointer.mjs
+  // node_modules/motion-dom/dist/es/gestures/utils/is-primary-pointer.mjs
   var isPrimaryPointer = (event) => {
     if (event.pointerType === "mouse") {
       return typeof event.button !== "number" || event.button <= 0;
@@ -2545,7 +2545,7 @@
     }
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible.mjs
   var focusableElements = /* @__PURE__ */ new Set([
     "BUTTON",
     "INPUT",
@@ -2557,10 +2557,10 @@
     return focusableElements.has(element.tagName) || element.tabIndex !== -1;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/press/utils/state.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/utils/state.mjs
   var isPressing = /* @__PURE__ */ new WeakSet();
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/press/utils/keyboard.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/utils/keyboard.mjs
   function filterEvents2(callback) {
     return (event) => {
       if (event.key !== "Enter")
@@ -2590,7 +2590,7 @@
     element.addEventListener("blur", () => element.removeEventListener("keydown", handleKeydown), eventOptions);
   };
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/press/index.mjs
+  // node_modules/motion-dom/dist/es/gestures/press/index.mjs
   function isValidPressEvent(event) {
     return isPrimaryPointer(event) && !isDragActive();
   }
@@ -2633,7 +2633,7 @@
     return cancelEvents;
   }
 
-  // ../../../../../node_modules/motion-dom/dist/es/gestures/drag/state/set-active.mjs
+  // node_modules/motion-dom/dist/es/gestures/drag/state/set-active.mjs
   function setDragLock(axis) {
     if (axis === "x" || axis === "y") {
       if (isDragging[axis]) {
@@ -2656,7 +2656,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/keys-position.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/keys-position.mjs
   var positionalKeys = /* @__PURE__ */ new Set([
     "width",
     "height",
@@ -2667,7 +2667,7 @@
     ...transformPropOrder
   ]);
 
-  // ../../../../../node_modules/framer-motion/dist/es/frameloop/sync-time.mjs
+  // node_modules/framer-motion/dist/es/frameloop/sync-time.mjs
   var now;
   function clearTime() {
     now = void 0;
@@ -2685,7 +2685,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/array.mjs
+  // node_modules/framer-motion/dist/es/utils/array.mjs
   function addUniqueItem(arr, item) {
     if (arr.indexOf(item) === -1)
       arr.push(item);
@@ -2696,7 +2696,7 @@
       arr.splice(index, 1);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/subscription-manager.mjs
+  // node_modules/framer-motion/dist/es/utils/subscription-manager.mjs
   var SubscriptionManager = class {
     constructor() {
       this.subscriptions = [];
@@ -2726,12 +2726,12 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/velocity-per-second.mjs
+  // node_modules/framer-motion/dist/es/utils/velocity-per-second.mjs
   function velocityPerSecond(velocity, frameDuration) {
     return frameDuration ? velocity * (1e3 / frameDuration) : 0;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/index.mjs
+  // node_modules/framer-motion/dist/es/value/index.mjs
   var MAX_VELOCITY_DELTA = 30;
   var isFloat = (value) => {
     return !isNaN(parseFloat(value));
@@ -3005,7 +3005,7 @@
     return new MotionValue(init, options);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/setters.mjs
+  // node_modules/framer-motion/dist/es/render/utils/setters.mjs
   function setMotionValue(visualElement, key, value) {
     if (visualElement.hasValue(key)) {
       visualElement.getValue(key).set(value);
@@ -3023,12 +3023,12 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/use-will-change/is.mjs
+  // node_modules/framer-motion/dist/es/value/use-will-change/is.mjs
   function isWillChangeMotionValue(value) {
     return Boolean(isMotionValue(value) && value.add);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/use-will-change/add-will-change.mjs
+  // node_modules/framer-motion/dist/es/value/use-will-change/add-will-change.mjs
   function addValueToWillChange(visualElement, key) {
     const willChange = visualElement.getValue("willChange");
     if (isWillChangeMotionValue(willChange)) {
@@ -3036,17 +3036,17 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/optimized-appear/get-appear-id.mjs
+  // node_modules/framer-motion/dist/es/animation/optimized-appear/get-appear-id.mjs
   function getOptimisedAppearId(visualElement) {
     return visualElement.props[optimizedAppearDataAttribute];
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/use-instant-transition-state.mjs
+  // node_modules/framer-motion/dist/es/utils/use-instant-transition-state.mjs
   var instantAnimationState = {
     current: false
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/cubic-bezier.mjs
+  // node_modules/framer-motion/dist/es/easing/cubic-bezier.mjs
   var calcBezier = (t, a1, a2) => (((1 - 3 * a2 + 3 * a1) * t + (3 * a2 - 6 * a1)) * t + 3 * a1) * t;
   var subdivisionPrecision = 1e-7;
   var subdivisionMaxIterations = 12;
@@ -3072,29 +3072,29 @@
     return (t) => t === 0 || t === 1 ? t : calcBezier(getTForX(t), mY1, mY2);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/modifiers/mirror.mjs
+  // node_modules/framer-motion/dist/es/easing/modifiers/mirror.mjs
   var mirrorEasing = (easing) => (p) => p <= 0.5 ? easing(2 * p) / 2 : (2 - easing(2 * (1 - p))) / 2;
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/modifiers/reverse.mjs
+  // node_modules/framer-motion/dist/es/easing/modifiers/reverse.mjs
   var reverseEasing = (easing) => (p) => 1 - easing(1 - p);
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/back.mjs
+  // node_modules/framer-motion/dist/es/easing/back.mjs
   var backOut = /* @__PURE__ */ cubicBezier(0.33, 1.53, 0.69, 0.99);
   var backIn = /* @__PURE__ */ reverseEasing(backOut);
   var backInOut = /* @__PURE__ */ mirrorEasing(backIn);
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/anticipate.mjs
+  // node_modules/framer-motion/dist/es/easing/anticipate.mjs
   var anticipate = (p) => (p *= 2) < 1 ? 0.5 * backIn(p) : 0.5 * (2 - Math.pow(2, -10 * (p - 1)));
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/circ.mjs
+  // node_modules/framer-motion/dist/es/easing/circ.mjs
   var circIn = (p) => 1 - Math.sin(Math.acos(p));
   var circOut = reverseEasing(circIn);
   var circInOut = mirrorEasing(circIn);
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/is-zero-value-string.mjs
+  // node_modules/framer-motion/dist/es/utils/is-zero-value-string.mjs
   var isZeroValueString = (v) => /^0[^.\s]+$/u.test(v);
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/utils/is-none.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-none.mjs
   function isNone(value) {
     if (typeof value === "number") {
       return value === 0;
@@ -3105,21 +3105,21 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/utils/sanitize.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/sanitize.mjs
   var sanitize = (v) => Math.round(v * 1e5) / 1e5;
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/utils/float-regex.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/float-regex.mjs
   var floatRegex = /-?(?:\d+(?:\.\d+)?|\.\d+)/gu;
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/utils/is-nullish.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/is-nullish.mjs
   function isNullish(v) {
     return v == null;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/utils/single-color-regex.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/single-color-regex.mjs
   var singleColorRegex = /^(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\))$/iu;
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/color/utils.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/utils.mjs
   var isColorString = (type, testProp) => (v) => {
     return Boolean(typeof v === "string" && singleColorRegex.test(v) && v.startsWith(type) || testProp && !isNullish(v) && Object.prototype.hasOwnProperty.call(v, testProp));
   };
@@ -3135,7 +3135,7 @@
     };
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/color/rgba.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/rgba.mjs
   var clampRgbUnit = (v) => clamp(0, 255, v);
   var rgbUnit = {
     ...number,
@@ -3147,7 +3147,7 @@
     transform: ({ red, green, blue, alpha: alpha$1 = 1 }) => "rgba(" + rgbUnit.transform(red) + ", " + rgbUnit.transform(green) + ", " + rgbUnit.transform(blue) + ", " + sanitize(alpha.transform(alpha$1)) + ")"
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/color/hex.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/hex.mjs
   function parseHex(v) {
     let r2 = "";
     let g = "";
@@ -3181,7 +3181,7 @@
     transform: rgba.transform
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/color/hsla.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/hsla.mjs
   var hsla = {
     test: /* @__PURE__ */ isColorString("hsl", "hue"),
     parse: /* @__PURE__ */ splitColor("hue", "saturation", "lightness"),
@@ -3190,7 +3190,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/color/index.mjs
+  // node_modules/framer-motion/dist/es/value/types/color/index.mjs
   var color = {
     test: (v) => rgba.test(v) || hex.test(v) || hsla.test(v),
     parse: (v) => {
@@ -3207,10 +3207,10 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/utils/color-regex.mjs
+  // node_modules/framer-motion/dist/es/value/types/utils/color-regex.mjs
   var colorRegex = /(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\))/giu;
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/complex/index.mjs
+  // node_modules/framer-motion/dist/es/value/types/complex/index.mjs
   function test(v) {
     var _a, _b;
     return isNaN(v) && typeof v === "string" && (((_a = v.match(floatRegex)) === null || _a === void 0 ? void 0 : _a.length) || 0) + (((_b = v.match(colorRegex)) === null || _b === void 0 ? void 0 : _b.length) || 0) > 0;
@@ -3288,7 +3288,7 @@
     getAnimatableNone
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/value/types/complex/filter.mjs
+  // node_modules/framer-motion/dist/es/value/types/complex/filter.mjs
   var maxDefaults = /* @__PURE__ */ new Set(["brightness", "contrast", "saturate", "opacity"]);
   function applyDefaultFilter(v) {
     const [name, value] = v.slice(0, -1).split("(");
@@ -3312,7 +3312,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/defaults.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/defaults.mjs
   var defaultValueTypes = {
     ...numberValueTypes,
     // Color props
@@ -3332,7 +3332,7 @@
   };
   var getDefaultValueType = (key) => defaultValueTypes[key];
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/animatable-none.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/animatable-none.mjs
   function getAnimatableNone2(key, value) {
     let defaultValueType = getDefaultValueType(key);
     if (defaultValueType !== filter)
@@ -3340,7 +3340,7 @@
     return defaultValueType.getAnimatableNone ? defaultValueType.getAnimatableNone(value) : void 0;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/utils/make-none-animatable.mjs
+  // node_modules/framer-motion/dist/es/render/html/utils/make-none-animatable.mjs
   var invalidTemplates = /* @__PURE__ */ new Set(["auto", "none", "0"]);
   function makeNoneKeyframesAnimatable(unresolvedKeyframes, noneKeyframeIndexes, name) {
     let i = 0;
@@ -3359,7 +3359,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/unit-conversion.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/unit-conversion.mjs
   var isNumOrPxType = (v) => v === number || v === px;
   var getPosFromMatrix = (matrix, pos) => parseFloat(matrix.split(", ")[pos]);
   var getTranslateFromMatrix = (pos2, pos3) => (_bbox, { transform }) => {
@@ -3405,7 +3405,7 @@
   positionalValues.translateX = positionalValues.x;
   positionalValues.translateY = positionalValues.y;
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/KeyframesResolver.mjs
+  // node_modules/framer-motion/dist/es/render/utils/KeyframesResolver.mjs
   var toResolve = /* @__PURE__ */ new Set();
   var isScheduled = false;
   var anyNeedsMeasurement = false;
@@ -3535,10 +3535,10 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/is-numerical-string.mjs
+  // node_modules/framer-motion/dist/es/utils/is-numerical-string.mjs
   var isNumericalString = (v) => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/u.test(v);
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/css-variables-conversion.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/css-variables-conversion.mjs
   var splitCSSVariableRegex = (
     // eslint-disable-next-line redos-detector/no-unsafe-regex -- false positive, as it can match a lot of words
     /^var\(--(?:([\w-]+)|([\w-]+), ?([a-zA-Z\d ()%#.,-]+))\)/u
@@ -3564,20 +3564,20 @@
     return isCSSVariableToken(fallback) ? getVariableValue(fallback, element, depth + 1) : fallback;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/test.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/test.mjs
   var testValueType = (v) => (type) => type.test(v);
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/type-auto.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/type-auto.mjs
   var auto = {
     test: (v) => v === "auto",
     parse: (v) => v
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/dimensions.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/dimensions.mjs
   var dimensionValueTypes = [number, px, percent, degrees, vw, vh, auto];
   var findDimensionValueType = (v) => dimensionValueTypes.find(testValueType(v));
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/DOMKeyframesResolver.mjs
+  // node_modules/framer-motion/dist/es/render/dom/DOMKeyframesResolver.mjs
   var DOMKeyframesResolver = class extends KeyframeResolver {
     constructor(unresolvedKeyframes, onComplete, name, motionValue2, element) {
       super(unresolvedKeyframes, onComplete, name, motionValue2, element, true);
@@ -3670,7 +3670,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/utils/is-animatable.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-animatable.mjs
   var isAnimatable = (value, name) => {
     if (name === "zIndex")
       return false;
@@ -3684,7 +3684,7 @@
     return false;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/utils/can-animate.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/utils/can-animate.mjs
   function hasKeyframesChanged(keyframes2) {
     const current = keyframes2[0];
     if (keyframes2.length === 1)
@@ -3710,7 +3710,7 @@
     return hasKeyframesChanged(keyframes2) || (type === "spring" || isGenerator(type)) && velocity;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/waapi/utils/get-final-keyframe.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/waapi/utils/get-final-keyframe.mjs
   var isNotNull = (value) => value !== null;
   function getFinalKeyframe(keyframes2, { repeat, repeatType = "loop" }, finalKeyframe) {
     const resolvedKeyframes = keyframes2.filter(isNotNull);
@@ -3718,7 +3718,7 @@
     return !index || finalKeyframe === void 0 ? resolvedKeyframes[index] : finalKeyframe;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/BaseAnimation.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/BaseAnimation.mjs
   var MAX_RESOLVE_DELAY = 40;
   var BaseAnimation = class {
     constructor({ autoplay = true, delay: delay2 = 0, type = "keyframes", repeat = 0, repeatDelay = 0, repeatType = "loop", ...options }) {
@@ -3812,12 +3812,12 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/mix/number.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/number.mjs
   var mixNumber = (from, to, progress2) => {
     return from + (to - from) * progress2;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/hsla-to-rgba.mjs
+  // node_modules/framer-motion/dist/es/utils/hsla-to-rgba.mjs
   function hueToRgb(p, q, t) {
     if (t < 0)
       t += 1;
@@ -3855,12 +3855,12 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/mix/immediate.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/immediate.mjs
   function mixImmediate(a, b) {
     return (p) => p > 0 ? b : a;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/mix/color.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/color.mjs
   var mixLinearColor = (from, to, v) => {
     const fromExpo = from * from;
     const expo = v * (to * to - fromExpo) + fromExpo;
@@ -3895,11 +3895,11 @@
     };
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/pipe.mjs
+  // node_modules/framer-motion/dist/es/utils/pipe.mjs
   var combineFunctions = (a, b) => (v) => b(a(v));
   var pipe = (...transformers) => transformers.reduce(combineFunctions);
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/mix/visibility.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/visibility.mjs
   var invisibleValues = /* @__PURE__ */ new Set(["none", "hidden"]);
   function mixVisibility(origin, target) {
     if (invisibleValues.has(origin)) {
@@ -3909,7 +3909,7 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/mix/complex.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/complex.mjs
   function mixNumber2(a, b) {
     return (p) => mixNumber(a, b, p);
   }
@@ -3980,7 +3980,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/mix/index.mjs
+  // node_modules/framer-motion/dist/es/utils/mix/index.mjs
   function mix(from, to, p) {
     if (typeof from === "number" && typeof to === "number" && typeof p === "number") {
       return mixNumber(from, to, p);
@@ -3989,14 +3989,14 @@
     return mixer(from, to);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/generators/utils/velocity.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/utils/velocity.mjs
   var velocitySampleDuration = 5;
   function calcGeneratorVelocity(resolveValue, t, current) {
     const prevT = Math.max(t - velocitySampleDuration, 0);
     return velocityPerSecond(current - resolveValue(prevT), t - prevT);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/generators/spring/defaults.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/spring/defaults.mjs
   var springDefaults = {
     // Default spring physics
     stiffness: 100,
@@ -4027,7 +4027,7 @@
     maxDamping: 1
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/generators/spring/find.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/spring/find.mjs
   var safeMin = 1e-3;
   function findSpring({ duration = springDefaults.duration, bounce = springDefaults.bounce, velocity = springDefaults.velocity, mass = springDefaults.mass }) {
     let envelope;
@@ -4097,7 +4097,7 @@
     return undampedFreq * Math.sqrt(1 - dampingRatio * dampingRatio);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/generators/spring/index.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/spring/index.mjs
   var durationKeys = ["duration", "bounce"];
   var physicsKeys = ["stiffness", "damping", "mass"];
   function isSpringType(options, keys) {
@@ -4201,7 +4201,7 @@
     return generator;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/generators/inertia.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/inertia.mjs
   function inertia({ keyframes: keyframes2, velocity = 0, power = 0.8, timeConstant = 325, bounceDamping = 10, bounceStiffness = 500, modifyTarget, min, max, restDelta = 0.5, restSpeed }) {
     const origin = keyframes2[0];
     const state = {
@@ -4265,17 +4265,17 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/ease.mjs
+  // node_modules/framer-motion/dist/es/easing/ease.mjs
   var easeIn = /* @__PURE__ */ cubicBezier(0.42, 0, 1, 1);
   var easeOut = /* @__PURE__ */ cubicBezier(0, 0, 0.58, 1);
   var easeInOut = /* @__PURE__ */ cubicBezier(0.42, 0, 0.58, 1);
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/utils/is-easing-array.mjs
+  // node_modules/framer-motion/dist/es/easing/utils/is-easing-array.mjs
   var isEasingArray = (ease2) => {
     return Array.isArray(ease2) && typeof ease2[0] !== "number";
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/easing/utils/map.mjs
+  // node_modules/framer-motion/dist/es/easing/utils/map.mjs
   var easingLookup = {
     linear: noop,
     easeIn,
@@ -4301,7 +4301,7 @@
     return definition;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/interpolate.mjs
+  // node_modules/framer-motion/dist/es/utils/interpolate.mjs
   function createMixers(output, ease2, customMixer) {
     const mixers = [];
     const mixerFactory = customMixer || mix;
@@ -4346,7 +4346,7 @@
     return isClamp ? (v) => interpolator(clamp(input[0], input[inputLength - 1], v)) : interpolator;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/offsets/fill.mjs
+  // node_modules/framer-motion/dist/es/utils/offsets/fill.mjs
   function fillOffset(offset, remaining) {
     const min = offset[offset.length - 1];
     for (let i = 1; i <= remaining; i++) {
@@ -4355,19 +4355,19 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/offsets/default.mjs
+  // node_modules/framer-motion/dist/es/utils/offsets/default.mjs
   function defaultOffset(arr) {
     const offset = [0];
     fillOffset(offset, arr.length - 1);
     return offset;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/offsets/time.mjs
+  // node_modules/framer-motion/dist/es/utils/offsets/time.mjs
   function convertOffsetToTimes(offset, duration) {
     return offset.map((o) => o * duration);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/generators/keyframes.mjs
+  // node_modules/framer-motion/dist/es/animation/generators/keyframes.mjs
   function defaultEasing(values, easing) {
     return values.map(() => easing || easeInOut).splice(0, values.length - 1);
   }
@@ -4396,7 +4396,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/drivers/driver-frameloop.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/drivers/driver-frameloop.mjs
   var frameloopDriver = (update) => {
     const passTimestamp = ({ timestamp }) => update(timestamp);
     return {
@@ -4410,7 +4410,7 @@
     };
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/MainThreadAnimation.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/MainThreadAnimation.mjs
   var generators = {
     decay: inertia,
     inertia,
@@ -4672,7 +4672,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/utils/accelerated-values.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/utils/accelerated-values.mjs
   var acceleratedValues = /* @__PURE__ */ new Set([
     "opacity",
     "clipPath",
@@ -4683,7 +4683,7 @@
     // "background-color"
   ]);
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/waapi/index.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/waapi/index.mjs
   function startWaapiAnimation(element, valueName, keyframes2, { delay: delay2 = 0, duration = 300, repeat = 0, repeatType = "loop", ease: ease2 = "easeInOut", times } = {}) {
     const keyframeOptions = { [valueName]: keyframes2 };
     if (times)
@@ -4701,10 +4701,10 @@
     });
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/waapi/utils/supports-waapi.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/waapi/utils/supports-waapi.mjs
   var supportsWaapi = /* @__PURE__ */ memo2(() => Object.hasOwnProperty.call(Element.prototype, "animate"));
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animators/AcceleratedAnimation.mjs
+  // node_modules/framer-motion/dist/es/animation/animators/AcceleratedAnimation.mjs
   var sampleDelta = 10;
   var maxDuration = 2e4;
   function requiresPregeneratedKeyframes(options) {
@@ -4933,7 +4933,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/utils/default-transitions.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/default-transitions.mjs
   var underDampedSpring = {
     type: "spring",
     stiffness: 500,
@@ -4964,12 +4964,12 @@
     return ease;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/utils/is-transition-defined.mjs
+  // node_modules/framer-motion/dist/es/animation/utils/is-transition-defined.mjs
   function isTransitionDefined({ when, delay: _delay, delayChildren, staggerChildren, staggerDirection, repeat, repeatType, repeatDelay, from, elapsed, ...transition }) {
     return !!Object.keys(transition).length;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/interfaces/motion-value.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/motion-value.mjs
   var animateMotionValue = (name, value, target, transition = {}, element, isHandoff) => (onComplete) => {
     const valueTransition = getValueTransition(transition, name) || {};
     const delay2 = valueTransition.delay || transition.delay || 0;
@@ -5037,7 +5037,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/interfaces/visual-element-target.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/visual-element-target.mjs
   function shouldBlockAnimation({ protectedKeys, needsAnimating }, key) {
     const shouldBlock = protectedKeys.hasOwnProperty(key) && needsAnimating[key] !== true;
     needsAnimating[key] = false;
@@ -5088,7 +5088,7 @@
     return animations2;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/interfaces/visual-element-variant.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/visual-element-variant.mjs
   function animateVariant(visualElement, variant, options = {}) {
     var _a;
     const resolved = resolveVariant(visualElement, variant, options.type === "exit" ? (_a = visualElement.presenceContext) === null || _a === void 0 ? void 0 : _a.custom : void 0);
@@ -5126,7 +5126,7 @@
     return a.sortNodePosition(b);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/interfaces/visual-element.mjs
+  // node_modules/framer-motion/dist/es/animation/interfaces/visual-element.mjs
   function animateVisualElement(visualElement, definition, options = {}) {
     visualElement.notify("AnimationStart", definition);
     let animation3;
@@ -5144,7 +5144,7 @@
     });
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/get-variant-context.mjs
+  // node_modules/framer-motion/dist/es/render/utils/get-variant-context.mjs
   var numVariantProps = variantProps.length;
   function getVariantContext(visualElement) {
     if (!visualElement)
@@ -5167,7 +5167,7 @@
     return context;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/animation-state.mjs
+  // node_modules/framer-motion/dist/es/render/utils/animation-state.mjs
   var reversePriorityOrder = [...variantPriorityOrder].reverse();
   var numAnimationTypes = variantPriorityOrder.length;
   function animateList(visualElement) {
@@ -5354,7 +5354,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/Feature.mjs
+  // node_modules/framer-motion/dist/es/motion/features/Feature.mjs
   var Feature = class {
     constructor(node) {
       this.isMounted = false;
@@ -5364,7 +5364,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/animation/index.mjs
+  // node_modules/framer-motion/dist/es/motion/features/animation/index.mjs
   var AnimationFeature = class extends Feature {
     /**
      * We dynamically generate the AnimationState manager as it contains a reference
@@ -5401,7 +5401,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/animation/exit.mjs
+  // node_modules/framer-motion/dist/es/motion/features/animation/exit.mjs
   var id = 0;
   var ExitAnimationFeature = class extends Feature {
     constructor() {
@@ -5431,7 +5431,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/animations.mjs
+  // node_modules/framer-motion/dist/es/motion/features/animations.mjs
   var animations = {
     animation: {
       Feature: AnimationFeature
@@ -5441,13 +5441,13 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/events/add-dom-event.mjs
+  // node_modules/framer-motion/dist/es/events/add-dom-event.mjs
   function addDomEvent(target, eventName, handler, options = { passive: true }) {
     target.addEventListener(eventName, handler, options);
     return () => target.removeEventListener(eventName, handler);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/events/event-info.mjs
+  // node_modules/framer-motion/dist/es/events/event-info.mjs
   function extractEventInfo(event) {
     return {
       point: {
@@ -5460,12 +5460,12 @@
     return (event) => isPrimaryPointer(event) && handler(event, extractEventInfo(event));
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/events/add-pointer-event.mjs
+  // node_modules/framer-motion/dist/es/events/add-pointer-event.mjs
   function addPointerEvent(target, eventName, handler, options) {
     return addDomEvent(target, eventName, addPointerInfo(handler), options);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/distance.mjs
+  // node_modules/framer-motion/dist/es/utils/distance.mjs
   var distance = (a, b) => Math.abs(a - b);
   function distance2D(a, b) {
     const xDelta = distance(a.x, b.x);
@@ -5473,7 +5473,7 @@
     return Math.sqrt(xDelta ** 2 + yDelta ** 2);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/pan/PanSession.mjs
+  // node_modules/framer-motion/dist/es/gestures/pan/PanSession.mjs
   var PanSession = class {
     constructor(event, handlers, { transformPagePoint, contextWindow, dragSnapToOrigin = false } = {}) {
       this.startEvent = null;
@@ -5594,7 +5594,7 @@
     return currentVelocity;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/delta-calc.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/delta-calc.mjs
   var SCALE_PRECISION = 1e-4;
   var SCALE_MIN = 1 - SCALE_PRECISION;
   var SCALE_MAX = 1 + SCALE_PRECISION;
@@ -5640,7 +5640,7 @@
     calcRelativeAxisPosition(target.y, layout2.y, parent.y);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/drag/utils/constraints.mjs
+  // node_modules/framer-motion/dist/es/gestures/drag/utils/constraints.mjs
   function applyConstraints(point, { min, max }, elastic) {
     if (min !== void 0 && point < min) {
       point = elastic ? mixNumber(min, point, elastic.min) : Math.max(point, min);
@@ -5718,7 +5718,7 @@
     return typeof dragElastic === "number" ? dragElastic : dragElastic[label] || 0;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/models.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/models.mjs
   var createAxisDelta = () => ({
     translate: 0,
     scale: 1,
@@ -5735,12 +5735,12 @@
     y: createAxis()
   });
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/utils/each-axis.mjs
+  // node_modules/framer-motion/dist/es/projection/utils/each-axis.mjs
   function eachAxis(callback) {
     return [callback("x"), callback("y")];
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/conversion.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/conversion.mjs
   function convertBoundingBoxToBox({ top, left, right, bottom }) {
     return {
       x: { min: left, max: right },
@@ -5763,7 +5763,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/utils/has-transform.mjs
+  // node_modules/framer-motion/dist/es/projection/utils/has-transform.mjs
   function isIdentityScale(scale2) {
     return scale2 === void 0 || scale2 === 1;
   }
@@ -5780,7 +5780,7 @@
     return value && value !== "0%";
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/delta-apply.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/delta-apply.mjs
   function scalePoint(point, scale2, originPoint) {
     const distanceFromOrigin = point - originPoint;
     const scaled = scale2 * distanceFromOrigin;
@@ -5851,7 +5851,7 @@
     transformAxis(box.y, transform.y, transform.scaleY, transform.scale, transform.originY);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/utils/measure.mjs
+  // node_modules/framer-motion/dist/es/projection/utils/measure.mjs
   function measureViewportBox(instance, transformPoint2) {
     return convertBoundingBoxToBox(transformBoxPoints(instance.getBoundingClientRect(), transformPoint2));
   }
@@ -5865,12 +5865,12 @@
     return viewportBox;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/get-context-window.mjs
+  // node_modules/framer-motion/dist/es/utils/get-context-window.mjs
   var getContextWindow = ({ current }) => {
     return current ? current.ownerDocument.defaultView : null;
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/drag/VisualElementDragControls.mjs
+  // node_modules/framer-motion/dist/es/gestures/drag/VisualElementDragControls.mjs
   var elementDragControls = /* @__PURE__ */ new WeakMap();
   var VisualElementDragControls = class {
     constructor(visualElement) {
@@ -6222,7 +6222,7 @@
     return direction;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/drag/index.mjs
+  // node_modules/framer-motion/dist/es/gestures/drag/index.mjs
   var DragGesture = class extends Feature {
     constructor(node) {
       super(node);
@@ -6243,7 +6243,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/pan/index.mjs
+  // node_modules/framer-motion/dist/es/gestures/pan/index.mjs
   var asyncHandler = (handler) => (event, info) => {
     if (handler) {
       frame.postRender(() => handler(event, info));
@@ -6286,7 +6286,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/node/state.mjs
+  // node_modules/framer-motion/dist/es/projection/node/state.mjs
   var globalProjectionState = {
     /**
      * Global flag as to whether the tree has animated since the last time
@@ -6300,7 +6300,7 @@
     hasEverUpdated: false
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/styles/scale-border-radius.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/scale-border-radius.mjs
   function pixelsToPercent(pixels, axis) {
     if (axis.max === axis.min)
       return 0;
@@ -6323,7 +6323,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/styles/scale-box-shadow.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/scale-box-shadow.mjs
   var correctBoxShadow = {
     correct: (latest, { treeScale, projectionDelta }) => {
       const original = latest;
@@ -6345,7 +6345,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/layout/MeasureLayout.mjs
+  // node_modules/framer-motion/dist/es/motion/features/layout/MeasureLayout.mjs
   var MeasureLayoutWithContext = class extends Component {
     /**
      * This only mounts projection nodes for components that
@@ -6450,22 +6450,22 @@
     boxShadow: correctBoxShadow
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/animation/animate/single-value.mjs
+  // node_modules/framer-motion/dist/es/animation/animate/single-value.mjs
   function animateSingleValue(value, keyframes2, options) {
     const motionValue$1 = isMotionValue(value) ? value : motionValue(value);
     motionValue$1.start(animateMotionValue("", motionValue$1, keyframes2, options));
     return motionValue$1.animation;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/utils/is-svg-element.mjs
+  // node_modules/framer-motion/dist/es/render/dom/utils/is-svg-element.mjs
   function isSVGElement(element) {
     return element instanceof SVGElement && element.tagName !== "svg";
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/compare-by-depth.mjs
+  // node_modules/framer-motion/dist/es/render/utils/compare-by-depth.mjs
   var compareByDepth = (a, b) => a.depth - b.depth;
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/flat-tree.mjs
+  // node_modules/framer-motion/dist/es/render/utils/flat-tree.mjs
   var FlatTree = class {
     constructor() {
       this.children = [];
@@ -6486,7 +6486,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/delay.mjs
+  // node_modules/framer-motion/dist/es/utils/delay.mjs
   function delay(callback, timeout) {
     const start = time.now();
     const checkElapsed = ({ timestamp }) => {
@@ -6500,7 +6500,7 @@
     return () => cancelFrame(checkElapsed);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/animation/mix-values.mjs
+  // node_modules/framer-motion/dist/es/projection/animation/mix-values.mjs
   var borders = ["TopLeft", "TopRight", "BottomLeft", "BottomRight"];
   var numBorders = borders.length;
   var asNumber = (value) => typeof value === "string" ? parseFloat(value) : value;
@@ -6554,7 +6554,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/copy.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/copy.mjs
   function copyAxisInto(axis, originAxis) {
     axis.min = originAxis.min;
     axis.max = originAxis.max;
@@ -6570,7 +6570,7 @@
     delta.origin = originDelta.origin;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/delta-remove.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/delta-remove.mjs
   function removePointDelta(point, translate, scale2, originPoint, boxScale) {
     point -= translate;
     point = scalePoint(point, 1 / scale2, originPoint);
@@ -6603,7 +6603,7 @@
     removeAxisTransforms(box.y, transforms, yKeys, originBox ? originBox.y : void 0, sourceBox ? sourceBox.y : void 0);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/geometry/utils.mjs
+  // node_modules/framer-motion/dist/es/projection/geometry/utils.mjs
   function isAxisDeltaZero(delta) {
     return delta.translate === 0 && delta.scale === 1;
   }
@@ -6629,7 +6629,7 @@
     return a.translate === b.translate && a.scale === b.scale && a.originPoint === b.originPoint;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/shared/stack.mjs
+  // node_modules/framer-motion/dist/es/projection/shared/stack.mjs
   var NodeStack = class {
     constructor() {
       this.members = [];
@@ -6721,7 +6721,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/styles/transform.mjs
+  // node_modules/framer-motion/dist/es/projection/styles/transform.mjs
   function buildProjectionTransform(delta, treeScale, latestTransform) {
     let transform = "";
     const xTranslate = delta.x.translate / treeScale.x;
@@ -6756,7 +6756,7 @@
     return transform || "none";
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/node/create-projection-node.mjs
+  // node_modules/framer-motion/dist/es/projection/node/create-projection-node.mjs
   var metrics = {
     type: "projectionFrame",
     totalNodes: 0,
@@ -7809,7 +7809,7 @@
     return node !== node.root && ((_a = node.scroll) === null || _a === void 0 ? void 0 : _a.wasRoot);
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/node/DocumentProjectionNode.mjs
+  // node_modules/framer-motion/dist/es/projection/node/DocumentProjectionNode.mjs
   var DocumentProjectionNode = createProjectionNode2({
     attachResizeListener: (ref, notify) => addDomEvent(ref, "resize", notify),
     measureScroll: () => ({
@@ -7819,7 +7819,7 @@
     checkIsScrollRoot: () => true
   });
 
-  // ../../../../../node_modules/framer-motion/dist/es/projection/node/HTMLProjectionNode.mjs
+  // node_modules/framer-motion/dist/es/projection/node/HTMLProjectionNode.mjs
   var rootProjectionNode = {
     current: void 0
   };
@@ -7843,7 +7843,7 @@
     checkIsScrollRoot: (instance) => Boolean(window.getComputedStyle(instance).position === "fixed")
   });
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/drag.mjs
+  // node_modules/framer-motion/dist/es/motion/features/drag.mjs
   var drag = {
     pan: {
       Feature: PanGesture
@@ -7855,7 +7855,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/hover.mjs
+  // node_modules/framer-motion/dist/es/gestures/hover.mjs
   function handleHoverEvent(node, event, lifecycle) {
     const { props } = node;
     if (node.animationState && props.whileHover) {
@@ -7881,7 +7881,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/focus.mjs
+  // node_modules/framer-motion/dist/es/gestures/focus.mjs
   var FocusGesture = class extends Feature {
     constructor() {
       super(...arguments);
@@ -7912,7 +7912,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/gestures/press.mjs
+  // node_modules/framer-motion/dist/es/gestures/press.mjs
   function handlePressEvent(node, event, lifecycle) {
     const { props } = node;
     if (node.animationState && props.whileTap) {
@@ -7938,7 +7938,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/viewport/observers.mjs
+  // node_modules/framer-motion/dist/es/motion/features/viewport/observers.mjs
   var observerCallbacks = /* @__PURE__ */ new WeakMap();
   var observers = /* @__PURE__ */ new WeakMap();
   var fireObserverCallback = (entry) => {
@@ -7970,7 +7970,7 @@
     };
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/viewport/index.mjs
+  // node_modules/framer-motion/dist/es/motion/features/viewport/index.mjs
   var thresholdNames = {
     some: 0,
     all: 1
@@ -8028,7 +8028,7 @@
     return (name) => viewport[name] !== prevViewport[name];
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/gestures.mjs
+  // node_modules/framer-motion/dist/es/motion/features/gestures.mjs
   var gestureAnimations = {
     inView: {
       Feature: InViewFeature
@@ -8044,7 +8044,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/motion/features/layout.mjs
+  // node_modules/framer-motion/dist/es/motion/features/layout.mjs
   var layout = {
     layout: {
       ProjectionNode: HTMLProjectionNode,
@@ -8052,11 +8052,11 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/reduced-motion/state.mjs
+  // node_modules/framer-motion/dist/es/utils/reduced-motion/state.mjs
   var prefersReducedMotion = { current: null };
   var hasReducedMotionListener = { current: false };
 
-  // ../../../../../node_modules/framer-motion/dist/es/utils/reduced-motion/index.mjs
+  // node_modules/framer-motion/dist/es/utils/reduced-motion/index.mjs
   function initPrefersReducedMotion() {
     hasReducedMotionListener.current = true;
     if (!isBrowser)
@@ -8071,14 +8071,14 @@
     }
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/value-types/find.mjs
+  // node_modules/framer-motion/dist/es/render/dom/value-types/find.mjs
   var valueTypes = [...dimensionValueTypes, color, complex];
   var findValueType = (v) => valueTypes.find(testValueType(v));
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/store.mjs
+  // node_modules/framer-motion/dist/es/render/store.mjs
   var visualElementStore = /* @__PURE__ */ new WeakMap();
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/utils/motion-values.mjs
+  // node_modules/framer-motion/dist/es/render/utils/motion-values.mjs
   function updateMotionValuesFromProps(element, next, prev) {
     for (const key in next) {
       const nextValue = next[key];
@@ -8111,7 +8111,7 @@
     return next;
   }
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/VisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/VisualElement.mjs
   var propEventHandlers = [
     "AnimationStart",
     "AnimationComplete",
@@ -8463,7 +8463,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/DOMVisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/dom/DOMVisualElement.mjs
   var DOMVisualElement = class extends VisualElement {
     constructor() {
       super(...arguments);
@@ -8495,7 +8495,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/html/HTMLVisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/html/HTMLVisualElement.mjs
   function getComputedStyle(element) {
     return window.getComputedStyle(element);
   }
@@ -8526,7 +8526,7 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/svg/SVGVisualElement.mjs
+  // node_modules/framer-motion/dist/es/render/svg/SVGVisualElement.mjs
   var SVGVisualElement = class extends DOMVisualElement {
     constructor() {
       super(...arguments);
@@ -8560,14 +8560,14 @@
     }
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/dom/create-visual-element.mjs
+  // node_modules/framer-motion/dist/es/render/dom/create-visual-element.mjs
   var createDomVisualElement = (Component2, options) => {
     return isSVGComponent(Component2) ? new SVGVisualElement(options) : new HTMLVisualElement(options, {
       allowProjection: Component2 !== Fragment
     });
   };
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/components/motion/create.mjs
+  // node_modules/framer-motion/dist/es/render/components/motion/create.mjs
   var createMotionComponent = /* @__PURE__ */ createMotionComponentFactory({
     ...animations,
     ...gestureAnimations,
@@ -8575,10 +8575,10 @@
     ...layout
   }, createDomVisualElement);
 
-  // ../../../../../node_modules/framer-motion/dist/es/render/components/motion/proxy.mjs
+  // node_modules/framer-motion/dist/es/render/components/motion/proxy.mjs
   var motion = /* @__PURE__ */ createDOMMotionComponentProxy(createMotionComponent);
 
-  // ../../../../../node_modules/clsx/dist/clsx.mjs
+  // node_modules/clsx/dist/clsx.mjs
   function r(e) {
     var t, f, n = "";
     if ("string" == typeof e || "number" == typeof e) n += e;
@@ -8593,7 +8593,7 @@
     return n;
   }
 
-  // ../../../../../node_modules/tailwind-merge/dist/bundle-mjs.mjs
+  // node_modules/tailwind-merge/dist/bundle-mjs.mjs
   var CLASS_PART_SEPARATOR = "-";
   var createClassGroupUtils = (config) => {
     const classMap = createClassMap(config);
@@ -11053,7 +11053,7 @@
   };
   var twMerge = /* @__PURE__ */ createTailwindMerge(getDefaultConfig);
 
-  // ../../ui/dist/index.js
+  // packages/ui/dist/index.js
   function cn(...inputs) {
     return twMerge(clsx(inputs));
   }
@@ -11462,7 +11462,7 @@
   }
   ProductGrid.displayName = "ProductGrid";
 
-  // ../default/src/components/NotFound.tsx
+  // packages/shop-themes/default/src/components/NotFound.tsx
   function NotFound({ route, message, onGoHome }) {
     return /* @__PURE__ */ jsx("div", { className: "min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900 px-4", children: /* @__PURE__ */ jsxs("div", { className: "text-center max-w-md w-full", children: [
       /* @__PURE__ */ jsx("div", { className: "mb-8", children: /* @__PURE__ */ jsx("h1", { className: "text-7xl sm:text-9xl font-bold text-gray-200 dark:text-slate-700", children: "404" }) }),
@@ -11476,7 +11476,7 @@
     ] }) });
   }
 
-  // ../default/src/components/OrderCancelledPage.tsx
+  // packages/shop-themes/default/src/components/OrderCancelledPage.tsx
   function OrderCancelledPage({
     config,
     onReturnToCart,
@@ -11573,7 +11573,7 @@
     ] }) }) });
   }
 
-  // src/site.ts
+  // packages/shop-themes/bokmoo/src/site.ts
   var CATALOG_PRODUCTS = ["cards", "plans", "all"];
   var PROMO_FILM_PATH = "/extensions/media/promo/v3";
   var PROMO_FILM_DEFAULTS = {
@@ -11648,7 +11648,7 @@
     return /^(https?:)?\/\//.test(href);
   }
 
-  // src/components/ProfilePage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProfilePage.tsx
   var SCRIPT_FONT = '"Snell Roundhand", "Savoye LET", "Segoe Script", "Brush Script MT", cursive';
   function svgBackgroundUri(svg) {
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
@@ -12168,7 +12168,7 @@
     ] });
   });
 
-  // src/lib/auth-copy.ts
+  // packages/shop-themes/bokmoo/src/lib/auth-copy.ts
   var authText = (locale, copy) => pickCopy(locale, copy);
   var STOREFRONT_LOCALES = /* @__PURE__ */ new Set(["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de"]);
   function pageLocale(locale) {
@@ -12355,7 +12355,7 @@
     return resolveBokmooSiteConfig(config).brandName;
   }
 
-  // src/components/AuthCallbackPage.tsx
+  // packages/shop-themes/bokmoo/src/components/AuthCallbackPage.tsx
   var FOCUS_VISIBLE_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function AuthCallbackPage({
     isLoading,
@@ -12402,7 +12402,7 @@
     ] });
   }
 
-  // src/components/AuthIdentityFinishPage.tsx
+  // packages/shop-themes/bokmoo/src/components/AuthIdentityFinishPage.tsx
   var FOCUS_VISIBLE_RING2 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function AuthIdentityFinishPage({
     isLoading,
@@ -12466,7 +12466,7 @@
     ] });
   }
 
-  // src/components/ForgotPasswordPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ForgotPasswordPage.tsx
   var FOCUS_VISIBLE_RING3 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   var INPUT_CLASS = "h-12 w-full rounded-[1rem] border border-[color:color-mix(in_oklab,var(--bokmoo-gold)_34%,var(--bokmoo-line))] bg-[color:color-mix(in_oklab,var(--bokmoo-bg)_62%,#1a1720)] py-3 pl-11 pr-4 text-sm font-medium text-[var(--bokmoo-ink)] outline-none placeholder:text-[color:color-mix(in_oklab,var(--bokmoo-copy)_80%,transparent)] transition-colors focus:border-[var(--bokmoo-gold)]";
   var PRIMARY_BUTTON = "inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-[1rem] bg-[linear-gradient(145deg,color-mix(in_oklab,var(--bokmoo-gold)_88%,white),color-mix(in_oklab,var(--bokmoo-gold)_64%,black))] px-5 text-sm font-black uppercase tracking-[0.2em] text-[var(--bokmoo-bg)] shadow-[0_18px_42px_color-mix(in_oklab,var(--bokmoo-gold)_16%,transparent)] transition-transform duration-300 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60";
@@ -12653,7 +12653,7 @@
     ] });
   }
 
-  // src/lib/api.ts
+  // packages/shop-themes/bokmoo/src/lib/api.ts
   var BokmooApiError = class extends Error {
     constructor(status, code, message, requestId) {
       super(message);
@@ -13093,7 +13093,7 @@
     throw new BokmooApiError(response.status, json?.error?.code || "API_ERROR", json?.error?.message || `Request failed with status ${response.status}`, json?.error?.requestId);
   }
 
-  // src/lib/card-copy.ts
+  // packages/shop-themes/bokmoo/src/lib/card-copy.ts
   var CARDS = [
     {
       kind: "bluetooth",
@@ -13179,7 +13179,7 @@
     return cardName({ id: item.productId, sku: item.sku }, locale) ?? String(item.productName ?? "");
   }
 
-  // src/lib/affiliate-copy.ts
+  // packages/shop-themes/bokmoo/src/lib/affiliate-copy.ts
   var affiliateText = (locale, copy) => pickCopy(locale, copy);
   function fill(text, values) {
     let filled = text;
@@ -13367,7 +13367,7 @@
     return text;
   }
 
-  // src/components/AffiliatePage.tsx
+  // packages/shop-themes/bokmoo/src/components/AffiliatePage.tsx
   var EMPTY_APPLICATION = { organizationName: "", contactName: "", email: "", phone: "", website: "", message: "" };
   function money(items) {
     const total = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -13744,18 +13744,18 @@
     ] });
   }
 
-  // ../../ui/src/utils/cn.ts
+  // packages/ui/src/utils/cn.ts
   function cn2(...inputs) {
     return twMerge(clsx(inputs));
   }
 
-  // ../../ui/src/utils/a11y.ts
+  // packages/ui/src/utils/a11y.ts
   function prefersReducedMotion3() {
     if (typeof window === "undefined") return false;
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  // ../../ui/src/components/Button/Button.tsx
+  // packages/ui/src/components/Button/Button.tsx
   var variantStyles2 = {
     primary: "bg-blue-600 text-white hover:bg-blue-700 shadow-brand-sm hover:shadow-brand-md",
     secondary: "bg-slate-100 text-slate-900 hover:bg-slate-200",
@@ -13843,7 +13843,7 @@
   );
   Button2.displayName = "Button";
 
-  // ../../ui/src/components/Card/ProductCard.tsx
+  // packages/ui/src/components/Card/ProductCard.tsx
   var aspectRatioStyles2 = {
     square: "aspect-square",
     portrait: "aspect-[4/5]",
@@ -13955,7 +13955,7 @@
   );
   ProductCard2.displayName = "ProductCard";
 
-  // ../../ui/src/components/Input/Input.tsx
+  // packages/ui/src/components/Input/Input.tsx
   var Input2 = forwardRef(
     ({
       label,
@@ -14038,7 +14038,7 @@
   );
   Input2.displayName = "Input";
 
-  // ../../ui/src/components/Navigation/Navigation.tsx
+  // packages/ui/src/components/Navigation/Navigation.tsx
   function Navigation2({ logo, items, actions, className }) {
     const [scrolled, setScrolled] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -14131,7 +14131,7 @@
   }
   Navigation2.displayName = "Navigation";
 
-  // ../../ui/src/components/Grid/ProductGrid.tsx
+  // packages/ui/src/components/Grid/ProductGrid.tsx
   var gapStyles2 = {
     sm: "gap-4",
     md: "gap-6",
@@ -14165,7 +14165,7 @@
   }
   ProductGrid2.displayName = "ProductGrid";
 
-  // src/lib/sale.ts
+  // packages/shop-themes/bokmoo/src/lib/sale.ts
   var SALE_LOCALES = ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "de"];
   var SALE_CACHE_MS = 6e4;
   var CODE_LOOKUP_DELAY_MS = 450;
@@ -14376,7 +14376,7 @@
     return sale?.banner?.title || sale?.name || null;
   }
 
-  // src/components/SalePrice.tsx
+  // packages/shop-themes/bokmoo/src/components/SalePrice.tsx
   var SalePrice = react_default.memo(function SalePrice2({ unitPrice, quantity, sale }) {
     const count = Math.max(1, Math.floor(Number(quantity) || 1));
     const unit = Number(Number.isFinite(unitPrice) ? unitPrice : 0);
@@ -14389,7 +14389,7 @@
     ] });
   });
 
-  // src/components/CartPage.tsx
+  // packages/shop-themes/bokmoo/src/components/CartPage.tsx
   var CartPage = react_default.memo(function CartPage2({
     cart,
     isLoading,
@@ -14632,7 +14632,7 @@
     ] }) });
   });
 
-  // src/components/CategoriesPage.tsx
+  // packages/shop-themes/bokmoo/src/components/CategoriesPage.tsx
   var CategoriesPage = react_default.memo(function CategoriesPage2({
     categories,
     isLoading,
@@ -14686,7 +14686,7 @@
     ] }) });
   });
 
-  // src/lib/address.ts
+  // packages/shop-themes/bokmoo/src/lib/address.ts
   var COUNTRY_CODES = [
     "AF",
     "AX",
@@ -15349,7 +15349,7 @@
     return LANGUAGE_COUNTRY[String(locale || "").toLowerCase()] ?? "";
   }
 
-  // src/components/CheckoutPage.tsx
+  // packages/shop-themes/bokmoo/src/components/CheckoutPage.tsx
   var CheckoutPage = react_default.memo(function CheckoutPage2({
     cart,
     isLoading,
@@ -15808,7 +15808,7 @@
     ] }) });
   });
 
-  // src/lib/digital-fulfillment.ts
+  // packages/shop-themes/bokmoo/src/lib/digital-fulfillment.ts
   function toRecord(input) {
     if (!input) return {};
     if (typeof input === "string") {
@@ -16010,7 +16010,7 @@
     return sections3.codes.length + sections3.credentials.length + sections3.links.length;
   }
 
-  // src/components/ProductsPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProductsPage.tsx
   var PAGE_SIZE = 12;
   var CATALOG_FILTERS = ["All", "Popular", "Local", "Regional", "Global"];
   var FILTER_LABELS = {
@@ -16545,7 +16545,7 @@
     ] }) });
   });
 
-  // src/components/CollectionPages.tsx
+  // packages/shop-themes/bokmoo/src/components/CollectionPages.tsx
   var BestsellersPage = (props) => /* @__PURE__ */ jsx(
     ProductsPage,
     {
@@ -16613,7 +16613,7 @@
     }
   );
 
-  // src/components/ContactPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ContactPage.tsx
   var ContactPage = react_default.memo(function ContactPage2({ config, locale }) {
     const t = (copy) => pickCopy(locale, copy);
     const site = resolveBokmooSiteConfig(config);
@@ -16654,7 +16654,7 @@
     ] }) }) }) });
   });
 
-  // src/components/DownloadAppPage.tsx
+  // packages/shop-themes/bokmoo/src/components/DownloadAppPage.tsx
   var ANDROID_PLAY_URL = "https://play.google.com/store/apps/details?id=com.bokmoo.app";
   var ANDROID_APK_URL = "https://bokmoo.com/extensions/downloads/bokmoo-0.0.12-vc20.apk";
   var ANDROID_APK_VERSION = "0.0.12 (20)";
@@ -16775,13 +16775,13 @@
     ] }) });
   });
 
-  // src/lib/mobile-menu.ts
+  // packages/shop-themes/bokmoo/src/lib/mobile-menu.ts
   var OPEN_MOBILE_MENU_EVENT = "bokmoo:open-mobile-menu";
   function requestOpenMobileMenu() {
     window.dispatchEvent(new CustomEvent(OPEN_MOBILE_MENU_EVENT));
   }
 
-  // src/components/SupportChat.tsx
+  // packages/shop-themes/bokmoo/src/components/SupportChat.tsx
   var VISITOR_TOKEN_STORAGE_KEY = "bokmoo-support-visitor-token";
   var CONFIG_ENDPOINT = "/api/v1/plugins/support-hub/store/config";
   var MESSAGES_ENDPOINT = "/api/v1/plugins/support-hub/store/chat/messages";
@@ -17068,7 +17068,7 @@
     ] });
   });
 
-  // src/components/Footer.tsx
+  // packages/shop-themes/bokmoo/src/components/Footer.tsx
   function BokmooLogoLockup({ className }) {
     return /* @__PURE__ */ jsx("svg", { "aria-label": "BOKMOO", className, role: "img", viewBox: "0 0 750 82", xmlns: "http://www.w3.org/2000/svg", children: /* @__PURE__ */ jsxs("g", { fill: "#e2c26a", children: [
       /* @__PURE__ */ jsxs("g", { transform: "translate(0 0) scale(.08) translate(-49.42 -140.06)", children: [
@@ -17193,7 +17193,7 @@
     return /^(https?:)?\/\//.test(href);
   }
 
-  // src/lib/hardware.ts
+  // packages/shop-themes/bokmoo/src/lib/hardware.ts
   var HARDWARE_SECTION_ID = "hardware";
   var HARDWARE_HASH = `#${HARDWARE_SECTION_ID}`;
   var reducedMotion = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -17224,7 +17224,7 @@
     }, []);
   }
 
-  // src/lib/campaign-bar.ts
+  // packages/shop-themes/bokmoo/src/lib/campaign-bar.ts
   var pad = (value) => String(value).padStart(2, "0");
   function campaignTicks(endsAt, now2 = Date.now()) {
     const target = Date.parse(endsAt || "");
@@ -17358,7 +17358,7 @@
     };
   }
 
-  // src/components/CampaignPromoBar.tsx
+  // packages/shop-themes/bokmoo/src/components/CampaignPromoBar.tsx
   var ArrowRight2 = react_default.memo(function ArrowRight3() {
     return /* @__PURE__ */ jsx("svg", { fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", strokeWidth: "2.5", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M14 5l7 7m0 0l-7 7m7-7H3", strokeLinecap: "round", strokeLinejoin: "round" }) });
   });
@@ -17441,7 +17441,7 @@
     );
   });
 
-  // src/components/PromoBar.tsx
+  // packages/shop-themes/bokmoo/src/components/PromoBar.tsx
   var dismissedKey = (saleId) => `bokmoo:promo-bar-dismissed:${saleId}`;
   function readDismissed(saleId) {
     try {
@@ -17480,7 +17480,7 @@
     ] });
   });
 
-  // src/components/Header.tsx
+  // packages/shop-themes/bokmoo/src/components/Header.tsx
   function BokmooLogoLockup2({ className }) {
     return /* @__PURE__ */ jsx(
       "svg",
@@ -17849,7 +17849,7 @@
     return /^(https?:)?\/\//.test(href);
   }
 
-  // src/components/HelpPage.tsx
+  // packages/shop-themes/bokmoo/src/components/HelpPage.tsx
   var topics = [
     {
       title: { en: "How to install eSIM", hans: "\u5982\u4F55\u5B89\u88C5 eSIM", hant: "\u5982\u4F55\u5B89\u88DD eSIM" },
@@ -17925,7 +17925,7 @@
     ] }) }) });
   });
 
-  // src/components/PromoFilm.tsx
+  // packages/shop-themes/bokmoo/src/components/PromoFilm.tsx
   function attempt(video, refused) {
     let playing;
     try {
@@ -18048,7 +18048,7 @@
     ] });
   });
 
-  // src/lib/card-art.ts
+  // packages/shop-themes/bokmoo/src/lib/card-art.ts
   var CARD_FACE = { width: 560, height: 796 };
   var MARK = { width: 3043.2, height: 967.6, paths: [
     "M860 0C385 0 0 385 0 861C0 897 2 932 7 968H412C403 933 399 897 399 861C399 606 606 399 860 399C1115 399 1322 606 1322 861C1322 897 1318 933 1309 968H1714C1719 932 1721 897 1721 861C1721 385 1336 0 860 0Z",
@@ -18067,7 +18067,7 @@
   var TAGLINE = { width: 305, baseline: 636, path: "M142.4 616.8 136.3 628.5V636H134.3V628.5L128.1 616.8H130.3L135.3 626.8L140.3 616.8Z M144.3 626.4Q144.3 623.5 145.6 621.3Q146.8 619.1 149 617.8Q151.2 616.6 153.9 616.6Q156.6 616.6 158.7 617.8Q160.9 619.1 162.1 621.3Q163.4 623.5 163.4 626.4Q163.4 629.2 162.1 631.4Q160.9 633.7 158.7 634.9Q156.6 636.2 153.9 636.2Q151.2 636.2 149 634.9Q146.8 633.7 145.6 631.4Q144.3 629.2 144.3 626.4ZM161.4 626.4Q161.4 623.9 160.4 622.1Q159.4 620.2 157.7 619.3Q156 618.3 153.9 618.3Q151.7 618.3 150 619.3Q148.3 620.2 147.3 622.1Q146.3 623.9 146.3 626.4Q146.3 628.8 147.3 630.7Q148.3 632.5 150 633.5Q151.7 634.5 153.9 634.5Q156 634.5 157.7 633.5Q159.4 632.5 160.4 630.7Q161.4 628.8 161.4 626.4Z M168.7 616.8V628.9Q168.7 631.7 170.1 633.1Q171.5 634.5 173.8 634.5Q176.2 634.5 177.5 633.1Q178.9 631.8 178.9 628.9V616.8H180.8V628.9Q180.8 632.5 178.8 634.4Q176.9 636.2 173.8 636.2Q170.7 636.2 168.7 634.4Q166.8 632.5 166.8 628.9V616.8Z M195.3 636 190.5 628H187V636H185.1V616.8H190.8Q194.1 616.8 195.7 618.3Q197.4 619.9 197.4 622.4Q197.4 624.5 196.2 625.9Q195 627.4 192.7 627.8L197.6 636ZM187 626.4H190.9Q193.1 626.4 194.3 625.3Q195.4 624.2 195.4 622.4Q195.4 620.5 194.3 619.4Q193.2 618.4 190.8 618.4H187Z M223.9 622.4Q223 620.5 221.4 619.4Q219.7 618.3 217.4 618.3Q215.2 618.3 213.5 619.3Q211.8 620.3 210.8 622.1Q209.8 624 209.8 626.4Q209.8 628.8 210.8 630.6Q211.8 632.5 213.5 633.5Q215.2 634.5 217.4 634.5Q219.4 634.5 221 633.6Q222.6 632.7 223.6 631.1Q224.6 629.5 224.7 627.4H216.6V625.8H226.7V627.2Q226.6 629.7 225.4 631.8Q224.1 633.8 222 635Q220 636.2 217.4 636.2Q214.7 636.2 212.5 634.9Q210.4 633.7 209.1 631.4Q207.9 629.2 207.9 626.4Q207.9 623.5 209.1 621.3Q210.4 619.1 212.5 617.8Q214.7 616.6 217.4 616.6Q220.5 616.6 222.8 618.1Q225.1 619.6 226.1 622.4Z M232.2 634.4H239.1V636H230.3V616.8H232.2Z M240.9 626.4Q240.9 623.5 242.2 621.3Q243.5 619.1 245.6 617.8Q247.8 616.6 250.5 616.6Q253.2 616.6 255.3 617.8Q257.5 619.1 258.7 621.3Q260 623.5 260 626.4Q260 629.2 258.7 631.4Q257.5 633.7 255.3 634.9Q253.2 636.2 250.5 636.2Q247.8 636.2 245.6 634.9Q243.5 633.7 242.2 631.4Q240.9 629.2 240.9 626.4ZM258 626.4Q258 623.9 257 622.1Q256 620.2 254.3 619.3Q252.6 618.3 250.5 618.3Q248.3 618.3 246.6 619.3Q244.9 620.2 243.9 622.1Q242.9 623.9 242.9 626.4Q242.9 628.8 243.9 630.7Q244.9 632.5 246.6 633.5Q248.3 634.5 250.5 634.5Q252.6 634.5 254.3 633.5Q256 632.5 257 630.7Q258 628.8 258 626.4Z M276.4 630.9Q276.4 632.3 275.6 633.5Q274.9 634.7 273.5 635.3Q272.1 636 270.2 636H263.5V616.8H270Q272.9 616.8 274.4 618.1Q275.9 619.5 275.9 621.6Q275.9 623.4 275 624.5Q274 625.6 272.5 626.1Q274.1 626.4 275.2 627.7Q276.4 629.1 276.4 630.9ZM265.4 625.3H269.9Q271.9 625.3 272.9 624.4Q274 623.4 274 621.8Q274 620.2 272.9 619.3Q271.9 618.4 269.8 618.4H265.4ZM274.4 630.7Q274.4 628.9 273.2 627.9Q272 626.9 269.9 626.9H265.4V634.4H270Q272.1 634.4 273.3 633.4Q274.4 632.4 274.4 630.7Z M291.1 631.4H282.3L280.6 636H278.6L285.6 617H287.8L294.8 636H292.7ZM290.5 629.8 286.7 619.4 282.9 629.8Z M299.8 634.4H306.7V636H297.8V616.8H299.8Z M322.8 627.8H318.9V636H317V616.8H322.8Q326 616.8 327.6 618.3Q329.3 619.8 329.3 622.3Q329.3 624.8 327.6 626.3Q326 627.8 322.8 627.8ZM327.3 622.3Q327.3 620.4 326.2 619.4Q325.1 618.4 322.8 618.4H318.9V626.2H322.8Q327.3 626.2 327.3 622.3Z M343.6 631.4H334.9L333.2 636H331.2L338.2 617H340.3L347.3 636H345.3ZM343 629.8 339.2 619.4 335.4 629.8Z M360.6 636 355.9 628H352.3V636H350.4V616.8H356.2Q359.4 616.8 361.1 618.3Q362.7 619.9 362.7 622.4Q362.7 624.5 361.5 625.9Q360.3 627.4 358 627.8L362.9 636ZM352.3 626.4H356.2Q358.5 626.4 359.6 625.3Q360.7 624.2 360.7 622.4Q360.7 620.5 359.6 619.4Q358.5 618.4 356.2 618.4H352.3Z M377.8 616.8V618.4H372.5V636H370.5V618.4H365.2V616.8Z M395.3 636H393.4L382.8 619.8V636H380.8V616.8H382.8L393.4 632.9V616.8H395.3Z M401.6 618.3V625.5H408.9V627.1H401.6V634.4H409.7V636H399.7V616.8H409.7V618.3Z M423.8 636 419 628H415.5V636H413.5V616.8H419.3Q422.5 616.8 424.2 618.3Q425.9 619.9 425.9 622.4Q425.9 624.5 424.7 625.9Q423.5 627.4 421.1 627.8L426.1 636ZM415.5 626.4H419.3Q421.6 626.4 422.7 625.3Q423.9 624.2 423.9 622.4Q423.9 620.5 422.8 619.4Q421.7 618.4 419.3 618.4H415.5Z M428.6 634.7Q428.6 634.1 429 633.7Q429.4 633.3 430 633.3Q430.6 633.3 431 633.7Q431.4 634.1 431.4 634.7Q431.4 635.3 431 635.7Q430.6 636.1 430 636.1Q429.4 636.1 429 635.7Q428.6 635.3 428.6 634.7Z" };
   var SITE_LINE = { width: 139.1, baseline: 758, path: "M221.4 754.3Q221.4 755.3 220.9 756.2Q220.4 757 219.3 757.5Q218.3 758 216.9 758H212.1V744H216.8Q218.9 744 220 745Q221.1 746 221.1 747.5Q221.1 748.8 220.4 749.7Q219.7 750.5 218.6 750.8Q219.8 751 220.6 752Q221.4 753 221.4 754.3ZM213.5 750.2H216.7Q218.1 750.2 218.9 749.5Q219.7 748.9 219.7 747.7Q219.7 746.5 218.9 745.9Q218.1 745.2 216.7 745.2H213.5ZM220 754.1Q220 752.9 219.1 752.1Q218.2 751.4 216.7 751.4H213.5V756.8H216.8Q218.3 756.8 219.2 756.1Q220 755.4 220 754.1Z M223.4 751Q223.4 748.9 224.3 747.3Q225.2 745.7 226.8 744.8Q228.3 743.9 230.3 743.9Q232.2 743.9 233.8 744.8Q235.4 745.7 236.3 747.3Q237.2 748.9 237.2 751Q237.2 753.1 236.3 754.7Q235.4 756.3 233.8 757.2Q232.2 758.1 230.3 758.1Q228.3 758.1 226.8 757.2Q225.2 756.3 224.3 754.7Q223.4 753.1 223.4 751ZM235.8 751Q235.8 749.2 235 747.9Q234.3 746.5 233.1 745.8Q231.8 745.1 230.3 745.1Q228.7 745.1 227.5 745.8Q226.2 746.5 225.5 747.9Q224.8 749.2 224.8 751Q224.8 752.8 225.5 754.1Q226.2 755.5 227.5 756.2Q228.7 756.9 230.3 756.9Q231.8 756.9 233.1 756.2Q234.3 755.5 235 754.1Q235.8 752.8 235.8 751Z M247.2 758 241.2 751.5V758H239.8V744H241.2V750.6L247.2 744H249L242.5 751L249.1 758Z M264.8 744.2V758H263.4V747L258.5 758H257.4L252.5 747V758H251.1V744.2H252.6L257.9 756.2L263.3 744.2Z M267.3 751Q267.3 748.9 268.2 747.3Q269.1 745.7 270.7 744.8Q272.3 743.9 274.2 743.9Q276.2 743.9 277.8 744.8Q279.4 745.7 280.3 747.3Q281.2 748.9 281.2 751Q281.2 753.1 280.3 754.7Q279.4 756.3 277.8 757.2Q276.2 758.1 274.2 758.1Q272.3 758.1 270.7 757.2Q269.1 756.3 268.2 754.7Q267.3 753.1 267.3 751ZM279.7 751Q279.7 749.2 279 747.9Q278.3 746.5 277 745.8Q275.8 745.1 274.2 745.1Q272.7 745.1 271.4 745.8Q270.2 746.5 269.5 747.9Q268.8 749.2 268.8 751Q268.8 752.8 269.5 754.1Q270.2 755.5 271.4 756.2Q272.7 756.9 274.2 756.9Q275.8 756.9 277 756.2Q278.3 755.5 279 754.1Q279.7 752.8 279.7 751Z M283.1 751Q283.1 748.9 284 747.3Q284.9 745.7 286.5 744.8Q288.1 743.9 290 743.9Q292 743.9 293.5 744.8Q295.1 745.7 296 747.3Q296.9 748.9 296.9 751Q296.9 753.1 296 754.7Q295.1 756.3 293.5 757.2Q292 758.1 290 758.1Q288.1 758.1 286.5 757.2Q284.9 756.3 284 754.7Q283.1 753.1 283.1 751ZM295.5 751Q295.5 749.2 294.8 747.9Q294 746.5 292.8 745.8Q291.6 745.1 290 745.1Q288.4 745.1 287.2 745.8Q286 746.5 285.2 747.9Q284.5 749.2 284.5 751Q284.5 752.8 285.2 754.1Q286 755.5 287.2 756.2Q288.4 756.9 290 756.9Q291.6 756.9 292.8 756.2Q294 755.5 294.8 754.1Q295.5 752.8 295.5 751Z M298.7 757.1Q298.7 756.6 299 756.3Q299.3 756 299.7 756Q300.1 756 300.4 756.3Q300.7 756.6 300.7 757.1Q300.7 757.5 300.4 757.8Q300.1 758.1 299.7 758.1Q299.3 758.1 299 757.8Q298.7 757.5 298.7 757.1Z M309.3 743.9Q311.7 743.9 313.3 745Q315 746.1 315.8 748.1H314.1Q313.5 746.7 312.3 745.9Q311.1 745.1 309.3 745.1Q307.8 745.1 306.5 745.8Q305.3 746.5 304.6 747.9Q303.9 749.2 303.9 751Q303.9 752.8 304.6 754.1Q305.3 755.5 306.5 756.2Q307.8 756.9 309.3 756.9Q311.1 756.9 312.3 756.1Q313.5 755.3 314.1 753.9H315.8Q315 755.9 313.3 757Q311.6 758.1 309.3 758.1Q307.4 758.1 305.8 757.2Q304.3 756.3 303.4 754.7Q302.5 753.1 302.5 751Q302.5 748.9 303.4 747.3Q304.3 745.7 305.8 744.8Q307.4 743.9 309.3 743.9Z M317.9 751Q317.9 748.9 318.8 747.3Q319.7 745.7 321.3 744.8Q322.9 743.9 324.8 743.9Q326.8 743.9 328.4 744.8Q329.9 745.7 330.8 747.3Q331.7 748.9 331.7 751Q331.7 753.1 330.8 754.7Q329.9 756.3 328.4 757.2Q326.8 758.1 324.8 758.1Q322.9 758.1 321.3 757.2Q319.7 756.3 318.8 754.7Q317.9 753.1 317.9 751ZM330.3 751Q330.3 749.2 329.6 747.9Q328.9 746.5 327.6 745.8Q326.4 745.1 324.8 745.1Q323.3 745.1 322 745.8Q320.8 746.5 320.1 747.9Q319.3 749.2 319.3 751Q319.3 752.8 320.1 754.1Q320.8 755.5 322 756.2Q323.3 756.9 324.8 756.9Q326.4 756.9 327.6 756.2Q328.9 755.5 329.6 754.1Q330.3 752.8 330.3 751Z M348 744.2V758H346.6V747L341.6 758H340.6L335.7 747V758H334.3V744.2H335.8L341.1 756.2L346.5 744.2Z" };
 
-  // src/components/CardArt.tsx
+  // packages/shop-themes/bokmoo/src/components/CardArt.tsx
   var W = 972;
   var RX = 486;
   var RY = 34;
@@ -18091,36 +18091,31 @@
   var GROOVE = "M68 347V267Q68 235 100 235H419Q451 235 451 267V447L399 499H100Q68 499 68 467V377";
   var NANO = "M136 414V292Q136 283 145 283H293Q302.5 283 302.5 292V388L279 414Z";
   var BLUETOOTH_MARK = "M489.7 84.0L489.7 115.2L475.4 102.1L469.6 108.5L487.6 125.0L469.6 141.5L475.4 147.9L489.7 134.8L489.7 166.0L500.1 166.0L521.7 144.6L500.4 125.0L521.7 105.4L500.1 84.0ZM498.3 94.3L509.3 105.2L498.3 115.2ZM498.3 155.7L509.3 144.8L498.3 134.8Z";
+  var BLUETOOTH_BOX = { x: 469.6, y: 84, width: 52.1, height: 82 };
+  var MARK_HEIGHT = MARK.height * (MARK_WIDTH / MARK.width) * MARK_STRETCH;
+  var BLUETOOTH_SCALE = MARK_HEIGHT * 0.05882 / 0.04997 / BLUETOOTH_BOX.height;
+  var BLUETOOTH_CX = BLUETOOTH_BOX.x + BLUETOOTH_BOX.width / 2;
+  var BLUETOOTH_CY = BLUETOOTH_BOX.y + BLUETOOTH_BOX.height / 2;
+  var BLUETOOTH_TRANSFORM = `translate(${BLUETOOTH_CX} ${BLUETOOTH_CY}) scale(${BLUETOOTH_SCALE}) translate(${-BLUETOOTH_CX} ${-BLUETOOTH_CY})`;
   var CHIP = { x: 146, y: 302, width: 99.5, height: 94.5 };
-  var chipX = (px2) => (CHIP.x + px2 * CHIP.width).toFixed(1);
-  var chipY = (py) => (CHIP.y + py * CHIP.height).toFixed(1);
-  var chipPoint = ([px2, py]) => `${chipX(px2)} ${chipY(py)}`;
-  var chipLine = (...points) => `M${points.map(chipPoint).join("L")}`;
-  var CHIP_LINES = [
-    chipLine([0.5, 0], [0.5, 0.16]),
-    chipLine([0.5, 0.16], [0.36, 0.3]),
-    chipLine([0.5, 0.16], [0.64, 0.3]),
-    chipLine([0.5, 1], [0.5, 0.84]),
-    chipLine([0.5, 0.84], [0.36, 0.7]),
-    chipLine([0.5, 0.84], [0.64, 0.7]),
-    chipLine([0, 0.36], [0.36, 0.36]),
-    chipLine([0, 0.64], [0.36, 0.64]),
-    chipLine([0.14, 0.36], [0.14, 0.64]),
-    chipLine([1, 0.36], [0.64, 0.36]),
-    chipLine([1, 0.64], [0.64, 0.64]),
-    chipLine([0.86, 0.36], [0.86, 0.64])
-  ];
-  var CHIP_PAD = [
-    `M${chipPoint([0.36, 0.3])}`,
-    `H${chipX(0.64)}`,
-    `L${chipPoint([0.7, 0.36])}`,
-    `V${chipY(0.64)}`,
-    `L${chipPoint([0.64, 0.7])}`,
-    `H${chipX(0.36)}`,
-    `L${chipPoint([0.3, 0.64])}`,
-    `V${chipY(0.36)}`,
-    "Z"
-  ].join("");
+  var CHIP_DESIGN = { width: 50, height: 44 };
+  var CHIP_SCALE_X = CHIP.width / CHIP_DESIGN.width;
+  var CHIP_SCALE_Y = CHIP.height / CHIP_DESIGN.height;
+  var CHIP_TRANSFORM = `translate(${CHIP.x} ${CHIP.y}) scale(${CHIP_SCALE_X} ${CHIP_SCALE_Y})`;
+  var CHIP_CONTACT_LINES = ["M 0 15 H 18 M 0 29 H 18", "M 32 15 H 50 M 32 29 H 50"];
+  var CHIP_CONTACT_PAD = "M 18 15 C 18 8 32 8 32 15 V 29 C 32 36 18 36 18 29 Z";
+  var CHIP_LEADS = "M 25 0 V 10 M 25 34 V 44";
+  var CHIP_CROSS = "M 21 19 L 29 25 M 29 19 L 21 25";
+  function ChipContacts() {
+    return /* @__PURE__ */ jsxs(Fragment2, { children: [
+      /* @__PURE__ */ jsx("rect", { fill: "none", height: "42", opacity: "0.6", rx: "6", stroke: "#ffe89c", strokeWidth: "0.6", width: "48", x: "1", y: "1" }),
+      /* @__PURE__ */ jsx("path", { d: CHIP_CONTACT_LINES[0], stroke: "#694e0e", strokeWidth: "1.1" }),
+      /* @__PURE__ */ jsx("path", { d: CHIP_CONTACT_LINES[1], stroke: "#694e0e", strokeWidth: "1.1" }),
+      /* @__PURE__ */ jsx("path", { d: CHIP_CONTACT_PAD, fill: "none", stroke: "#694e0e", strokeWidth: "1.1" }),
+      /* @__PURE__ */ jsx("path", { d: CHIP_LEADS, stroke: "#694e0e", strokeWidth: "1.1" }),
+      /* @__PURE__ */ jsx("path", { d: CHIP_CROSS, opacity: "0.5", stroke: "#694e0e", strokeWidth: "0.8" })
+    ] });
+  }
   function bandPath(from, to) {
     return `M${W / 2 - RX} ${CY + from}V${CY + to}A${RX} ${RY} 0 0 0 ${W / 2 + RX} ${CY + to}V${CY + from}A${RX} ${RY} 0 0 1 ${W / 2 - RX} ${CY + from}Z`;
   }
@@ -18153,10 +18148,11 @@
         /* @__PURE__ */ jsx("stop", { offset: "0.5", stopColor: "#fff", stopOpacity: "0.08" }),
         /* @__PURE__ */ jsx("stop", { offset: "1", stopColor: "#fff", stopOpacity: "0.16" })
       ] }),
-      /* @__PURE__ */ jsxs("linearGradient", { id: `${id3}-chip`, x1: "0", x2: "1", y1: "0", y2: "1", children: [
-        /* @__PURE__ */ jsx("stop", { offset: "0", stopColor: "#f6df8d" }),
-        /* @__PURE__ */ jsx("stop", { offset: "0.55", stopColor: "#dcb44e" }),
-        /* @__PURE__ */ jsx("stop", { offset: "1", stopColor: "#c3922c" })
+      /* @__PURE__ */ jsxs("linearGradient", { id: `${id3}-chip`, x1: "0%", x2: "100%", y1: "0%", children: [
+        /* @__PURE__ */ jsx("stop", { offset: 0, stopColor: "#f7dd88" }),
+        /* @__PURE__ */ jsx("stop", { offset: 0.3, stopColor: "#e4bf5b" }),
+        /* @__PURE__ */ jsx("stop", { offset: 0.65, stopColor: "#c89b2f" }),
+        /* @__PURE__ */ jsx("stop", { offset: 1, stopColor: "#e9c669" })
       ] }),
       /* @__PURE__ */ jsxs("g", { clipPath: `url(#${id3}-face)`, children: [
         /* @__PURE__ */ jsx("rect", { fill: "#121214", height: CARD_FACE.height, width: CARD_FACE.width }),
@@ -18187,15 +18183,14 @@
         /* @__PURE__ */ jsx("g", { fill: ref("gold"), transform: `scale(${(MARK_WIDTH / MARK.width).toFixed(5)} ${(MARK_WIDTH / MARK.width * MARK_STRETCH).toFixed(5)})`, children: MARK.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) }),
         /* @__PURE__ */ jsx("g", { fill: ref("gold"), transform: `translate(${MARK_WIDTH + LOCKUP_GAP} ${(LETTERS_Y - MARK_Y).toFixed(1)}) scale(${LETTERS_SCALE.toFixed(5)})`, children: LETTERS.paths.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) })
       ] }),
-      bluetooth ? /* @__PURE__ */ jsx("path", { d: BLUETOOTH_MARK, fill: ref("gold"), fillRule: "evenodd" }) : null,
+      bluetooth ? /* @__PURE__ */ jsx("g", { transform: BLUETOOTH_TRANSFORM, children: /* @__PURE__ */ jsx("path", { d: BLUETOOTH_MARK, fill: ref("gold"), fillRule: "evenodd" }) }) : null,
       /* @__PURE__ */ jsx("path", { d: GROOVE, fill: "none", stroke: "#fff", strokeOpacity: "0.17", strokeLinecap: "round", strokeWidth: "13" }),
       /* @__PURE__ */ jsx("path", { d: GROOVE, fill: "none", stroke: "#050506", strokeLinecap: "round", strokeWidth: "10" }),
       /* @__PURE__ */ jsx("rect", { fill: "none", height: "173.7", rx: "10", stroke: "#dcd9d2", strokeDasharray: "7 4.5", strokeWidth: "1.6", width: "204.7", x: "118.6", y: "277.9" }),
       /* @__PURE__ */ jsx("path", { d: NANO, fill: "none", stroke: "#dcd9d2", strokeDasharray: "7 4.5", strokeLinejoin: "round", strokeWidth: "1.6" }),
-      /* @__PURE__ */ jsx("rect", { fill: ref("chip"), height: CHIP.height, rx: "21", stroke: "#7a5a16", strokeWidth: "1.2", width: CHIP.width, x: CHIP.x, y: CHIP.y }),
-      /* @__PURE__ */ jsxs("g", { fill: "none", stroke: "#6e5212", strokeOpacity: "0.8", strokeLinejoin: "round", strokeWidth: "1.1", children: [
-        /* @__PURE__ */ jsx("path", { d: CHIP_PAD }),
-        CHIP_LINES.map((d) => /* @__PURE__ */ jsx("path", { d }, d))
+      /* @__PURE__ */ jsxs("g", { transform: CHIP_TRANSFORM, children: [
+        /* @__PURE__ */ jsx("rect", { fill: ref("chip"), height: CHIP_DESIGN.height, rx: "7", stroke: "#7c5e15", strokeWidth: "1", width: CHIP_DESIGN.width, x: "0", y: "0" }),
+        /* @__PURE__ */ jsx(ChipContacts, {})
       ] }),
       /* @__PURE__ */ jsx("path", { d: TAGLINE.path, fill: "#ead287" }),
       /* @__PURE__ */ jsx("path", { d: SITE_LINE.path, fill: "#e2c26a" })
@@ -18301,7 +18296,7 @@
     );
   });
 
-  // src/components/HardwareSection.tsx
+  // packages/shop-themes/bokmoo/src/components/HardwareSection.tsx
   var BADGE = { en: "Hardware & Devices", hans: "\u786C\u4EF6\u4E0E\u8BBE\u5907", hant: "\u786C\u9AD4\u8207\u88DD\u7F6E", ja: "\u30CF\u30FC\u30C9\u30A6\u30A7\u30A2", ko: "\uD558\uB4DC\uC6E8\uC5B4", fr: "Mat\xE9riel", de: "Hardware" };
   var TITLE = {
     en: "Choose Your BOKMOO Hardware",
@@ -18503,7 +18498,7 @@
     ] });
   });
 
-  // src/lib/hero-lockup.ts
+  // packages/shop-themes/bokmoo/src/lib/hero-lockup.ts
   var LOCKUP_BOX = { width: 750, height: 82 };
   var LOCKUP_MARK_TRANSFORM = "translate(0 0) scale(.08) translate(-49.42 -140.06)";
   var LOCKUP_WORDMARK_TRANSFORM = "translate(270 15) scale(.9) translate(-42.62 -30)";
@@ -18523,7 +18518,7 @@
   ];
   var RUNE_PATH = "M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11";
 
-  // src/components/HeroCardArt.tsx
+  // packages/shop-themes/bokmoo/src/components/HeroCardArt.tsx
   var HeroCardArt = react_default.memo(function HeroCardArt2({ label }) {
     const id3 = `bokmoo-hero-card-${react_default.useId().replace(/[^a-zA-Z0-9]/g, "")}`;
     return /* @__PURE__ */ jsxs(
@@ -18607,7 +18602,7 @@
     );
   });
 
-  // src/components/HomeStage.tsx
+  // packages/shop-themes/bokmoo/src/components/HomeStage.tsx
   var HomeStage = react_default.memo(function HomeStage2({ locale }) {
     const alt = pickCopy(locale, {
       en: "The BOKMOO Bluetooth eSIM card standing on a black and gold podium",
@@ -18625,10 +18620,10 @@
     ] });
   });
 
-  // src/lib/embedded-images.ts
+  // packages/shop-themes/bokmoo/src/lib/embedded-images.ts
   var APP_READER_IMAGE = `data:image/webp;base64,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`;
 
-  // src/components/PhoneCardPage.tsx
+  // packages/shop-themes/bokmoo/src/components/PhoneCardPage.tsx
   var PHONE_EID = "88888888888888888888888888888888";
   var PHONE_READER = "eSIM-BLE-000000";
   var DOWNLOAD_STEPS = [
@@ -18793,7 +18788,7 @@
     );
   });
 
-  // src/components/HomePage.tsx
+  // packages/shop-themes/bokmoo/src/components/HomePage.tsx
   function AppleIcon2() {
     return /* @__PURE__ */ jsx("svg", { viewBox: "0 0 24 24", fill: "currentColor", className: "h-5 w-5", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" }) });
   }
@@ -19066,7 +19061,7 @@
     ] });
   });
 
-  // src/components/SocialAuthButtons.tsx
+  // packages/shop-themes/bokmoo/src/components/SocialAuthButtons.tsx
   var PROVIDERS = ["google", "apple", "facebook"];
   function readySocialProviders(status, handlers) {
     if (status?.isLoading) return [];
@@ -19101,7 +19096,7 @@
     ] });
   }
 
-  // src/components/LoginPage.tsx
+  // packages/shop-themes/bokmoo/src/components/LoginPage.tsx
   var FOCUS_VISIBLE_RING5 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function LoginPage({
     isLoading,
@@ -19298,7 +19293,7 @@
     ] });
   }
 
-  // src/components/InstallSessionPanel.tsx
+  // packages/shop-themes/bokmoo/src/components/InstallSessionPanel.tsx
   function copyToClipboard(value) {
     if (!value || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
@@ -19416,7 +19411,7 @@
     );
   });
 
-  // src/components/OrderDetailPage.tsx
+  // packages/shop-themes/bokmoo/src/components/OrderDetailPage.tsx
   function copyToClipboard2(value) {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
@@ -19760,7 +19755,7 @@
     ] }) });
   });
 
-  // src/components/OrdersPage.tsx
+  // packages/shop-themes/bokmoo/src/components/OrdersPage.tsx
   function getStatusTone(status) {
     const normalized = status.toUpperCase();
     if (normalized === "DELIVERED" || normalized === "COMPLETED") return "bg-[color:color-mix(in_oklab,var(--bokmoo-success)_18%,white)] text-[var(--bokmoo-ink)]";
@@ -19950,7 +19945,7 @@
     ] }) });
   });
 
-  // src/components/OrderSuccessPage.tsx
+  // packages/shop-themes/bokmoo/src/components/OrderSuccessPage.tsx
   function copyToClipboard3(value) {
     if (!value || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
@@ -20102,7 +20097,7 @@
     ] }) }) });
   });
 
-  // src/components/PrivacyPage.tsx
+  // packages/shop-themes/bokmoo/src/components/PrivacyPage.tsx
   var sections = [
     {
       en: { title: "Information We Collect", body: "We collect information you provide directly to us, such as when you create an account or make a purchase." },
@@ -20151,7 +20146,7 @@
     ] }) });
   });
 
-  // src/components/ProfileSettingsPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProfileSettingsPage.tsx
   var FOCUS_VISIBLE_RING6 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   var PROVIDER_ICONS = {
     "google-auth": Chrome,
@@ -20415,7 +20410,7 @@
     ] }) });
   });
 
-  // src/components/RegisterPage.tsx
+  // packages/shop-themes/bokmoo/src/components/RegisterPage.tsx
   var FOCUS_VISIBLE_RING7 = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bokmoo-gold)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bokmoo-bg)]";
   function RegisterPage({
     isLoading,
@@ -20627,7 +20622,7 @@
     ] });
   }
 
-  // src/components/ProductDetailPage.tsx
+  // packages/shop-themes/bokmoo/src/components/ProductDetailPage.tsx
   function getProductImage2(product) {
     if (!product?.images?.length) return null;
     const primary = product.images.find((image) => image.isMain) || product.images[0];
@@ -20939,7 +20934,7 @@
     ] }) });
   });
 
-  // src/components/TermsPage.tsx
+  // packages/shop-themes/bokmoo/src/components/TermsPage.tsx
   var sections2 = [
     {
       en: { title: "Acceptance of Terms", body: "By accessing or using the BOKMOO website and services, you agree to be bound by these Terms of Service." },
@@ -20988,7 +20983,7 @@
     ] }) });
   });
 
-  // src/runtime.ts
+  // packages/shop-themes/bokmoo/src/runtime.ts
   var theme = {
     components: {
       HomePage,
@@ -21061,7 +21056,7 @@
   };
   var runtime_default = theme;
 
-  // bokmoo-theme-runtime-entry.ts
+  // packages/shop-themes/bokmoo/bokmoo-theme-runtime-entry.ts
   var tokenStyleId = "bokmoo-runtime-tokens";
   var tokenStyle = document.getElementById(tokenStyleId);
   if (!tokenStyle) {
@@ -23275,7 +23270,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.84",
+      version: "1.1.85",
       target: "shop"
     }
   };
