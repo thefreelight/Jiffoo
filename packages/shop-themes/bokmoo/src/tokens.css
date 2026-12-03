@@ -1129,20 +1129,24 @@ body[data-theme='bokmoo'] ::selection {
   padding: 1.6cqw 1.6cqw 0;
 }
 
+/* The design: `h-4 sm:h-[18px] w-auto fill-[#e2c26a] … shrink-0` on a 750 × 82 viewBox. The fill sits on the
+   group inside the SVG, where the design puts it; the rule here only sizes the box. */
 .bokmoo-hero-card-logo {
   height: 3.6cqw;
   width: auto;
   aspect-ratio: 750 / 82;
-  fill: #e2c26a;
   filter: drop-shadow(0 1px 0.8cqw rgba(212, 175, 55, .35));
   flex-shrink: 0;
 }
 
+/* The design: an absolutely placed box `right-2 top-2` inside the logo row, holding a `w-5 h-5` icon stroked in
+   `text-[#e5c365]` (stroke-current). */
 .bokmoo-hero-card-rune {
   position: absolute;
   z-index: 20;
   right: 1.6cqw;
   top: 1.6cqw;
+  color: #e5c365;
 }
 
 .bokmoo-hero-card-rune svg {

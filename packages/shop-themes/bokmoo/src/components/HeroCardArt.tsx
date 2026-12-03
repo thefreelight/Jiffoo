@@ -1,14 +1,20 @@
 import React from 'react';
-import { LETTERS, MARK } from '../lib/card-art';
-import { BLUETOOTH_MARK } from './CardArt';
+import {
+  LOCKUP_BOX,
+  LOCKUP_MARK_PATHS,
+  LOCKUP_MARK_TRANSFORM,
+  LOCKUP_WORDMARK_PATHS,
+  LOCKUP_WORDMARK_TRANSFORM,
+  RUNE_PATH,
+} from '../lib/hero-lockup';
 
 /**
  * The hero's card as the design draws it — the "late version v1" screen: the printed face as an HTML box
  * (solid black, rounded, lit from above) carrying the brand's lockup, the Bluetooth rune, the SIM holder
  * with its chip and the two lines of print, standing on a three-tier black-and-gold podium. Everything that
  * is a box is CSS; SVG is used only for what is drawn: the tone-on-tone rings on the face, the lockup (the
- * brand's own paths from lib/card-art.ts), the rune (the filled outline CardArt keeps — a stroked one
- * grows spikes above and below) and the SIM holder with its chip.
+ * design's own ten paths under the design's own transforms — lib/hero-lockup.ts), the rune (the design's
+ * stroked icon) and the SIM holder with its chip.
  *
  * The whole card is sized in container-query units (the card's own width is 100cqw), so it scales as one
  * piece from a phone to the hero's full width: see the "Home stage" block of the stylesheet.
@@ -32,23 +38,30 @@ export const HeroCardArt = React.memo(function HeroCardArt({ label }: { label?: 
           <path d="M-20 180 C40 60, 160 30, 240 160" stroke="#22201b" strokeLinecap="round" strokeWidth="36" />
         </svg>
         <div aria-hidden="true" className="bokmoo-hero-card-logo-row">
-          {/* The lockup as the card prints it: the mark scaled into the 750 × 82 box, the wordmark beside it. */}
-          <svg className="bokmoo-hero-card-logo" fill="#e2c26a" viewBox="0 0 750 82">
-            <g transform="translate(0 0) scale(.08) translate(-49.42 -140.06)">
-              {MARK.paths.map((d) => (
-                <path d={d} key={d.slice(0, 24)} />
-              ))}
-            </g>
-            <g transform="translate(270 15) scale(.9) translate(-42.62 -30)">
-              {LETTERS.paths.map((d) => (
-                <path d={d} key={d.slice(0, 24)} />
-              ))}
+          {/* The design's lockup, as it is marked up: the two groups under the design's transforms, inside one
+              group that carries the fill; then the rune beside it, top-right of this row. */}
+          <svg
+            aria-label="BOKMOO"
+            className="bokmoo-hero-card-logo"
+            role="img"
+            viewBox={`0 0 ${LOCKUP_BOX.width} ${LOCKUP_BOX.height}`}
+          >
+            <g fill="#e2c26a">
+              <g transform={LOCKUP_MARK_TRANSFORM}>
+                {LOCKUP_MARK_PATHS.map((d) => (
+                  <path d={d} key={d.slice(0, 24)} />
+                ))}
+              </g>
+              <g transform={LOCKUP_WORDMARK_TRANSFORM}>
+                {LOCKUP_WORDMARK_PATHS.map((d) => (
+                  <path d={d} key={d.slice(0, 24)} />
+                ))}
+              </g>
             </g>
           </svg>
           <div aria-hidden="true" className="bokmoo-hero-card-rune">
-            {/* The mark's own box on the printed card (x 469.6–521.7, y 84–166), as CardArt draws it. */}
-            <svg viewBox="469.6 84 52.1 82">
-              <path d={BLUETOOTH_MARK} fill="#e5c365" fillRule="evenodd" />
+            <svg fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+              <path d={RUNE_PATH} />
             </svg>
           </div>
         </div>
