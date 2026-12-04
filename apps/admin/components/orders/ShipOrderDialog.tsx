@@ -84,6 +84,14 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         return translated === key ? fallback : translated
     }
 
+    // The common notes a hand-issued order gets, in the order they are offered. A key that a
+    // dictionary has not translated yet is left out rather than shown as its key.
+    const notePresets = Array.from({ length: 5 }, (_, index) => {
+        const key = `merchant.orders.ship.notePresets${esim ? 'Esim' : 'Shipping'}${index + 1}`
+        const text = getText(key, '')
+        return text ? { key, text } : null
+    }).filter((entry): entry is { key: string; text: string } => entry !== null)
+
     // The carrier picker and auto-detection live in the official shipping
     // plugin; without it the dialog keeps the plain free-text form.
     useEffect(() => {
@@ -226,6 +234,25 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                             maxLength={500}
                             autoComplete="off"
                         />
+                        {notePresets.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5" data-testid="fulfill-note-presets">
+                                <span className="w-full text-xs text-gray-400">
+                                    {getText('merchant.orders.ship.notePresetsLabel', 'Common notes')}
+                                </span>
+                                {notePresets.map((preset) => (
+                                    <button
+                                        key={preset.key}
+                                        type="button"
+                                        data-testid="fulfill-note-preset"
+                                        aria-pressed={note === preset.text}
+                                        className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-left text-xs text-gray-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+                                        onClick={() => setNote(preset.text)}
+                                    >
+                                        {preset.text}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : null}
                         <p className="text-xs text-gray-400">{getText('merchant.orders.ship.noteHint', 'Kept on the order; administrators only.')}</p>
                     </div>
                     {!esim ? (
