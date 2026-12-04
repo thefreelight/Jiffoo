@@ -36,7 +36,7 @@ export interface BokmooPromoFilm {
 
 // The film lives in the store's own asset bucket, under a path that carries its cut: the service worker
 // keeps video files for a day, so a new cut must come under a new path to reach returning visitors.
-const PROMO_FILM_PATH = '/extensions/media/promo/v3';
+const PROMO_FILM_PATH = '/extensions/media/promo/v4';
 const PROMO_FILM_DEFAULTS = {
   poster: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1280.jpg`,
   posterLarge: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1920.jpg`,

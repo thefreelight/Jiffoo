@@ -17,7 +17,7 @@ import { resolveBokmooSiteConfig } from '@shop-themes/bokmoo/src/site';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const themeRoot = path.resolve(__dirname, '../../../../packages/shop-themes/bokmoo');
-const FILM = '/extensions/media/promo/v3';
+const FILM = '/extensions/media/promo/v4';
 
 type IntersectionCallback = (entries: Array<{ isIntersecting: boolean }>) => void;
 let nearObservers: IntersectionCallback[] = [];
