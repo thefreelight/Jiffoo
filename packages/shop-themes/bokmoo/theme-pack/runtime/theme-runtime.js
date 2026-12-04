@@ -11575,13 +11575,13 @@
 
   // src/site.ts
   var CATALOG_PRODUCTS = ["cards", "plans", "all"];
-  var PROMO_FILM_PATH = "/extensions/media/promo/v4";
+  var PROMO_FILM_PATH = "/extensions/media/promo/v5";
   var PROMO_FILM_DEFAULTS = {
     poster: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1280.jpg`,
     posterLarge: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1920.jpg`,
-    muted: `${PROMO_FILM_PATH}/bokmoo-promo-720p-muted.mp4`,
-    mutedSmall: `${PROMO_FILM_PATH}/bokmoo-promo-540p-muted.mp4`,
-    sound: `${PROMO_FILM_PATH}/bokmoo-promo-720p.mp4`
+    muted: `${PROMO_FILM_PATH}/bokmoo-promo-1080p-muted.mp4`,
+    mutedSmall: `${PROMO_FILM_PATH}/bokmoo-promo-720p-muted.mp4`,
+    sound: `${PROMO_FILM_PATH}/bokmoo-promo-1080p.mp4`
   };
   function zhModeOf(locale) {
     if (locale === "zh-Hant") return "zh-Hant";
@@ -21046,10 +21046,10 @@
         demoHref: "/products",
         docsHref: "/help",
         supportEmail: "support@bokmoo.com",
-        promoPoster: "/extensions/media/promo/v4/bokmoo-promo-poster-1280.jpg",
-        promoMutedVideo: "/extensions/media/promo/v4/bokmoo-promo-720p-muted.mp4",
-        promoMutedVideoSmall: "/extensions/media/promo/v4/bokmoo-promo-540p-muted.mp4",
-        promoSoundVideo: "/extensions/media/promo/v4/bokmoo-promo-720p.mp4",
+        promoPoster: "/extensions/media/promo/v5/bokmoo-promo-poster-1280.jpg",
+        promoMutedVideo: "/extensions/media/promo/v5/bokmoo-promo-1080p-muted.mp4",
+        promoMutedVideoSmall: "/extensions/media/promo/v5/bokmoo-promo-720p-muted.mp4",
+        promoSoundVideo: "/extensions/media/promo/v5/bokmoo-promo-1080p.mp4",
         catalogProducts: "cards"
       }
     }
@@ -23270,7 +23270,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.86",
+      version: "1.1.87",
       target: "shop"
     }
   };

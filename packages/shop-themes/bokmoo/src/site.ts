@@ -36,13 +36,16 @@ export interface BokmooPromoFilm {
 
 // The film lives in the store's own asset bucket, under a path that carries its cut: the service worker
 // keeps video files for a day, so a new cut must come under a new path to reach returning visitors.
-const PROMO_FILM_PATH = '/extensions/media/promo/v4';
+// A cut is one encode of the picture: the three files share it, so they are equally sharp and the band
+// never jumps when the visitor switches to sound. On a high-density screen the band is the widest thing
+// on the page, so the wide-screen loop and the narrated film are 1080p; the phone loop is 720p.
+const PROMO_FILM_PATH = '/extensions/media/promo/v5';
 const PROMO_FILM_DEFAULTS = {
   poster: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1280.jpg`,
   posterLarge: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1920.jpg`,
-  muted: `${PROMO_FILM_PATH}/bokmoo-promo-720p-muted.mp4`,
-  mutedSmall: `${PROMO_FILM_PATH}/bokmoo-promo-540p-muted.mp4`,
-  sound: `${PROMO_FILM_PATH}/bokmoo-promo-720p.mp4`,
+  muted: `${PROMO_FILM_PATH}/bokmoo-promo-1080p-muted.mp4`,
+  mutedSmall: `${PROMO_FILM_PATH}/bokmoo-promo-720p-muted.mp4`,
+  sound: `${PROMO_FILM_PATH}/bokmoo-promo-1080p.mp4`,
 };
 
 // The theme's English defaultConfig is deep-merged into the store config
