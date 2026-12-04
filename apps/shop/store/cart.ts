@@ -16,7 +16,47 @@ interface LocalCartItem {
   productName?: string;
   productImage?: string;
   price?: number;
+  // Only recorded when the product says it is not shipped (a top-up, a
+  // membership, a digital card). Unset means "not known", which reads as
+  // shipped: a physical product must never lose its address over a missing
+  // answer.
+  requiresShipping?: false;
 }
+
+// What the cart keeps about a product it has just read for a local item.
+interface LocalCartProductInfo {
+  name: string;
+  image: string;
+  price: number;
+  requiresShipping?: false;
+}
+
+/** Read a product detail into what a local cart line keeps. */
+const readLocalCartProductInfo = (product: {
+  name: string;
+  price: number;
+  images?: unknown;
+  requiresShipping?: boolean;
+}): LocalCartProductInfo => {
+  // Handle image, could be string or ProductImage object
+  let imageUrl = '';
+  if (Array.isArray(product.images) && product.images.length > 0) {
+    const firstImage = product.images[0];
+    if (typeof firstImage === 'string') {
+      imageUrl = firstImage;
+    } else if (firstImage && typeof firstImage === 'object' && 'url' in firstImage) {
+      imageUrl = (firstImage as { url: string }).url;
+    }
+  }
+  return {
+    name: product.name,
+    image: imageUrl,
+    price: product.price,
+    // Only an explicit "not shipped" is kept. Anything else (true, missing,
+    // unreadable) stays unset so the line keeps asking for an address.
+    ...(product.requiresShipping === false ? { requiresShipping: false as const } : {}),
+  };
+};
 
 interface CartState {
   cart: Cart;
@@ -28,7 +68,7 @@ interface CartState {
 
 interface CartActions {
   fetchCart: () => Promise<void>;
-  addToCart: (productId: string, quantity: number, variantId: string, productInfo?: { name: string; image: string; price: number }) => Promise<void>;
+  addToCart: (productId: string, quantity: number, variantId: string, productInfo?: LocalCartProductInfo) => Promise<void>;
   updateQuantity: (itemId: string, quantity: number) => Promise<void>;
   removeItem: (itemId: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -73,7 +113,8 @@ const localCartToDisplayCart = (localCart: LocalCartItem[]): Cart => {
     price: item.price || 0,
     quantity: item.quantity,
     variantId: item.variantId || '',
-    requiresShipping: true,
+    // Unset reads as shipped, the same rule the checkout page applies.
+    requiresShipping: item.requiresShipping !== false,
     maxQuantity: 99,
     subtotal: (item.price || 0) * item.quantity,
   }));
@@ -253,7 +294,7 @@ export const useCartStore = create<CartState & CartActions>()(
         }
       },
 
-      addToCart: async (productId: string, quantity: number, variantId: string, productInfo?: { name: string; image: string; price: number }) => {
+      addToCart: async (productId: string, quantity: number, variantId: string, productInfo?: LocalCartProductInfo) => {
         const { isLoggedIn, localCart } = get();
 
         // Add to local cart when not logged in
@@ -281,22 +322,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 try {
                   const productResponse = await productsApi.getProduct(productId);
                   if (productResponse.success && productResponse.data) {
-                    const product = productResponse.data;
-                    // Handle image, could be string or ProductImage object
-                    let imageUrl = '';
-                    if (Array.isArray(product.images) && product.images.length > 0) {
-                      const firstImage = product.images[0];
-                      if (typeof firstImage === 'string') {
-                        imageUrl = firstImage;
-                      } else if (firstImage && typeof firstImage === 'object' && 'url' in firstImage) {
-                        imageUrl = (firstImage as { url: string }).url;
-                      }
-                    }
-                    info = {
-                      name: product.name,
-                      image: imageUrl,
-                      price: product.price,
-                    };
+                    info = readLocalCartProductInfo(productResponse.data);
                   }
                 } catch (e) {
                   console.warn('Failed to fetch product info for local cart:', e);
@@ -311,6 +337,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 productName: info?.name,
                 productImage: info?.image,
                 price: info?.price,
+                ...(info?.requiresShipping === false ? { requiresShipping: false as const } : {}),
               }];
             }
 
@@ -368,21 +395,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 try {
                   const productResponse = await productsApi.getProduct(productId);
                   if (productResponse.success && productResponse.data) {
-                    const product = productResponse.data;
-                    let imageUrl = '';
-                    if (Array.isArray(product.images) && product.images.length > 0) {
-                      const firstImage = product.images[0];
-                      if (typeof firstImage === 'string') {
-                        imageUrl = firstImage;
-                      } else if (firstImage && typeof firstImage === 'object' && 'url' in firstImage) {
-                        imageUrl = (firstImage as { url: string }).url;
-                      }
-                    }
-                    info = {
-                      name: product.name,
-                      image: imageUrl,
-                      price: product.price,
-                    };
+                    info = readLocalCartProductInfo(productResponse.data);
                   }
                 } catch (e) {
                   console.warn('Failed to fetch product info:', e);
@@ -396,6 +409,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 productName: info?.name,
                 productImage: info?.image,
                 price: info?.price,
+                ...(info?.requiresShipping === false ? { requiresShipping: false as const } : {}),
               }];
             }
 
