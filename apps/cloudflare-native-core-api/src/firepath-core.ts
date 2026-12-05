@@ -1,5 +1,6 @@
 import { authenticateNativeUser, type NativeAuthEnv } from './auth';
 import { isNativePluginEnabled } from './plugin-enabled';
+import { registerShopperAccountPurge } from './account-purge';
 
 type Env = NativeAuthEnv & { DB: D1Database };
 
@@ -41,6 +42,16 @@ const MISSIONS = [
 const INSTALLATION_ID = 'default';
 const STORE_PREFIX = '/api/v1/plugins/firepath-core/store';
 const BARE_PREFIX = '/api/v1/firepath/v1';
+
+// A shopper's ledger, mission history and plan leave together with the
+// account. The tables come from the FirePath Core migration, so they exist on
+// every instance running this code whether or not the plugin is enabled.
+registerShopperAccountPurge(async (env, userId) =>
+  ['firepath_transactions', 'firepath_mission_completions', 'firepath_profiles'].map((table) =>
+    env.DB.prepare(`DELETE FROM ${table} WHERE installation_id = ?1 AND user_id = ?2`)
+      .bind(INSTALLATION_ID, userId),
+  ),
+);
 
 function response(data: unknown, status = 200): Response {
   return Response.json(status < 400 ? { success: true, data } : { success: false, error: data }, {
