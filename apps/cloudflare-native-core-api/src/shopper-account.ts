@@ -13,6 +13,7 @@ import {
 import { sendNativeVerificationCode, verifyNativeEmailCode } from './email-verification';
 import { consumeVerificationRateLimit, requestIp } from './auth-rate-limit';
 import { recordNativeSecurityEvent } from './security-audit';
+import { shopperAccountPurgeStatements } from './account-purge';
 
 const RUNTIME = 'cloudflare-native-d1-shopper-account';
 
@@ -323,10 +324,16 @@ async function deleteAccount(request: Request, env: NativeAuthEnv): Promise<Resp
     return error(401, 'INVALID_PASSWORD', 'Current password is incorrect');
   }
   const deletedAt = new Date().toISOString();
-  await env.DB.prepare(
-    `UPDATE native_users SET email = ?1, username = 'Deleted user', avatar = NULL, is_active = 0,
-       updated_at = CURRENT_TIMESTAMP WHERE id = ?2`,
-  ).bind(`deleted-${user.id}@deleted.invalid`, user.id).run();
+  // Product modules erase their own rows in the same batch, so the account and
+  // its data go away together or not at all.
+  const purge = await shopperAccountPurgeStatements(env, user.id);
+  await env.DB.batch([
+    ...purge,
+    env.DB.prepare(
+      `UPDATE native_users SET email = ?1, username = 'Deleted user', avatar = NULL, is_active = 0,
+         updated_at = CURRENT_TIMESTAMP WHERE id = ?2`,
+    ).bind(`deleted-${user.id}@deleted.invalid`, user.id),
+  ]);
   const headers = new Headers();
   clearShopCookies(headers);
   const response = success({ deleted: true, deletedAt });

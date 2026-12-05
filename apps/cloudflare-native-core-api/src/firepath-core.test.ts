@@ -7,6 +7,7 @@ const isNativePluginEnabled = vi.fn();
 vi.mock('./plugin-enabled', () => ({ isNativePluginEnabled }));
 
 const { tryNativeFirepathCore } = await import('./firepath-core');
+const { shopperAccountPurgeStatements } = await import('./account-purge');
 
 function statement(first: unknown = null, all: unknown[] = []) {
   const bound = {
@@ -189,5 +190,17 @@ describe('native FirePath Core adapter', () => {
       { DB: { prepare: vi.fn() } } as never,
     );
     expect(response).toBeNull();
+  });
+
+  // Registration happened when this module was imported, whether or not the
+  // plugin is enabled: rows left behind by a disabled plugin must still go.
+  it('contributes the shopper’s ledger, mission and plan rows to account deletion', async () => {
+    const prepare = vi.fn((sql: string) => ({ sql, bind: (...args: unknown[]) => ({ sql, args }) }));
+    const statements = await shopperAccountPurgeStatements({ DB: { prepare } } as never, 'user-9');
+    expect(statements).toEqual([
+      { sql: 'DELETE FROM firepath_transactions WHERE installation_id = ?1 AND user_id = ?2', args: ['default', 'user-9'] },
+      { sql: 'DELETE FROM firepath_mission_completions WHERE installation_id = ?1 AND user_id = ?2', args: ['default', 'user-9'] },
+      { sql: 'DELETE FROM firepath_profiles WHERE installation_id = ?1 AND user_id = ?2', args: ['default', 'user-9'] },
+    ]);
   });
 });
