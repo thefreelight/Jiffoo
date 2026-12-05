@@ -1,0 +1,55 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "topuplite-production-core-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-29",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "account_id": "b2da93ccbca8c78973eb85e536a1d51f",
+  "routes": [
+    {
+      "pattern": "topuplite-api.jiffoo.com",
+      "custom_domain": true
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/1 * * * *"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "topuplite-production",
+      "database_id": "58d6ec91-a308-491e-8e32-ee95982d0ad3",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "8d9e8d4234b84a72b432b74b166d16b4"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ASSETS",
+      "bucket_name": "topuplite-production-assets"
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "JWT_SECRET",
+      "store_id": "5a0c62abb59f4c1b892d1c15f723e528",
+      "secret_name": "topuplite_jwt_secret"
+    }
+  ],
+  "vars": {
+    "CORE_ORIGIN": "https://topuplite-api.jiffoo.com",
+    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "PUBLIC_API_BASE_URL": "https://topuplite-api.jiffoo.com",
+    "RUNTIME_VERSION": "topuplite-native-1",
+    "SITE_NAME": "Topup Lite 订阅代充"
+  }
+}
