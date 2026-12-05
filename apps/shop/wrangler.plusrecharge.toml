@@ -1,0 +1,42 @@
+# Plus Recharge 订阅代充 (theme slug plus-recharge) — https://plusrecharge.jiffoo.com
+# One worker: the storefront pinned to the theme. The theme is installed from the official
+# market into the core's assets bucket, which this worker reads theme files from.
+# Build-time variables live in the package script (workers:build:plusrecharge).
+name = "plusrecharge-production-shop"
+main = "cloudflare-entry.ts"
+compatibility_date = "2026-07-13"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[vars]
+NEXT_PUBLIC_API_URL = "/api"
+API_SERVICE_URL = "https://plusrecharge-api.jiffoo.com"
+SERVER_STORE_CONTEXT_TIMEOUT_MS = "2000"
+THEME_APP_PROXY_DISABLED = "1"
+THEME_APP_PROXY_TIMEOUT_MS = "1000"
+THEME_SLUG_PIN = "plus-recharge"
+THEME_VERSION_PIN = "0.0.1"
+NEXT_PUBLIC_FALLBACK_STORE_NAME = "Plus Recharge 订阅代充"
+NEXT_PUBLIC_FALLBACK_THEME_SLUG = "plus-recharge"
+NEXT_PUBLIC_FALLBACK_THEME_VERSION = "0.0.1"
+NEXT_PUBLIC_FALLBACK_DEFAULT_LOCALE = "zh-Hans"
+NEXT_PUBLIC_FALLBACK_SUPPORTED_LOCALES = "zh-Hans,en"
+NEXT_PUBLIC_FALLBACK_POWERED_BY_JIFFOO = "1"
+SHOP_THEME_SEO = '{"slug":"plus-recharge","default":{"en":{"title":"Subscription top-ups","description":"{brand}: subscription top-ups and membership plans for your own account, with a 30-day warranty."},"zh-Hans":{"title":"订阅代充","description":"{brand}：把会员订阅充到你自己的账号，30 天质保。"}},"pages":{"home":{"en":{"title":"Subscription top-ups for your own account","description":"{brand} tops up the subscription on your own account: no password change, delivered in minutes, 30-day warranty."},"zh-Hans":{"title":"订阅代充，30 天质保","description":"{brand} 把会员订阅充到你自己的账号：不改密码、几分钟到账、30 天质保。"}},"/faq":{"en":{"title":"Questions, answered","description":"What {brand} sells, how a top-up reaches your account, and what the warranty covers."},"zh-Hans":{"title":"常见问题","description":"{brand} 卖的是什么、怎么充到你的账号、质保怎么算。"}},"/service-notes":{"en":{"title":"Service notes","description":"How a top-up from {brand} works: whose account, how long, and the warranty."},"zh-Hans":{"title":"充值说明","description":"{brand} 的充值怎么做：充到谁的账号、多久到账、质保怎么算。"}},"/business":{"en":{"title":"Schools and businesses","description":"Bulk orders from {brand}, paid from a company account and invoiced."},"zh-Hans":{"title":"学校与企业采购","description":"{brand} 的批量采购：对公支付、开具发票。"}},"faq":{"en":{"title":"Questions, answered","description":"What {brand} sells, how a top-up reaches your account, and what the warranty covers."},"zh-Hans":{"title":"常见问题","description":"{brand} 卖的是什么、怎么充到你的账号、质保怎么算。"}},"contact":{"en":{"title":"Contact us","description":"Reach the people behind {brand}."},"zh-Hans":{"title":"联系我们","description":"联系 {brand}。"}},"help":{"en":{"title":"Help","description":"How to order from {brand} and find an order again."},"zh-Hans":{"title":"使用帮助","description":"怎么在 {brand} 下单、怎么查订单。"}},"privacy":{"en":{"title":"Privacy policy","description":"What {brand} keeps about an order, and what it never asks for."},"zh-Hans":{"title":"隐私政策","description":"{brand} 保存订单的哪些信息，以及从不索要什么。"}},"terms":{"en":{"title":"Terms of service","description":"What {brand} sells, the warranty, and refunds."},"zh-Hans":{"title":"服务条款","description":"{brand} 卖的是什么、质保与退款。"}}}}'
+
+[[services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "plusrecharge-production-shop"
+
+[[r2_buckets]]
+binding = "THEME_ASSETS"
+bucket_name = "plusrecharge-production-assets"
+
+[[routes]]
+pattern = "plusrecharge.jiffoo.com"
+custom_domain = true
