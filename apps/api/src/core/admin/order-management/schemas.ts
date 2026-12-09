@@ -199,6 +199,14 @@ export const adminOrderSchemas = {
         limit: { type: 'integer', default: 10, minimum: 1, maximum: 100 },
         status: { type: 'string', enum: orderStatusEnum, description: 'Filter by order status' },
         search: { type: 'string', description: 'Search by order id, customer email, or username' },
+        createdFrom: {
+          type: 'string',
+          description: 'Orders created at or after this moment: a calendar day (YYYY-MM-DD, a whole UTC day) or an ISO 8601 date-time with its offset. Sent together with createdTo.',
+        },
+        createdTo: {
+          type: 'string',
+          description: 'Orders created at or before this moment, in the same forms as createdFrom. Sent together with createdFrom.',
+        },
       },
     },
     response: createTypedReadResponses(createPageResultSchema(adminOrderListItemSchema)),

@@ -64,6 +64,9 @@ export interface PaginationParams {
   status?: string;
   role?: string;
   productType?: string;
+  /** The period a list is read over: the first and the last moment, both included. */
+  createdFrom?: string;
+  createdTo?: string;
 }
 
 

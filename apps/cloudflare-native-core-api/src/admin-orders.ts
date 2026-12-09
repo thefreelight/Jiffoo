@@ -1,5 +1,6 @@
 import { type NativeAuthEnv } from './auth';
 import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
+import { parseOrderCreatedRange } from '../../../packages/shared/src/domain/orders';
 import { requireAdminPermission } from './admin-access';
 import { attachShipments, upsertSupplierShipment } from './shipments';
 import { processBossPaidOrder } from './boss-orders';
@@ -426,10 +427,21 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
   const limit = integer(url.searchParams.get('limit'), 10, 100);
   const status = url.searchParams.get('status');
   const search = url.searchParams.get('search')?.trim().toLowerCase();
+  // The range the list is read over: the order's creation time, both ends included.
+  const created = parseOrderCreatedRange(url.searchParams.get('createdFrom'), url.searchParams.get('createdTo'));
+  if (created.error) {
+    return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message: created.error } }, { status: 400, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+  }
   const clauses = ['1 = 1'];
   const bindings: Array<string | number> = [];
   if (status) { bindings.push(status); clauses.push(`status = ?${bindings.length}`); }
   if (search) { bindings.push(`%${search}%`); clauses.push(`searchable_text LIKE ?${bindings.length}`); }
+  if (created.range) {
+    // Compared as points in time, not as text: a snapshot may have written its creation time in any
+    // ISO 8601 form. An order whose time cannot be read is in no range.
+    bindings.push(created.range.createdFrom, created.range.createdTo);
+    clauses.push(`julianday(json_extract(payload, '$.createdAt')) BETWEEN julianday(?${bindings.length - 1}) AND julianday(?${bindings.length})`);
+  }
   const where = clauses.join(' AND ');
   const totalRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM native_order_snapshots WHERE ${where}`).bind(...bindings).first<{ total: number }>();
   const total = totalRow?.total ?? 0;

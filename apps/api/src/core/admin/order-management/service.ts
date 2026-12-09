@@ -13,6 +13,7 @@ import { OrderStatus, OrderStatusType, PaymentStatus } from '@/core/order/types'
 import { recordOrderStatusHistory } from '@/core/order/status-history';
 import { InventoryService } from '@/core/inventory/service';
 import { OutboxService } from '@/infra/outbox';
+import type { OrderCreatedRange } from 'shared/domain/orders';
 
 const isUniqueConstraintError = (error: unknown): error is Prisma.PrismaClientKnownRequestError =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -109,8 +110,9 @@ export class AdminOrderService {
   /**
    * Get orders list - flattened response for UI display
    * Returns: { items: [...], pagination: {...} }
+   * `created`, when given, narrows the list to orders created between its two bounds, both included.
    */
-  static async getOrders(page = 1, limit = 10, status?: string, search?: string, storeId?: string) {
+  static async getOrders(page = 1, limit = 10, status?: string, search?: string, storeId?: string, created?: OrderCreatedRange | null) {
     const skip = (page - 1) * limit;
     const where: any = {};
     const searchText = search?.trim();
@@ -150,8 +152,15 @@ export class AdminOrderService {
       where.storeId = storeId;
     }
 
+    if (created) {
+      where.createdAt = { gte: new Date(created.createdFrom), lte: new Date(created.createdTo) };
+    }
+
+    // A page of one range is not a page of another: the bounds are part of the cache key.
+    const createdFilter = created ? { createdFrom: created.createdFrom, createdTo: created.createdTo } : undefined;
+
     // Try cache
-    const cached = await CacheService.getOrderList(page, limit, { status, search: searchText || undefined, storeId });
+    const cached = await CacheService.getOrderList(page, limit, { status, search: searchText || undefined, storeId, ...createdFilter });
     if (cached) return cached;
 
     // Fetch currency once for all items (same store = same currency, cached)
@@ -207,7 +216,7 @@ export class AdminOrderService {
     };
 
     // Save to cache (30s TTL for admin orders)
-    await CacheService.setOrderList(page, limit, result, { status, search: searchText || undefined }, 30);
+    await CacheService.setOrderList(page, limit, result, { status, search: searchText || undefined, ...createdFilter }, 30);
 
     return result;
   }
