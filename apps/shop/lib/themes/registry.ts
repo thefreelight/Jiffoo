@@ -90,7 +90,7 @@ export const BUILTIN_THEMES: ThemeRegistry = {
     meta: {
       slug: 'bokmoo',
       name: 'Bokmoo',
-      version: '1.1.86',
+      version: '1.1.88',
       description: 'Premium black-and-gold storefront renderer for Bokmoo eSIM products.',
       category: 'esim',
       author: 'Jiffoo',
@@ -107,7 +107,7 @@ export const BUILTIN_THEMES: ThemeRegistry = {
     meta: {
       slug: 'esim',
       name: 'eSIM Route Mall',
-      version: '0.0.32',
+      version: '0.0.33',
       description: 'Route-first eSIM mall storefront (One trip, one eSIM) on the black-and-gold Bokmoo design language.',
       category: 'esim',
       author: 'Jiffoo',

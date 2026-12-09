@@ -15889,7 +15889,9 @@
     destination("ES", ["Spain", "\u897F\u73ED\u7259", "\u897F\u73ED\u7259", "\u30B9\u30DA\u30A4\u30F3", "\uC2A4\uD398\uC778", "Espagne", "Spanien"], ["\u5DF4\u585E\u7F57\u90A3", "barcelona", "\u30D0\u30EB\u30BB\u30ED\u30CA", "\uBC14\uB974\uC140\uB85C\uB098", "spain"]),
     destination("AU", ["Australia", "\u6FB3\u5927\u5229\u4E9A", "\u6FB3\u5927\u5229\u4E9E", "\u30AA\u30FC\u30B9\u30C8\u30E9\u30EA\u30A2", "\uD638\uC8FC", "Australie", "Australien"], ["\u6089\u5C3C", "sydney", "\u30B7\u30C9\u30CB\u30FC", "\uC2DC\uB4DC\uB2C8", "australia"]),
     destination("CA", ["Canada", "\u52A0\u62FF\u5927", "\u52A0\u62FF\u5927", "\u30AB\u30CA\u30C0", "\uCE90\uB098\uB2E4", "Canada", "Kanada"], ["\u591A\u4F26\u591A", "toronto", "\u30C8\u30ED\u30F3\u30C8", "\uD1A0\uB860\uD1A0", "canada"]),
-    destination("MO", ["Macao", "\u6FB3\u95E8", "\u6FB3\u9580", "\u30DE\u30AB\u30AA", "\uB9C8\uCE74\uC624", "Macao", "Macau"], ["\u6FB3\u95E8", "macau", "macao"]),
+    // Macao is offered beside Hong Kong, not only through the search box: the two are sold
+    // together, so neither is a place shoppers think to type.
+    destination("MO", ["Macao", "\u6FB3\u95E8", "\u6FB3\u9580", "\u30DE\u30AB\u30AA", "\uB9C8\uCE74\uC624", "Macao", "Macau"], ["\u6FB3\u95E8", "macau", "macao"], true),
     destination("PH", ["Philippines", "\u83F2\u5F8B\u5BBE", "\u83F2\u5F8B\u8CD3", "\u30D5\u30A3\u30EA\u30D4\u30F3", "\uD544\uB9AC\uD540", "Philippines", "Philippinen"], ["\u9A6C\u5C3C\u62C9", "manila", "\u30DE\u30CB\u30E9", "\uB9C8\uB2D0\uB77C", "philippines"]),
     destination("ID", ["Indonesia", "\u5370\u5EA6\u5C3C\u897F\u4E9A", "\u5370\u5C3C", "\u30A4\u30F3\u30C9\u30CD\u30B7\u30A2", "\uC778\uB3C4\uB124\uC2DC\uC544", "Indon\xE9sie", "Indonesien"], ["\u5DF4\u5398\u5C9B", "bali", "\u30D0\u30EA", "\uBC1C\uB9AC", "jakarta", "indonesia"]),
     destination("VN", ["Vietnam", "\u8D8A\u5357", "\u8D8A\u5357", "\u30D9\u30C8\u30CA\u30E0", "\uBCA0\uD2B8\uB0A8", "Vietnam", "Vietnam"], ["\u80E1\u5FD7\u660E\u5E02", "\u6CB3\u5185", "hanoi", "\u30DB\u30FC\u30C1\u30DF\u30F3", "\uD638\uCE58\uBBFC", "\uD558\uB178\uC774", "vietnam"])
@@ -18055,6 +18057,7 @@
           ]
         }
       ) }) : null,
+      /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "esim-footer-dock-space" }),
       /* @__PURE__ */ jsx("div", { className: "fixed inset-x-0 bottom-0 z-40 border-t border-[rgba(255,255,255,0.08)] bg-[#0B0B0D]/95 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-18px_50px_rgba(0,0,0,0.36)] backdrop-blur-xl sm:hidden", children: /* @__PURE__ */ jsx("div", { className: "mx-auto grid max-w-[420px] grid-cols-5 gap-1", children: [
         { label: pickCopy(locale, { en: "Home", hans: "\u9996\u9875", hant: "\u9996\u9801" }), icon: House, onClick: () => onNavigate?.("/") },
         { label: pickCopy(locale, { en: "Store", hans: "\u5546\u5E97", hant: "\u5546\u5E97" }), icon: LayoutGrid, onClick: onNavigateToProducts },
@@ -18197,7 +18200,7 @@
       { label: pickCopy(locale, { en: "Help", hans: "\u5E2E\u52A9", hant: "\u5E6B\u52A9" }), onClick: () => openHref("/help") }
     ];
     return /* @__PURE__ */ jsxs("header", { className: "w-full border-b border-white/5 backdrop-blur-md sticky top-0 z-50 bg-[#0B0B0D]/80", children: [
-      /* @__PURE__ */ jsxs("div", { className: "w-full max-w-7xl mx-auto px-6 h-20 flex items-center justify-between gap-6 flex-nowrap overflow-visible", children: [
+      /* @__PURE__ */ jsxs("div", { className: "esim-header-bar w-full max-w-7xl mx-auto h-20 flex items-center justify-between flex-nowrap overflow-visible", children: [
         /* @__PURE__ */ jsx(
           "a",
           {
@@ -18209,10 +18212,10 @@
               event.preventDefault();
               onNavigateToHome();
             },
-            children: /* @__PURE__ */ jsx(EsimLogoLockup2, { className: "h-7 w-auto fill-[#e2c26a] drop-shadow-[0_1px_4px_rgba(212,175,55,0.35)] shrink-0" })
+            children: /* @__PURE__ */ jsx(EsimLogoLockup2, { className: "esim-header-logo w-auto fill-[#e2c26a] drop-shadow-[0_1px_4px_rgba(212,175,55,0.35)] shrink-0" })
           }
         ),
-        /* @__PURE__ */ jsx("nav", { className: "hidden md:flex items-center gap-6 lg:gap-8 flex-nowrap shrink-0 text-sm tracking-wide text-neutral-300 font-medium whitespace-nowrap", children: navItems.map((item) => /* @__PURE__ */ jsx(
+        /* @__PURE__ */ jsx("nav", { className: "esim-header-nav items-center flex-nowrap shrink-0 text-sm tracking-wide text-neutral-300 font-medium whitespace-nowrap", children: navItems.map((item) => /* @__PURE__ */ jsx(
           "a",
           {
             className: `hover:text-[#E5C365] transition-colors whitespace-nowrap ${FOCUS_VISIBLE_RING3}`,
@@ -18226,7 +18229,7 @@
           },
           item.label
         )) }),
-        /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-3 md:gap-4 shrink-0 flex-nowrap", children: [
+        /* @__PURE__ */ jsxs("div", { className: "esim-header-actions flex items-center shrink-0 flex-nowrap", children: [
           /* @__PURE__ */ jsxs("div", { className: "relative group", "data-purpose": "language-selector", children: [
             /* @__PURE__ */ jsxs(
               "button",
@@ -18238,8 +18241,8 @@
                 type: "button",
                 children: [
                   /* @__PURE__ */ jsx(Earth, { className: "w-3.5 h-3.5 md:w-4 md:h-4 text-[#E5C365] shrink-0" }),
-                  /* @__PURE__ */ jsx("span", { className: "tracking-wide", children: currentLocale.short }),
-                  /* @__PURE__ */ jsx(ChevronDown, { className: `w-3 h-3 text-neutral-400 group-hover:text-[#E5C365] transition-transform duration-200 ${isLocaleOpen ? "rotate-180" : ""}` })
+                  /* @__PURE__ */ jsx("span", { className: "esim-header-locale-label tracking-wide", children: currentLocale.short }),
+                  /* @__PURE__ */ jsx(ChevronDown, { className: `esim-header-locale-chevron w-3 h-3 text-neutral-400 group-hover:text-[#E5C365] transition-transform duration-200 ${isLocaleOpen ? "rotate-180" : ""}` })
                 ]
               }
             ),
@@ -18264,12 +18267,12 @@
                 onClick: () => setAccountMenuOpen((value) => !value),
                 "aria-haspopup": "menu",
                 "aria-expanded": accountMenuOpen,
-                className: `inline-flex items-center gap-2 rounded-full border border-[rgba(212,175,55,0.3)] bg-white/[0.03] pl-1 pr-3 py-1 text-sm font-medium text-[var(--esim-ink)] transition-colors hover:border-[#E5C365]/50 ${FOCUS_VISIBLE_RING3}`,
+                className: `esim-header-signin items-center gap-2 rounded-full border border-[rgba(212,175,55,0.3)] bg-white/[0.03] pl-1 pr-3 py-1 text-sm font-medium text-[var(--esim-ink)] transition-colors hover:border-[#E5C365]/50 ${FOCUS_VISIBLE_RING3}`,
                 type: "button",
                 children: [
                   /* @__PURE__ */ jsx("span", { className: "flex h-7 w-7 items-center justify-center rounded-full bg-[#E5C365] text-[0.72rem] font-bold text-[#0d0d0d]", children: accountInitial }),
-                  pickCopy(locale, { en: "My Account", hans: "\u6211\u7684\u5E10\u6237", hant: "\u6211\u7684\u5E33\u6236", ja: "\u30DE\u30A4\u30A2\u30AB\u30A6\u30F3\u30C8", ko: "\uB0B4 \uACC4\uC815", fr: "Mon compte", de: "Mein Konto" }),
-                  /* @__PURE__ */ jsx(ChevronDown, { className: `h-3.5 w-3.5 transition-transform ${accountMenuOpen ? "rotate-180" : ""}`, "aria-hidden": "true" })
+                  /* @__PURE__ */ jsx("span", { className: "esim-header-signin-label", children: pickCopy(locale, { en: "My Account", hans: "\u6211\u7684\u5E10\u6237", hant: "\u6211\u7684\u5E33\u6236", ja: "\u30DE\u30A4\u30A2\u30AB\u30A6\u30F3\u30C8", ko: "\uB0B4 \uACC4\uC815", fr: "Mon compte", de: "Mein Konto" }) }),
+                  /* @__PURE__ */ jsx(ChevronDown, { className: `esim-header-account-chevron h-3.5 w-3.5 transition-transform ${accountMenuOpen ? "rotate-180" : ""}`, "aria-hidden": "true" })
                 ]
               }
             ),
@@ -18312,7 +18315,7 @@
           ] }) : /* @__PURE__ */ jsxs(
             "a",
             {
-              className: `text-xs md:text-sm font-medium text-neutral-300 hover:text-[#E5C365] transition-colors px-2 md:px-3 py-1.5 flex items-center gap-1.5 rounded-full hover:bg-white/[0.04] whitespace-nowrap ${FOCUS_VISIBLE_RING3}`,
+              className: `esim-header-signin text-xs md:text-sm font-medium text-neutral-300 hover:text-[#E5C365] transition-colors px-2 md:px-3 py-1.5 items-center gap-1.5 rounded-full hover:bg-white/[0.04] whitespace-nowrap ${FOCUS_VISIBLE_RING3}`,
               href: "#login",
               onClick: (event) => {
                 event.preventDefault();
@@ -18321,7 +18324,7 @@
               title: pickCopy(locale, { en: "Sign In / Manage My Cards", hans: "\u767B\u5165 / \u7BA1\u7406\u6211\u7684\u5361\u7247", hant: "\u767B\u5165 / \u7BA1\u7406\u6211\u7684\u5361\u7247", ja: "\u30B5\u30A4\u30F3\u30A4\u30F3\u30FB\u30AB\u30FC\u30C9\u7BA1\u7406", ko: "\uB85C\uADF8\uC778 \xB7 \uCE74\uB4DC \uAD00\uB9AC", fr: "Connexion / G\xE9rer mes cartes", de: "Anmelden / Karten verwalten" }),
               children: [
                 /* @__PURE__ */ jsx("svg", { className: "w-4 h-4 text-neutral-400 transition-colors shrink-0", fill: "none", stroke: "currentColor", strokeWidth: "1.8", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z", strokeLinecap: "round", strokeLinejoin: "round" }) }),
-                /* @__PURE__ */ jsx("span", { children: pickCopy(locale, { en: "Sign In", hans: "\u767B\u5165", hant: "\u767B\u5165", ja: "\u30B5\u30A4\u30F3\u30A4\u30F3", ko: "\uB85C\uADF8\uC778", fr: "Connexion", de: "Anmelden" }) })
+                /* @__PURE__ */ jsx("span", { className: "esim-header-signin-label", children: pickCopy(locale, { en: "Sign In", hans: "\u767B\u5165", hant: "\u767B\u5165", ja: "\u30B5\u30A4\u30F3\u30A4\u30F3", ko: "\uB85C\uADF8\uC778", fr: "Connexion", de: "Anmelden" }) })
               ]
             }
           ),
@@ -18341,7 +18344,7 @@
           /* @__PURE__ */ jsxs(
             "a",
             {
-              className: `px-4 md:px-5 py-2 rounded-full bg-[#E5C365] hover:bg-[#F3D482] text-[#111113] text-xs md:text-sm font-semibold transition-all shadow-[0_2px_12px_rgba(229,195,101,0.25)] hover:shadow-[0_4px_16px_rgba(229,195,101,0.4)] flex items-center gap-1.5 shrink-0 whitespace-nowrap ${FOCUS_VISIBLE_RING3}`,
+              className: `esim-header-cta px-4 md:px-5 py-2 rounded-full bg-[#E5C365] hover:bg-[#F3D482] text-[#111113] text-xs md:text-sm font-semibold transition-all shadow-[0_2px_12px_rgba(229,195,101,0.25)] hover:shadow-[0_4px_16px_rgba(229,195,101,0.4)] items-center gap-1.5 shrink-0 whitespace-nowrap ${FOCUS_VISIBLE_RING3}`,
               href: "https://bokmoo.com/products",
               onClick: (event) => {
                 if (!window.location.host.includes("bokmoo.com")) {
@@ -18360,7 +18363,7 @@
           "button",
           {
             onClick: () => setIsMenuOpen((value) => !value),
-            className: `ml-auto md:ml-0 flex h-11 w-11 items-center justify-center rounded-[0.8rem] border border-white/10 text-[var(--esim-ink)] md:hidden ${FOCUS_VISIBLE_RING3}`,
+            className: `esim-header-burger h-11 items-center justify-center rounded-[0.8rem] border border-white/10 text-[var(--esim-ink)] ${FOCUS_VISIBLE_RING3}`,
             "aria-controls": mobileMenuId,
             "aria-expanded": isMenuOpen,
             "aria-label": isMenuOpen ? pickCopy(locale, { en: "Close menu", hans: "\u5173\u95ED\u9009\u5355", hant: "\u95DC\u9589\u9078\u55AE", ja: "\u30E1\u30CB\u30E5\u30FC\u3092\u9589\u3058\u308B", ko: "\uBA54\uB274 \uB2EB\uAE30", fr: "Fermer le menu", de: "Men\xFC schlie\xDFen" }) : pickCopy(locale, { en: "Open menu", hans: "\u5F00\u542F\u9009\u5355", hant: "\u958B\u555F\u9078\u55AE", ja: "\u30E1\u30CB\u30E5\u30FC\u3092\u958B\u304F", ko: "\uBA54\uB274 \uC5F4\uAE30", fr: "Ouvrir le menu", de: "Men\xFC \xF6ffnen" }),
@@ -18369,7 +18372,7 @@
           }
         )
       ] }),
-      isMenuOpen ? /* @__PURE__ */ jsx("div", { id: mobileMenuId, className: "border-t border-white/5 bg-[#0B0B0D]/95 backdrop-blur-md px-4 py-4 md:hidden", children: /* @__PURE__ */ jsxs("div", { className: "grid gap-2", children: [
+      isMenuOpen ? /* @__PURE__ */ jsx("div", { id: mobileMenuId, className: "esim-header-menu border-t border-white/5 bg-[#0B0B0D]/95 backdrop-blur-md px-4 py-4", children: /* @__PURE__ */ jsxs("div", { className: "grid gap-2", children: [
         navItems.map((item) => /* @__PURE__ */ jsx(
           "button",
           {
@@ -18824,7 +18827,7 @@
     if (!open) return null;
     const sellableCodes = new Set(catalog.map((entry) => entry.info.code));
     const matchedInfos = query.trim() ? searchDestinations(query, 12) : null;
-    const results = matchedInfos ? matchedInfos.map((info) => catalog.find((entry) => entry.info.code === info.code) || { info, planCount: 0, cheapestPrice: null, currency: null }) : catalog.slice(0, 8);
+    const results = matchedInfos ? matchedInfos.map((info) => catalog.find((entry) => entry.info.code === info.code) || { info, planCount: 0, cheapestPrice: null, currency: null }) : catalog.filter((entry) => entry.info.popular);
     const visible = results.filter((entry) => !singleMode || !staged.includes(entry.info.code));
     const sellableResults = visible.filter((entry) => sellableCodes.has(entry.info.code));
     const unsellableResults = visible.filter((entry) => !sellableCodes.has(entry.info.code));
@@ -19787,7 +19790,7 @@
     ] });
   }
 
-  // src/lib/qrcodegen.ts
+  // ../../shared/src/domain/qrcode/qrcodegen.ts
   var qrcodegen;
   ((qrcodegen2) => {
     const _QrCode = class _QrCode {
@@ -22702,6 +22705,132 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
   min-height: 7rem;
   resize: vertical;
 }
+
+/* >>> Responsive chrome (header breakpoints + room for the mobile dock). Keep this block
+   byte-identical in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+/* Header breakpoints. Breakpoints live here rather than in display utilities: utilities only
+   exist in the host app's compiled CSS, and theme versions ship on their own. The row used to
+   lean on \`hidden md:flex\` / \`md:hidden\` around a logo that never shrank, which made it 707px
+   wide on a 390px phone \u2014 sign-in, cart and the menu button sat off-screen to the right. */
+.esim-header-bar {
+  gap: 0.75rem;
+  padding-inline: 1rem;
+}
+
+.esim-header-actions {
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.esim-header-logo {
+  height: 1.25rem;
+}
+
+.esim-header-burger {
+  display: flex;
+  width: 2.5rem;
+}
+
+.esim-header-nav,
+.esim-header-cta,
+.esim-header-signin,
+.esim-header-signin-label,
+.esim-header-locale-label,
+.esim-header-locale-chevron,
+.esim-header-account-chevron {
+  display: none;
+}
+
+@media (max-width: 359px) {
+  .esim-header-logo {
+    height: 1rem;
+  }
+}
+
+/* 640\u2013767: logo, language, cart and the menu button; the nav, sign-in and CTA stay available inside the menu panel. */
+@media (min-width: 640px) {
+  .esim-header-bar {
+    gap: 1.5rem;
+    padding-inline: 1.5rem;
+  }
+
+  .esim-header-logo {
+    height: 1.5rem;
+  }
+
+  .esim-header-burger {
+    width: 2.75rem;
+  }
+
+  .esim-header-locale-label {
+    display: inline;
+  }
+
+  .esim-header-locale-chevron {
+    display: block;
+  }
+}
+
+/* 768\u20131279: sign-in / the account joins the row, spelt out. */
+@media (min-width: 768px) {
+  .esim-header-actions {
+    gap: 1rem;
+  }
+
+  .esim-header-signin {
+    display: inline-flex;
+  }
+
+  .esim-header-signin-label {
+    display: inline;
+  }
+
+  .esim-header-account-chevron {
+    display: block;
+  }
+}
+
+/* 1280 up: the full row as designed \u2014 nav and CTA join, and the menu button retires. */
+@media (min-width: 1280px) {
+  .esim-header-actions {
+    gap: 1rem;
+    margin-left: 0;
+  }
+
+  .esim-header-logo {
+    height: 1.75rem;
+  }
+
+  .esim-header-nav {
+    display: flex;
+    column-gap: 2rem;
+  }
+
+  .esim-header-cta {
+    display: flex;
+  }
+
+  .esim-header-burger,
+  .esim-header-menu {
+    display: none;
+  }
+}
+
+/* Room under the footer for the fixed mobile navigation, which is 4.75rem tall before the
+   home indicator. Without it the last lines of the footer sit under the bar at every width
+   below 640px, where the bar shows. */
+.esim-footer-dock-space {
+  display: block;
+  height: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 640px) {
+  .esim-footer-dock-space {
+    display: none;
+  }
+}
+
+/* <<< Responsive chrome end */
 `;
   var existingMeta = runtime_default && typeof runtime_default === "object" && runtime_default.meta && typeof runtime_default.meta === "object" ? runtime_default.meta : {};
   window.__JIFFOO_THEME_RUNTIME__ = {
@@ -22709,7 +22838,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "esim",
-      version: "0.0.32",
+      version: "0.0.33",
       target: "shop"
     }
   };

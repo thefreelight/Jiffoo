@@ -110,6 +110,9 @@ export const Footer = React.memo(function Footer({
         </div>
       ) : null}
 
+      {/* Room for the fixed mobile navigation below, so the footer's last lines are not kept under it. */}
+      <div aria-hidden="true" className="esim-footer-dock-space" />
+
       {/* Mobile bottom navigation (theme feature) */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[rgba(255,255,255,0.08)] bg-[#0B0B0D]/95 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-18px_50px_rgba(0,0,0,0.36)] backdrop-blur-xl sm:hidden">
         <div className="mx-auto grid max-w-[420px] grid-cols-5 gap-1">

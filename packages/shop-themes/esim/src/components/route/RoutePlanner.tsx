@@ -118,9 +118,11 @@ function DestinationPicker({
 
   const sellableCodes = new Set(catalog.map((entry) => entry.info.code));
   const matchedInfos = query.trim() ? searchDestinations(query, 12) : null;
+  // Unsearched: every destination marked popular, all of them — a fixed count used to drop
+  // the last ones (Macao) once the list grew.
   const results: DestinationCatalogEntry[] = matchedInfos
     ? matchedInfos.map((info) => catalog.find((entry) => entry.info.code === info.code) || { info, planCount: 0, cheapestPrice: null, currency: null })
-    : catalog.slice(0, 8);
+    : catalog.filter((entry) => entry.info.popular);
   const visible = results.filter((entry) => !singleMode || !staged.includes(entry.info.code));
   const sellableResults = visible.filter((entry) => sellableCodes.has(entry.info.code));
   const unsellableResults = visible.filter((entry) => !sellableCodes.has(entry.info.code));
