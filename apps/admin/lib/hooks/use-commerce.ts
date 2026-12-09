@@ -289,7 +289,11 @@ export function useOrders(params: PaginationParams = {}) {
   return useQuery({
     queryKey: [...queryKeys.orders, params],
     queryFn: async () => {
-      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search);
+      // The period is sent only when one was chosen; without it the core lists every order.
+      const created = params.createdFrom && params.createdTo
+        ? { createdFrom: params.createdFrom, createdTo: params.createdTo }
+        : undefined;
+      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, created);
       const data = unwrapApiResponse(response);
       return {
         data: data.items || [],

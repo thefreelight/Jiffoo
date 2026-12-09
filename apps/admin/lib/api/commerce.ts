@@ -188,8 +188,14 @@ export const productsApi = {
 
 // Orders API
 export const ordersApi = {
-  getAll: (page = 1, limit = 10, status?: string, search?: string): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
-    apiClient.get('/admin/orders', { params: { page, limit, status, search } }),
+  getAll: (
+    page = 1,
+    limit = 10,
+    status?: string,
+    search?: string,
+    created?: { createdFrom?: string; createdTo?: string },
+  ): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
+    apiClient.get('/admin/orders', { params: { page, limit, status, search, ...created } }),
 
   getStats: (): Promise<ApiResponse<OrderStatsData>> =>
     apiClient.get('/admin/orders/stats'),

@@ -20,6 +20,7 @@ import {
 } from '../helpers/auth';
 import {
   createTestProduct,
+  createTestOrder,
   deleteAllTestProducts,
   deleteAllTestOrders,
 } from '../helpers/fixtures';
@@ -133,6 +134,55 @@ describe('Admin Orders Endpoints', () => {
       });
 
       expect(response.statusCode).toBe(200);
+    });
+
+    it('should narrow the list to a creation-time range, both ends included', async () => {
+      // An order of this test's own. The suite's order is created through the shop route, which
+      // refuses an item that has no variant, so the list can be empty when this runs.
+      const owner = await createUserWithToken();
+      const order = await createTestOrder({ userId: owner.user.id, status: 'PENDING', total: 5 });
+      const DAY = 86_400_000;
+      const list = (query: string) => app.inject({
+        method: 'GET',
+        url: `/api/admin/orders/${query}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const idsOf = (response: Awaited<ReturnType<typeof list>>) =>
+        (response.json().data.items as Array<{ id: string }>).map((item) => item.id);
+
+      const aroundNow = await list(`?createdFrom=${new Date(Date.now() - DAY).toISOString()}&createdTo=${new Date(Date.now() + DAY).toISOString()}`);
+      expect(aroundNow.statusCode).toBe(200);
+      expect(idsOf(aroundNow)).toContain(order.id);
+
+      // A range that stops the second before the order, and one that starts the second after it.
+      const beforeIt = await list(`?createdFrom=2000-01-01&createdTo=${new Date(order.createdAt.getTime() - 1_000).toISOString()}`);
+      expect(idsOf(beforeIt)).not.toContain(order.id);
+      const afterIt = await list(`?createdFrom=${new Date(order.createdAt.getTime() + 1_000).toISOString()}&createdTo=${new Date(Date.now() + DAY).toISOString()}`);
+      expect(idsOf(afterIt)).not.toContain(order.id);
+
+      // A page read for one range is not the page of another: the empty one just read is cached,
+      // and the list without a range is still the whole list.
+      const longAgo = await list('?createdFrom=2000-01-01&createdTo=2000-01-02');
+      expect(longAgo.statusCode).toBe(200);
+      expect(idsOf(longAgo)).toEqual([]);
+      const unbounded = await list('');
+      expect(idsOf(unbounded)).toContain(order.id);
+    });
+
+    it.each([
+      ['createdFrom=2026-12-01', 'createdFrom and createdTo are required together'],
+      ['createdTo=2026-12-31', 'createdFrom and createdTo are required together'],
+      ['createdFrom=12%2F01%2F2026&createdTo=2026-12-31', 'createdFrom and createdTo must each be a calendar day (YYYY-MM-DD) or an ISO 8601 date-time with its offset'],
+      ['createdFrom=2026-12-31&createdTo=2026-12-01', 'createdFrom must not be after createdTo'],
+    ])('should refuse %s as 400 VALIDATION_ERROR', async (query, message) => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/admin/orders/?${query}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR', message } });
     });
   });
 

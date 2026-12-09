@@ -8,7 +8,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { CalendarDays, ChevronDown, Download, Eye, MoreHorizontal, Search, ClipboardList, Wallet, PackageCheck, CheckCircle2, XCircle, Truck, RefreshCw, Zap } from 'lucide-react'
+import { Download, Eye, MoreHorizontal, Search, ClipboardList, Wallet, PackageCheck, CheckCircle2, XCircle, Truck, RefreshCw, Zap } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,8 +28,10 @@ import { useDemoInstance } from '@/hooks/use-demo-instance'
 import { listFigure, sampleChange } from '@/lib/list-figures'
 import { SampleDataNotice } from '@/components/list/sample-data-notice'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
+import { OrderRangePicker } from '@/components/orders/OrderRangePicker'
 import { PageHero, MiniStatCard, TablePagination, SortableTh } from '@/components/list/list-kit'
 import { useOrders, useAdminDashboard, useRedeliverEsim, type Order } from '@/lib/hooks/use-api'
+import { ALL_TIME, rangeQuery, type OrderRangeFilter } from '@/lib/order-created-range'
 import { formatCurrency, cn } from '@/lib/utils'
 
 interface DemoRow {
@@ -144,14 +146,6 @@ function formatDateTime(value: string | Date): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-function monthRange(): string {
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const first = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/01`
-  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-  return `${first} - ${now.getFullYear()}/${pad(last.getMonth() + 1)}/${pad(last.getDate())}`
-}
-
 export default function OrdersPage() {
   const t = useT()
   const locale = useLocale()
@@ -167,12 +161,15 @@ export default function OrdersPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [shipTarget, setShipTarget] = useState<any>(null)
+  // The period the list is read over. Every order until the merchant chooses one.
+  const [created, setCreated] = useState<OrderRangeFilter>(ALL_TIME)
 
   const { data: ordersData, isLoading } = useOrders({
     page: currentPage,
     limit: pageSize,
     search: searchTerm,
     status: selectedStatus !== 'all' ? selectedStatus : undefined,
+    ...rangeQuery(created),
   })
   const { data: dashboardData } = useAdminDashboard()
   const redeliverEsim = useRedeliverEsim()
@@ -273,14 +270,11 @@ export default function OrdersPage() {
               className="h-9 w-full rounded-lg border border-[#eef1f6] bg-white pl-9 pr-3 text-sm text-slate-700 placeholder-slate-400 outline-none transition-colors focus:border-blue-300"
             />
           </div>
-          <button
-            type="button"
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#eef1f6] bg-white px-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50"
-          >
-            <CalendarDays className="h-4 w-4 text-slate-400" />
-            {monthRange()}
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-          </button>
+          <OrderRangePicker
+            value={created}
+            onChange={(next) => { setCreated(next); setCurrentPage(1) }}
+            getText={getText}
+          />
           <Select value={selectedStatus} onValueChange={(value) => { setSelectedStatus(value); setCurrentPage(1) }}>
             <SelectTrigger className="h-9 w-[130px] rounded-lg border-[#eef1f6] bg-white text-sm text-slate-600 shadow-none focus:ring-0">
               <SelectValue />
