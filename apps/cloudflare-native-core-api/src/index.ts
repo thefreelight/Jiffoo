@@ -75,6 +75,7 @@ import { tryNativeFirepathCore } from './firepath-core';
 import { tryNativeCrosspilotBridge } from './crosspilot-bridge';
 import { processNativeGameStats, tryNativeGameStats } from './game-stats';
 import { tryNativeTraffic } from './traffic';
+import { tryNativeStorefrontPluginScripts } from './storefront-plugin-scripts';
 import { dispatchNativeRoute, type NativeRouteHandler } from './route-dispatcher';
 import { runNamedScheduledJobs, type NamedScheduledJob } from './scheduled-jobs';
 
@@ -428,6 +429,7 @@ export const NATIVE_ROUTE_HANDLERS: readonly NativeRouteHandler<NativeRouteConte
   { name: 'admin-users', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminUsers(nativeRequest, env) },
   { name: 'admin-staff', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminStaff(nativeRequest, env) },
   { name: 'order-read', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeOrderRead(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env)) },
+  { name: 'storefront-plugin-scripts', domain: 'storefront', handle: ({ nativeRequest, env }) => tryNativeStorefrontPluginScripts(nativeRequest, env) },
 
   // --- Compiled-in NativePluginModule hooks (always after core routes) ---
   {

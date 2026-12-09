@@ -29,6 +29,8 @@ interface NativePluginModule {
   processing never waits on it. A module that fails is logged; the event is still delivered.
 - `runScheduledWork` is the module's share of the core's scheduled run. Each module's outcome is
   reported on its own, so one failure stops nothing else.
+- `storefrontScripts` names the scripts the storefront is to carry on its pages while the plugin is
+  enabled (see "A module that puts a script on the storefront").
 
 `env` carries the instance's database (`DB`). A module that needs another binding says so in its
 own types.
@@ -135,6 +137,28 @@ crawlerTokens?(env): Promise<readonly string[]>;   // lower-case words, matched 
 Asked when a report is judged (the answer is cached with the rules, for ten seconds). A module that
 answers nothing, or fails, changes nothing. The tokens are the module's own — the core names none —
 and a new crawler is therefore added by the module, without a core release.
+
+## A module that puts a script on the storefront
+
+Some plugins work on the storefront's pages themselves: one that records what a visitor did, one that
+opens a support chat. A module owns such a script — it writes it and serves it under its own routes —
+and says that the storefront is to carry it:
+
+```ts
+storefrontScripts?(env): Promise<readonly { src: string }[]>;
+```
+
+The storefront asks the core for the list when it renders a page (`GET /api/v1/storefront/plugin-scripts`)
+and puts one `<script async>` on the page per answer, so the browser then fetches each from the module
+that named it, same-origin, as any other request. The core asks only the modules the instance has
+enabled, and whether its own settings call for a script is the module's judgement, made in the module.
+An address is carried only when it is a path on the storefront's own origin under the module's routes
+(`/api/v1/extensions/plugin/<slug>/…`): anything else the module names is left out. A module that fails
+changes nothing — the others' scripts are still listed. The core names no plugin and no script here.
+
+A script the storefront carries is fetched by every visitor's browser, so it is public by nature: what
+a plugin must keep to itself — what it stores, what it reports, what only an administrator sees —
+belongs behind the module's own gated routes, not in that file.
 
 ## Installing
 
