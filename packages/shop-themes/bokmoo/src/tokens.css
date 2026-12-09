@@ -473,6 +473,20 @@ body[data-theme='bokmoo'] ::selection {
   }
 }
 
+/* Room under the footer for the fixed mobile navigation, which is 4.75rem tall before the
+   home indicator. Without it the last lines of the footer sit under the bar at every width
+   below 640px, where the bar shows. */
+.bokmoo-footer-dock-space {
+  display: block;
+  height: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 640px) {
+  .bokmoo-footer-dock-space {
+    display: none;
+  }
+}
+
 /* <<< Responsive chrome end */
 
 /* >>> Sale display (sale prices and the site-wide promo bar). Keep this block byte-identical

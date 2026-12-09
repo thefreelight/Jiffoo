@@ -336,3 +336,129 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
   min-height: 7rem;
   resize: vertical;
 }
+
+/* >>> Responsive chrome (header breakpoints + room for the mobile dock). Keep this block
+   byte-identical in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+/* Header breakpoints. Breakpoints live here rather than in display utilities: utilities only
+   exist in the host app's compiled CSS, and theme versions ship on their own. The row used to
+   lean on `hidden md:flex` / `md:hidden` around a logo that never shrank, which made it 707px
+   wide on a 390px phone — sign-in, cart and the menu button sat off-screen to the right. */
+.esim-header-bar {
+  gap: 0.75rem;
+  padding-inline: 1rem;
+}
+
+.esim-header-actions {
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.esim-header-logo {
+  height: 1.25rem;
+}
+
+.esim-header-burger {
+  display: flex;
+  width: 2.5rem;
+}
+
+.esim-header-nav,
+.esim-header-cta,
+.esim-header-signin,
+.esim-header-signin-label,
+.esim-header-locale-label,
+.esim-header-locale-chevron,
+.esim-header-account-chevron {
+  display: none;
+}
+
+@media (max-width: 359px) {
+  .esim-header-logo {
+    height: 1rem;
+  }
+}
+
+/* 640–767: logo, language, cart and the menu button; the nav, sign-in and CTA stay available inside the menu panel. */
+@media (min-width: 640px) {
+  .esim-header-bar {
+    gap: 1.5rem;
+    padding-inline: 1.5rem;
+  }
+
+  .esim-header-logo {
+    height: 1.5rem;
+  }
+
+  .esim-header-burger {
+    width: 2.75rem;
+  }
+
+  .esim-header-locale-label {
+    display: inline;
+  }
+
+  .esim-header-locale-chevron {
+    display: block;
+  }
+}
+
+/* 768–1279: sign-in / the account joins the row, spelt out. */
+@media (min-width: 768px) {
+  .esim-header-actions {
+    gap: 1rem;
+  }
+
+  .esim-header-signin {
+    display: inline-flex;
+  }
+
+  .esim-header-signin-label {
+    display: inline;
+  }
+
+  .esim-header-account-chevron {
+    display: block;
+  }
+}
+
+/* 1280 up: the full row as designed — nav and CTA join, and the menu button retires. */
+@media (min-width: 1280px) {
+  .esim-header-actions {
+    gap: 1rem;
+    margin-left: 0;
+  }
+
+  .esim-header-logo {
+    height: 1.75rem;
+  }
+
+  .esim-header-nav {
+    display: flex;
+    column-gap: 2rem;
+  }
+
+  .esim-header-cta {
+    display: flex;
+  }
+
+  .esim-header-burger,
+  .esim-header-menu {
+    display: none;
+  }
+}
+
+/* Room under the footer for the fixed mobile navigation, which is 4.75rem tall before the
+   home indicator. Without it the last lines of the footer sit under the bar at every width
+   below 640px, where the bar shows. */
+.esim-footer-dock-space {
+  display: block;
+  height: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 640px) {
+  .esim-footer-dock-space {
+    display: none;
+  }
+}
+
+/* <<< Responsive chrome end */

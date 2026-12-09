@@ -10,7 +10,7 @@ import { pickCopy } from '../../site';
  * popularity ordering; it never asserts coverage for a destination on its
  * own.
  */
-export const DESTINATION_REGISTRY_VERSION = 'destinations-v2';
+export const DESTINATION_REGISTRY_VERSION = 'destinations-v3';
 
 /** A place name in every storefront locale. */
 export interface PlaceNames {
@@ -59,7 +59,9 @@ export const DESTINATION_REGISTRY: DestinationInfo[] = [
   destination('ES', ['Spain', '西班牙', '西班牙', 'スペイン', '스페인', 'Espagne', 'Spanien'], ['巴塞罗那', 'barcelona', 'バルセロナ', '바르셀로나', 'spain']),
   destination('AU', ['Australia', '澳大利亚', '澳大利亞', 'オーストラリア', '호주', 'Australie', 'Australien'], ['悉尼', 'sydney', 'シドニー', '시드니', 'australia']),
   destination('CA', ['Canada', '加拿大', '加拿大', 'カナダ', '캐나다', 'Canada', 'Kanada'], ['多伦多', 'toronto', 'トロント', '토론토', 'canada']),
-  destination('MO', ['Macao', '澳门', '澳門', 'マカオ', '마카오', 'Macao', 'Macau'], ['澳门', 'macau', 'macao']),
+  // Macao is offered beside Hong Kong, not only through the search box: the two are sold
+  // together, so neither is a place shoppers think to type.
+  destination('MO', ['Macao', '澳门', '澳門', 'マカオ', '마카오', 'Macao', 'Macau'], ['澳门', 'macau', 'macao'], true),
   destination('PH', ['Philippines', '菲律宾', '菲律賓', 'フィリピン', '필리핀', 'Philippines', 'Philippinen'], ['马尼拉', 'manila', 'マニラ', '마닐라', 'philippines']),
   destination('ID', ['Indonesia', '印度尼西亚', '印尼', 'インドネシア', '인도네시아', 'Indonésie', 'Indonesien'], ['巴厘岛', 'bali', 'バリ', '발리', 'jakarta', 'indonesia']),
   destination('VN', ['Vietnam', '越南', '越南', 'ベトナム', '베트남', 'Vietnam', 'Vietnam'], ['胡志明市', '河内', 'hanoi', 'ホーチミン', '호치민', '하노이', 'vietnam']),

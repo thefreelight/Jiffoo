@@ -17166,6 +17166,7 @@
           ] })
         ] })
       ] }),
+      /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-footer-dock-space" }),
       /* @__PURE__ */ jsx("div", { className: "fixed inset-x-0 bottom-0 z-40 border-t border-[rgba(255,255,255,0.08)] bg-[#0B0B0D]/95 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-18px_50px_rgba(0,0,0,0.36)] backdrop-blur-xl sm:hidden", children: /* @__PURE__ */ jsx("div", { className: "mx-auto grid max-w-[420px] grid-cols-5 gap-1", children: [
         { label: pickCopy(locale, { en: "Home", hans: "\u9996\u9875", hant: "\u9996\u9801", ja: "\u30DB\u30FC\u30E0", ko: "\uD648", fr: "Accueil", de: "Startseite" }), icon: House, onClick: () => onNavigate?.("/") },
         { label: pickCopy(locale, { en: "Store", hans: "\u5546\u5E97", hant: "\u5546\u5E97", ja: "\u30B9\u30C8\u30A2", ko: "\uC2A4\uD1A0\uC5B4", fr: "Boutique", de: "Shop" }), icon: LayoutGrid, onClick: onNavigateToProducts },
@@ -21539,6 +21540,20 @@ body[data-theme='bokmoo'] ::selection {
   }
 }
 
+/* Room under the footer for the fixed mobile navigation, which is 4.75rem tall before the
+   home indicator. Without it the last lines of the footer sit under the bar at every width
+   below 640px, where the bar shows. */
+.bokmoo-footer-dock-space {
+  display: block;
+  height: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 640px) {
+  .bokmoo-footer-dock-space {
+    display: none;
+  }
+}
+
 /* <<< Responsive chrome end */
 
 /* >>> Sale display (sale prices and the site-wide promo bar). Keep this block byte-identical
@@ -23270,7 +23285,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.87",
+      version: "1.1.88",
       target: "shop"
     }
   };

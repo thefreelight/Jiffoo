@@ -484,6 +484,15 @@ body[data-theme=bokmoo] ::selection {
     flex-wrap: nowrap;
   }
 }
+.bokmoo-footer-dock-space {
+  display: block;
+  height: calc(4.75rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 640px) {
+  .bokmoo-footer-dock-space {
+    display: none;
+  }
+}
 .bokmoo-sale-now {
   color: var(--bokmoo-gold);
   font-weight: 600;
