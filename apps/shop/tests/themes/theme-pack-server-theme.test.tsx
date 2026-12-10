@@ -20,7 +20,7 @@ import { ThemePackProvider, useThemePack } from '@/lib/theme-pack/runtime';
 import type { ActiveTheme } from '@/lib/theme-pack/types';
 
 const LAST_GOOD_ACTIVE_THEME_KEY = 'jiffoo:theme-pack:last-good-active-theme';
-const MANIFEST_URL = '/extensions/themes/shop/.versions/bokmoo/1.1.88/theme.json?v=1.1.88';
+const THEMES = '/extensions/themes/shop/.versions';
 
 // The theme the page hands over: what the store context names.
 const SERVER_THEME: ActiveTheme = {
@@ -50,16 +50,17 @@ describe('ThemePackProvider starting from the server-handed theme', () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Any installed pack's manifest is there to be read; anything else is not.
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input) === MANIFEST_URL) {
-          return new Response(
-            JSON.stringify({ schemaVersion: 1, slug: 'bokmoo', name: 'Bokmoo', version: '1.1.88', target: 'shop', entry: {} }),
-            { status: 200, headers: { 'content-type': 'application/json' } },
-          );
-        }
-        return new Response('not found', { status: 404 });
+        const { pathname } = new URL(String(input), 'http://localhost');
+        const pack = new RegExp(`^${THEMES.replace(/\./g, '\\.')}/([a-z0-9-]+)/([0-9.]+)/theme\\.json$`).exec(pathname);
+        if (!pack) return new Response('not found', { status: 404 });
+        return new Response(
+          JSON.stringify({ schemaVersion: 1, slug: pack[1], name: pack[1], version: pack[2], target: 'shop', entry: {} }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
       }),
     );
   });
@@ -69,7 +70,10 @@ describe('ThemePackProvider starting from the server-handed theme', () => {
     window.localStorage.removeItem(LAST_GOOD_ACTIVE_THEME_KEY);
   });
 
-  it('does not ask the endpoint on the first load, and keeps the theme when a later lookup fails', async () => {
+  it('starts without asking, is asked about the theme once it is on screen, and keeps it when a later lookup fails', async () => {
+    // The endpoint agrees with the theme the page started from.
+    apiMocks.getActiveTheme.mockResolvedValueOnce({ success: true, data: { ...SERVER_THEME } });
+
     render(
       <ThemePackProvider serverActiveTheme={SERVER_THEME}>
         <RuntimeProbe />
@@ -79,7 +83,13 @@ describe('ThemePackProvider starting from the server-handed theme', () => {
     await waitFor(() => {
       expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
     });
-    expect(apiMocks.getActiveTheme).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(apiMocks.getActiveTheme).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    });
+    expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
     expect(JSON.parse(window.localStorage.getItem(LAST_GOOD_ACTIVE_THEME_KEY) || 'null')).toMatchObject({
       slug: 'bokmoo',
       version: '1.1.88',
@@ -92,12 +102,37 @@ describe('ThemePackProvider starting from the server-handed theme', () => {
     });
 
     await waitFor(() => {
-      expect(apiMocks.getActiveTheme).toHaveBeenCalledTimes(1);
+      expect(apiMocks.getActiveTheme).toHaveBeenCalledTimes(2);
     });
     await waitFor(() => {
       expect(screen.getByTestId('loading').textContent).toBe('false');
     });
     expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
     expect(screen.getByTestId('error').textContent).toBe('');
+  });
+
+  it('goes with the endpoint when it names another theme than the page started from', async () => {
+    apiMocks.getActiveTheme.mockResolvedValueOnce({
+      success: true,
+      data: { ...SERVER_THEME, slug: 'esim', version: '0.0.33' },
+    });
+
+    render(
+      <ThemePackProvider serverActiveTheme={SERVER_THEME}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slug').textContent).toBe('esim');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    });
+    expect(screen.getByTestId('error').textContent).toBe('');
+    expect(JSON.parse(window.localStorage.getItem(LAST_GOOD_ACTIVE_THEME_KEY) || 'null')).toMatchObject({
+      slug: 'esim',
+      version: '0.0.33',
+    });
   });
 });

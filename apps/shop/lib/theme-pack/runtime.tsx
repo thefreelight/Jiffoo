@@ -92,11 +92,23 @@ interface ThemePackProviderProps {
   /**
    * The active theme as the server read it for this page, on a worker without
    * a pin. The first load starts from it, so the browser does not begin by
-   * asking which theme is active. It is not authoritative: every later load —
-   * a reload, a return to the tab — asks the endpoint again, so a theme
-   * switched in the admin still shows up as it did before.
+   * asking which theme is active. It is a starting value, not the answer: once
+   * that theme is on screen the endpoint is asked about it, and the page goes
+   * with what the endpoint says when the two differ — the store context can be
+   * a theme behind after one was switched. Every later load — a reload, a
+   * return to the tab — asks the endpoint first, as before.
    */
   serverActiveTheme?: ActiveTheme | null;
+}
+
+/** Whether two answers name the same theme: same pack, same version, same kind, same configuration. */
+function isSameTheme(a: ActiveTheme, b: ActiveTheme): boolean {
+  return (
+    a.slug === b.slug
+    && a.version === b.version
+    && a.source === b.source
+    && JSON.stringify(a.config ?? {}) === JSON.stringify(b.config ?? {})
+  );
 }
 
 /**
@@ -137,17 +149,43 @@ export function ThemePackProvider({
   useEffect(() => {
     let mounted = true;
 
-    async function loadTheme() {
+    /**
+     * Asks the endpoint about the theme the page started from. They agree on
+     * every store whose context is current; when they do not, the endpoint's
+     * theme is loaded — the same theme the page would have started with before
+     * the page carried one over, arriving one round trip later.
+     */
+    async function confirmServerTheme(startedFrom: ActiveTheme) {
+      try {
+        const active = await fetchActiveTheme();
+        if (!mounted || !active || isSameTheme(active, startedFrom)) return;
+        await loadTheme(active);
+      } catch {
+        // The endpoint did not answer: the page keeps the theme it started with.
+      }
+    }
+
+    /**
+     * Loads the active theme. `startFrom` is a theme to load without asking —
+     * the one the endpoint named when it was asked about the page's own.
+     * Resolves to the server-handed theme the endpoint has yet to be asked
+     * about, or null when there is nothing to ask.
+     */
+    async function loadTheme(startFrom: ActiveTheme | null): Promise<ActiveTheme | null> {
       try {
         setState((prev) => ({ ...prev, isLoading: true, error: null }));
 
         // 1. Resolve active theme info. A deployment theme pin replaces the
         //    API lookup. Without a pin the first load starts from the theme the
         //    server read with the page; later loads fetch it as before.
-        const serverTheme = serverThemeUsedRef.current ? null : serverThemeRef.current;
+        const serverTheme = startFrom ?? (serverThemeUsedRef.current ? null : serverThemeRef.current);
         serverThemeUsedRef.current = true;
+        // Started from the server's word alone: the endpoint is asked about it once it is on screen.
+        const toConfirm = startFrom === null && serverTheme !== null && !initialActiveTheme && !previewSlug
+          ? serverTheme
+          : null;
         const activeTheme = initialActiveTheme ?? serverTheme ?? await fetchActiveTheme();
-        if (!mounted) return;
+        if (!mounted) return null;
         if (activeTheme && activeTheme === serverTheme) {
           rememberActiveTheme(activeTheme);
         }
@@ -162,7 +200,7 @@ export function ThemePackProvider({
             error: null,
           });
           setEffectiveSlug(null);
-          return;
+          return toConfirm;
         }
 
         // Determine effective slug (previewSlug takes priority)
@@ -180,12 +218,12 @@ export function ThemePackProvider({
             isLoading: false,
             error: null,
           });
-          return;
+          return toConfirm;
         }
 
         // 3. For installed themes, load manifest (with version in cache key)
         const themeManifest = await fetchThemeManifest(slug, activeTheme.version);
-        if (!mounted) return;
+        if (!mounted) return null;
 
         setManifest(themeManifest);
 
@@ -209,8 +247,9 @@ export function ThemePackProvider({
           isLoading: false,
           error: null,
         });
+        return toConfirm;
       } catch (error) {
-        if (!mounted) return;
+        if (!mounted) return null;
         console.error('[ThemePack] Failed to load theme:', error);
         setState((prev) => {
           // Background refreshes (focus/visibility reload while a theme is
@@ -226,10 +265,14 @@ export function ThemePackProvider({
             error: error instanceof Error ? error : new Error('Failed to load theme'),
           };
         });
+        return null;
       }
     }
 
-    loadTheme();
+    // The theme is asked about only once the one the page started with is on screen, never before it.
+    loadTheme(null).then((toConfirm) => {
+      if (toConfirm) return confirmServerTheme(toConfirm);
+    });
 
     return () => {
       mounted = false;
