@@ -8,7 +8,9 @@ vi.mock('./auth', () => ({ authenticateNativeAdmin }));
 
 const {
   compiledNativePluginModules,
+  isNativeModuleScript,
   nativePluginModuleCrawlerTokens,
+  nativePluginModuleStorefrontScripts,
   notifyNativePluginModules,
   runNativePluginModuleWork,
   tryNativePluginModuleRoutes,
@@ -102,6 +104,73 @@ describe('native plugin modules', () => {
     modules.push({ id: 'one' }, { id: 'two' });
     expect(compiledNativePluginModules()).toEqual(['one', 'two']);
     reset();
+  });
+
+  it('carry a script only while its module is switched on, only from the module\u2019s own routes, each address once', async () => {
+    reset();
+    const switchedOn = vi.fn(async (id: string) => id !== 'off');
+    expect(await nativePluginModuleStorefrontScripts(env, switchedOn)).toEqual([]);
+
+    modules.push({ id: 'no-scripts' });
+    modules.push({ id: 'first', storefrontScripts: async () => [{ src: '/api/v1/extensions/plugin/first/store/tracker.js?v=1' }, { src: '/api/v1/extensions/plugin/first/store/tracker.js?v=1' }] });
+    modules.push({ id: 'off', storefrontScripts: async () => [{ src: '/api/v1/extensions/plugin/off/tracker.js' }] });
+    modules.push({ id: 'elsewhere', storefrontScripts: async () => [
+      { src: 'https://cdn.example/tracker.js' },
+      { src: '//cdn.example/tracker.js' },
+      { src: '/api/v1/extensions/plugin/first/tracker.js' },
+      { src: '/api/v1/extensions/plugin/elsewhere/../first/tracker.js' },
+      { src: '/api/v1/extensions/plugin/elsewhere/\\" onerror="alert(1)' },
+      { src: 42 },
+    ] });
+    modules.push({ id: 'broken', storefrontScripts: async () => { throw new Error('table missing'); } });
+    modules.push({ id: 'later', storefrontScripts: async () => [{ src: '/api/v1/extensions/plugin/later/launcher.js' }] });
+
+    expect(await nativePluginModuleStorefrontScripts(env, switchedOn)).toEqual([
+      { src: '/api/v1/extensions/plugin/first/store/tracker.js?v=1' },
+      { src: '/api/v1/extensions/plugin/later/launcher.js' },
+    ]);
+    expect(switchedOn.mock.calls.map(([id]) => id)).toEqual(['first', 'off', 'elsewhere', 'broken', 'later']);
+    reset();
+  });
+
+  it('keep carrying the other modules\u2019 scripts when the switch itself cannot be read', async () => {
+    reset();
+    modules.push({ id: 'first', storefrontScripts: async () => [{ src: '/api/v1/extensions/plugin/first/a.js' }] });
+    modules.push({ id: 'later', storefrontScripts: async () => [{ src: '/api/v1/extensions/plugin/later/b.js' }] });
+
+    expect(await nativePluginModuleStorefrontScripts(env, async (id) => {
+      if (id === 'first') throw new Error('no such table');
+      return true;
+    })).toEqual([{ src: '/api/v1/extensions/plugin/later/b.js' }]);
+    reset();
+  });
+});
+
+describe('a module\u2019s script address', () => {
+  const base = '/api/v1/extensions/plugin/some-plugin/';
+
+  it('is a path on the storefront\u2019s own origin, under the module\u2019s routes', () => {
+    expect(isNativeModuleScript('some-plugin', `${base}store/tracker.js?v=0.0.1`)).toBe(true);
+    expect(isNativeModuleScript('some-plugin', `${base}launcher.js`)).toBe(true);
+  });
+
+  it('is refused when it is anywhere else, or could lead anywhere else', () => {
+    for (const src of [
+      base,
+      `${base}..`,
+      `${base}a/../b.js`,
+      `${base}a//b.js`,
+      `https://api.example${base}a.js`,
+      `//api.example${base}a.js`,
+      `/api/v1/extensions/plugin/other-plugin/a.js`,
+      `/api/v1/extensions/plugin/some-plugin/a.js?x=1&y=2 3`,
+      `${base}a.js"onload="x`,
+      `${base}${'a'.repeat(600)}`,
+    ]) {
+      expect(isNativeModuleScript('some-plugin', src)).toBe(false);
+    }
+    expect(isNativeModuleScript('some-plugin', undefined)).toBe(false);
+    expect(isNativeModuleScript(undefined, `${base}a.js`)).toBe(false);
   });
 });
 

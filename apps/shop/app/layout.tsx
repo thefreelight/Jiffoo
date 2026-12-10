@@ -20,6 +20,8 @@ import { generateThemeStyles } from '@/lib/theme-runtime';
 import { documentLocale } from '@/lib/storefront-locale';
 import { isTrafficCollectionEnabled } from '@/lib/traffic-server';
 import { StorefrontTracker } from '@/components/storefront-tracker';
+import { storefrontPluginScripts } from '@/lib/storefront-plugin-scripts';
+import { StorefrontPluginScripts } from '@/components/storefront-plugin-scripts';
 
 /**
  * Viewport configuration for PWA support
@@ -201,11 +203,14 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Fetch store context (theme, settings); the traffic switch is asked in
-  // parallel so counting page views never adds to the page's own latency.
+  // Fetch store context (theme, settings); the traffic switch and the plugins' scripts are
+  // asked in parallel so neither counting page views nor carrying a script adds to the page's
+  // own latency.
   const trafficSwitch = isTrafficCollectionEnabled();
+  const pluginScripts = storefrontPluginScripts();
   const context = await getServerStoreContext();
   const trafficEnabled = await trafficSwitch;
+  const scripts = await pluginScripts;
   // The page's language: the root layout is the only place <html lang> can be set.
   const locale = await documentLocale();
 
@@ -265,6 +270,7 @@ export default async function RootLayout({
         <Providers>{children}</Providers>
         <ServiceWorkerRegister />
         {trafficEnabled ? <StorefrontTracker /> : null}
+        <StorefrontPluginScripts scripts={scripts} />
         <PwaInstallBanner />
         <AppEmbedInjector position="body-end" />
         <DevTools />
