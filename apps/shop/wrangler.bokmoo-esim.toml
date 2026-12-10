@@ -38,8 +38,8 @@ service = "bokmoo-esim-shop"
 binding = "THEME_ASSETS"
 bucket_name = "bokmoo-production-assets"
 
-# Custom domain on the bokmoo.com zone (DNS record + cert are provisioned
-# by Workers custom domains on first deploy).
+# Zone route on the bokmoo.com zone. The name's DNS records are managed
+# outside the worker, so this is a plain route and not a Workers custom
+# domain (which would own the records and require them to be proxied).
 [[routes]]
-pattern = "esim.bokmoo.com"
-custom_domain = true
+pattern = "esim.bokmoo.com/*"
