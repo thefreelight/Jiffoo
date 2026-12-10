@@ -48,6 +48,47 @@ export function buildPinnedActiveTheme(): ActiveTheme | null {
   };
 }
 
+/** What the store context says about the theme, as loosely as an older deployment may say it. */
+interface ReportedTheme {
+  slug?: unknown;
+  version?: unknown;
+  config?: unknown;
+  source?: unknown;
+}
+
+const THEME_SOURCES: ReadonlyArray<ActiveTheme['source']> = ['builtin', 'installed', 'local-zip', 'official-market'];
+
+/**
+ * The active theme as the store context reports it, for a worker without a
+ * pin. The context is read on the server for every page anyway, and it names
+ * the same theme the active-theme endpoint would; handing it over with the
+ * page lets the browser start on the theme's files instead of first asking
+ * which theme to load. It is a starting value only: nothing here is
+ * authoritative, and the browser goes back to the endpoint when it refreshes.
+ *
+ * Null when there is no context or it names no theme — the browser then asks
+ * the endpoint for the first load too, exactly as before.
+ */
+export function buildServerActiveTheme(
+  context: { theme?: ReportedTheme | null } | null | undefined,
+): ActiveTheme | null {
+  const theme = context?.theme;
+  if (typeof theme?.slug !== 'string' || !theme.slug.trim()) {
+    return null;
+  }
+  return {
+    slug: theme.slug,
+    version: typeof theme.version === 'string' ? theme.version.trim() : '',
+    // A context that does not say where the theme comes from still names a
+    // theme that is not the builtin fallback (that one is recognised by slug).
+    source: THEME_SOURCES.includes(theme.source as ActiveTheme['source'])
+      ? (theme.source as ActiveTheme['source'])
+      : 'installed',
+    config: theme.config && typeof theme.config === 'object' ? (theme.config as ActiveTheme['config']) : {},
+    activatedAt: '',
+  };
+}
+
 /**
  * Server-side store contexts resolved on a pinned worker must not leak the
  * API-reported theme slug, version, or tenant config. Theme config comes

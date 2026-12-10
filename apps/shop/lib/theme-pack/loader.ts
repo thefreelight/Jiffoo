@@ -123,6 +123,15 @@ function writeLastGoodActiveTheme(theme: ActiveTheme): void {
 }
 
 /**
+ * Keep an active theme the page already trusts as the last-known-good one, so
+ * a later failed lookup still has it to fall back on. For a theme the server
+ * handed over with the page, which never went through `fetchActiveTheme`.
+ */
+export function rememberActiveTheme(theme: ActiveTheme): void {
+  writeLastGoodActiveTheme(theme);
+}
+
+/**
  * Fetch active theme from API.
  * On failure, falls back to the last-known-good active theme persisted in
  * localStorage so transient network errors do not break theme resolution.
@@ -151,6 +160,11 @@ export async function fetchActiveTheme(): Promise<ActiveTheme | null> {
     console.error('[ThemePack] Error fetching active theme:', error);
     throw error instanceof Error ? error : new Error('Failed to fetch active theme');
   }
+}
+
+/** Where a theme's manifest lives for the browser: the same address first load and every later load ask for. */
+export function getManifestUrl(slug: string, version?: string): string {
+  return appendVersionQuery(`${getThemeBaseUrl(slug, version)}/theme.json`, version);
 }
 
 /**

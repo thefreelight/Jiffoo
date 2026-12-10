@@ -65,6 +65,90 @@ describe('theme pin configuration', () => {
   });
 });
 
+describe('buildServerActiveTheme', () => {
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+    vi.resetModules();
+  });
+
+  // The active theme as the core API reports it inside the store context.
+  const reported = {
+    slug: 'bokmoo',
+    version: '1.1.88',
+    source: 'official-market',
+    type: 'pack',
+    config: { site: { supportEmail: 'support@example.com' } },
+  };
+
+  it('hands over the theme the context names, with where it comes from and its config', async () => {
+    delete process.env.THEME_SLUG_PIN;
+    const { buildServerActiveTheme } = await loadThemePinModule();
+
+    expect(buildServerActiveTheme({ theme: reported })).toEqual({
+      slug: 'bokmoo',
+      version: '1.1.88',
+      source: 'official-market',
+      config: reported.config,
+      activatedAt: '',
+    });
+  });
+
+  it('is null without a context or a theme, so the browser asks the endpoint first', async () => {
+    delete process.env.THEME_SLUG_PIN;
+    const { buildServerActiveTheme } = await loadThemePinModule();
+
+    expect(buildServerActiveTheme(null)).toBeNull();
+    expect(buildServerActiveTheme(undefined)).toBeNull();
+    expect(buildServerActiveTheme({})).toBeNull();
+    expect(buildServerActiveTheme({ theme: null })).toBeNull();
+    expect(buildServerActiveTheme({ theme: { slug: '   ' } })).toBeNull();
+    expect(buildServerActiveTheme({ theme: { version: '1.1.88' } })).toBeNull();
+  });
+
+  it('reads a context from a core that says neither where the theme comes from nor its version', async () => {
+    delete process.env.THEME_SLUG_PIN;
+    const { buildServerActiveTheme } = await loadThemePinModule();
+
+    expect(buildServerActiveTheme({ theme: { slug: 'bokmoo', config: 'not-an-object' } })).toEqual({
+      slug: 'bokmoo',
+      version: '',
+      source: 'installed',
+      config: {},
+      activatedAt: '',
+    });
+  });
+
+  it('does not trust a value outside the known sources', async () => {
+    delete process.env.THEME_SLUG_PIN;
+    const { buildServerActiveTheme } = await loadThemePinModule();
+
+    expect(buildServerActiveTheme({ theme: { ...reported, source: 'builtin ' } })?.source).toBe('installed');
+    expect(buildServerActiveTheme({ theme: { ...reported, source: 'builtin' } })?.source).toBe('builtin');
+  });
+
+  it('names the pinned theme on a pinned worker, where the pin is what the browser starts from', async () => {
+    process.env.THEME_SLUG_PIN = 'esim';
+    process.env.THEME_VERSION_PIN = '0.0.33';
+    const { applyThemePinToServerStoreContext, buildPinnedActiveTheme, buildServerActiveTheme } =
+      await loadThemePinModule();
+
+    const context = applyThemePinToServerStoreContext({
+      storeId: '1',
+      storeName: 'Bokmoo',
+      logo: null,
+      theme: reported,
+      settings: {},
+      status: 'active',
+      defaultLocale: 'en',
+      supportedLocales: ['en'],
+    } as never);
+
+    expect(buildServerActiveTheme(context)).toMatchObject({ slug: 'esim', version: '0.0.33' });
+    // The pin is the one the page hands over as the theme to start from; the context's copy is not used.
+    expect(buildPinnedActiveTheme()).toMatchObject({ slug: 'esim', version: '0.0.33' });
+  });
+});
+
 describe('applyThemePinToServerStoreContext', () => {
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
