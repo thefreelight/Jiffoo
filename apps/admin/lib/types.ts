@@ -99,6 +99,22 @@ export interface EsimFulfillment {
   updatedAt?: string | null
 }
 
+// What an order is for the store's figures. `normal` is a sale. A `gift` (a
+// sample, a review unit) or a `test` is an order like any other — it is
+// fulfilled and stays in the list — but it is not a sale: the overview's sales
+// figures leave it out and show what it was paid beside them. An administrator
+// sets the kind; nothing else about the order moves.
+export type OrderKind = 'normal' | 'gift' | 'test'
+
+// One change of an order's kind: who made it, from what to what, and why.
+export interface OrderKindChange {
+  from: OrderKind
+  to: OrderKind
+  note: string | null
+  at: string
+  by: { username: string | null; email: string | null } | null
+}
+
 // Order types - Flattened list format
 export interface Order {
   id: string
@@ -117,6 +133,11 @@ export interface Order {
   esimFulfillment?: EsimFulfillment
   // What the administrator wrote when they issued the order by hand.
   adminNote?: string | null
+  // What the order is for the figures. Absent only when the core that answered
+  // does not know of kinds, which is also how the pages tell that it cannot mark orders.
+  kind?: OrderKind
+  // Every change of the kind, the latest first. On the order's page.
+  kindHistory?: OrderKindChange[]
 
   // Flattened customer info (for list). Native order payloads carry only a
   // top-level customerEmail, so customer and its fields are all optional.
@@ -154,6 +175,8 @@ export interface OrderDetail {
   shipments?: OrderShipment[]
   fulfillmentKind?: FulfillmentKind
   esimFulfillment?: EsimFulfillment
+  kind?: OrderKind
+  kindHistory?: OrderKindChange[]
   paymentMethod?: string | null
   paymentAttempts?: number
   lastPaymentAttemptAt?: string | null

@@ -150,6 +150,7 @@ export const common = {
     tryAgain: 'Please try again',
     error: 'Error',
     loginUnavailable: 'The sign-in form could not be loaded. Please try again.',
+    orderHasNoPaymentRecord: 'This order has no payment record, so it is not in the sales figures and cannot be marked.',
   },
 
   // Empty states

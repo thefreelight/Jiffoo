@@ -1,18 +1,20 @@
 /**
  * Orders list page — reference design layout: gradient hero, five stat
- * cards, toolbar (search / date range / status / export), order table with
- * status pills and item thumbnails, pagination.
+ * cards, toolbar (search / date range / status / order kind / export), order
+ * table with status pills, item thumbnails and the mark of a gift or a test,
+ * pagination.
  */
 
 'use client'
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { Download, Eye, MoreHorizontal, Search, ClipboardList, Wallet, PackageCheck, CheckCircle2, XCircle, Truck, RefreshCw, Zap } from 'lucide-react'
+import { Download, Eye, FlaskConical, Gift, MoreHorizontal, Search, ClipboardList, Wallet, PackageCheck, CheckCircle2, XCircle, Truck, RefreshCw, Undo2, Zap } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -29,9 +31,13 @@ import { listFigure, sampleChange } from '@/lib/list-figures'
 import { SampleDataNotice } from '@/components/list/sample-data-notice'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
 import { OrderRangePicker } from '@/components/orders/OrderRangePicker'
+import { OrderKindBadge } from '@/components/orders/OrderKindBadge'
+import { OrderKindDialog } from '@/components/orders/OrderKindDialog'
 import { PageHero, MiniStatCard, TablePagination, SortableTh } from '@/components/list/list-kit'
 import { useOrders, useAdminDashboard, useRedeliverEsim, type Order } from '@/lib/hooks/use-api'
 import { ALL_TIME, rangeQuery, type OrderRangeFilter } from '@/lib/order-created-range'
+import { KIND_ACTION_LINES, ORDER_KIND_FILTERS, canMarkOrders, kindForExport, kindQuery, orderKindOf, otherKinds, type OrderKindFilter } from '@/lib/order-kind'
+import type { OrderKind } from '@/lib/types'
 import { formatCurrency, cn } from '@/lib/utils'
 
 interface DemoRow {
@@ -163,6 +169,10 @@ export default function OrdersPage() {
   const [shipTarget, setShipTarget] = useState<any>(null)
   // The period the list is read over. Every order until the merchant chooses one.
   const [created, setCreated] = useState<OrderRangeFilter>(ALL_TIME)
+  // What the orders of the list are for the figures: every kind of order until the merchant chooses one.
+  const [selectedKind, setSelectedKind] = useState<OrderKindFilter>('all')
+  // The order an administrator is about to mark, and what it is to be made; nothing while no dialog is open.
+  const [kindTarget, setKindTarget] = useState<{ order: Order; kind: OrderKind } | null>(null)
 
   const { data: ordersData, isLoading } = useOrders({
     page: currentPage,
@@ -170,6 +180,7 @@ export default function OrdersPage() {
     search: searchTerm,
     status: selectedStatus !== 'all' ? selectedStatus : undefined,
     ...rangeQuery(created),
+    ...kindQuery(selectedKind),
   })
   const { data: dashboardData } = useAdminDashboard()
   const redeliverEsim = useRedeliverEsim()
@@ -182,6 +193,12 @@ export default function OrdersPage() {
   const usingDemoRows = demoInstance && !orders.length && !isLoading
   const rows = orders.length ? orders : usingDemoRows ? (DEMO_ROWS as unknown as Order[]) : []
 
+  // Whether the core can mark orders. It says so by the kind on the orders it answers with, or by
+  // the figures it splits by kind; a core that says neither is not offered the setting. The
+  // overview's word counts even for a list that came back empty — a filter over a kind with no
+  // orders must not take the filter away with it.
+  const canMark = dashboardData?.sales != null || canMarkOrders(orders)
+
   const byStatus = dashboardData?.ordersByStatus as Record<string, number> | undefined
   // The store's own counts; null when the overview could not be read, so the card says so instead of showing zero.
   const count = (statuses: string[]) => (byStatus ? statuses.reduce((sum, s) => sum + (byStatus[s] ?? 0), 0) : null)
@@ -189,10 +206,13 @@ export default function OrdersPage() {
   const exportCsv = () => {
     // Samples are there to be looked at, not exported.
     if (usingDemoRows) return
-    const header = ['Order No.', 'Customer', 'Amount', 'Status', 'Created At']
+    // The kind column is there when the core can mark orders: it says what the figures make of the order.
+    const header = ['Order No.', ...(canMark ? ['Kind'] : []), 'Customer', 'Amount', 'Status', 'Created At']
     const lines = rows.map((order) => {
       return [
         orderLabel(order),
+        // A sale, a gift or a test, so the sheet adds up to the overview's figures.
+        ...(canMark ? [kindForExport(orderKindOf(order))] : []),
         `"${order.customer?.username || order.customer?.email || '--'}"`,
         String(order.totalAmount ?? 0),
         String(order.status ?? ''),
@@ -288,6 +308,23 @@ export default function OrdersPage() {
               <SelectItem value="CANCELLED">{getText('merchant.pages.statCancelled', '已取消')}</SelectItem>
             </SelectContent>
           </Select>
+          {canMark && (
+            <Select
+              value={selectedKind}
+              onValueChange={(value) => { setSelectedKind(value as OrderKindFilter); setCurrentPage(1) }}
+            >
+              <SelectTrigger className="h-9 w-[130px] rounded-lg border-[#eef1f6] bg-white text-sm text-slate-600 shadow-none focus:ring-0" data-testid="orders-kind-filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ORDER_KIND_FILTERS.map((option) => (
+                  <SelectItem key={option.value} value={option.value} data-testid={`orders-kind-${option.value}`}>
+                    {getText(option.labelKey, option.fallback)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <div className="ml-auto">
             <button
               type="button"
@@ -331,7 +368,13 @@ export default function OrdersPage() {
                     || (Array.isArray(order.itemsSummary) ? order.itemsSummary.length : 0) || 1
                   return (
                     <tr key={order.id ?? demo?.code ?? index} className="transition-colors hover:bg-[#f8fafc]">
-                      <td className="py-3 pl-4 pr-3 text-sm font-semibold text-slate-900">{code}</td>
+                      <td className="py-3 pl-4 pr-3 text-sm font-semibold text-slate-900">
+                        <span className="inline-flex items-center gap-1.5">
+                          {code}
+                          {/* A gift or a test wears its mark; a sale is what an order is unless it is marked. */}
+                          <OrderKindBadge kind={orderKindOf(order)} getText={getText} />
+                        </span>
+                      </td>
                       <td className="px-3 py-3 text-sm text-slate-600">{customer}</td>
                       <td className="px-3 py-3">
                         <div className="flex -space-x-1.5">
@@ -431,7 +474,26 @@ export default function OrdersPage() {
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-36 rounded-lg">
+                          <DropdownMenuContent align="end" className="w-44 rounded-lg">
+                            {/* What the order is for the figures: the kinds it can still be made into. */}
+                            {canMark && otherKinds(orderKindOf(order) ?? 'normal').map((to) => (
+                              <DropdownMenuItem
+                                key={to}
+                                className="cursor-pointer text-sm"
+                                data-testid={`orders-mark-${to}`}
+                                onClick={() => setKindTarget({ order, kind: to })}
+                              >
+                                {to === 'gift' ? (
+                                  <Gift className="mr-2 h-3.5 w-3.5 text-violet-500" />
+                                ) : to === 'test' ? (
+                                  <FlaskConical className="mr-2 h-3.5 w-3.5 text-amber-500" />
+                                ) : (
+                                  <Undo2 className="mr-2 h-3.5 w-3.5 text-slate-400" />
+                                )}
+                                {getText(KIND_ACTION_LINES[to].nameKey, KIND_ACTION_LINES[to].fallback)}
+                              </DropdownMenuItem>
+                            ))}
+                            {canMark && <DropdownMenuSeparator />}
                             <DropdownMenuItem
                               className="cursor-pointer text-sm"
                               onClick={() => window.location.assign(`/${locale}/orders/${order.id}`)}
@@ -477,6 +539,7 @@ export default function OrdersPage() {
         onOpenChange={(open) => { if (!open) setShipTarget(null) }}
         onSuccess={() => setShipTarget(null)}
       />
+      <OrderKindDialog target={kindTarget} onOpenChange={(open) => { if (!open) setKindTarget(null) }} />
     </PageShell>
   )
 }

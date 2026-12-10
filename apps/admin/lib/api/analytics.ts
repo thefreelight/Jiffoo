@@ -43,6 +43,34 @@ export interface DashboardData {
   series?: Array<{ day: string; revenue: number; orders: number }>;
   /** Best sellers of the last thirty days by units, with the thirty days before. */
   topProducts?: Array<{ productId: string; name: string; sold: number; previousSold: number }>;
+  /**
+   * What was paid, by what an order is for the figures: a sale, or an order an administrator
+   * marked a gift or a test. The sales figures count the sales alone; the marked orders are
+   * reported here beside them, and the three together are everything that was paid.
+   * Cloudflare Native reports it; absent elsewhere.
+   */
+  sales?: {
+    /** The paid orders of the period, by kind. */
+    period: SalesByKind;
+    /** The same over all time. */
+    allTime: SalesByKind;
+    /** Every order that carries a mark, paid or not. */
+    marked: { gift: number; test: number };
+  };
+}
+
+export interface PaidOfAKind {
+  orders: number;
+  /** What those orders were paid, in the currency of their scope; orders in another currency count and are not summed. */
+  revenue: number;
+}
+
+export interface SalesByKind {
+  /** The currency the three amounts are in. */
+  currency: string;
+  normal: PaidOfAKind;
+  gift: PaidOfAKind;
+  test: PaidOfAKind;
 }
 
 

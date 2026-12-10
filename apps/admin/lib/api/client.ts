@@ -67,6 +67,8 @@ export interface PaginationParams {
   /** The period a list is read over: the first and the last moment, both included. */
   createdFrom?: string;
   createdTo?: string;
+  /** The kind of order a list is read over: a sale, a gift or a test. */
+  kind?: string;
 }
 
 

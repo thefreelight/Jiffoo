@@ -21,7 +21,7 @@ import {
   type ProductStatsData,
   type CustomerCard,
 } from '../api';
-import type { ProductForm, Product, User } from '../types';
+import type { ProductForm, Product, User, OrderKind } from '../types';
 import { useAuthStore } from '../store';
 import { queryKeys, useLocalizedApiFeedback } from './use-query-helpers';
 
@@ -293,7 +293,9 @@ export function useOrders(params: PaginationParams = {}) {
       const created = params.createdFrom && params.createdTo
         ? { createdFrom: params.createdFrom, createdTo: params.createdTo }
         : undefined;
-      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, created);
+      // So is a kind: without it the list holds every kind of order.
+      const kind = params.kind === 'normal' || params.kind === 'gift' || params.kind === 'test' ? params.kind : undefined;
+      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, created, kind);
       const data = unwrapApiResponse(response);
       return {
         data: data.items || [],
@@ -553,6 +555,43 @@ export function useFulfillOrder() {
       toast.success(data?.status === 'SHIPPED'
         ? getText('merchant.orders.ship.shippedToast', 'Order issued by hand')
         : getText('merchant.orders.ship.esimIssuedToast', 'Issued by hand: the eSIM is being provisioned'));
+    },
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error));
+    },
+  });
+}
+
+// What an order is for the store's figures: a sale, a gift or a test. An administrator sets it;
+// the core writes the change down, leaves the order as it is, takes it out of the sales figures
+// and withdraws a commission of it that is still waiting to be paid.
+export function useSetOrderKind() {
+  const t = useT();
+  const getText = (key: string, fallback: string): string => {
+    if (!t) return fallback;
+    const translated = t(key);
+    return translated === key ? fallback : translated;
+  };
+
+  const queryClient = useQueryClient();
+  const { getErrorMessage } = useLocalizedApiFeedback();
+
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: { kind: OrderKind; note?: string } }) => {
+      const response = await ordersApi.setKind(id, data);
+      return unwrapApiResponse(response);
+    },
+    onSuccess: (_data, { data }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.orders });
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard });
+      // What a customer has spent is read over the customer's sales alone.
+      queryClient.invalidateQueries({ queryKey: queryKeys.users });
+      queryClient.invalidateQueries({ queryKey: queryKeys.userStats });
+      toast.success(data.kind === 'gift'
+        ? getText('merchant.orders.kind.toastGift', '已标记为赠送')
+        : data.kind === 'test'
+          ? getText('merchant.orders.kind.toastTest', '已标记为测试订单')
+          : getText('merchant.orders.kind.toastUnmark', '已取消标记'));
     },
     onError: (error: unknown) => {
       toast.error(getErrorMessage(error));

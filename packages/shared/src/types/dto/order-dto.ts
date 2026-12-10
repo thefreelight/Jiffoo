@@ -105,6 +105,19 @@ export interface AdminEsimFulfillment {
   updatedAt?: string | null;
 }
 
+// What an order is for the store's figures (see domain/orders): a sale,
+// unless an administrator marked it a gift or a test.
+export type AdminOrderKind = 'normal' | 'gift' | 'test';
+
+// One change of an order's kind: who made it, from what to what, and why.
+export interface AdminOrderKindChange {
+  from: AdminOrderKind;
+  to: AdminOrderKind;
+  note: string | null;
+  at: string;
+  by: { username: string | null; email: string | null } | null;
+}
+
 // Admin order detail DTO
 export interface AdminOrderDetailDTO {
   id: string;
@@ -116,6 +129,10 @@ export interface AdminOrderDetailDTO {
   paymentStatus: string;
   fulfillmentKind?: AdminFulfillmentKind;
   esimFulfillment?: AdminEsimFulfillment;
+  // What the order is for the figures. Absent on a core that does not know of kinds.
+  kind?: AdminOrderKind;
+  // Every change of the kind, the latest first.
+  kindHistory?: AdminOrderKindChange[];
   totalAmount: number;
   currency: string;
   customerEmail?: string;

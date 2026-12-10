@@ -8,6 +8,10 @@
  * Every number on the page is worked out by the core from the store's own
  * data. Nothing stands in for a missing figure: such a place shows "—" or
  * says that there is nothing there yet.
+ *
+ * The sales figures count sales alone. An order an administrator marked a
+ * gift or a test is left out of them, and the revenue card says so under its
+ * figure, with what those orders were paid; the newest orders wear their mark.
  */
 
 'use client'
@@ -29,6 +33,7 @@ import { useAdminDashboard, useProductStats, useHealthSummary } from '@/lib/hook
 import { useT, useLocale } from 'shared/src/i18n/react'
 import { LoadingState } from '@/components/ui/state-components'
 import { overviewFigures, percentChange, sparkline } from '@/lib/dashboard-analytics'
+import { orderKindOf } from '@/lib/order-kind'
 import { DashboardRangePicker, DEFAULT_RANGE, toRangeQuery, customRangeComplete, type DashboardRangeSelection } from '@/components/dashboard/overview/dashboard-range-picker'
 import { formatRelativeTime } from '@/lib/support-inbox'
 
@@ -42,6 +47,7 @@ interface RecentOrder {
   itemsCount?: unknown
   items?: Array<{ productName?: unknown }> | null
   customer?: { username?: unknown; email?: unknown } | null
+  kind?: unknown
 }
 
 const text = (value: unknown): string => (typeof value === 'string' && value ? value : '')
@@ -86,24 +92,59 @@ export default function DashboardPage() {
   const comparisonLabel = periodName
     ? getText('merchant.dashboard.overview.vsPreviousPeriod', '较上期同期')
     : getText('merchant.dashboard.overview.vsLastMonth', '较上月同期')
-  // A period is labelled as one; a core's running totals keep their plainer names.
+  // A period is labelled as one; a core's running totals keep their plainer names. Where the core
+  // splits what was paid by kind, the revenue card is named for what it counts — the sales —
+  // because the gifts and the tests an administrator marked are left out of it.
+  const byKind = figures.marked !== undefined
   const cardLabels = figures.periodBased
     ? periodName
       ? {
-          revenue: getText('merchant.dashboard.overview.salesInPeriod', '{period}销售额').replace('{period}', periodName),
+          revenue: (byKind
+            ? getText('merchant.dashboard.overview.effectiveSalesInPeriod', '{period}有效销售额')
+            : getText('merchant.dashboard.overview.salesInPeriod', '{period}销售额')).replace('{period}', periodName),
           orders: getText('merchant.dashboard.overview.ordersInPeriod', '{period}订单').replace('{period}', periodName),
           newCustomers: getText('merchant.dashboard.overview.newCustomersInPeriod', '{period}新顾客').replace('{period}', periodName),
         }
       : {
-        revenue: getText('merchant.dashboard.overview.salesLast30d', '近 30 天销售额'),
-        orders: getText('merchant.dashboard.overview.ordersLast30d', '近 30 天订单'),
-        newCustomers: getText('merchant.dashboard.overview.newCustomersLast30d', '近 30 天新顾客'),
-      }
+          revenue: byKind
+            ? getText('merchant.dashboard.overview.effectiveSalesLast30d', '近 30 天有效销售额')
+            : getText('merchant.dashboard.overview.salesLast30d', '近 30 天销售额'),
+          orders: getText('merchant.dashboard.overview.ordersLast30d', '近 30 天订单'),
+          newCustomers: getText('merchant.dashboard.overview.newCustomersLast30d', '近 30 天新顾客'),
+        }
     : {
         revenue: getText('merchant.dashboard.overview.totalSales', '总销售额'),
         orders: getText('merchant.dashboard.overview.ordersCount', '订单数'),
         newCustomers: getText('merchant.dashboard.overview.newCustomers', '新顾客'),
       }
+
+  // What the revenue card leaves out, said under the figure: the gifts and the tests of what the
+  // card shows and what they were paid — or that there are none. Nothing on a core that does not
+  // split by kind. A kind is said whole, on a line of its own, so a line is never cut inside one.
+  const markedLine = (kind: 'gift' | 'test') => {
+    const ofKind = figures.marked?.[kind]
+    if (!ofKind || !figures.marked || ofKind.orders <= 0) return null
+    const line = kind === 'gift'
+      ? getText('merchant.dashboard.overview.markedGiftLine', '赠送 {amount}（{count} 单）')
+      : getText('merchant.dashboard.overview.markedTestLine', '测试 {amount}（{count} 单）')
+    return line.replace('{amount}', formatCurrency(ofKind.revenue, figures.marked.currency)).replace('{count}', String(ofKind.orders))
+  }
+  const markedLines = [markedLine('gift'), markedLine('test')].filter((line): line is string => line !== null)
+  const revenueNote = !figures.marked
+    ? undefined
+    : markedLines.length === 0
+      ? getText('merchant.dashboard.overview.effectiveSalesNone', '本期没有赠送或测试订单')
+      : (
+        <>
+          <span className="mr-1">{getText('merchant.dashboard.overview.effectiveSalesNote', '不含：')}</span>
+          {markedLines.map((line, index) => (
+            <span key={line} className="whitespace-nowrap">
+              {index > 0 ? <br /> : null}
+              {line}
+            </span>
+          ))}
+        </>
+      )
 
   const recentOrderRows = useMemo<RecentOrderRow[]>(() => {
     return (data?.recentOrders ?? []).slice(0, 5).map((entry) => {
@@ -121,6 +162,7 @@ export default function DashboardPage() {
         currency: text(order.currency) || currency || 'USD',
         status: text(order.status),
         time: placed ? formatRelativeTime(placed, locale) : '',
+        kind: orderKindOf(order) ?? undefined,
       }
     })
   }, [data, currency, locale])
@@ -182,6 +224,7 @@ export default function DashboardPage() {
             comparisonLabel={comparisonLabel}
             icon={ShoppingBag}
             tone="blue"
+            note={revenueNote}
             sparkline={sparkline(series, 'revenue', days ?? 30)}
             sparkGradientId="sparkBlue"
           />

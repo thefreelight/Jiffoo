@@ -11,6 +11,7 @@ import { TrendingUp, TrendingDown } from 'lucide-react'
 import { Area, AreaChart, ResponsiveContainer } from 'recharts'
 import { cn } from '@/lib/utils'
 import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 type StatTone = 'blue' | 'green' | 'purple' | 'orange'
 
@@ -32,6 +33,8 @@ interface OverviewStatCardProps {
   /** Daily figures behind the number; the small line is left out without them. */
   sparkline?: number[]
   sparkGradientId: string
+  /** A line under the figure that says what it leaves out; left out without it. */
+  note?: ReactNode
   testId?: string
 }
 
@@ -44,6 +47,7 @@ export function OverviewStatCard({
   tone,
   sparkline,
   sparkGradientId,
+  note,
   testId,
 }: OverviewStatCardProps) {
   const colors = TONES[tone]
@@ -114,6 +118,13 @@ export function OverviewStatCard({
         )}
         <span className="text-slate-400">{comparisonLabel}</span>
       </div>
+
+      {/* Kept to the left of the small line of daily figures, which sits in the corner below. */}
+      {note ? (
+        <p data-testid="stat-note" className="mt-2 max-w-[72%] text-xs leading-5 text-slate-500">
+          {note}
+        </p>
+      ) : null}
     </div>
   )
 }

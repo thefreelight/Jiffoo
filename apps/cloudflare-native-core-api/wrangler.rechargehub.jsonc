@@ -47,7 +47,7 @@
   ],
   "vars": {
     "CORE_ORIGIN": "https://rechargehub-api.jiffoo.com",
-    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "EXPECTED_D1_SCHEMA_VERSION": "0092",
     "PUBLIC_API_BASE_URL": "https://rechargehub-api.jiffoo.com",
     "RUNTIME_VERSION": "rechargehub-native-1",
     "SITE_NAME": "Recharge Hub 订阅代充"

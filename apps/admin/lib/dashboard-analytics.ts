@@ -3,7 +3,7 @@
  * here invents a value: where the data does not reach, the answer is "none".
  */
 
-import type { DashboardData } from './api';
+import type { DashboardData, PaidOfAKind, SalesByKind } from './api';
 
 export type TrendRange = '7d' | '30d' | '90d' | '1y';
 
@@ -137,6 +137,18 @@ export interface CardFigure {
   change: number | null
 }
 
+/** The paid orders the sales figure of a scope leaves out: the gifts and the tests that were paid in it. */
+export interface MarkedSales {
+  currency: string
+  gift: PaidOfAKind
+  test: PaidOfAKind
+}
+
+/** The gifts and the tests of a scope as the core splits them; undefined where the core does not split by kind. */
+function markedOf(split: SalesByKind | undefined): MarkedSales | undefined {
+  return split ? { currency: split.currency, gift: split.gift, test: split.test } : undefined
+}
+
 /**
  * The figures the overview cards show, and what they are compared with.
  *
@@ -144,6 +156,11 @@ export interface CardFigure {
  * totals only (the self-hosted line, a core from before the period existed)
  * keeps its totals on the cards, as totals: `periodBased` tells the page which
  * label to use. A figure the core does not report is undefined, never a guess.
+ *
+ * The sales figure counts sales alone. `marked` is what it leaves out of the
+ * scope the cards show — the gifts and the tests an administrator marked —
+ * for the page to say beside the figure; undefined on a core that does not
+ * split what was paid by kind.
  */
 export function overviewFigures(data: DashboardData | undefined, lowStock: number | undefined): {
   periodBased: boolean
@@ -151,6 +168,7 @@ export function overviewFigures(data: DashboardData | undefined, lowStock: numbe
   orders: CardFigure | undefined
   newCustomers: CardFigure | undefined
   lowStock: CardFigure | undefined
+  marked: MarkedSales | undefined
 } {
   const period = data?.period
   if (period) {
@@ -161,6 +179,7 @@ export function overviewFigures(data: DashboardData | undefined, lowStock: numbe
       newCustomers: { value: period.newCustomers.current, change: percentChange(period.newCustomers.current, period.newCustomers.previous) },
       // The core gives a count, nothing to compare it with.
       lowStock: typeof lowStock === 'number' ? { value: lowStock, change: null } : undefined,
+      marked: markedOf(data?.sales?.period),
     }
   }
   const metrics = data?.metrics
@@ -173,5 +192,7 @@ export function overviewFigures(data: DashboardData | undefined, lowStock: numbe
     orders: total(metrics?.totalOrders, metrics?.totalOrdersTrend),
     newCustomers: total(metrics?.totalUsers, metrics?.totalUsersTrend),
     lowStock: typeof lowStock === 'number' ? { value: lowStock, change: null } : undefined,
+    // Beside a running total: what was left out of it over all time.
+    marked: markedOf(data?.sales?.allTime),
   }
 }

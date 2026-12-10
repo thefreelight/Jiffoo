@@ -150,6 +150,7 @@ export const common = {
     tryAgain: '请重试',
     error: '错误',
     loginUnavailable: '登录表单暂时无法加载，请重试。',
+    orderHasNoPaymentRecord: '这单没有付款记录，本来就不算销售额，不需要标记。',
   },
 
   // Empty states

@@ -6,7 +6,7 @@
  * pills, and the same card treatment as the dashboard overview.
  */
 
-import {  AlertTriangle, ArrowLeft, CreditCard, ShoppingBag, Truck, Box, ShieldCheck, Printer, RotateCcw, MapPin, Hash, User, Activity, AlertCircle, Zap, RefreshCw } from 'lucide-react'
+import {  AlertTriangle, ArrowLeft, CreditCard, ShoppingBag, Truck, Box, ShieldCheck, Printer, RotateCcw, MapPin, Hash, User, Activity, AlertCircle, Zap, RefreshCw, Tag } from 'lucide-react'
 import { useParams, useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import {  useOrder, useRedeliverEsim } from '@/lib/hooks/use-api'
@@ -15,6 +15,10 @@ import { useT } from 'shared/src/i18n/react'
 import { useState } from 'react'
 import { RefundDialog } from '@/components/orders/RefundDialog'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
+import { OrderKindBadge } from '@/components/orders/OrderKindBadge'
+import { OrderKindDialog } from '@/components/orders/OrderKindDialog'
+import { KIND_ACTION_LINES, KIND_LINES, orderKindOf, otherKinds } from '@/lib/order-kind'
+import type { OrderKind } from '@/lib/types'
 import { PageShell } from '@/components/layout/page-shell'
 import { LoadingState } from '@/components/ui/state-components'
 import { formatCurrency, cn } from '@/lib/utils'
@@ -55,6 +59,8 @@ export default function OrderDetailPage() {
   const t = useT()
   const [showRefundDialog, setShowRefundDialog] = useState(false)
   const [showShipDialog, setShowShipDialog] = useState(false)
+  // The kind the administrator is about to make this order into; nothing while no dialog is open.
+  const [kindTarget, setKindTarget] = useState<OrderKind | null>(null)
 
   // Helper function for translations with fallback
   const getText = (key: string, fallback: string): string => {
@@ -118,15 +124,22 @@ export default function OrderDetailPage() {
   // dialog tells an eSIM order from a shipped one and calls the right endpoint.
   const canFulfill = statusKey !== 'CANCELLED' && statusKey !== 'SHIPPED' && statusKey !== 'DELIVERED' && statusKey !== 'COMPLETED' && !isDigitalOrder
   const esimRedeliverable = isEsimOrder && esimLabel.text !== '自动发货成功' && !canFulfill
+  // What the order is for the figures. Null on a core that does not know of kinds, which then
+  // is not asked to mark orders.
+  const kind = orderKindOf(order)
 
   return (
     <PageShell
       title={getText('merchant.orders.orderDetails', 'Order Details')}
       description={order.orderNumber ? order.orderNumber : `#${order.id.toUpperCase()}`}
       actions={
-        <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', statusPill)}>
-          {getText(`merchant.orders.status${statusKey.charAt(0)}${statusKey.slice(1).toLowerCase()}`, statusKey)}
-        </span>
+        <div className="flex items-center gap-2">
+          {/* A gift or a test wears its mark beside its status: its amount is not in the sales figures. */}
+          <OrderKindBadge kind={kind} getText={getText} />
+          <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', statusPill)}>
+            {getText(`merchant.orders.status${statusKey.charAt(0)}${statusKey.slice(1).toLowerCase()}`, statusKey)}
+          </span>
+        </div>
       }
       className="max-w-[1400px]"
     >
@@ -292,6 +305,65 @@ export default function OrderDetailPage() {
               )}
             </Card>
 
+            {/* What the order is for the figures, and every change of it. Only where the core knows of
+                kinds: it says so by the kind on the order. */}
+            {kind && (
+              <Card icon={Tag} title={getText('merchant.orders.kind.section', '订单类型')}>
+                <span
+                  data-testid="order-detail-kind"
+                  className={cn(
+                    'rounded-md px-2 py-1 text-xs font-semibold',
+                    kind === 'gift' ? 'bg-violet-50 text-violet-600' : kind === 'test' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-600',
+                  )}
+                >
+                  {getText(KIND_LINES[kind].nameKey, KIND_LINES[kind].fallback)}
+                </span>
+                <p className="mt-2 text-xs leading-5 text-slate-500">
+                  {kind === 'normal'
+                    ? getText('merchant.orders.kind.saleNote', '销售订单：金额计入销售额。')
+                    : getText('merchant.orders.kind.markedNote', '已从销售额里拿出来，在概览里单独列出。')}
+                </p>
+                {/* The kinds it can still be made into; each opens a dialog that says what the change does. */}
+                <div className="mt-3 space-y-2">
+                  {otherKinds(kind).map((to) => (
+                    <Button
+                      key={to}
+                      variant="outline"
+                      className="h-10 w-full rounded-xl border-gray-200 text-sm font-medium text-slate-600 hover:bg-white"
+                      onClick={() => setKindTarget(to)}
+                      data-testid={`order-detail-mark-${to}`}
+                    >
+                      {getText(KIND_ACTION_LINES[to].nameKey, KIND_ACTION_LINES[to].fallback)}
+                    </Button>
+                  ))}
+                </div>
+                {/* Every change, the latest first: who made it, from what to what, and why. */}
+                <div className="mt-4 border-t border-[#f4f6fa] pt-3">
+                  <p className="mb-2 text-xs font-medium text-slate-500">{getText('merchant.orders.kind.history', '改动记录')}</p>
+                  {(order.kindHistory ?? []).length === 0 ? (
+                    <p className="text-xs text-slate-400">{getText('merchant.orders.kind.noHistory', '还没有标记过')}</p>
+                  ) : (
+                    <ul className="space-y-2" data-testid="order-kind-history">
+                      {(order.kindHistory ?? []).map((change, index) => (
+                        <li key={`${change.at}-${index}`} className="text-xs leading-5">
+                          <span className="font-medium text-slate-700">
+                            {getText('merchant.orders.kind.change', '{from}改为{to}')
+                              .replace('{from}', getText(KIND_LINES[change.from].nameKey, KIND_LINES[change.from].fallback))
+                              .replace('{to}', getText(KIND_LINES[change.to].nameKey, KIND_LINES[change.to].fallback))}
+                          </span>
+                          {change.note ? <span className="text-slate-500"> · {change.note}</span> : null}
+                          <span className="block text-slate-400">
+                            {change.by?.username || change.by?.email ? `${change.by.username || change.by.email} · ` : ''}
+                            {new Date(change.at).toLocaleString()}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </Card>
+            )}
+
             <Card icon={MapPin} title={getText('merchant.orders.detail.shippingAddress', 'Shipping address')}>
               {order.shippingAddress ? (
                 <div className="space-y-2 text-sm">
@@ -417,6 +489,11 @@ export default function OrderDetailPage() {
         open={showShipDialog}
         onOpenChange={setShowShipDialog}
         onSuccess={() => refetch()}
+      />
+
+      <OrderKindDialog
+        target={kindTarget && order ? { order, kind: kindTarget } : null}
+        onOpenChange={(open) => { if (!open) setKindTarget(null) }}
       />
     </PageShell>
   )
