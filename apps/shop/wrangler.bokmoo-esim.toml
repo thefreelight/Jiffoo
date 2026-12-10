@@ -43,3 +43,4 @@ bucket_name = "bokmoo-production-assets"
 # domain (which would own the records and require them to be proxied).
 [[routes]]
 pattern = "esim.bokmoo.com/*"
+zone_name = "bokmoo.com"
