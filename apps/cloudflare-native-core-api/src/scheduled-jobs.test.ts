@@ -32,10 +32,10 @@ describe('runNamedScheduledJobs', () => {
     await expect(runNamedScheduledJobs(jobs, {})).rejects.toThrow('Duplicate scheduled job name: dup');
   });
 
-  it('binds all 18 production scheduled jobs with unique names and matching handlers', () => {
+  it('binds all 19 production scheduled jobs with unique names and matching handlers', () => {
     const names = NATIVE_SCHEDULED_JOBS.map((job) => job.name);
-    expect(names).toHaveLength(18);
-    expect(new Set(names).size).toBe(18);
+    expect(names).toHaveLength(19);
+    expect(new Set(names).size).toBe(19);
 
     // Regression guard: previously positional destructuring shifted 14/18 keys
     // (e.g. bossCatalog was logged under odooShipments). Verify each key points
@@ -57,6 +57,7 @@ describe('runNamedScheduledJobs', () => {
     expect(byName.get('toolDiscovery')).toContain('processScheduledToolDiscovery');
     expect(byName.get('staleReservations')).toContain('releaseStaleInventoryReservations');
     expect(byName.get('bossOrders')).toContain('syncBossOrderStatuses');
+    expect(byName.get('bossOrderMails')).toContain('catchUpEsimIssuedMails');
     expect(byName.get('gameStats')).toContain('processNativeGameStats');
     expect(byName.get('pluginModules')).toContain('runNativePluginModuleWork');
   });

@@ -60,6 +60,16 @@ function bossBusinessError(): Response {
   return new Response(JSON.stringify({ resultCode: '10001', resultMsg: 'insufficient stock' }), { status: 200 });
 }
 
+/** The eSIMs a BOSS line's records name: on the placement record and on the status poll. */
+function iccidsOf(payloadJson: string): string[] {
+  try {
+    const payload = JSON.parse(payloadJson) as { bossOrder?: { iccid?: unknown }; lastStatusRecord?: { iccid?: unknown } };
+    return [payload.bossOrder?.iccid, payload.lastStatusRecord?.iccid].filter((iccid): iccid is string => typeof iccid === 'string');
+  } catch {
+    return [];
+  }
+}
+
 function makeDb(options: {
   metadata?: { user_id: string; payment_status: string } | null;
   items?: Array<{ id: string; product_id: string; quantity: number; payload: string }>;
@@ -68,6 +78,10 @@ function makeDb(options: {
   lines?: LineRow[];
   /** The customer's address as the outbox's recipient lookup would find it; null = no address. */
   recipientEmail?: string | null;
+  /** Lines of other orders, as the lookup for an eSIM's install code would find them (read as the query's WHERE clause reads them). */
+  earlierLines?: Array<{ order_id: string; user_id: string; payload_json: string }>;
+  /** True when the mail outbox refuses every insert. */
+  mailInsertFails?: boolean;
 } = {}) {
   const metadataRow = options.metadata === undefined ? metadata : options.metadata;
   const productSnapshotRow = options.productSnapshot === undefined ? bossProductSnapshot : options.productSnapshot;
@@ -88,8 +102,8 @@ function makeDb(options: {
         first: vi.fn(async () => {
           // The outbox's recipient lookup (metadata joined to users), before
           // the bare metadata read below — it is the more specific SQL.
-          if (sql.includes('SELECT users.email FROM native_order_metadata metadata')) {
-            return recipientEmail ? { email: recipientEmail } : null;
+          if (sql.includes('JOIN native_users users')) {
+            return recipientEmail && metadataRow ? { email: recipientEmail, user_id: metadataRow.user_id } : null;
           }
           if (sql.includes('FROM native_order_metadata')) return metadataRow;
           if (sql.includes('FROM native_order_snapshots')) return orderSnapshotRow;
@@ -104,6 +118,14 @@ function makeDb(options: {
         }),
         all: vi.fn(async () => {
           if (sql.includes('FROM native_order_items')) return { results: options.items ?? [] };
+          if (sql.includes('FROM native_boss_order_lines') && sql.includes('order_id != ?2')) {
+            // The buyer's other lines that issued this eSIM: user_id, the order asking, and the eSIM are the three binds.
+            const [userId, askingOrder, iccid] = values.map(String);
+            return {
+              results: (options.earlierLines ?? []).filter((line) => line.user_id === userId && line.order_id !== askingOrder
+                && iccidsOf(line.payload_json).includes(iccid)),
+            };
+          }
           if (sql.includes('FROM native_boss_order_lines')) {
             // The sweep reads the lines still open on a placed order; the
             // issued mail reads every line of the order, whatever its status.
@@ -116,6 +138,7 @@ function makeDb(options: {
         }),
         run: vi.fn(async () => {
           if (sql.includes('INSERT INTO native_email_outbox')) {
+            if (options.mailInsertFails) throw new Error('mail outbox is unavailable');
             // The seventh and eighth values are the text and the HTML body.
             const [id, dedupeKey, messageType, orderId, recipient, subject, text, html] = values as string[];
             mailed.push({ id, dedupeKey, messageType, orderId, recipient, subject, text, html });
@@ -429,11 +452,98 @@ describe('BOSS order status sweep', () => {
       expect(mailed[0]!.text).toContain(LPA);
     });
 
-    it('is not queued while no code is known — the order is still delivered', async () => {
+    it('is queued even when no code is known: it says the plan is ready and carries no code — and the order is delivered', async () => {
       done();
-      // A top-up answers DONE with the ICCID alone; there is nothing to install by code.
+      // A top-up answers DONE with the ICCID alone, and nothing else the store may ask holds a code for that eSIM.
       const { db, mailed, snapshotUpdates } = makeDb({ orderSnapshot: deliveredSnapshot, lines: [createdLine({ bossOrder: { iccid: '89000001' } })] });
       await syncBossOrderStatuses(env(db));
+      expect(snapshotUpdates).toHaveLength(1);
+      expect(snapshotUpdates[0]!.values[0]).toBe('DELIVERED');
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0]).toMatchObject({ orderId: 'ord_1', recipient: 'buyer@example.com', messageType: 'esim.issued', dedupeKey: 'esim-issued:ord_1' });
+      expect(mailed[0]!.text).toContain('HK/MO 1GB 7D');
+      expect(mailed[0]!.text).not.toContain('激活码');
+      expect(mailed[0]!.html).not.toContain('data:image/png');
+    });
+
+    it('carries the code of the eSIM the plan was added to, found on an earlier order of the same buyer', async () => {
+      done();
+      // The eSIM was issued weeks ago by another order of this buyer; this order only added a plan to it.
+      const { db, mailed } = makeDb({
+        orderSnapshot: deliveredSnapshot,
+        lines: [createdLine({ bossOrder: { iccid: '89000001' } })],
+        earlierLines: [{
+          order_id: 'ord_0', user_id: 'user-1',
+          payload_json: JSON.stringify({ bossOrder: { iccid: '89000001', activationCode: LPA, smdpAddress: 'smdp.example.test', matchingId: 'MATCH-1234-ABCD' } }),
+        }],
+      });
+      await syncBossOrderStatuses(env(db));
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0]!.text).toContain(LPA);
+      expect(mailed[0]!.html).toContain('data:image/png;base64,');
+      // It is the eSIM's code, not a new eSIM: the buyer is told to open the app, and to scan only if that eSIM is not installed yet.
+      expect(mailed[0]!.subject).toContain('你的套餐已到账');
+      expect(mailed[0]!.text).toContain('打开 App 即可使用');
+      expect(mailed[0]!.text).toContain('如果这张 eSIM 还没装到你的设备上');
+      expect(mailed[0]!.html).toContain('还没装这张 eSIM？用手机相机扫码安装');
+    });
+
+    it('reads the code cached on that earlier order\'s line when its own record carried none', async () => {
+      done();
+      const { db, mailed } = makeDb({
+        orderSnapshot: deliveredSnapshot,
+        lines: [createdLine({ bossOrder: { iccid: '89000001' } })],
+        earlierLines: [{
+          order_id: 'ord_0', user_id: 'user-1',
+          payload_json: JSON.stringify({ bossOrder: { iccid: '89000001' }, installCredentials: { iccid: '89000001', lpaString: LPA } }),
+        }],
+      });
+      await syncBossOrderStatuses(env(db));
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0]!.text).toContain(LPA);
+    });
+
+    it('never carries a code from another buyer\'s order', async () => {
+      done();
+      const { db, mailed } = makeDb({
+        orderSnapshot: deliveredSnapshot,
+        lines: [createdLine({ bossOrder: { iccid: '89000001' } })],
+        earlierLines: [{
+          order_id: 'ord_other', user_id: 'user-2',
+          payload_json: JSON.stringify({ bossOrder: { iccid: '89000001', activationCode: LPA } }),
+        }],
+      });
+      await syncBossOrderStatuses(env(db));
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0]!.text).not.toContain(LPA);
+      expect(mailed[0]!.text).not.toContain('MATCH-1234-ABCD');
+      expect(mailed[0]!.html).not.toContain('data:image/png');
+    });
+
+    it('never carries a code that was cached for another eSIM', async () => {
+      done();
+      // The earlier order issued this eSIM, but the copy cached on its line is for a different one.
+      const { db, mailed } = makeDb({
+        orderSnapshot: deliveredSnapshot,
+        lines: [createdLine({ bossOrder: { iccid: '89000001' } })],
+        earlierLines: [{
+          order_id: 'ord_0', user_id: 'user-1',
+          payload_json: JSON.stringify({ bossOrder: { iccid: '89000001' }, installCredentials: { iccid: '99999999', lpaString: LPA } }),
+        }],
+      });
+      await syncBossOrderStatuses(env(db));
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0]!.text).not.toContain(LPA);
+    });
+
+    it('does not undo the delivery when the mail cannot be queued', async () => {
+      done();
+      const { db, mailed, snapshotUpdates } = makeDb({
+        orderSnapshot: deliveredSnapshot,
+        lines: [createdLine({ bossOrder: { activationCode: LPA, smdpAddress: 'smdp.example.test', matchingId: 'MATCH-1234-ABCD' } })],
+        mailInsertFails: true,
+      });
+      await expect(syncBossOrderStatuses(env(db))).resolves.toEqual({ checked: 1, completed: 1 });
       expect(snapshotUpdates).toHaveLength(1);
       expect(snapshotUpdates[0]!.values[0]).toBe('DELIVERED');
       expect(mailed).toHaveLength(0);

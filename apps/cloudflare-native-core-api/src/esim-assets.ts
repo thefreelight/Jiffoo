@@ -198,6 +198,139 @@ export function matchInstallCredentials(
   return { credentials, source, ...(sourceOrderId ? { sourceOrderId } : {}) };
 }
 
+/** What is known about an order that asks for the first-install code of its eSIM. */
+export interface InstallCodeQuestion {
+  /** The buyer. An earlier order is only ever this buyer's. */
+  userId: string;
+  /** The order asking. Its own records are the first place looked. */
+  orderId: string;
+  /** The eSIM the code is for. Empty = not known; then only the order's own records are looked at. */
+  iccid: string;
+  /** What this order's BOSS records say: the status poll over the placement. */
+  orderFacts: Record<string, unknown>;
+  /** The copy cached on this order's line, when there is one. */
+  lineCache: Record<string, unknown>;
+  /** This order's line, when there is one: an answer found further afield is cached on it. */
+  lineItemId: string | null;
+}
+
+/**
+ * The first-install code of an eSIM the buyer holds, looked for where it can
+ * be. The order's install session and its issued mail both come here, so the
+ * two never show different codes. In order: this order's BOSS record → the copy
+ * cached on its line → an earlier order of the same buyer that issued the eSIM
+ * (its record, or the copy cached on its line) → the BOSS SIM inventory
+ * (opt-in, and only after BOSS confirms the buyer owns the eSIM).
+ *
+ * A top-up answers DONE with the ICCID alone, so its mail would otherwise have
+ * no code to show; the code belongs to the eSIM, not to the order that last
+ * added to it.
+ */
+export async function resolveInstallCode(env: EsimAssetsEnv, question: InstallCodeQuestion): Promise<InstallCredentialMatch | null> {
+  // An order can be re-pinned to another eSIM (support does this by hand); never serve a cached code that belongs to a different card.
+  const cachedIccid = pickString(question.lineCache, ['iccid']);
+  const lineCache = cachedIccid && question.iccid && cachedIccid !== question.iccid ? {} : question.lineCache;
+  let resolution = matchInstallCredentials(question.orderFacts, 'order')
+    ?? matchInstallCredentials(lineCache, 'line');
+  if (!resolution && question.iccid && env.DB) {
+    try {
+      const earlier = await env.DB.prepare(
+        `SELECT order_id, payload_json FROM native_boss_order_lines
+         WHERE user_id = ?1 AND order_id != ?2
+           AND (json_extract(payload_json, '$.bossOrder.iccid') = ?3
+             OR json_extract(payload_json, '$.lastStatusRecord.iccid') = ?3)
+         ORDER BY updated_at DESC LIMIT 5`,
+      ).bind(question.userId, question.orderId, question.iccid).all<{ order_id: string; payload_json: string | null }>();
+      for (const row of earlier.results) {
+        const record = parseRecord(row.payload_json);
+        // The copy cached on that line is for this eSIM only when it says so, or does not say which.
+        const cached = parseRecord(record.installCredentials);
+        const cachedIccid = pickString(cached, ['iccid']);
+        resolution = matchInstallCredentials(mergeRecords([record.lastStatusRecord, record.bossOrder]), 'earlier_order', row.order_id)
+          ?? (cachedIccid && cachedIccid !== question.iccid ? null : matchInstallCredentials(cached, 'earlier_order', row.order_id));
+        if (resolution) break;
+      }
+    } catch {
+      // The fallback lookup is best-effort; the caller stays valid without it.
+    }
+  }
+  if (!resolution && question.iccid && env.BOSS_SIM_INSTALL_CODE_LOOKUP === '1' && env.BOSS_API_KEY) {
+    // The inventory lookup is keyed by ICCID, so make BOSS vouch that this
+    // buyer actually holds the SIM before asking for its install code.
+    const owned = (await fetchBossEsimAssets(env, question.userId)).some((asset) => String(asset.iccid ?? '') === question.iccid);
+    if (owned) {
+      resolution = matchInstallCredentials(parseRecord(await fetchBossSimInstallCode(env, question.iccid, question.userId)), 'inventory');
+    }
+  }
+  if (resolution && env.DB && question.lineItemId && (resolution.source === 'earlier_order' || resolution.source === 'inventory')) {
+    // Cache on this line so repeat views skip the lookup; json_set leaves
+    // the sibling status records untouched.
+    try {
+      await env.DB.prepare(
+        `UPDATE native_boss_order_lines
+         SET payload_json = json_set(COALESCE(payload_json, '{}'), '$.installCredentials', json(?1))
+         WHERE order_id = ?2 AND line_item_id = ?3`,
+      ).bind(
+        JSON.stringify({ iccid: question.iccid, ...resolution.credentials, source: resolution.source, resolvedAt: new Date().toISOString() }),
+        question.orderId,
+        question.lineItemId,
+      ).run();
+    } catch {
+      // Cache only — the caller already carries the resolved credentials.
+    }
+  }
+  return resolution;
+}
+
+/** An order's eSIM as its records name it: where the plan went, and the code to install that eSIM when one is known. */
+export interface OrderInstallCode {
+  /** Null when no install code can be found for the eSIM anywhere the store may look. */
+  match: InstallCredentialMatch | null;
+  /** The eSIM the plan went to, when the records name one. */
+  iccid: string;
+  /** True when the plan was added to an eSIM the buyer already held, rather than issued on a fresh one. */
+  addedToExisting: boolean;
+}
+
+/**
+ * The install code for an order's mail, found exactly as the order's install
+ * session would find it. The plan is "added to an existing eSIM" when the
+ * checkout pinned one, or when the code had to come from anywhere but this
+ * order's own record.
+ */
+export async function orderInstallCode(
+  env: EsimAssetsEnv & { DB: D1Database },
+  input: { orderId: string; userId: string; order: Record<string, unknown> },
+): Promise<OrderInstallCode | null> {
+  const rows = await env.DB.prepare(
+    `SELECT line_item_id, payload_json FROM native_boss_order_lines WHERE order_id = ?1 ORDER BY id`,
+  ).bind(input.orderId).all<{ line_item_id: string | null; payload_json: string | null }>();
+  // An order with no eSIM line has no eSIM to write about.
+  if (rows.results.length === 0) return null;
+  // The status poll is fresher than the placement, but it omits the activation fields the placement carries: the
+  // first line's records win per key, and later lines only fill gaps.
+  const orderFacts = mergeRecords(rows.results.flatMap((row) => {
+    const payload = parseRecord(row.payload_json);
+    return [payload.lastStatusRecord, payload.bossOrder];
+  }));
+  const items = Array.isArray(input.order.items) ? input.order.items.filter(isRecord) : [];
+  const pinnedIccid = items
+    .map((item) => pickString(isRecord(item.fulfillmentData) ? item.fulfillmentData : {}, ['esimIccid']))
+    .find((iccid) => iccid !== '') ?? '';
+  const iccid = pinnedIccid || pickString(orderFacts, ['iccid', 'iccidIssued', 'iccid_issued']);
+  const line = rows.results[0];
+  const payload = parseRecord(line?.payload_json);
+  const match = await resolveInstallCode(env, {
+    userId: input.userId,
+    orderId: input.orderId,
+    iccid,
+    orderFacts,
+    lineCache: parseRecord(payload.installCredentials),
+    lineItemId: line?.line_item_id ?? null,
+  });
+  return { match, iccid, addedToExisting: pinnedIccid !== '' || (match !== null && match.source !== 'order') };
+}
+
 export async function tryNativeEsimInstallSession(request: Request, env: EsimAssetsEnv): Promise<Response | null> {
   const url = new URL(request.url);
   const match = url.pathname.match(INSTALL_SESSION_PATH);
@@ -270,59 +403,12 @@ export async function tryNativeEsimInstallSession(request: Request, env: EsimAss
   // own record first, then the copy cached on this line; only then look
   // further afield (same buyer only).
   const provisioned = status === 'ready' || status === 'installed';
-  // An order can be re-pinned to another ICCID (support does this by hand);
-  // never serve a cached code that belongs to a different card.
-  const cached = parseRecord(payload.installCredentials);
-  const cachedIccid = pickString(cached, ['iccid']);
-  const lineCredentials = cachedIccid && iccid && cachedIccid !== iccid ? {} : cached;
-  let resolution = provisioned
-    ? matchInstallCredentials(orderFacts, 'order')
-      ?? matchInstallCredentials(lineCredentials, 'line')
+  // The lookup itself never serves the copy cached on this line for another eSIM.
+  const resolution = provisioned
+    ? await resolveInstallCode(env, {
+      userId: user.id, orderId, iccid, orderFacts, lineCache: parseRecord(payload.installCredentials), lineItemId: line?.line_item_id ?? null,
+    })
     : null;
-  if (!resolution && provisioned && iccid) {
-    try {
-      const earlier = await env.DB.prepare(
-        `SELECT order_id, payload_json FROM native_boss_order_lines
-         WHERE user_id = ?1 AND order_id != ?2
-           AND json_extract(payload_json, '$.bossOrder.iccid') = ?3
-         ORDER BY updated_at DESC LIMIT 5`,
-      ).bind(user.id, orderId, iccid).all<{ order_id: string; payload_json: string | null }>();
-      for (const row of earlier.results) {
-        const record = parseRecord(row.payload_json);
-        resolution = matchInstallCredentials(
-          mergeRecords([record.lastStatusRecord, record.bossOrder]), 'earlier_order', row.order_id,
-        );
-        if (resolution) break;
-      }
-    } catch {
-      // The fallback lookup is best-effort; the response below stays valid.
-    }
-  }
-  if (!resolution && provisioned && iccid && env.BOSS_SIM_INSTALL_CODE_LOOKUP === '1' && env.BOSS_API_KEY) {
-    // The inventory lookup is keyed by ICCID, so make BOSS vouch that this
-    // buyer actually holds the SIM before asking for its install code.
-    const owned = (await fetchBossEsimAssets(env, user.id)).some((asset) => String(asset.iccid ?? '') === iccid);
-    if (owned) {
-      resolution = matchInstallCredentials(parseRecord(await fetchBossSimInstallCode(env, iccid, user.id)), 'inventory');
-    }
-  }
-  if (resolution && line && (resolution.source === 'earlier_order' || resolution.source === 'inventory')) {
-    // Cache on this line so repeat views skip the lookup; json_set leaves
-    // the sibling status records untouched.
-    try {
-      await env.DB.prepare(
-        `UPDATE native_boss_order_lines
-         SET payload_json = json_set(COALESCE(payload_json, '{}'), '$.installCredentials', json(?1))
-         WHERE order_id = ?2 AND line_item_id = ?3`,
-      ).bind(
-        JSON.stringify({ iccid, ...resolution.credentials, source: resolution.source, resolvedAt: new Date().toISOString() }),
-        orderId,
-        line.line_item_id,
-      ).run();
-    } catch {
-      // Cache only — the response already carries the resolved credentials.
-    }
-  }
 
   const credentials = resolution?.credentials ?? emptyCredentials();
   const packageTitle = typeof bossItem.productName === 'string' && bossItem.productName

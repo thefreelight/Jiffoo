@@ -227,6 +227,35 @@ describe('tryNativeEsimInstallSession first-install code', () => {
     expect(await session(reissued.env)).toMatchObject({ lpaString: LPA, installCodeSource: 'earlier_order' });
   });
 
+  it('reads the copy cached on an earlier order\'s line when that order\'s own record carried none', async () => {
+    // The first order's record never held a code; the code was resolved for it later and cached on its line.
+    const cachedEarlier = {
+      order_id: 'ord_first',
+      payload_json: JSON.stringify({
+        bossOrder: { orderNo: 'QW-A', upstreamStatus: 'DONE', iccid: ICCID },
+        installCredentials: { iccid: ICCID, lpaString: LPA, source: 'inventory' },
+      }),
+    };
+    const { env, updates } = makeEnv({ earlier: [cachedEarlier] });
+    expect(await session(env)).toMatchObject({ lpaString: LPA, installCodeSource: 'earlier_order', installCodeOrderId: 'ord_first' });
+    // Found further afield, so it is cached on this order's line for the next view.
+    expect(updates).toHaveLength(1);
+    expect(updates[0].sql).toContain('json_set(');
+  });
+
+  it('never reads a copy cached on an earlier order\'s line for another eSIM', async () => {
+    const otherCard = {
+      order_id: 'ord_first',
+      payload_json: JSON.stringify({
+        bossOrder: { orderNo: 'QW-A', upstreamStatus: 'DONE', iccid: ICCID },
+        installCredentials: { iccid: '8986000000000000000', lpaString: 'LPA:1$smdp.io$OTHER-CARD' },
+      }),
+    };
+    const { env, updates } = makeEnv({ earlier: [otherCard] });
+    expect(await session(env)).toMatchObject({ lpaString: null });
+    expect(updates).toHaveLength(0);
+  });
+
   it('leaves the code empty when no order of this buyer issued the profile', async () => {
     const { env, updates } = makeEnv({ earlier: [] });
     const data = await session(env);
