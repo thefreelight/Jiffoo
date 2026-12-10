@@ -159,8 +159,10 @@ describe('ThemePackProvider with the theme the server handed over', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
-  it('starts from it without asking the endpoint first, and asks the endpoint on a later load', async () => {
+  it('starts from it without asking first, is asked about it once it is on screen, and asks first on every later load', async () => {
     mocks.fetchThemeManifest.mockResolvedValue(MANIFEST);
+    // The endpoint agrees with the theme the page started from.
+    mocks.fetchActiveTheme.mockResolvedValueOnce(SERVER_THEME);
 
     render(
       <ThemePackProvider serverActiveTheme={SERVER_THEME}>
@@ -171,11 +173,19 @@ describe('ThemePackProvider with the theme the server handed over', () => {
     await waitFor(() => {
       expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
     });
-    expect(mocks.fetchActiveTheme).not.toHaveBeenCalled();
     // Kept as the last-known-good theme: a later failed lookup has it to fall back on.
     expect(mocks.rememberActiveTheme).toHaveBeenCalledWith(SERVER_THEME);
+    await waitFor(() => {
+      expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(1);
+    });
+    // The starting theme's own files are asked for before the endpoint is asked anything.
+    expect(mocks.fetchThemeManifest.mock.invocationCallOrder[0]).toBeLessThan(mocks.fetchActiveTheme.mock.invocationCallOrder[0]);
+    expect(mocks.fetchThemeManifest).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchThemeManifest).toHaveBeenLastCalledWith('bokmoo', '1.1.6');
+    expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
+    expect(screen.getByTestId('error').textContent).toBe('');
 
-    // A theme switched in the admin shows up on the next load, which asks the endpoint.
+    // A theme switched in the admin shows up on the next load, which asks the endpoint first.
     const switched: ActiveTheme = { ...SERVER_THEME, slug: 'esim', version: '0.0.33' };
     mocks.fetchActiveTheme.mockResolvedValue(switched);
     mocks.fetchThemeManifest.mockResolvedValue({ ...MANIFEST, slug: 'esim', version: '0.0.33' });
@@ -186,8 +196,72 @@ describe('ThemePackProvider with the theme the server handed over', () => {
     await waitFor(() => {
       expect(screen.getByTestId('slug').textContent).toBe('esim');
     });
+    expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(2);
+    expect(mocks.fetchThemeManifest).toHaveBeenLastCalledWith('esim', '0.0.33');
+  });
+
+  it('goes with the endpoint when it names another theme than the page started from', async () => {
+    // The store context was a theme behind: the endpoint names the theme the store has now.
+    const switched: ActiveTheme = { ...SERVER_THEME, slug: 'esim', version: '0.0.33' };
+    mocks.fetchActiveTheme.mockResolvedValue(switched);
+    mocks.fetchThemeManifest.mockImplementation(async (slug: string, version?: string) => ({ ...MANIFEST, slug, version }));
+
+    render(
+      <ThemePackProvider serverActiveTheme={SERVER_THEME}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slug').textContent).toBe('esim');
+    });
     expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(1);
     expect(mocks.fetchThemeManifest).toHaveBeenLastCalledWith('esim', '0.0.33');
+    expect(screen.getByTestId('error').textContent).toBe('');
+  });
+
+  it('stays on the theme it started with when the endpoint names the same theme with fields of its own', async () => {
+    // Same pack, same version, same kind and configuration, with a field of its own: still the same theme.
+    mocks.fetchThemeManifest.mockResolvedValue(MANIFEST);
+    mocks.fetchActiveTheme.mockResolvedValue({ ...SERVER_THEME, activatedAt: '2026-09-01T00:00:00.000Z' });
+
+    render(
+      <ThemePackProvider serverActiveTheme={SERVER_THEME}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
+    expect(mocks.fetchThemeManifest).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the theme it started with when the endpoint does not answer', async () => {
+    mocks.fetchThemeManifest.mockResolvedValue(MANIFEST);
+    mocks.fetchActiveTheme.mockRejectedValue(new Error('timeout of 10000ms exceeded'));
+
+    render(
+      <ThemePackProvider serverActiveTheme={SERVER_THEME}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    });
+    expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
+    expect(screen.getByTestId('error').textContent).toBe('');
   });
 
   it('keeps the deployment pin over it', async () => {
@@ -202,6 +276,10 @@ describe('ThemePackProvider with the theme the server handed over', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('slug').textContent).toBe('esim');
+    });
+    // The pin replaces the lookup altogether: the endpoint is not asked, not even afterwards.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(mocks.fetchActiveTheme).not.toHaveBeenCalled();
     expect(mocks.rememberActiveTheme).not.toHaveBeenCalled();
