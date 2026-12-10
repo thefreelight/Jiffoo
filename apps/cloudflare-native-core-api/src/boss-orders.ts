@@ -395,3 +395,47 @@ export async function syncBossOrderStatuses(
   }
   return { checked, completed };
 }
+
+/** How far back the catch-up looks for a delivered order without its mail; nothing is sent about a delivery older than this. */
+export const ESIM_ISSUED_MAIL_CATCH_UP_MS = 3 * 24 * 60 * 60_000;
+
+/**
+ * The plan-is-with-the-buyer mail for orders that were delivered without one:
+ * the mail could not be queued at the time, or the order was delivered before
+ * the store sent this mail on every delivery. The sweep above only looks at
+ * lines still open, so a delivered order never comes round again by itself.
+ *
+ * Only recent deliveries are looked at, and the mail's own dedupe key keeps it
+ * to one per order, so this is safe to run every minute. An order with no
+ * address to write to is asked about each time until it ages out: one small
+ * read per such order.
+ */
+export async function catchUpEsimIssuedMails(
+  env: BossOrderEnv,
+  options: { limit?: number; withinMs?: number; now?: Date } = {},
+): Promise<{ queued: number }> {
+  if (!env.BOSS_API_KEY?.trim()) return { queued: 0 };
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
+  const since = new Date((options.now ?? new Date()).getTime() - (options.withinMs ?? ESIM_ISSUED_MAIL_CATCH_UP_MS)).toISOString();
+  const rows = await env.DB.prepare(
+    `SELECT line.order_id FROM native_boss_order_lines line
+     JOIN native_order_snapshots snapshot ON snapshot.id = line.order_id
+     WHERE line.status = 'completed' AND snapshot.status = 'DELIVERED'
+       AND snapshot.source_updated_at >= ?1
+       AND NOT EXISTS (
+         SELECT 1 FROM native_email_outbox mail
+         WHERE mail.dedupe_key = 'esim-issued:' || line.order_id)
+     GROUP BY line.order_id
+     ORDER BY MAX(line.updated_at) DESC
+     LIMIT ?2`,
+  ).bind(since, limit).all<{ order_id: string }>();
+  let queued = 0;
+  for (const row of rows.results) {
+    try {
+      if (await enqueueEsimIssuedEmail(env, row.order_id)) queued += 1;
+    } catch (error) {
+      console.error(JSON.stringify({ message: 'eSIM issued mail could not be caught up', orderId: row.order_id, error: errorMessage(error) }));
+    }
+  }
+  return { queued };
+}

@@ -46,7 +46,7 @@ import { processScheduledOdooCatalogSync, tryNativeOdooCatalogSync } from './odo
 import { processScheduledBossCatalogSync } from './boss-upstream';
 import { readSnapshotWithProductCopy, type Snapshot } from './snapshot-read';
 import { tryNativeEsimAssets, tryNativeEsimInstallSession } from './esim-assets';
-import { syncBossOrderStatuses } from './boss-orders';
+import { catchUpEsimIssuedMails, syncBossOrderStatuses } from './boss-orders';
 import { authenticateNativeAdmin } from './auth';
 import { authenticateJobsUser, processNativeJobsSync, tryNativeJobsAdminProxy, tryNativeJobsProxy, type NativeJobsProxyEnv } from './jobs-proxy';
 import { tryNativeRemoteRadarApplications } from './remoteradar-applications';
@@ -479,6 +479,7 @@ export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'toolDiscovery', run: (env) => processScheduledToolDiscovery(env) },
   { name: 'staleReservations', run: (env) => releaseStaleInventoryReservations(env) },
   { name: 'bossOrders', run: (env) => syncBossOrderStatuses(env) },
+  { name: 'bossOrderMails', run: (env) => catchUpEsimIssuedMails(env) },
   { name: 'gameStats', run: (env) => processNativeGameStats(env) },
   { name: 'pluginModules', run: (env) => runNativePluginModuleWork(env) },
 ];
