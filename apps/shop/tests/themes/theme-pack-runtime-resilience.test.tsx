@@ -6,17 +6,20 @@ const mocks = vi.hoisted(() => ({
   fetchActiveTheme: vi.fn(),
   fetchThemeManifest: vi.fn(),
   fetchPageTemplate: vi.fn(),
+  rememberActiveTheme: vi.fn(),
 }));
 
 vi.mock('@/lib/theme-pack/loader', () => ({
   fetchActiveTheme: mocks.fetchActiveTheme,
   fetchThemeManifest: mocks.fetchThemeManifest,
   fetchPageTemplate: mocks.fetchPageTemplate,
+  rememberActiveTheme: mocks.rememberActiveTheme,
   getTokensCssUrl: vi.fn(() => null),
   resolveAssetUrl: vi.fn((slug: string, assetPath: string) => `/themes/${slug}/${assetPath}`),
   clearThemeCache: vi.fn(),
 }));
 
+import type { ActiveTheme } from '@/lib/theme-pack/types';
 import { ThemePackProvider, useThemePack } from '@/lib/theme-pack/runtime';
 
 const ACTIVE_THEME = {
@@ -26,6 +29,15 @@ const ACTIVE_THEME = {
   type: 'pack',
   config: {},
   activatedAt: '2026-09-01T00:00:00.000Z',
+};
+
+// The theme the page hands over, typed as the provider takes it.
+const SERVER_THEME: ActiveTheme = {
+  slug: 'bokmoo',
+  version: '1.1.6',
+  source: 'official-market',
+  config: {},
+  activatedAt: '',
 };
 
 const MANIFEST = {
@@ -137,5 +149,79 @@ describe('ThemePackProvider refresh resilience', () => {
       expect(screen.getByTestId('loading').textContent).toBe('false');
     });
     expect(screen.getByTestId('error').textContent).toBe('');
+  });
+});
+
+describe('ThemePackProvider with the theme the server handed over', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('starts from it without asking the endpoint first, and asks the endpoint on a later load', async () => {
+    mocks.fetchThemeManifest.mockResolvedValue(MANIFEST);
+
+    render(
+      <ThemePackProvider serverActiveTheme={SERVER_THEME}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
+    });
+    expect(mocks.fetchActiveTheme).not.toHaveBeenCalled();
+    // Kept as the last-known-good theme: a later failed lookup has it to fall back on.
+    expect(mocks.rememberActiveTheme).toHaveBeenCalledWith(SERVER_THEME);
+
+    // A theme switched in the admin shows up on the next load, which asks the endpoint.
+    const switched: ActiveTheme = { ...SERVER_THEME, slug: 'esim', version: '0.0.33' };
+    mocks.fetchActiveTheme.mockResolvedValue(switched);
+    mocks.fetchThemeManifest.mockResolvedValue({ ...MANIFEST, slug: 'esim', version: '0.0.33' });
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slug').textContent).toBe('esim');
+    });
+    expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchThemeManifest).toHaveBeenLastCalledWith('esim', '0.0.33');
+  });
+
+  it('keeps the deployment pin over it', async () => {
+    mocks.fetchThemeManifest.mockResolvedValue(MANIFEST);
+    const pinned: ActiveTheme = { ...SERVER_THEME, slug: 'esim', version: '0.0.33', source: 'installed' };
+
+    render(
+      <ThemePackProvider initialActiveTheme={pinned} serverActiveTheme={SERVER_THEME}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slug').textContent).toBe('esim');
+    });
+    expect(mocks.fetchActiveTheme).not.toHaveBeenCalled();
+    expect(mocks.rememberActiveTheme).not.toHaveBeenCalled();
+    expect(mocks.fetchThemeManifest).toHaveBeenCalledWith('esim', '0.0.33');
+  });
+
+  it('asks the endpoint first when what was handed over is no theme at all', async () => {
+    mocks.fetchActiveTheme.mockResolvedValueOnce(ACTIVE_THEME);
+    mocks.fetchThemeManifest.mockResolvedValueOnce(MANIFEST);
+
+    render(
+      <ThemePackProvider serverActiveTheme={null}>
+        <RuntimeProbe />
+      </ThemePackProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slug').textContent).toBe('bokmoo');
+    });
+    expect(mocks.fetchActiveTheme).toHaveBeenCalledTimes(1);
+    expect(mocks.rememberActiveTheme).not.toHaveBeenCalled();
   });
 });

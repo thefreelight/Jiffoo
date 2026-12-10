@@ -24,7 +24,7 @@ import { isSupportedLocale, type Locale } from 'shared/src/i18n';
 import { getServerStoreContext } from '@/lib/server-store-context';
 import type { StoreContext } from '@/lib/store-context';
 import { resolvePublicOrigin } from '@/lib/server-api-url';
-import { buildPinnedActiveTheme } from '@/lib/theme-pin';
+import { buildPinnedActiveTheme, buildServerActiveTheme } from '@/lib/theme-pin';
 import { LocaleProviders } from '@/components/locale-providers';
 import { generateDynamicItemMetadata } from '@/lib/seo/route-metadata';
 import { feedForThemePage, loadThemeManifest, matchThemePage, parseThemePageDeclarations, themeOwnedPageCopy, themePagesSlug, themePagesVersion, type ThemePageMatch } from '@/lib/themes/theme-pages';
@@ -87,7 +87,13 @@ export default async function ThemeOwnedPage({ params }: Props) {
   const { locale, context, manifest, match } = await resolveDeclaredPage(segments);
   if (!locale || !match) notFound();
   return (
-    <LocaleProviders locale={locale} initialContext={context} initialActiveTheme={buildPinnedActiveTheme()}>
+    <LocaleProviders
+      locale={locale}
+      initialContext={context}
+      initialActiveTheme={buildPinnedActiveTheme()}
+      serverActiveTheme={buildServerActiveTheme(context)}
+      themeManifest={manifest}
+    >
       <ThemePageClient component={match.page.component} params={match.params} />
     </LocaleProviders>
   );

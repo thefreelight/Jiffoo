@@ -14,6 +14,8 @@ interface ConditionalLayoutProps {
   initialContext?: StoreContext | null;
   /** Server-pinned active theme (deployment `THEME_SLUG_PIN`), passed straight to ThemePackProvider. */
   initialActiveTheme?: ActiveTheme | null;
+  /** The active theme as the server read it; the theme's starting value on workers without a pin. */
+  serverActiveTheme?: ActiveTheme | null;
 }
 
 /**
@@ -25,7 +27,7 @@ interface ConditionalLayoutProps {
  *
  * The actual theme-based layout is handled by ThemedLayout component inside StoreContextProvider.
  */
-export function ConditionalLayout({ children, initialContext, initialActiveTheme }: ConditionalLayoutProps) {
+export function ConditionalLayout({ children, initialContext, initialActiveTheme, serverActiveTheme }: ConditionalLayoutProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const bootstrapSession = useAuthStore((state) => state.bootstrapSession);
@@ -57,7 +59,7 @@ export function ConditionalLayout({ children, initialContext, initialActiveTheme
   // ThemePackProvider handles tokens CSS injection and template loading
   // StoreContextProvider handles store context and the default theme renderer
   return (
-    <ThemePackProvider previewSlug={previewSlug} initialActiveTheme={initialActiveTheme}>
+    <ThemePackProvider previewSlug={previewSlug} initialActiveTheme={initialActiveTheme} serverActiveTheme={serverActiveTheme ?? null}>
       <StoreContextProvider initialContext={initialContext}>
         {children}
       </StoreContextProvider>

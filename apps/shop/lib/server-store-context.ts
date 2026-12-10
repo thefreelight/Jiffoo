@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { buildServerApiUrl } from './server-api-url';
 import { getConfiguredFallbackStoreContext } from './store-context';
 import { applyThemePinToServerStoreContext } from './theme-pin';
+import type { ActiveTheme } from './theme-pack/types';
 
 /**
  * Server-side Store Context Helper (Single Store)
@@ -22,6 +23,8 @@ export interface ServerStoreContext {
     config?: Record<string, any>;
     version?: string;
     pluginSlug?: string;
+    /** Where the active theme comes from; older API deployments leave it out. */
+    source?: ActiveTheme['source'];
   } | null;
   settings: Record<string, unknown> | null;
   status: string;

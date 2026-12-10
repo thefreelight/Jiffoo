@@ -14,7 +14,7 @@ import {
   type LocaleLayoutProps,
 } from 'shared/src/i18n';
 import { getServerStoreContext } from '@/lib/server-store-context';
-import { buildPinnedActiveTheme } from '@/lib/theme-pin';
+import { buildPinnedActiveTheme, buildServerActiveTheme } from '@/lib/theme-pin';
 import { LocaleProviders } from '@/components/locale-providers';
 import type { StoreContext } from '@/lib/store-context';
 import { generateThemeDefaultMetadata } from '@/lib/seo/theme-page-copy';
@@ -59,13 +59,20 @@ export default async function LocaleLayout({ children, params }: Props) {
     initialContext = null;
   }
 
-  // Deployment theme pin (THEME_SLUG_PIN / THEME_VERSION_PIN): when set,
-  // this worker serves the pinned theme regardless of the API-reported
-  // active theme. Null on unpinned workers — no behavior change there.
+  // The active theme the page starts from. A deployment theme pin
+  // (THEME_SLUG_PIN / THEME_VERSION_PIN) is authoritative; without one the
+  // theme the store context names is handed over as the starting value, so
+  // the browser does not first ask which theme is active.
+  const serverActiveTheme = buildServerActiveTheme(initialContext);
   const initialActiveTheme = buildPinnedActiveTheme();
 
   return (
-    <LocaleProviders locale={locale as Locale} initialContext={initialContext} initialActiveTheme={initialActiveTheme}>
+    <LocaleProviders
+      locale={locale as Locale}
+      initialContext={initialContext}
+      initialActiveTheme={initialActiveTheme}
+      serverActiveTheme={serverActiveTheme}
+    >
       {children}
     </LocaleProviders>
   );

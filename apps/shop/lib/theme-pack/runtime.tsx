@@ -36,6 +36,7 @@ import {
   getTokensCssUrl,
   resolveAssetUrl,
   clearThemeCache,
+  rememberActiveTheme,
 } from './loader';
 import { shouldLoadThemePackResources } from './rendering-mode';
 
@@ -88,6 +89,14 @@ interface ThemePackProviderProps {
    * the pinned slug/version. Focus/visibility reloads keep the pin.
    */
   initialActiveTheme?: ActiveTheme | null;
+  /**
+   * The active theme as the server read it for this page, on a worker without
+   * a pin. The first load starts from it, so the browser does not begin by
+   * asking which theme is active. It is not authoritative: every later load —
+   * a reload, a return to the tab — asks the endpoint again, so a theme
+   * switched in the admin still shows up as it did before.
+   */
+  serverActiveTheme?: ActiveTheme | null;
 }
 
 /**
@@ -101,6 +110,7 @@ export function ThemePackProvider({
   previewSlug,
   fallback,
   initialActiveTheme,
+  serverActiveTheme,
 }: ThemePackProviderProps) {
   const [state, setState] = useState<ThemeRuntimeState>({
     activeTheme: initialActiveTheme ?? null,
@@ -119,6 +129,10 @@ export function ThemePackProvider({
   // This handles previewSlug taking priority over activeTheme.slug
   const [effectiveSlug, setEffectiveSlug] = useState<string | null>(null);
 
+  // The theme the server handed over is a starting value for the first load only.
+  const serverThemeRef = useRef(serverActiveTheme ?? null);
+  const serverThemeUsedRef = useRef(false);
+
   // Load active theme on mount or when reloadToken/previewSlug changes
   useEffect(() => {
     let mounted = true;
@@ -128,9 +142,15 @@ export function ThemePackProvider({
         setState((prev) => ({ ...prev, isLoading: true, error: null }));
 
         // 1. Resolve active theme info. A deployment theme pin replaces the
-        //    API lookup; without a pin the client fetches as before.
-        const activeTheme = initialActiveTheme ?? await fetchActiveTheme();
+        //    API lookup. Without a pin the first load starts from the theme the
+        //    server read with the page; later loads fetch it as before.
+        const serverTheme = serverThemeUsedRef.current ? null : serverThemeRef.current;
+        serverThemeUsedRef.current = true;
+        const activeTheme = initialActiveTheme ?? serverTheme ?? await fetchActiveTheme();
         if (!mounted) return;
+        if (activeTheme && activeTheme === serverTheme) {
+          rememberActiveTheme(activeTheme);
+        }
 
         if (!activeTheme) {
           // No active theme, use builtin default

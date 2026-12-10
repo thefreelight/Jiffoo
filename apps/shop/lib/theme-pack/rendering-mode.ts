@@ -1,34 +1,9 @@
-import type { ActiveTheme, ThemePackManifest } from './types';
+import type { ThemePackManifest } from './types';
 import { isOfficialEmbeddedThemeSlug } from '@/lib/themes/contract';
 import { isValidThemeSlug } from '@/lib/themes/registry';
 
-function isBuiltinFallbackSlug(slug?: string | null): boolean {
-  return slug === 'builtin-default' || slug === 'default';
-}
-
-export function shouldLoadThemePackResources(
-  activeTheme: ActiveTheme | null,
-  previewSlug?: string,
-): boolean {
-  if (!activeTheme) {
-    return false;
-  }
-
-  if (previewSlug) {
-    return true;
-  }
-
-  if (activeTheme.source === 'builtin') {
-    return false;
-  }
-
-  // Older API deployments may omit `source` for the builtin default theme.
-  if (isBuiltinFallbackSlug(activeTheme.slug)) {
-    return false;
-  }
-
-  return true;
-}
+// Kept in a module that imports no theme: server components need this rule too.
+export { shouldLoadThemePackResources } from './resource-policy';
 
 export function getEmbeddedRendererSlug(manifest?: ThemePackManifest | null): string | null {
   if (!manifest) {
