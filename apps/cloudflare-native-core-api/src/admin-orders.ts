@@ -1,6 +1,6 @@
 import { type NativeAuthEnv } from './auth';
 import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
-import { parseOrderCreatedRange } from '../../../packages/shared/src/domain/orders';
+import { orderKindOf, parseOrderCreatedRange, parseOrderKind } from '../../../packages/shared/src/domain/orders';
 import { requireAdminPermission } from './admin-access';
 import { attachShipments, upsertSupplierShipment } from './shipments';
 import { processBossPaidOrder } from './boss-orders';
@@ -116,6 +116,72 @@ async function attachEsimFulfillmentBatch(db: D1Database, orders: AdminOrder[]):
   }
 }
 
+// What an order is for the store's figures, read off its payment record: a
+// sale, unless an administrator marked it a gift or a test. It is on every order
+// an administrator reads, which is also how the console tells that this core
+// can mark orders at all.
+async function attachOrderKinds(db: D1Database, orders: AdminOrder[]): Promise<void> {
+  const ids = Array.from(new Set(orders.flatMap((order) => (typeof order.id === 'string' ? [order.id] : []))));
+  if (ids.length === 0) return;
+  // A page holds a hundred orders at most, which is also the most one statement may bind here.
+  const placeholders = ids.map((_, index) => `?${index + 1}`).join(',');
+  const rows = await db.prepare(`SELECT order_id, order_kind FROM native_order_metadata WHERE order_id IN (${placeholders})`)
+    .bind(...ids).all<{ order_id: string; order_kind: string | null }>();
+  const kinds = new Map(rows.results.map((row) => [row.order_id, orderKindOf(row.order_kind)]));
+  for (const order of orders) {
+    if (typeof order.id === 'string') order.kind = kinds.get(order.id) ?? 'normal';
+  }
+}
+
+interface KindChangeRow { from_status: string | null; to_status: string | null; payload: string | null; created_at: string; username: string | null; email: string | null }
+
+function kindChangeNote(payload: string | null): string | null {
+  if (!payload) return null;
+  try {
+    const note = (JSON.parse(payload) as { note?: unknown }).note;
+    return typeof note === 'string' && note ? note : null;
+  } catch {
+    return null;
+  }
+}
+
+// Who marked an order, when, from what to what: the audit rows of the kind, newest first. The time
+// is kept to the millisecond, so two changes can share one: they keep the order they were written in.
+async function attachKindHistory(db: D1Database, order: AdminOrder): Promise<void> {
+  if (typeof order.id !== 'string') return;
+  const rows = await db.prepare(
+    `SELECT a.from_status, a.to_status, a.payload, a.created_at, u.username, u.email
+     FROM native_order_audit a LEFT JOIN native_users u ON u.id = a.actor_id
+     WHERE a.order_id = ?1 AND a.action = 'order.kind.set'
+     ORDER BY a.created_at DESC, a.rowid DESC LIMIT 50`,
+  ).bind(order.id).all<KindChangeRow>();
+  order.kindHistory = rows.results.map((row) => ({
+    from: orderKindOf(row.from_status),
+    to: orderKindOf(row.to_status),
+    note: kindChangeNote(row.payload),
+    at: row.created_at,
+    by: row.username || row.email ? { username: row.username, email: row.email } : null,
+  }));
+}
+
+/** One order as the console reads it; null when there is no such order. */
+async function readAdminOrder(env: AdminOrderEnv, orderId: string): Promise<AdminOrder | null> {
+  const row = await env.DB.prepare('SELECT id, payload, order_number, imported_at FROM native_order_snapshots WHERE id = ?1')
+    .bind(orderId).first<AdminOrderRow>();
+  if (!row) return null;
+  let parsed: AdminOrder;
+  try { parsed = JSON.parse(row.payload) as AdminOrder; } catch { return null; }
+  const order = await attachCustomer(env.DB, await attachShipments(env.DB, parsed));
+  await attachOrderNumbers(env, [row], [order]);
+  applyShippingAddressDisplay(order);
+  applyItemsSummary(order);
+  applyFulfillmentKind(order);
+  await attachEsimFulfillment(env.DB, order);
+  await attachOrderKinds(env.DB, [order]);
+  await attachKindHistory(env.DB, order);
+  return order;
+}
+
 // The admin order page renders shippingAddress.recipientName/street/zipCode,
 // but the checkout payload stores name/line1/postalCode. Alias the display
 // names on the response (payload keeps the checkout shape on disk).
@@ -181,10 +247,12 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
   const isShipPost = /^\/api\/v1\/admin\/orders\/[^/]+\/ship$/.test(url.pathname) && request.method === 'POST';
   const isRedeliverPost = /^\/api\/v1\/admin\/orders\/[^/]+\/esim\/redeliver$/.test(url.pathname) && request.method === 'POST';
   const isFulfillPost = /^\/api\/v1\/admin\/orders\/[^/]+\/fulfill$/.test(url.pathname) && request.method === 'POST';
-  if (request.method !== 'GET' && !isShipPost && !isRedeliverPost && !isFulfillPost) return null;
-  if (!/^\/api\/v1\/admin\/orders(?:\/[^/]+(?:\/(?:ship|esim\/redeliver|fulfill))?)?$/.test(url.pathname)) return null;
+  const isKindPut = /^\/api\/v1\/admin\/orders\/[^/]+\/kind$/.test(url.pathname) && request.method === 'PUT';
+  if (request.method !== 'GET' && !isShipPost && !isRedeliverPost && !isFulfillPost && !isKindPut) return null;
+  if (!/^\/api\/v1\/admin\/orders(?:\/[^/]+(?:\/(?:ship|esim\/redeliver|fulfill|kind))?)?$/.test(url.pathname)) return null;
   const fulfillMatch = isFulfillPost ? url.pathname.match(/^\/api\/v1\/admin\/orders\/([^/]+)\/fulfill$/) : null;
-  const gate = await requireAdminPermission(request, env, fulfillMatch ? ADMIN_PERMISSIONS.ORDERS_WRITE : ADMIN_PERMISSIONS.ORDERS_READ);
+  const kindMatch = isKindPut ? url.pathname.match(/^\/api\/v1\/admin\/orders\/([^/]+)\/kind$/) : null;
+  const gate = await requireAdminPermission(request, env, fulfillMatch || kindMatch ? ADMIN_PERMISSIONS.ORDERS_WRITE : ADMIN_PERMISSIONS.ORDERS_READ);
   if (!gate.ok) return gate.response;
   const admin = gate.admin;
 
@@ -289,19 +357,62 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
     applyItemsSummary(refreshed);
     return response(refreshed);
   }
+  // What an order is for the store's figures: a sale, a gift or a test. An
+  // administrator sets it and every change is audited. A gift or a test takes
+  // the order's commission with it, the way a full refund does. Nothing else
+  // about the order moves: not its payment, its status, its fulfilment or its stock.
+  if (kindMatch) {
+    const orderId = decodeURIComponent(kindMatch[1]!);
+    const headers = { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' };
+    const body = await request.json<{ kind?: unknown; note?: unknown }>().catch(() => null);
+    const kind = parseOrderKind(body?.kind);
+    if (!kind) {
+      return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'kind must be one of: normal, gift, test' } }, { status: 400, headers });
+    }
+    const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 500) : '';
+    const record = await env.DB.prepare(
+      'SELECT m.order_kind FROM native_order_metadata m JOIN native_order_snapshots s ON s.id = m.order_id WHERE m.order_id = ?1',
+    ).bind(orderId).first<{ order_kind: string | null }>();
+    if (!record) {
+      // No such order — or one that never got a payment record. The latter has paid nothing,
+      // so it is not a sale whatever it is called, and there is nothing on it to mark.
+      const exists = await env.DB.prepare('SELECT 1 FROM native_order_snapshots WHERE id = ?1').bind(orderId).first();
+      const missing = exists === null;
+      return Response.json({
+        success: false,
+        error: {
+          code: missing ? 'NOT_FOUND' : 'ORDER_HAS_NO_PAYMENT_RECORD',
+          message: missing ? 'Order not found' : 'This order has no payment record: it is not counted as a sale, and cannot be marked',
+        },
+      }, { status: missing ? 404 : 409, headers });
+    }
+    const current = orderKindOf(record.order_kind);
+    // The kind an order already has changes nothing, and is written down as nothing.
+    if (current === kind) return response(await readAdminOrder(env, orderId));
+    const now = new Date().toISOString();
+    const statements: D1PreparedStatement[] = [
+      env.DB.prepare('UPDATE native_order_metadata SET order_kind = ?1 WHERE order_id = ?2').bind(kind, orderId),
+      env.DB.prepare(`INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+       VALUES (?1, ?2, ?3, 'order.kind.set', ?4, ?5, ?6, ?7)`)
+        .bind(crypto.randomUUID(), orderId, admin.id, current, kind, JSON.stringify({ note }), now),
+    ];
+    if (kind !== 'normal') {
+      // As a full refund does: a commission still waiting to be paid out goes back, one already paid is not
+      // touched, and taking the mark off later brings nothing back.
+      statements.push(
+        env.DB.prepare("UPDATE native_affiliate_commissions SET status = 'reversed' WHERE order_id = ?1 AND status = 'pending'").bind(orderId),
+        env.DB.prepare("UPDATE native_affiliate_org_commissions SET status = 'reversed' WHERE order_id = ?1 AND status = 'pending'").bind(orderId),
+      );
+    }
+    await env.DB.batch(statements);
+    return response(await readAdminOrder(env, orderId));
+  }
   const detail = url.pathname.match(/^\/api\/v1\/admin\/orders\/([^/]+)$/);
   if (detail) {
-    const row = await env.DB.prepare('SELECT id, payload, order_number, imported_at FROM native_order_snapshots WHERE id = ?1')
-      .bind(detail[1]).first<AdminOrderRow>();
-    if (!row) {
+    const order = await readAdminOrder(env, detail[1]!);
+    if (!order) {
       return Response.json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found' } }, { status: 404, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
     }
-    const order = await attachCustomer(env.DB, await attachShipments(env.DB, JSON.parse(row.payload) as AdminOrder));
-    await attachOrderNumbers(env, [row], [order]);
-    applyShippingAddressDisplay(order);
-    applyItemsSummary(order);
-    applyFulfillmentKind(order);
-    await attachEsimFulfillment(env.DB, order);
     return response(order);
   }
 
@@ -432,10 +543,21 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
   if (created.error) {
     return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message: created.error } }, { status: 400, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
   }
+  // The kind of order the list is read over, when it is read over one at all.
+  const kind = url.searchParams.get('kind');
+  const kindFilter = kind === null ? undefined : parseOrderKind(kind);
+  if (kind !== null && !kindFilter) {
+    return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'kind must be one of: normal, gift, test' } }, { status: 400, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+  }
   const clauses = ['1 = 1'];
   const bindings: Array<string | number> = [];
   if (status) { bindings.push(status); clauses.push(`status = ?${bindings.length}`); }
   if (search) { bindings.push(`%${search}%`); clauses.push(`searchable_text LIKE ?${bindings.length}`); }
+  if (kindFilter) {
+    // The kind is on the payment record; an order without one is an ordinary order.
+    bindings.push(kindFilter);
+    clauses.push(`COALESCE((SELECT m.order_kind FROM native_order_metadata m WHERE m.order_id = native_order_snapshots.id), 'normal') = ?${bindings.length}`);
+  }
   if (created.range) {
     // Compared as points in time, not as text: a snapshot may have written its creation time in any
     // ISO 8601 form. An order whose time cannot be read is in no range.
@@ -459,5 +581,6 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
     applyFulfillmentKind(order);
   }
   await attachEsimFulfillmentBatch(env.DB, items);
+  await attachOrderKinds(env.DB, items);
   return response({ items, page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) });
 }

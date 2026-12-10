@@ -47,7 +47,7 @@
   ],
   "vars": {
     "CORE_ORIGIN": "https://topuplite-api.jiffoo.com",
-    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "EXPECTED_D1_SCHEMA_VERSION": "0092",
     "PUBLIC_API_BASE_URL": "https://topuplite-api.jiffoo.com",
     "RUNTIME_VERSION": "topuplite-native-1",
     "SITE_NAME": "Topup Lite 订阅代充"

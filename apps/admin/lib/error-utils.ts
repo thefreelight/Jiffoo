@@ -16,6 +16,7 @@ const ERROR_CODE_TO_I18N_KEY: Record<string, { key: string; fallback: string }> 
   UNKNOWN_ERROR: { key: 'common.errors.unknown', fallback: 'An unknown error occurred' },
   RATE_LIMITED: { key: 'common.errors.rateLimited', fallback: 'Too many requests. Please try again later.' },
   PLUGIN_CONFIG_REQUIRED: { key: 'merchant.plugins.configRequired', fallback: 'Plugin configuration is required before enabling.' },
+  ORDER_HAS_NO_PAYMENT_RECORD: { key: 'common.errors.orderHasNoPaymentRecord', fallback: 'This order has no payment record, so it is not in the sales figures and cannot be marked.' },
 };
 
 const MESSAGE_RULES: Array<{

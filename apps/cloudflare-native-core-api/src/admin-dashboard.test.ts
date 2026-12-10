@@ -10,7 +10,9 @@ const {
   tryNativeAdminDashboard,
   buildSalesAnalytics,
   dashboardRange,
+  paidOrdersCurrency,
   percentChange,
+  salesByKind,
   utcDayStart,
   mainCurrency,
   PERIOD_DAYS,
@@ -33,7 +35,7 @@ function fakeDb(answers: Record<string, unknown>, seen: string[] = []) {
     seen.push(sql);
     const answer = (args: unknown[]) => {
       const pick = (keys: string[]) => keys.find((key) => sql.includes(key));
-      const key = pick(['FROM native_admin_memberships WHERE user_id', 'AND substr(migrated_at, 1, 10) >= ?1 AND', 'substr(migrated_at, 1, 10) >= ?1', 'FROM native_users', 'SELECT COUNT(*) AS count FROM native_order_snapshots', 'core_api_snapshots', 'GROUP BY day, currency', 'json_each', 'GROUP BY currency', 'GROUP BY status', 'ORDER BY json_extract(s.payload', 'FROM native_users']);
+      const key = pick(['FROM native_admin_memberships WHERE user_id', 'AND substr(migrated_at, 1, 10) >= ?1 AND', 'substr(migrated_at, 1, 10) >= ?1', 'FROM native_users', 'SELECT COUNT(*) AS count FROM native_order_snapshots', 'core_api_snapshots', 'GROUP BY day, currency', 'json_each', 'GROUP BY currency', 'GROUP BY status', 'ORDER BY json_extract(s.payload', 'GROUP BY day.kind, day.currency', 'order_kind IS NOT NULL']);
       if (!key) throw new Error(`fakeDb: unhandled SQL: ${sql.slice(0, 80)}`);
       const value = answers[key];
       if (value === undefined) throw new Error(`fakeDb: no answer for ${key}`);
@@ -103,11 +105,30 @@ describe('admin dashboard figures', () => {
     expect(mainCurrency([])).toBe('USD');
   });
 
+  it('splits what was paid by kind in the currency of the sales, and before the first sale in that of the paid orders', () => {
+    const usd = (kind: string, orders: number, revenue: number) => ({ kind, currency: 'USD', orders, revenue });
+    // Orders count in any currency; the amounts only in the one the scope is reported in.
+    expect(salesByKind([
+      usd('normal', 2, 100), usd('gift', 1, 10), { kind: 'test', currency: 'CNY', orders: 1, revenue: 70 },
+      // A kind nobody has heard of is read as a sale, as it is wherever an order is read.
+      { kind: null, currency: 'USD', orders: 1, revenue: 5.004 },
+    ], 'USD')).toEqual({
+      currency: 'USD', normal: { orders: 3, revenue: 105 }, gift: { orders: 1, revenue: 10 }, test: { orders: 1, revenue: 0 },
+    });
+    expect(salesByKind([], 'USD')).toEqual({ currency: 'USD', normal: { orders: 0, revenue: 0 }, gift: { orders: 0, revenue: 0 }, test: { orders: 0, revenue: 0 } });
+    // With a sale in the scope the sales currency stands, whatever else was paid and in what.
+    expect(paidOrdersCurrency([{ kind: 'test', currency: 'CNY', orders: 9, revenue: 900 }, usd('normal', 1, 1)], 'USD')).toBe('USD');
+    // Before the first sale: the currency of what was paid, which is how a new store sees its test orders.
+    expect(paidOrdersCurrency([{ kind: 'test', currency: 'CNY', orders: 1, revenue: 70 }], 'USD')).toBe('CNY');
+    expect(paidOrdersCurrency([], 'USD')).toBe('USD');
+  });
+
   it('serves the figures next to the counts it already gave, read off the payment record', async () => {
     vi.useFakeTimers({ now: NOW });
     authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
     try {
       const seen: string[] = [];
+      const byKindArgs: unknown[][] = [];
       const response = await dashboardCall(fakeDb({
         'FROM native_admin_memberships WHERE user_id': { first: { role: 'OWNER', status: 'ACTIVE', is_owner: 1, extra_permissions: '[]', revoked_permissions: '[]' } },
         'AND substr(migrated_at, 1, 10) >= ?1 AND': { first: { count: 2 } },
@@ -126,6 +147,14 @@ describe('admin dashboard figures', () => {
           { payload: JSON.stringify({ id: 'ord_1', status: 'PAID', items: [{ productName: 'Japan 5GB' }] }), email: 'one@example.test', username: 'one' },
           { payload: '{not json', email: null, username: null },
         ] },
+        // Asked twice: with the period's two ends, and over all time with nothing bound.
+        'GROUP BY day.kind, day.currency': (args: unknown[]) => {
+          byKindArgs.push(args);
+          return { all: args.length === 2
+            ? [{ kind: 'normal', currency: 'USD', orders: 1, revenue: 40 }, { kind: 'gift', currency: 'USD', orders: 1, revenue: 12.5 }, { kind: 'test', currency: 'EUR', orders: 2, revenue: 3 }]
+            : [{ kind: 'normal', currency: 'USD', orders: 9, revenue: 500 }, { kind: 'normal', currency: 'EUR', orders: 1, revenue: 20 }, { kind: 'gift', currency: 'USD', orders: 1, revenue: 12.5 }] };
+        },
+        'order_kind IS NOT NULL': { all: [{ kind: 'gift', orders: 2 }, { kind: 'test', orders: 1 }] },
       }, seen));
       expect(response?.status).toBe(200);
       const body = (await response?.json()) as { data: Record<string, any> };
@@ -136,19 +165,36 @@ describe('admin dashboard figures', () => {
       expect(body.data.series).toHaveLength(SERIES_DAYS);
       // Only products that actually sold are listed.
       expect(body.data.topProducts).toEqual([{ productId: 'p1', name: 'Japan 5GB', sold: 3, previousSold: 1 }]);
-      // The newest order with who placed it; the unreadable row is left out.
-      expect(body.data.recentOrders).toEqual([{ id: 'ord_1', status: 'PAID', items: [{ productName: 'Japan 5GB' }], customer: { email: 'one@example.test', username: 'one' } }]);
-      // The three sales statements (daily, best sellers, all-time) read the payment record and the
-      // refunds, and none of them filters on the order's own status any more.
-      const salesStatements = seen.filter((sql) => sql.includes('JOIN native_order_metadata m') && sql.includes('native_refunds'));
+      // The newest order with who placed it and what it is for the figures; the unreadable row is left out.
+      expect(body.data.recentOrders).toEqual([{ id: 'ord_1', status: 'PAID', kind: 'normal', items: [{ productName: 'Japan 5GB' }], customer: { email: 'one@example.test', username: 'one' } }]);
+      // Five statements read the payment record and the refunds. The three that count sales — the
+      // daily rows, the best sellers and the all-time revenue — read the sales alone: the paid
+      // orders nobody marked a gift or a test. The two beside them read every paid order, to say
+      // what the gifts and the tests were paid.
+      const paidReads = seen.filter((sql) => sql.includes('JOIN native_order_metadata m') && sql.includes('native_refunds'));
+      expect(paidReads).toHaveLength(5);
+      const salesStatements = paidReads.filter((sql) => sql.includes("WHERE kind = 'normal'"));
       expect(salesStatements).toHaveLength(3);
-      for (const sql of salesStatements) {
+      for (const sql of paidReads) {
         expect(sql).toContain("m.payment_status IN ('PAID', 'PARTIALLY_REFUNDED')");
         expect(sql).toContain("json_extract(s.payload, '$.totalAmount') - COALESCE(refunded.amount, 0) AS netAmount");
         expect(sql).toMatch(/native_refunds[\s\S]*status IN \('PENDING', 'COMPLETED'\)/);
         // (the refunds sub-filter is the refunds table's own status, which is what nets the refunds out)
         expect(sql).not.toMatch(/\bs\.status\b/);
       }
+      for (const sql of paidReads.filter((statement) => !salesStatements.includes(statement))) {
+        expect(sql).toContain("COALESCE(m.order_kind, 'normal') AS kind");
+        expect(sql).toContain('GROUP BY day.kind, day.currency');
+      }
+      // The paid orders by kind, beside the sales: `normal` is the sales figure, the gifts and the
+      // tests are what they were paid, and orders count whatever currency they were paid in.
+      expect(body.data.sales).toEqual({
+        period: { currency: 'USD', normal: { orders: 1, revenue: 40 }, gift: { orders: 1, revenue: 12.5 }, test: { orders: 2, revenue: 0 } },
+        allTime: { currency: 'USD', normal: { orders: 10, revenue: 500 }, gift: { orders: 1, revenue: 12.5 }, test: { orders: 0, revenue: 0 } },
+        marked: { gift: 2, test: 1 },
+      });
+      // The period's split is asked for by the period's two ends; the all-time one for everything.
+      expect(byKindArgs).toEqual([[DEFAULT_RANGE.from, DEFAULT_RANGE.to], []]);
     } finally {
       vi.useRealTimers();
     }
@@ -171,6 +217,8 @@ describe('admin dashboard figures', () => {
         'GROUP BY currency': { all: [] },
         'GROUP BY status': { all: [] },
         'ORDER BY json_extract(s.payload': { all: [] },
+        'GROUP BY day.kind, day.currency': { all: [] },
+        'order_kind IS NOT NULL': { all: [] },
       });
       // A whole month, by its two ends: November up to "today" is 28 days, and the series draws it and October before it.
       const response = await dashboardCall(fakeDb(answers([row(3, 'USD', 1, 10)]), seen), '?from=2026-11-01&to=2026-11-30');
@@ -259,11 +307,17 @@ describe('admin dashboard against the real schema', () => {
       order('paid_20d_ago', 20,  100, 'DELIVERED',  'PAID',                0, card);  // real, inside thirty days, outside seven
       order('paid_60d_ago', 60,  30,  'DELIVERED',  'PAID',                0, card);  // real, in the thirty days before the last thirty
       order('old_unpaid',   400, 20,  'PROCESSING', 'PENDING',             0, card);  // a leftover that was never paid
+      // Paid, and marked by an administrator: a sample for a reviewer, and two test orders — one of them never paid.
+      order('gift_marked',  6,   50,  'DELIVERED',  'PAID',                0, card);
+      order('test_marked',  7,   10,  'DELIVERED',  'PAID',                0, card);
+      order('test_unpaid',  8,   99,  'PENDING',    'PENDING',             0, card);
+      sqlite.exec("UPDATE native_order_metadata SET order_kind = 'gift' WHERE order_id = 'gift_marked';"
+        + " UPDATE native_order_metadata SET order_kind = 'test' WHERE order_id IN ('test_marked', 'test_unpaid');");
 
       const read = async (query: string) => {
         const response = await dashboardCall(d1(sqlite).DB, query);
         expect(response?.status).toBe(200);
-        return (await response?.json()) as { data: { metrics: Record<string, unknown>; period: Record<string, any>; topProducts: Array<Record<string, unknown>>; range: unknown; series: Array<{ day: string }> } };
+        return (await response?.json()) as { data: { metrics: Record<string, unknown>; period: Record<string, any>; sales: Record<string, any>; topProducts: Array<Record<string, unknown>>; range: unknown; series: Array<{ day: string }> } };
       };
       // The default thirty days: two real sales and the net of the refunded one. The order issued by hand
       // (4.90), the seed row (4.90) and the abandoned checkout (9.90) are orders, not sales.
@@ -299,6 +353,74 @@ describe('admin dashboard against the real schema', () => {
       expect(october.data.period.revenue).toEqual({ current: 0, previous: 30 });
       // The series ends on the range's last day, not today.
       expect(october.data.series.at(-1)?.day).toBe('2026-10-29');
+      // The split follows the same ends as the figures beside it: nothing paid lies in October — not the
+      // gift and the tests of November after it, not the sale of the twenty-ninth of September before it.
+      expect(october.data.sales.period).toEqual({ currency: 'USD', normal: { orders: 0, revenue: 0 }, gift: { orders: 0, revenue: 0 }, test: { orders: 0, revenue: 0 } });
+      // The paid orders an administrator marked are in none of the figures above — not the revenue, not the
+      // units, not the chart: the gift's day (six days ago) is empty in it. What they were paid is said
+      // beside the sales instead, and the three kinds together are everything that was paid.
+      expect(month.data.series.at(-7)).toMatchObject({ revenue: 0, orders: 0 });
+      expect(month.data.sales).toEqual({
+        period: { currency: 'USD', normal: { orders: 3, revenue: 119.9 }, gift: { orders: 1, revenue: 50 }, test: { orders: 1, revenue: 10 } },
+        allTime: { currency: 'USD', normal: { orders: 4, revenue: 149.9 }, gift: { orders: 1, revenue: 50 }, test: { orders: 1, revenue: 10 } },
+        // Every order that carries a mark, paid or not.
+        marked: { gift: 1, test: 2 },
+      });
+      const paidInPeriod = sqlite.prepare(
+        `SELECT COUNT(*) AS n FROM native_order_snapshots s JOIN native_order_metadata m ON m.order_id = s.id
+         WHERE m.payment_status IN ('PAID', 'PARTIALLY_REFUNDED')
+           AND substr(json_extract(s.payload, '$.createdAt'), 1, 10) >= ?1 AND substr(json_extract(s.payload, '$.createdAt'), 1, 10) <= ?2`,
+      ).get(DEFAULT_RANGE.from, DEFAULT_RANGE.to) as { n: number };
+      const byKind = month.data.sales.period;
+      expect(byKind.normal.orders + byKind.gift.orders + byKind.test.orders).toBe(paidInPeriod.n);
+      expect(byKind.normal.revenue + byKind.gift.revenue + byKind.test.revenue).toBe(179.9);
+      // The newest orders say what each is for the figures too, the orders without a payment record included.
+      expect((month.data as { recentOrders: Array<{ id: string; kind: string }> }).recentOrders.map((order) => [order.id, order.kind])).toEqual([
+        ['pending_only', 'normal'], ['paid_real', 'normal'], ['manual_test', 'normal'], ['demo_seed', 'normal'], ['partial', 'normal'],
+      ]);
+      // Taking a mark off puts the order back among the sales, and nothing else moves.
+      sqlite.exec("UPDATE native_order_metadata SET order_kind = 'normal' WHERE order_id = 'gift_marked'");
+      const unmarked = await read('');
+      expect(unmarked.data.period.revenue).toEqual({ current: 169.9, previous: 0 });
+      expect(unmarked.data.period.orders).toEqual({ current: 4, previous: 0 });
+      expect(unmarked.data.metrics.totalRevenue).toBe(199.9);
+      expect(unmarked.data.series.at(-7)).toMatchObject({ revenue: 50, orders: 1 });
+      expect(unmarked.data.topProducts).toEqual([
+        { productId: 'card', name: 'Card', sold: 4, previousSold: 0 },
+        { productId: 'boss-SG', name: 'SG 1GB', sold: 1, previousSold: 0 },
+      ]);
+      expect(unmarked.data.sales).toEqual({
+        period: { currency: 'USD', normal: { orders: 4, revenue: 169.9 }, gift: { orders: 0, revenue: 0 }, test: { orders: 1, revenue: 10 } },
+        allTime: { currency: 'USD', normal: { orders: 5, revenue: 199.9 }, gift: { orders: 0, revenue: 0 }, test: { orders: 1, revenue: 10 } },
+        marked: { gift: 0, test: 2 },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says what the test orders of a store that has not sold yet were paid, in their own currency', async () => {
+    vi.useFakeTimers({ now: NOW });
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    try {
+      const sqlite = openDatabase();
+      const at = new Date(NOW.getTime() - DAY_MS).toISOString();
+      sqlite.prepare(`INSERT INTO native_users (id, email, username, role, password_salt, password_hash)
+                      VALUES ('u0', 'buyer@example.test', 'buyer', 'USER', 's', 'h')`).run();
+      sqlite.prepare(`INSERT INTO native_order_snapshots (id, user_id, status, searchable_text, payload, source_updated_at, imported_at)
+                      VALUES ('test_1', 'u0', 'PAID', '', ?, ?, ?)`).run(JSON.stringify({ id: 'test_1', createdAt: at, totalAmount: 70, currency: 'CNY', items: [] }), at, at);
+      sqlite.prepare(`INSERT INTO native_order_metadata (order_id, user_id, idempotency_key, payment_status, currency, total_amount, order_kind)
+                      VALUES ('test_1', 'u0', 'k-test_1', 'PAID', 'CNY', 70, 'test')`).run();
+      const response = await dashboardCall(d1(sqlite).DB, '');
+      expect(response?.status).toBe(200);
+      const { data } = (await response?.json()) as { data: { period: Record<string, any>; sales: Record<string, any>; recentOrders: Array<{ id: string; kind: string }> } };
+      // Nothing has been sold, so the sales figure is nil — and the test order is not silently dropped:
+      // it is reported, in what it was paid, and says what it is among the newest orders.
+      expect(data.period.revenue.current).toBe(0);
+      expect(data.recentOrders.map((order) => [order.id, order.kind])).toEqual([['test_1', 'test']]);
+      expect(data.sales.period).toEqual({ currency: 'CNY', normal: { orders: 0, revenue: 0 }, gift: { orders: 0, revenue: 0 }, test: { orders: 1, revenue: 70 } });
+      expect(data.sales.allTime).toEqual({ currency: 'CNY', normal: { orders: 0, revenue: 0 }, gift: { orders: 0, revenue: 0 }, test: { orders: 1, revenue: 70 } });
+      expect(data.sales.marked).toEqual({ gift: 0, test: 1 });
     } finally {
       vi.useRealTimers();
     }

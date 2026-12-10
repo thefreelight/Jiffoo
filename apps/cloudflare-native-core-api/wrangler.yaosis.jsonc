@@ -48,7 +48,7 @@
   "vars": {
     "CORE_ORIGIN": "https://yaosis-api.jiffoo.com",
     "PUBLIC_API_BASE_URL": "https://yaosis-api.jiffoo.com",
-    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "EXPECTED_D1_SCHEMA_VERSION": "0092",
     "RUNTIME_VERSION": "yaosis-native-1",
     "SITE_NAME": "YaoSis",
     "SMTP_HOST": "mail.easyeuicc.cc",

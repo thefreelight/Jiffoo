@@ -11,6 +11,7 @@ import type {
 import type {
   ProductForm,
   OrderDetail,
+  OrderKind,
   ShipFormOptions,
   CarrierDetectResult,
   EsimFulfillment,
@@ -194,8 +195,9 @@ export const ordersApi = {
     status?: string,
     search?: string,
     created?: { createdFrom?: string; createdTo?: string },
+    kind?: OrderKind,
   ): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
-    apiClient.get('/admin/orders', { params: { page, limit, status, search, ...created } }),
+    apiClient.get('/admin/orders', { params: { page, limit, status, search, ...created, kind } }),
 
   getStats: (): Promise<ApiResponse<OrderStatsData>> =>
     apiClient.get('/admin/orders/stats'),
@@ -237,6 +239,12 @@ export const ordersApi = {
 
   cancelOrder: (id: string, cancelReason: string): Promise<ApiResponse<OrderDetail>> =>
     apiClient.post(`/admin/orders/${id}/cancel`, { cancelReason }),
+
+  // What the order is for the store's figures: a sale, a gift or a test. An
+  // administrator sets it; the core writes the change down and answers with
+  // the order as it now reads.
+  setKind: (id: string, data: { kind: OrderKind; note?: string }): Promise<ApiResponse<OrderDetail>> =>
+    apiClient.put(`/admin/orders/${id}/kind`, data),
 
   refundOrder: (id: string, data: { reason?: string; idempotencyKey: string }): Promise<ApiResponse<OrderDetail>> =>
     apiClient.post(`/admin/orders/${id}/refund`, data),

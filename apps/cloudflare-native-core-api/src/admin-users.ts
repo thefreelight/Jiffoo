@@ -78,13 +78,15 @@ function userView(row: NativeUserRow, orders = 0, spent = 0): Record<string, unk
 // Two single-column subqueries: SQLite scalar sub-selects must return one
 // column — a multi-column one breaks D1 with SQLITE_ERROR "sub-select
 // returns 2 columns", which 500'd the whole customer list in production.
+// A gift or a test that was paid for is not something the customer spent, so
+// only ordinary paid orders count here, as in the overview.
 const USER_PAID_ORDER_STATS = `(
   SELECT COUNT(*) FROM native_order_metadata m
-   WHERE m.user_id = native_users.id AND m.payment_status = 'PAID'
+   WHERE m.user_id = native_users.id AND m.payment_status = 'PAID' AND m.order_kind = 'normal'
 ) AS paid_orders,
 (
   SELECT COALESCE(SUM(total_amount), 0) FROM native_order_metadata mm
-   WHERE mm.user_id = native_users.id AND mm.payment_status = 'PAID'
+   WHERE mm.user_id = native_users.id AND mm.payment_status = 'PAID' AND mm.order_kind = 'normal'
 ) AS paid_spent`;
 
 const USER_ROW_COLUMNS = 'id,email,username,role,avatar,is_active,migrated_at,updated_at,created_at,last_login_at,last_login_ip';

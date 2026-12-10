@@ -47,7 +47,7 @@
   ],
   "vars": {
     "CORE_ORIGIN": "https://gf-api.jiffoo.com",
-    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "EXPECTED_D1_SCHEMA_VERSION": "0092",
     "PUBLIC_API_BASE_URL": "https://gf-api.jiffoo.com",
     "RUNTIME_VERSION": "gf-native-1",
     "SITE_NAME": "哥飞文章阅读器"

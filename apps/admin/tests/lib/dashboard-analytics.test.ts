@@ -102,8 +102,30 @@ describe('figures for the overview cards', () => {
       orders: { value: 4, change: 300 },
       newCustomers: { value: 3, change: null },
       lowStock: { value: 5, change: null },
+      // A core that does not split what was paid by kind: nothing is said to be left out.
+      marked: undefined,
     })
-    expect(overviewFigures({} as DashboardData, undefined)).toEqual({ periodBased: false, revenue: undefined, orders: undefined, newCustomers: undefined, lowStock: undefined })
+    expect(overviewFigures({} as DashboardData, undefined)).toEqual({ periodBased: false, revenue: undefined, orders: undefined, newCustomers: undefined, lowStock: undefined, marked: undefined })
+  })
+
+  it('reports the gifts and the tests the sales figure leaves out, for the scope the cards show', () => {
+    const paid = (orders: number, revenue: number) => ({ orders, revenue })
+    const sales = {
+      period: { currency: 'USD', normal: paid(3, 119.9), gift: paid(1, 50), test: paid(0, 0) },
+      allTime: { currency: 'CNY', normal: paid(0, 0), gift: paid(0, 0), test: paid(2, 70) },
+      marked: { gift: 1, test: 3 },
+    }
+    // The cards speak of the period: the orders left out are the period's, not all time's.
+    const withPeriod = {
+      period: { days: 30, currency: 'USD', revenue: { current: 119.9, previous: 0 }, orders: { current: 3, previous: 0 }, newCustomers: { current: 1, previous: 0 } },
+      sales,
+    } as DashboardData
+    expect(overviewFigures(withPeriod, undefined).marked).toEqual({ currency: 'USD', gift: paid(1, 50), test: paid(0, 0) })
+    // A core that reports a running total only: what is left out of the total is the all-time split.
+    const totalsOnly = { metrics: { totalRevenue: 0, currency: 'USD' }, sales } as DashboardData
+    expect(overviewFigures(totalsOnly, undefined).marked).toEqual({ currency: 'CNY', gift: paid(0, 0), test: paid(2, 70) })
+    // The sales figure itself does not move with the split: it is the core's, as reported.
+    expect(overviewFigures(withPeriod, undefined).revenue?.value).toBe(119.9)
   })
 
   it('keeps a running total on the cards when that is all the core reports, and never shows its placeholder zero as a trend', () => {

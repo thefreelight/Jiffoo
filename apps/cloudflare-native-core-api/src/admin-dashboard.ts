@@ -1,5 +1,6 @@
 import { type NativeAuthEnv } from './auth';
 import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
+import { orderKindOf } from '../../../packages/shared/src/domain/orders';
 import { requireAdminPermission } from './admin-access';
 
 type DashboardEnv = NativeAuthEnv & { DB: D1Database };
@@ -11,6 +12,12 @@ type DashboardEnv = NativeAuthEnv & { DB: D1Database };
  * plan, a sample), which moves the order to DELIVERED while nothing was paid,
  * and a partially refunded order keeps its status while part of its money went
  * back. Unpaid checkouts are orders, but not sales.
+ *
+ * A sale is also more than a paid order: an administrator can mark a paid order
+ * a gift (a sample, a review unit) or a test, and every figure that counts sales
+ * leaves those out. They are not lost — `sales` in the response says what the
+ * gifts and the tests were paid, beside the sales, and the three together are
+ * everything that was paid.
  */
 const PAID_PAYMENT_SQL = "('PAID', 'PARTIALLY_REFUNDED')";
 /**
@@ -21,12 +28,19 @@ const PAID_PAYMENT_SQL = "('PAID', 'PARTIALLY_REFUNDED')";
 const PAID_ORDERS_SQL = `SELECT s.id, s.payload,
        json_extract(s.payload, '$.createdAt') AS createdAt,
        json_extract(s.payload, '$.currency') AS currency,
+       COALESCE(m.order_kind, 'normal') AS kind,
        json_extract(s.payload, '$.totalAmount') - COALESCE(refunded.amount, 0) AS netAmount
   FROM native_order_snapshots s
   JOIN native_order_metadata m ON m.order_id = s.id
   LEFT JOIN (SELECT order_id, SUM(amount) AS amount FROM native_refunds
               WHERE status IN ('PENDING', 'COMPLETED') GROUP BY order_id) refunded ON refunded.order_id = s.id
   WHERE json_valid(s.payload) AND m.payment_status IN ${PAID_PAYMENT_SQL}`;
+/**
+ * Of the paid orders, the ones that are sales. A gift or a test may well have
+ * been paid for — with a discount, with the store's own card — and is still not
+ * business: every figure that counts sales is read over these rows alone.
+ */
+const SALE_ORDERS_SQL = `SELECT * FROM (${PAID_ORDERS_SQL}) WHERE kind = 'normal'`;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -120,6 +134,60 @@ export interface DashboardPeriod {
   revenue: { current: number; previous: number };
   orders: { current: number; previous: number };
   newCustomers: { current: number; previous: number };
+}
+
+export interface SalesByKindRow {
+  kind: string | null;
+  currency: string | null;
+  orders: number | null;
+  revenue: number | null;
+}
+
+/** The paid orders of one kind: how many, and what they were paid in the currency the scope is reported in. */
+export interface PaidOfAKind { orders: number; revenue: number }
+
+export interface SalesByKind {
+  /** The currency the three amounts are in. */
+  currency: string;
+  /** The sales: what the cards, the chart and the best sellers are read over. */
+  normal: PaidOfAKind;
+  gift: PaidOfAKind;
+  test: PaidOfAKind;
+}
+
+/**
+ * The paid orders of one scope by kind. Orders count in any currency; revenue is
+ * summed in the one currency the scope is reported in, as the sales figures are —
+ * so `normal` here is the sales figure of that scope, and the three together are
+ * what was paid in it.
+ */
+export function salesByKind(rows: SalesByKindRow[], currency: string): SalesByKind {
+  const sum: Record<'normal' | 'gift' | 'test', PaidOfAKind> = {
+    normal: { orders: 0, revenue: 0 },
+    gift: { orders: 0, revenue: 0 },
+    test: { orders: 0, revenue: 0 },
+  };
+  for (const row of rows) {
+    const ofKind = sum[orderKindOf(row.kind)];
+    ofKind.orders += Number(row.orders ?? 0);
+    if ((row.currency || '') === currency) ofKind.revenue += Number(row.revenue ?? 0);
+  }
+  return {
+    currency,
+    normal: { orders: sum.normal.orders, revenue: round2(sum.normal.revenue) },
+    gift: { orders: sum.gift.orders, revenue: round2(sum.gift.revenue) },
+    test: { orders: sum.test.orders, revenue: round2(sum.test.revenue) },
+  };
+}
+
+/**
+ * The currency the paid orders of a scope are reported in: the one its sales are
+ * in — so the sales figure of the scope and its `normal` are the same number — and,
+ * before the first sale, the one its paid orders are mostly in, so that a store
+ * which has only placed test orders still sees what they were paid.
+ */
+export function paidOrdersCurrency(rows: SalesByKindRow[], salesCurrency: string): string {
+  return rows.some((row) => orderKindOf(row.kind) === 'normal') ? salesCurrency : mainCurrency(rows);
 }
 
 function round2(value: number): number {
@@ -250,7 +318,7 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
   const chartFirstDay = shiftDays(utcDayStart(now), -(SERIES_DAYS - 1));
   const seriesStart = (range.kind === 'custom' && previousFrom < chartFirstDay ? previousFrom : chartFirstDay).toISOString();
 
-  const [users, orders, products, daily, newCustomersNow, newCustomersBefore, bestSellers, allTimeRevenue, byStatusRows, recent] = await Promise.all([
+  const [users, orders, products, daily, newCustomersNow, newCustomersBefore, bestSellers, allTimeRevenue, byStatusRows, recent, periodByKind, allTimeByKind, markedRows] = await Promise.all([
     env.DB.prepare("SELECT COUNT(*) AS count FROM native_users WHERE role = 'USER'").first<{ count: number }>(),
     env.DB.prepare('SELECT COUNT(*) AS count FROM native_order_snapshots').first<{ count: number }>(),
     env.DB.prepare("SELECT payload FROM core_api_snapshots WHERE request_path = '/api/v1/products' LIMIT 1").first<{ payload: string }>(),
@@ -260,7 +328,7 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
               day.currency AS currency,
               COUNT(*) AS orders,
               SUM(day.netAmount) AS revenue
-       FROM (${PAID_ORDERS_SQL}) day
+       FROM (${SALE_ORDERS_SQL}) day
        WHERE day.createdAt >= ?1
        GROUP BY day, currency`,
     ).bind(seriesStart).all<DailySalesRow>(),
@@ -276,7 +344,7 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
               json_extract(item.value, '$.productName') AS name,
               SUM(CASE WHEN day.createdAt >= ?2 THEN COALESCE(json_extract(item.value, '$.quantity'), 0) ELSE 0 END) AS sold,
               SUM(CASE WHEN day.createdAt < ?2 THEN COALESCE(json_extract(item.value, '$.quantity'), 0) ELSE 0 END) AS previousSold
-       FROM (${PAID_ORDERS_SQL}) day, json_each(day.payload, '$.items') AS item
+       FROM (${SALE_ORDERS_SQL}) day, json_each(day.payload, '$.items') AS item
        WHERE day.createdAt >= ?1
        GROUP BY productId
        ORDER BY sold DESC, previousSold DESC, productId
@@ -286,19 +354,36 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
     }>(),
     env.DB.prepare(
       `SELECT day.currency AS currency, SUM(day.netAmount) AS revenue
-       FROM (${PAID_ORDERS_SQL}) day
+       FROM (${SALE_ORDERS_SQL}) day
        GROUP BY currency`,
     ).all<{ currency: string | null; revenue: number | null }>(),
     env.DB.prepare('SELECT status, COUNT(*) AS n FROM native_order_snapshots GROUP BY status').all<{ status: string; n: number }>(),
-    // The newest orders by the time they were placed, with who placed them.
+    // The newest orders by the time they were placed, with who placed them and what each is for the figures.
     env.DB.prepare(
-      `SELECT s.payload AS payload, u.email AS email, u.username AS username
+      `SELECT s.payload AS payload, u.email AS email, u.username AS username, m.order_kind AS kind
        FROM native_order_snapshots s
        LEFT JOIN native_users u ON u.id = s.user_id
+       LEFT JOIN native_order_metadata m ON m.order_id = s.id
        WHERE json_valid(s.payload)
        ORDER BY json_extract(s.payload, '$.createdAt') DESC
        LIMIT 5`,
-    ).all<{ payload: string; email: string | null; username: string | null }>(),
+    ).all<{ payload: string; email: string | null; username: string | null; kind: string | null }>(),
+    // What the gifts and the tests of the period were paid, beside the sales: every paid order by kind and currency.
+    env.DB.prepare(
+      `SELECT day.kind AS kind, day.currency AS currency, COUNT(*) AS orders, SUM(day.netAmount) AS revenue
+       FROM (${PAID_ORDERS_SQL}) day
+       WHERE substr(day.createdAt, 1, 10) >= ?1 AND substr(day.createdAt, 1, 10) <= ?2
+       GROUP BY day.kind, day.currency`,
+    ).bind(range.from, range.to).all<SalesByKindRow>(),
+    // The same over all time, and how many orders carry each mark, paid or not.
+    env.DB.prepare(
+      `SELECT day.kind AS kind, day.currency AS currency, COUNT(*) AS orders, SUM(day.netAmount) AS revenue
+       FROM (${PAID_ORDERS_SQL}) day
+       GROUP BY day.kind, day.currency`,
+    ).all<SalesByKindRow>(),
+    env.DB.prepare(
+      "SELECT order_kind AS kind, COUNT(*) AS orders FROM native_order_metadata WHERE order_kind IS NOT NULL AND order_kind != 'normal' GROUP BY order_kind",
+    ).all<{ kind: string | null; orders: number | null }>(),
   ]);
 
   let productCount = 0;
@@ -312,7 +397,14 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
   for (const row of byStatusRows.results) ordersByStatus[row.status] = Number(row.n);
 
   const revenueRows = allTimeRevenue.results;
-  const mainRevenue = revenueRows.find((row) => row.currency === mainCurrency(revenueRows));
+  const currency = mainCurrency(revenueRows);
+  const mainRevenue = revenueRows.find((row) => row.currency === currency);
+  // How many orders carry each mark, paid or not; the figures beside it say what they were paid.
+  const marked = { gift: 0, test: 0 };
+  for (const row of markedRows.results) {
+    const kind = orderKindOf(row.kind);
+    if (kind !== 'normal') marked[kind] = Number(row.orders ?? 0);
+  }
   const { series, period } = buildSalesAnalytics(daily.results, range, now, {
     current: Number(newCustomersNow?.count ?? 0),
     previous: Number(newCustomersBefore?.count ?? 0),
@@ -328,7 +420,7 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
     try {
       const order = JSON.parse(row.payload) as Record<string, unknown>;
       // Who placed it, for the list only; nothing else about the account leaves the database here.
-      return [{ ...order, customer: { email: row.email, username: row.username } }];
+      return [{ ...order, customer: { email: row.email, username: row.username }, kind: orderKindOf(row.kind) }];
     } catch {
       return [];
     }
@@ -337,13 +429,18 @@ export async function tryNativeAdminDashboard(request: Request, env: DashboardEn
   return Response.json({ success: true, data: {
     metrics: {
       totalRevenue: round2(Number(mainRevenue?.revenue ?? 0)), totalOrders: Number(orders?.count ?? 0), totalProducts: productCount,
-      totalUsers: Number(users?.count ?? 0), currency: mainCurrency(revenueRows), totalRevenueTrend: 0,
+      totalUsers: Number(users?.count ?? 0), currency, totalRevenueTrend: 0,
       totalOrdersTrend: 0, totalProductsTrend: 0, totalUsersTrend: 0,
     },
     ordersByStatus,
     recentOrders,
     range: { from: range.from, to: range.to, days: range.days, kind: range.kind },
     period,
+    sales: {
+      period: salesByKind(periodByKind.results, paidOrdersCurrency(periodByKind.results, period.currency)),
+      allTime: salesByKind(allTimeByKind.results, paidOrdersCurrency(allTimeByKind.results, currency)),
+      marked,
+    },
     series,
     topProducts,
   } }, { headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-dashboard' } });

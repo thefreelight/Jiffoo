@@ -909,6 +909,11 @@ export async function createNativeAffiliateCommission(env: AffiliateDataEnv, ord
   const orderId = typeof order.id === 'string' ? order.id : null;
   let amount = typeof order.totalAmount === 'number' ? order.totalAmount : 0;
   if (!userId || !orderId || amount <= 0) return null;
+  // A gift or a test earns nobody a commission, whatever was paid for it. The mark is read first,
+  // before anything about the order is looked up or written down.
+  const marked = await env.DB.prepare('SELECT order_kind FROM native_order_metadata WHERE order_id = ?1').bind(orderId)
+    .first<{ order_kind: string | null }>();
+  if (marked?.order_kind && marked.order_kind !== 'normal') return null;
   const lines = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
   // eSIM plans earn nothing, for the partner or the organization: the lines
   // the plan seller handles (their product ids say so, as in the order

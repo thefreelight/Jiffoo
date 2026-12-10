@@ -27,7 +27,7 @@
   ],
   "vars": {
     "CORE_ORIGIN": "https://firepath-api.jiffoo.com",
-    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "EXPECTED_D1_SCHEMA_VERSION": "0092",
     "PUBLIC_API_BASE_URL": "https://firepath-api.jiffoo.com",
     "RUNTIME_VERSION": "1.0.161-dev.firepath-core"
   },

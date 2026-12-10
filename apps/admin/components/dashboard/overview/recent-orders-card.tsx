@@ -8,7 +8,9 @@
 
 import Link from 'next/link'
 import { SectionCard } from './section-card'
+import { OrderKindBadge } from '@/components/orders/OrderKindBadge'
 import { formatCurrency } from '@/lib/utils'
+import type { OrderKind } from '@/lib/types'
 import { useLocale, useT } from 'shared/src/i18n/react'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +25,8 @@ export interface RecentOrderRow {
   currency: string
   status: string
   time: string
+  /** The mark of a gift or a test; absent for a sale, and on a core that does not know of kinds. */
+  kind?: OrderKind
 }
 
 interface RecentOrdersCardProps {
@@ -102,12 +106,16 @@ export function RecentOrdersCard({ rows }: RecentOrdersCardProps) {
                   <tr key={row.id} data-order={row.id} className="text-[13px] transition-colors hover:bg-[#f8fafc]">
                     {/* The order and who placed it share a cell so the table fits a laptop window. */}
                     <td className="py-3 pl-4 pr-1">
-                      <Link
-                        href={`/${locale}/orders/${encodeURIComponent(row.id)}`}
-                        className="block truncate font-semibold text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        {row.code}
-                      </Link>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Link
+                          href={`/${locale}/orders/${encodeURIComponent(row.id)}`}
+                          className="block truncate font-semibold text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {row.code}
+                        </Link>
+                        {/* A gift or a test wears its mark beside its number: its amount is not in the sales figure. */}
+                        <OrderKindBadge kind={row.kind ?? null} getText={getText} className="shrink-0" />
+                      </div>
                       <span className="block truncate text-xs text-slate-400" title={row.customer}>
                         {row.customer}
                       </span>

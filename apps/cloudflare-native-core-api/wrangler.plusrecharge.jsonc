@@ -47,7 +47,7 @@
   ],
   "vars": {
     "CORE_ORIGIN": "https://plusrecharge-api.jiffoo.com",
-    "EXPECTED_D1_SCHEMA_VERSION": "0091",
+    "EXPECTED_D1_SCHEMA_VERSION": "0092",
     "PUBLIC_API_BASE_URL": "https://plusrecharge-api.jiffoo.com",
     "RUNTIME_VERSION": "plusrecharge-native-1",
     "SITE_NAME": "Plus Recharge 订阅代充"

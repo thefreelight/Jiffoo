@@ -141,6 +141,7 @@ export const common = {
     tryAgain: '請重試',
     error: '錯誤',
     loginUnavailable: '登入表單暫時無法載入，請重試。',
+    orderHasNoPaymentRecord: '這單沒有付款紀錄，本來就不算銷售額，不需要標記。',
   },
 
   // Empty states

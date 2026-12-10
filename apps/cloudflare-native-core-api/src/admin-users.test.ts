@@ -675,3 +675,41 @@ describe('DELETE /api/v1/admin/users/:id?force=true (native)', () => {
     expect(tableCounts(sqlite)).toEqual(before);
   });
 });
+
+describe('what a customer has spent (a real database)', () => {
+  // An order of the customer's that was paid `total`, and what an administrator made of it.
+  function paidOrder(sqlite: DatabaseSync, orderId: string, userId: string, total: number, kind = 'normal') {
+    seedOrder(sqlite, orderId, userId);
+    sqlite.prepare("UPDATE native_order_metadata SET payment_status = 'PAID', total_amount = ?2, order_kind = ?3 WHERE order_id = ?1")
+      .run(orderId, total, kind);
+  }
+
+  // What the customer's page and the customer list say the customer has spent.
+  async function spentOf(sqlite: DatabaseSync, userId: string) {
+    const read = async (path: string) => {
+      const response = await tryNativeAdminUsers(new Request(`https://api.example${path}`), d1(sqlite));
+      const body = (await response?.json()) as { data: { items?: Array<Record<string, unknown>>; totalOrders?: unknown; totalSpent?: unknown } };
+      const view = body.data.items ? body.data.items.find((item) => item.id === userId) : body.data;
+      return { status: response?.status, totalOrders: view?.totalOrders, totalSpent: view?.totalSpent };
+    };
+    return { page: await read(`/api/v1/admin/users/${userId}`), list: await read('/api/v1/admin/users?limit=100') };
+  }
+
+  it('counts what the customer paid for orders, and not what was paid for a gift or a test', async () => {
+    const sqlite = openDatabase();
+    seedUser(sqlite, 'u-admin', 'ADMIN');
+    seedUser(sqlite, 'u-buyer');
+    paidOrder(sqlite, 'o-sale-a', 'u-buyer', 29);
+    paidOrder(sqlite, 'o-sale-b', 'u-buyer', 10.5);
+    paidOrder(sqlite, 'o-gift', 'u-buyer', 100, 'gift');
+    paidOrder(sqlite, 'o-test', 'u-buyer', 50, 'test');
+    // Never paid, so never spent, whatever it is called.
+    seedOrder(sqlite, 'o-unpaid', 'u-buyer');
+    const spent = { status: 200, totalOrders: 2, totalSpent: 39.5 };
+    expect(await spentOf(sqlite, 'u-buyer')).toEqual({ page: spent, list: spent });
+    // Taking the mark off puts the order back among what the customer spent.
+    sqlite.exec("UPDATE native_order_metadata SET order_kind = 'normal' WHERE order_id = 'o-gift'");
+    const withGift = { status: 200, totalOrders: 3, totalSpent: 139.5 };
+    expect(await spentOf(sqlite, 'u-buyer')).toEqual({ page: withGift, list: withGift });
+  });
+});
