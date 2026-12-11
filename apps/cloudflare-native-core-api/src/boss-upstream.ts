@@ -294,7 +294,21 @@ export async function fetchBossPackages(env: BossEnv): Promise<BossPackage[]> {
 
 export async function createBossOrder(
   env: BossEnv,
-  input: { productOdooId: number; quantity: number; customerName: string; iccid?: string; userId?: string; remark?: string },
+  input: {
+    productOdooId: number;
+    quantity: number;
+    customerName: string;
+    iccid?: string;
+    userId?: string;
+    remark?: string;
+    /**
+     * Our own reference of the order, unique for the key (at most 128
+     * characters). A submit that repeats a value is answered with the order
+     * the first submit placed, and nothing is ordered or charged twice — so a
+     * retry after a lost answer carries the same value.
+     */
+    clientOrderRef?: string;
+  },
 ): Promise<{
   orderNo: string;
   odooOrderName: string;
@@ -305,6 +319,8 @@ export async function createBossOrder(
   status: string;
   upstreamStatus?: string;
   upstreamMsg?: string;
+  /** True when the platform answered with the order an earlier submit of the same reference had already placed. */
+  replayed?: boolean;
 }> {
   return (await bossRequest(env, '/bs/openapi/order/create', {
     method: 'POST',

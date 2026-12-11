@@ -14,8 +14,11 @@ import { enqueueEsimIssuedEmail } from './mail-outbox';
  * Ordering safety: the intent row is written before the upstream call and
  * every retry consults it. A line whose create outcome is unknown (crash
  * between BOSS 200 and the D1 update) moves to 'unverified' instead of
- * re-ordering — duplicate eSIM orders cost real money. A periodic sweep
- * (`syncBossOrderStatuses`) polls BOSS for created orders and records
+ * re-ordering — duplicate eSIM orders cost real money. Every create also
+ * goes out under a reference of its own (`bossClientOrderRef`): the platform
+ * answers a repeated reference with the order it placed first, so the retry
+ * of a call whose answer was lost cannot order the line twice. A periodic
+ * sweep (`syncBossOrderStatuses`) polls BOSS for created orders and records
  * upstream completion.
  */
 
@@ -86,6 +89,24 @@ function parseItemPayload(payload: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/** The longest reference of an order the platform accepts. */
+const CLIENT_ORDER_REF_MAX_LENGTH = 128;
+
+/**
+ * The reference a line of an order is placed under.
+ *
+ * The platform answers a repeated reference with the order the first submit
+ * placed, so every attempt whose outcome was not heard — a refused call, a
+ * lost answer, a timeout — goes out under the same value and can never order
+ * the line a second time. An attempt after an outcome that *was* heard and
+ * failed goes out under a new one, named after the order that failed: that
+ * order is not to be answered again, the line is to be ordered afresh.
+ */
+export function bossClientOrderRef(orderId: string, lineItemId: string, failedOrderNo: string | null): string {
+  const tail = failedOrderNo ? `/${failedOrderNo}` : '';
+  return `${orderId}/${lineItemId}`.slice(0, CLIENT_ORDER_REF_MAX_LENGTH - tail.length) + tail;
 }
 
 async function loadBossEsimFacts(
@@ -239,6 +260,10 @@ export async function processBossPaidOrder(
         userId: metadata.user_id,
         ...(line.iccid ? { iccid: line.iccid } : {}),
         remark: `${orderId}/${line.lineItemId}`,
+        // Stable across the attempts on this line that heard no outcome. The
+        // line keeps the order number of an attempt that failed outright, and
+        // that number makes the reference of the next attempt a new one.
+        clientOrderRef: bossClientOrderRef(orderId, line.lineItemId, existing?.boss_order_no ?? null),
       });
       // BOSS accepts the order (HTTP 10000, Odoo INVOICED) but upstream
       // provisioning can still fail inline — e.g. empty SIM inventory

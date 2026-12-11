@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('cloudflare:sockets', () => ({ connect: vi.fn() }));
 vi.mock('./smtp', () => ({ sendSmtpEmail: vi.fn(async () => '<sent@test.local>') }));
 
-const { processBossPaidOrder, syncBossOrderStatuses } = await import('./boss-orders');
+const { bossClientOrderRef, processBossPaidOrder, syncBossOrderStatuses } = await import('./boss-orders');
 const { qrPng } = await import('./qr-png');
 
 type LineStatus = 'pending' | 'created' | 'completed' | 'failed' | 'unverified';
@@ -258,6 +258,7 @@ describe('BOSS paid-order fulfillment', () => {
       quantity: 1,
       customerName: 'Jordan Buyer',
       remark: 'ord_1/line-1',
+      clientOrderRef: 'ord_1/line-1',
     });
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ status: 'created', boss_order_no: 'BOSS-1', boss_odoo_order_name: 'S00123' });
@@ -333,6 +334,70 @@ describe('BOSS paid-order fulfillment', () => {
     await expect(processBossPaidOrder(env(db), 'ord_1', 'evt_1')).rejects.toThrow('business error 10001');
     expect(lines[0]).toMatchObject({ status: 'failed' });
     expect(lines[0]!.error).toContain('10001');
+  });
+
+  /** The reference of every create the mock was asked for, in order. */
+  const referencesOf = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([, init]) => (JSON.parse(String((init as RequestInit | undefined)?.body)) as { clientOrderRef?: string }).clientOrderRef);
+
+  it('places the line under one reference, so the retry of a call whose answer was lost cannot order it twice', async () => {
+    // The first call is cut off before its answer arrives; the platform placed the order all the same,
+    // and answers the retry with that order.
+    const placed = { orderNo: 'BOSS-1', odooOrderName: 'S00123', status: 'INVOICED', upstreamStatus: 'DONE', iccid: '76010150' };
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => { throw new TypeError('fetch failed'); })
+      .mockImplementationOnce(async () => bossOk({ ...placed, replayed: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { db, lines } = makeDb({ items });
+    await expect(processBossPaidOrder(env(db), 'ord_1', 'evt_1')).rejects.toThrow('fetch failed');
+    expect(lines[0]).toMatchObject({ status: 'failed', boss_order_no: null });
+    // The retry of the event, or an administrator's redeliver: the same reference.
+    await expect(processBossPaidOrder(env(db), 'ord_1', 'evt_2')).resolves.toEqual({ placed: 1, skipped: false });
+    expect(referencesOf(fetchMock)).toEqual(['ord_1/line-1', 'ord_1/line-1']);
+    expect(lines[0]).toMatchObject({ status: 'created', boss_order_no: 'BOSS-1' });
+  });
+
+  it('places the line under a new reference once the platform has answered with a failed order', async () => {
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => bossOk({ orderNo: 'BOSS-3', odooOrderName: 'S00125', status: 'INVOICED', upstreamStatus: 'FAILED', upstreamMsg: 'SIM inventory empty' }))
+      .mockImplementationOnce(async () => bossOk({ orderNo: 'BOSS-4', odooOrderName: 'S00126', status: 'INVOICED', upstreamStatus: 'DONE' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { db, lines } = makeDb({ items });
+    await expect(processBossPaidOrder(env(db), 'ord_1', 'evt_1')).resolves.toEqual({ placed: 0, skipped: false });
+    // The failed order is not to be answered again: a redeliver orders the line afresh, under a reference of its own.
+    await expect(processBossPaidOrder(env(db), 'ord_1', 'admin-redeliver-1')).resolves.toEqual({ placed: 1, skipped: false });
+    expect(referencesOf(fetchMock)).toEqual(['ord_1/line-1', 'ord_1/line-1/BOSS-3']);
+    expect(lines[0]).toMatchObject({ status: 'created', boss_order_no: 'BOSS-4' });
+  });
+
+  it('keeps the new reference of a redeliver across the retries of a call whose answer was lost', async () => {
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => { throw new TypeError('fetch failed'); })
+      .mockImplementationOnce(async () => bossOk({ orderNo: 'BOSS-4', odooOrderName: 'S00126', status: 'INVOICED', upstreamStatus: 'DONE' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { db, lines } = makeDb({
+      items,
+      lines: [{ id: 'boss_line_1', order_id: 'ord_1', line_item_id: 'line-1', status: 'failed', boss_order_no: 'BOSS-3', boss_odoo_order_name: null, error: 'BOSS upstream FAILED: SIM inventory empty', payload_json: '{}' }],
+    });
+    await expect(processBossPaidOrder(env(db), 'ord_1', 'admin-redeliver-1')).rejects.toThrow('fetch failed');
+    // The line still names the order that failed, so the retry is placed under the same new reference.
+    expect(lines[0]).toMatchObject({ status: 'failed', boss_order_no: 'BOSS-3' });
+    await expect(processBossPaidOrder(env(db), 'ord_1', 'admin-redeliver-2')).resolves.toEqual({ placed: 1, skipped: false });
+    expect(referencesOf(fetchMock)).toEqual(['ord_1/line-1/BOSS-3', 'ord_1/line-1/BOSS-3']);
+    expect(lines[0]).toMatchObject({ status: 'created', boss_order_no: 'BOSS-4' });
+  });
+
+  it('names a reference within the length the platform accepts, and never the same for two attempts after failures', () => {
+    expect(bossClientOrderRef('ord_1', 'line-1', null)).toBe('ord_1/line-1');
+    expect(bossClientOrderRef('ord_1', 'line-1', 'BOSS-3')).toBe('ord_1/line-1/BOSS-3');
+    const longOrder = `ord_${'x'.repeat(200)}`;
+    const first = bossClientOrderRef(longOrder, 'line-1', 'QW-20261210-7524');
+    const second = bossClientOrderRef(longOrder, 'line-1', 'QW-20261211-0001');
+    // The number of the order that failed is kept whole: it is what tells two attempts apart.
+    expect(first.length).toBeLessThanOrEqual(128);
+    expect(first.endsWith('/QW-20261210-7524')).toBe(true);
+    expect(second.length).toBeLessThanOrEqual(128);
+    expect(first).not.toBe(second);
   });
 });
 
