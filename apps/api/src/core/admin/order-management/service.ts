@@ -13,7 +13,7 @@ import { OrderStatus, OrderStatusType, PaymentStatus } from '@/core/order/types'
 import { recordOrderStatusHistory } from '@/core/order/status-history';
 import { InventoryService } from '@/core/inventory/service';
 import { OutboxService } from '@/infra/outbox';
-import type { OrderCreatedRange } from 'shared/domain/orders';
+import type { OrderCreatedRange, OrderStatusName } from 'shared/domain/orders';
 
 const isUniqueConstraintError = (error: unknown): error is Prisma.PrismaClientKnownRequestError =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -111,14 +111,17 @@ export class AdminOrderService {
    * Get orders list - flattened response for UI display
    * Returns: { items: [...], pagination: {...} }
    * `created`, when given, narrows the list to orders created between its two bounds, both included.
+   * `statuses`, when given, narrows it to orders in any of those statuses — a figure's group of them.
    */
-  static async getOrders(page = 1, limit = 10, status?: string, search?: string, storeId?: string, created?: OrderCreatedRange | null) {
+  static async getOrders(page = 1, limit = 10, status?: string, search?: string, storeId?: string, created?: OrderCreatedRange | null, statuses?: OrderStatusName[] | null) {
     const skip = (page - 1) * limit;
     const where: any = {};
     const searchText = search?.trim();
 
     if (status) {
       where.status = status;
+    } else if (statuses?.length) {
+      where.status = { in: statuses };
     }
 
     if (searchText) {
@@ -156,11 +159,12 @@ export class AdminOrderService {
       where.createdAt = { gte: new Date(created.createdFrom), lte: new Date(created.createdTo) };
     }
 
-    // A page of one range is not a page of another: the bounds are part of the cache key.
+    // A page of one range is not a page of another: the bounds are part of the cache key. So is a group of statuses.
     const createdFilter = created ? { createdFrom: created.createdFrom, createdTo: created.createdTo } : undefined;
+    const statusesFilter = statuses?.length ? { statuses: [...statuses].sort().join(',') } : {};
 
     // Try cache
-    const cached = await CacheService.getOrderList(page, limit, { status, search: searchText || undefined, storeId, ...createdFilter });
+    const cached = await CacheService.getOrderList(page, limit, { status, search: searchText || undefined, storeId, ...createdFilter, ...statusesFilter });
     if (cached) return cached;
 
     // Fetch currency once for all items (same store = same currency, cached)
@@ -216,7 +220,7 @@ export class AdminOrderService {
     };
 
     // Save to cache (30s TTL for admin orders)
-    await CacheService.setOrderList(page, limit, result, { status, search: searchText || undefined, ...createdFilter }, 30);
+    await CacheService.setOrderList(page, limit, result, { status, search: searchText || undefined, ...createdFilter, ...statusesFilter }, 30);
 
     return result;
   }

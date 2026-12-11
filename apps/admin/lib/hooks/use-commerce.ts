@@ -295,7 +295,9 @@ export function useOrders(params: PaginationParams = {}) {
         : undefined;
       // So is a kind: without it the list holds every kind of order.
       const kind = params.kind === 'normal' || params.kind === 'gift' || params.kind === 'test' ? params.kind : undefined;
-      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, created, kind);
+      // So is a group of statuses: without it the list holds every status of order.
+      const statuses = params.statuses?.trim() || undefined;
+      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, created, kind, statuses);
       const data = unwrapApiResponse(response);
       return {
         data: data.items || [],

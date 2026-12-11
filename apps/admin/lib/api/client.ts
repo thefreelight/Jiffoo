@@ -62,6 +62,8 @@ export interface PaginationParams {
   limit?: number;
   search?: string;
   status?: string;
+  /** The statuses of a group the list is read over, separated by commas; never together with status. */
+  statuses?: string;
   role?: string;
   productType?: string;
   /** The period a list is read over: the first and the last moment, both included. */

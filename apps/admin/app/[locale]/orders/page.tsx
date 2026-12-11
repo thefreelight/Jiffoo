@@ -37,6 +37,7 @@ import { PageHero, MiniStatCard, TablePagination, SortableTh } from '@/component
 import { useOrders, useAdminDashboard, useRedeliverEsim, type Order } from '@/lib/hooks/use-api'
 import { ALL_TIME, rangeQuery, type OrderRangeFilter } from '@/lib/order-created-range'
 import { KIND_ACTION_LINES, ORDER_KIND_FILTERS, canMarkOrders, kindForExport, kindQuery, orderKindOf, otherKinds, type OrderKindFilter } from '@/lib/order-kind'
+import { ORDER_STATUS_CHOICES, statusFilterOf, statusQuery, statusesOf, type OrderStatusFilter } from '@/lib/order-status'
 import type { OrderKind } from '@/lib/types'
 import { formatCurrency, cn } from '@/lib/utils'
 
@@ -163,9 +164,12 @@ export default function OrdersPage() {
   }
 
   const [searchTerm, setSearchTerm] = useState('')
-  const [selectedStatus, setSelectedStatus] = useState('all')
+  // The statuses the list is read over. Every order until the merchant chooses a figure or a line of the menu.
+  const [selectedStatus, setSelectedStatus] = useState<OrderStatusFilter>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
+  // A figure of the page and a line of the status menu choose the same way: the list starts again at its first page.
+  const chooseStatus = (filter: OrderStatusFilter) => { setSelectedStatus(filter); setCurrentPage(1) }
   const [shipTarget, setShipTarget] = useState<any>(null)
   // The period the list is read over. Every order until the merchant chooses one.
   const [created, setCreated] = useState<OrderRangeFilter>(ALL_TIME)
@@ -178,7 +182,7 @@ export default function OrdersPage() {
     page: currentPage,
     limit: pageSize,
     search: searchTerm,
-    status: selectedStatus !== 'all' ? selectedStatus : undefined,
+    ...statusQuery(selectedStatus),
     ...rangeQuery(created),
     ...kindQuery(selectedKind),
   })
@@ -201,7 +205,8 @@ export default function OrdersPage() {
 
   const byStatus = dashboardData?.ordersByStatus as Record<string, number> | undefined
   // The store's own counts; null when the overview could not be read, so the card says so instead of showing zero.
-  const count = (statuses: string[]) => (byStatus ? statuses.reduce((sum, s) => sum + (byStatus[s] ?? 0), 0) : null)
+  // A figure counts the same statuses its filter reads, so the two never disagree.
+  const count = (filter: OrderStatusFilter) => (byStatus ? statusesOf(filter).reduce((sum, s) => sum + (byStatus[s] ?? 0), 0) : null)
 
   const exportCsv = () => {
     // Samples are there to be looked at, not exported.
@@ -247,32 +252,42 @@ export default function OrdersPage() {
             changeType="increase"
             icon={ClipboardList}
             tone="blue"
+            onSelect={() => chooseStatus('all')}
+            active={selectedStatus === 'all'}
           />
           <MiniStatCard
             label={getText('merchant.pages.statUnpaid', '待支付')}
-            value={listFigure(count(['PENDING']), 24, usingDemoRows)}
+            value={listFigure(count('unpaid'), 24, usingDemoRows)}
             icon={Wallet}
             tone="orange"
+            onSelect={() => chooseStatus('unpaid')}
+            active={selectedStatus === 'unpaid'}
           />
           <MiniStatCard
             label={getText('merchant.pages.statUnshipped', '待发货')}
-            value={listFigure(count(['PAID', 'PROCESSING']), 38, usingDemoRows)}
+            value={listFigure(count('unshipped'), 38, usingDemoRows)}
             icon={PackageCheck}
             tone="purple"
+            onSelect={() => chooseStatus('unshipped')}
+            active={selectedStatus === 'unshipped'}
           />
           <MiniStatCard
             label={getText('merchant.pages.statCompleted', '已完成')}
-            value={listFigure(count(['COMPLETED', 'DELIVERED']), 1156, usingDemoRows)}
+            value={listFigure(count('completed'), 1156, usingDemoRows)}
             change={sampleChange('19.3%', usingDemoRows)}
             changeType="increase"
             icon={CheckCircle2}
             tone="green"
+            onSelect={() => chooseStatus('completed')}
+            active={selectedStatus === 'completed'}
           />
           <MiniStatCard
             label={getText('merchant.pages.statCancelled', '已取消')}
-            value={listFigure(count(['CANCELLED']), 38, usingDemoRows)}
+            value={listFigure(count('cancelled'), 38, usingDemoRows)}
             icon={XCircle}
             tone="red"
+            onSelect={() => chooseStatus('cancelled')}
+            active={selectedStatus === 'cancelled'}
           />
         </div>
 
@@ -295,17 +310,16 @@ export default function OrdersPage() {
             onChange={(next) => { setCreated(next); setCurrentPage(1) }}
             getText={getText}
           />
-          <Select value={selectedStatus} onValueChange={(value) => { setSelectedStatus(value); setCurrentPage(1) }}>
-            <SelectTrigger className="h-9 w-[130px] rounded-lg border-[#eef1f6] bg-white text-sm text-slate-600 shadow-none focus:ring-0">
+          <Select value={selectedStatus} onValueChange={(value) => chooseStatus(statusFilterOf(value))}>
+            <SelectTrigger className="h-9 w-[130px] rounded-lg border-[#eef1f6] bg-white text-sm text-slate-600 shadow-none focus:ring-0" data-testid="orders-status-filter">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">{getText('merchant.pages.allStatuses', '全部状态')}</SelectItem>
-              <SelectItem value="PENDING">{getText('merchant.pages.statUnpaid', '待支付')}</SelectItem>
-              <SelectItem value="PAID">{getText('merchant.pages.statUnshipped', '待发货')}</SelectItem>
-              <SelectItem value="PROCESSING">{getText('merchant.pages.processing', '处理中')}</SelectItem>
-              <SelectItem value="COMPLETED">{getText('merchant.pages.statCompleted', '已完成')}</SelectItem>
-              <SelectItem value="CANCELLED">{getText('merchant.pages.statCancelled', '已取消')}</SelectItem>
+              {ORDER_STATUS_CHOICES.map((option) => (
+                <SelectItem key={option.id} value={option.id} data-testid={`orders-status-${option.id}`}>
+                  {getText(option.labelKey, option.fallback)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           {canMark && (

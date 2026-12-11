@@ -198,6 +198,10 @@ export const adminOrderSchemas = {
         page: { type: 'integer', default: 1, minimum: 1 },
         limit: { type: 'integer', default: 10, minimum: 1, maximum: 100 },
         status: { type: 'string', enum: orderStatusEnum, description: 'Filter by order status' },
+        statuses: {
+          type: 'string',
+          description: 'Orders in any of these statuses, separated by commas — the ones a figure of the orders page counts together (COMPLETED,DELIVERED). Not sent together with status.',
+        },
         search: { type: 'string', description: 'Search by order id, customer email, or username' },
         createdFrom: {
           type: 'string',

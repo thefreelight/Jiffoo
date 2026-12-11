@@ -122,11 +122,16 @@ interface MiniStatCardProps {
   note?: string
   icon: LucideIcon
   tone: StatTone
+  /** Given when the figure is also a filter of the list below it: the card is then a button that chooses it. */
+  onSelect?: () => void
+  /** Whether the card's filter is the one the list is read with now. */
+  active?: boolean
 }
 
-export function MiniStatCard({ label, value, change, changeType, note, icon: Icon, tone }: MiniStatCardProps) {
-  return (
-    <div className="flex items-center gap-3.5 rounded-xl border border-[#eef1f6] bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+export function MiniStatCard({ label, value, change, changeType, note, icon: Icon, tone, onSelect, active }: MiniStatCardProps) {
+  const shell = 'flex items-center gap-3.5 rounded-xl border bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)]'
+  const content = (
+    <>
       <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', TONES[tone])}>
         <Icon className="h-5 w-5" />
       </div>
@@ -145,7 +150,25 @@ export function MiniStatCard({ label, value, change, changeType, note, icon: Ico
           </p>
         )}
       </div>
-    </div>
+    </>
+  )
+  if (!onSelect) {
+    return <div className={cn(shell, 'border-[#eef1f6]')}>{content}</div>
+  }
+  // A figure that is also a filter of the list below it: a button, marked as the one chosen.
+  return (
+    <button
+      type="button"
+      aria-pressed={active ?? false}
+      onClick={onSelect}
+      className={cn(
+        shell,
+        'w-full cursor-pointer text-left transition-colors',
+        active ? 'border-blue-400 ring-2 ring-blue-100' : 'border-[#eef1f6] hover:border-blue-200',
+      )}
+    >
+      {content}
+    </button>
   )
 }
 

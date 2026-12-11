@@ -196,8 +196,9 @@ export const ordersApi = {
     search?: string,
     created?: { createdFrom?: string; createdTo?: string },
     kind?: OrderKind,
+    statuses?: string,
   ): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
-    apiClient.get('/admin/orders', { params: { page, limit, status, search, ...created, kind } }),
+    apiClient.get('/admin/orders', { params: { page, limit, status, search, ...created, kind, statuses } }),
 
   getStats: (): Promise<ApiResponse<OrderStatsData>> =>
     apiClient.get('/admin/orders/stats'),
