@@ -9,7 +9,7 @@ import { storeContextMiddleware } from '@/middleware/store-context';
 import { sendSuccess, sendError } from '@/utils/response';
 import { adminOrderSchemas } from './schemas';
 import { mapAdminOrderRouteError } from '@/utils/route-error-mapper';
-import { parseOrderCreatedRange } from 'shared/domain/orders';
+import { parseOrderCreatedRange, parseOrderStatuses } from 'shared/domain/orders';
 
 export async function adminOrderRoutes(fastify: FastifyInstance) {
   // Apply auth middleware to all admin order routes (before schema validation)
@@ -28,14 +28,19 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit, status, search, createdFrom, createdTo } = request.query as any;
+      const { page, limit, status, statuses, search, createdFrom, createdTo } = request.query as any;
       const storeId = request.storeContext?.id;
       // The creation-time range is read here, once, so a bad one is refused before any order is looked up.
       const created = parseOrderCreatedRange(createdFrom, createdTo);
       if (created.error) {
         return sendError(reply, 400, 'VALIDATION_ERROR', created.error);
       }
-      const result = await AdminOrderService.getOrders(page, limit, status, search, storeId, created.range);
+      // So is a group of statuses.
+      const group = parseOrderStatuses(statuses, status);
+      if (group.error) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', group.error);
+      }
+      const result = await AdminOrderService.getOrders(page, limit, status, search, storeId, created.range, group.statuses);
       return sendSuccess(reply, result);
     } catch (error: unknown) {
       const mapped = mapAdminOrderRouteError(error, {

@@ -169,7 +169,33 @@ describe('Admin Orders Endpoints', () => {
       expect(idsOf(unbounded)).toContain(order.id);
     });
 
+    it('should list the orders of a group of statuses — the ones a figure counts together', async () => {
+      // Orders of this test's own: one in each of the two statuses a "completed" figure counts.
+      const owner = await createUserWithToken();
+      const completed = await createTestOrder({ userId: owner.user.id, status: 'COMPLETED', total: 5 });
+      const delivered = await createTestOrder({ userId: owner.user.id, status: 'DELIVERED', total: 5 });
+      const list = (query: string) => app.inject({
+        method: 'GET',
+        url: `/api/admin/orders/${query}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const idsOf = (response: Awaited<ReturnType<typeof list>>) =>
+        (response.json().data.items as Array<{ id: string }>).map((item) => item.id);
+
+      const both = await list('?statuses=COMPLETED%2CDELIVERED');
+      expect(both.statusCode).toBe(200);
+      expect(idsOf(both)).toEqual(expect.arrayContaining([completed.id, delivered.id]));
+
+      // A page read for a group is not the page of one status of it: the group's page is cached.
+      const one = await list('?statuses=COMPLETED');
+      expect(one.statusCode).toBe(200);
+      expect(idsOf(one)).toContain(completed.id);
+      expect(idsOf(one)).not.toContain(delivered.id);
+    });
+
     it.each([
+      ['statuses=COMPLETED%2CDELIVERED&status=PAID', 'status and statuses cannot be used together'],
+      ['statuses=COMPLETE', 'statuses must be one of: PENDING, PAID, PROCESSING, COMPLETED, SHIPPED, DELIVERED, CANCELLED, REFUNDED'],
       ['createdFrom=2026-12-01', 'createdFrom and createdTo are required together'],
       ['createdTo=2026-12-31', 'createdFrom and createdTo are required together'],
       ['createdFrom=12%2F01%2F2026&createdTo=2026-12-31', 'createdFrom and createdTo must each be a calendar day (YYYY-MM-DD) or an ISO 8601 date-time with its offset'],

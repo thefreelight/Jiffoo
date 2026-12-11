@@ -1,6 +1,6 @@
 import { type NativeAuthEnv } from './auth';
 import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
-import { orderKindOf, parseOrderCreatedRange, parseOrderKind } from '../../../packages/shared/src/domain/orders';
+import { orderKindOf, parseOrderCreatedRange, parseOrderKind, parseOrderStatuses } from '../../../packages/shared/src/domain/orders';
 import { requireAdminPermission } from './admin-access';
 import { attachShipments, upsertSupplierShipment } from './shipments';
 import { processBossPaidOrder } from './boss-orders';
@@ -537,6 +537,12 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
   const page = integer(url.searchParams.get('page'), 1, 1_000_000);
   const limit = integer(url.searchParams.get('limit'), 10, 100);
   const status = url.searchParams.get('status');
+  // The statuses of a group the list is read over — the ones a figure of the orders page counts.
+  // Read here, once, so a bad one is refused before any order is looked up.
+  const group = parseOrderStatuses(url.searchParams.get('statuses'), status);
+  if (group.error) {
+    return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message: group.error } }, { status: 400, headers: { 'x-jiffoo-runtime': 'cloudflare-native-d1-admin-orders' } });
+  }
   const search = url.searchParams.get('search')?.trim().toLowerCase();
   // The range the list is read over: the order's creation time, both ends included.
   const created = parseOrderCreatedRange(url.searchParams.get('createdFrom'), url.searchParams.get('createdTo'));
@@ -552,6 +558,11 @@ export async function tryNativeAdminOrders(request: Request, env: AdminOrderEnv,
   const clauses = ['1 = 1'];
   const bindings: Array<string | number> = [];
   if (status) { bindings.push(status); clauses.push(`status = ?${bindings.length}`); }
+  if (group.statuses) {
+    bindings.push(...group.statuses);
+    const first = bindings.length - group.statuses.length + 1;
+    clauses.push(`status IN (${group.statuses.map((_, index) => `?${first + index}`).join(', ')})`);
+  }
   if (search) { bindings.push(`%${search}%`); clauses.push(`searchable_text LIKE ?${bindings.length}`); }
   if (kindFilter) {
     // The kind is on the payment record; an order without one is an ordinary order.
