@@ -97,7 +97,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_72%_30%,rgba(212,175,55,0.1),transparent_58%)]" />
         <div aria-hidden="true" className="absolute top-0 h-px w-full bg-[rgba(255,255,255,0.08)]" />
-        <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-6 pt-16 pb-20 lg:grid-cols-12 lg:gap-8 lg:py-24">
+        <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-6 pt-10 pb-16 lg:grid-cols-12 lg:gap-8 lg:py-24">
           <div className="space-y-6 text-left lg:col-span-6">
             <h1 className="text-4xl font-light leading-[1.15] tracking-tight text-white sm:text-5xl lg:text-6xl">
               {t({ en: 'One Card,', hans: '一张卡，', hant: '一張卡，', ja: '一枚のカードで、', ko: '하나의 카드,', fr: 'Une carte,', de: 'Eine Karte,' })}
@@ -267,7 +267,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               <div className="mt-1 shrink-0 text-[#E5C365]">{feature.icon}</div>
               <div>
                 <h3 className="text-base font-medium text-white">{t(feature.title)}</h3>
-                <p className="mt-1 text-sm text-neutral-400">{t(feature.copy)}</p>
+                <p className="mt-1 text-sm text-[var(--bokmoo-copy)]">{t(feature.copy)}</p>
               </div>
             </div>
           ))}
@@ -342,7 +342,15 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             {
               step: '1',
               title: { en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' },
-              copy: { en: 'Use the physical SIM or eSIM.', hans: '使用实体 SIM 或 eSIM。', hant: '使用實體 SIM 或 eSIM。', ja: '物理SIMまたはeSIMをご利用ください。', ko: '물리 SIM 또는 eSIM을 사용하세요.', fr: 'Utilisez la SIM physique ou l’eSIM.', de: 'Nutzen Sie die physische SIM oder eSIM.' },
+              copy: {
+                en: 'Pick the plug-in Card or Smart eSIM Card.',
+                hans: '选择 Bokmoo 实体卡或智能 eSIM 卡。',
+                hant: '選擇 Bokmoo 實體卡或智慧 eSIM 卡。',
+                ja: 'Bokmoo カードまたはスマート eSIM カードを選択。',
+                ko: 'Bokmoo 카드 또는 스마트 eSIM 카드를 선택하세요.',
+                fr: 'Choisissez la Carte Bokmoo ou la Carte eSIM intelligente.',
+                de: 'Wählen Sie die Bokmoo Karte oder die Smart eSIM-Karte.',
+              },
             },
             {
               step: '2',
@@ -361,7 +369,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               </div>
               <div>
                 <h3 className="text-base font-semibold text-white">{t(step.title)}</h3>
-                <p className="mt-1 text-xs text-neutral-400 sm:text-sm">{t(step.copy)}</p>
+                <p className="mt-1 text-xs text-[var(--bokmoo-copy)] sm:text-sm">{t(step.copy)}</p>
               </div>
               {index < 2 ? (
                 <div aria-hidden="true" className="ml-auto hidden pt-2 text-neutral-600 md:flex">

@@ -422,17 +422,54 @@ h6 {
 .bokmoo-film {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding: 2.5rem 1rem 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.bokmoo-film-head {
+  max-width: 40rem;
+  margin: 0 auto 1.5rem;
+  text-align: center;
+}
+
+.bokmoo-film-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid rgba(229, 195, 101, 0.35);
+  border-radius: 999px;
+  background: rgba(229, 195, 101, 0.08);
+  color: #e5c365;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.bokmoo-film-heading {
+  margin: 0.75rem 0 0;
+  color: var(--bokmoo-ink);
+  font-size: 1.65rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.bokmoo-film-lead {
+  margin: 0.5rem 0 0;
+  color: var(--bokmoo-copy);
+  font-size: 0.92rem;
+  line-height: 1.55;
 }
 
 .bokmoo-film-frame {
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(229, 195, 101, 0.24);
+  border: 1px solid rgba(229, 195, 101, 0.32);
   border-radius: 1.25rem;
   background: #0a0a0a;
-  box-shadow: 0 28px 64px -28px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 32px 72px -28px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
 }
 
 .bokmoo-film-video {
@@ -483,19 +520,13 @@ h6 {
   color: #e5c365;
 }
 
-.bokmoo-film-heading {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @media (min-width: 640px) {
   .bokmoo-film {
-    padding: 0 1.5rem;
+    padding: 3.25rem 1.5rem 1.5rem;
+  }
+
+  .bokmoo-film-heading {
+    font-size: 2.1rem;
   }
 }
 /* <<< Promo film end */

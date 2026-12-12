@@ -108,9 +108,25 @@ export const PromoFilm = React.memo(function PromoFilm({ locale, config }: { loc
 
   return (
     <section className="bokmoo-film" data-purpose="promo-film" data-state={state} aria-labelledby="bokmoo-promo-film-heading">
-      <h2 className="bokmoo-film-heading" id="bokmoo-promo-film-heading">
-        {t({ en: 'Watch the BOKMOO film', hans: '观看 BOKMOO 宣传片', hant: '觀看 BOKMOO 宣傳片', ja: 'BOKMOO の紹介動画を見る', ko: 'BOKMOO 소개 영상 보기', fr: 'Voir le film BOKMOO', de: 'Den BOKMOO-Film ansehen' })}
-      </h2>
+      <div className="bokmoo-film-head">
+        <span className="bokmoo-film-eyebrow">
+          {t({ en: 'Brand Film', hans: '品牌宣传片', hant: '品牌宣傳片', ja: 'ブランドムービー', ko: '브랜드 필름', fr: 'Film de marque', de: 'Markenfilm' })}
+        </span>
+        <h2 className="bokmoo-film-heading" id="bokmoo-promo-film-heading">
+          {t({ en: 'See BOKMOO in 50 Seconds', hans: '50 秒看懂 BOKMOO', hant: '50 秒看懂 BOKMOO', ja: '50 秒でわかる BOKMOO', ko: '50초 만에 보는 BOKMOO', fr: 'Découvrez BOKMOO en 50 secondes', de: 'BOKMOO in 50 Sekunden erleben' })}
+        </h2>
+        <p className="bokmoo-film-lead">
+          {t({
+            en: 'From inserting the card to switching travel eSIM profiles over Bluetooth in the app.',
+            hans: '从取出小卡插进手机，到蓝牙直连 App 切换全球 eSIM 套餐，一镜看懂。',
+            hant: '從取出小卡插進手機，到藍牙直連 App 切換全球 eSIM 方案，一鏡看懂。',
+            ja: 'カードの挿入から Bluetooth での eSIM 切り替えまで、アプリ操作を 1 本で紹介。',
+            ko: '카드 삽입부터 블루투스 앱 전환까지, 글로벌 eSIM 사용 과정을 한눈에 확인하세요.',
+            fr: 'De l’insertion de la carte au changement de profils eSIM en Bluetooth dans l’application.',
+            de: 'Vom Einlegen der Karte bis zum Bluetooth-Wechsel Ihrer Reise-eSIM-Profile in der App.',
+          })}
+        </p>
+      </div>
       <div className="bokmoo-film-frame" ref={frameRef}>
         <video
           ref={videoRef}
