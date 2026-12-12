@@ -226,6 +226,28 @@ export interface BossEsimAsset {
   currentPackage?: string;
   label?: string;
   sourceOrderNo?: string;
+  /** Every plan on the eSIM together, in megabytes, as the platform reports it. */
+  quotaTotalMb?: number | null;
+  /** Used of that, in megabytes. */
+  quotaUsedMb?: number | null;
+  /** When the plan in use runs out; null before the eSIM's first use. */
+  quotaExpiresAt?: string | null;
+  /** Whether the eSIM is in service: NOT_ACTIVATED (never used yet), ACTIVE, EXHAUSTED (used up, paused), EXPIRED (paused). */
+  quotaState?: 'NOT_ACTIVATED' | 'ACTIVE' | 'EXHAUSTED' | 'EXPIRED' | null;
+}
+
+/**
+ * The eSIM assets the platform holds for a customer, with each one's quota.
+ * Throws when the platform cannot be read — a caller that must not mistake
+ * an unreadable platform for a customer without eSIMs reads through this.
+ */
+export async function readBossEsimAssets(env: BossEnv, userId: string): Promise<BossEsimAsset[]> {
+  const data = await bossRequest(env, `/bs/openapi/my-esims?userId=${encodeURIComponent(userId)}`) as BossEsimAsset[] | { items?: BossEsimAsset[] };
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray((data as { items?: BossEsimAsset[] }).items)) {
+    return (data as { items: BossEsimAsset[] }).items;
+  }
+  return [];
 }
 
 /**
@@ -235,12 +257,7 @@ export interface BossEsimAsset {
  */
 export async function fetchBossEsimAssets(env: BossEnv, userId: string): Promise<BossEsimAsset[]> {
   try {
-    const data = await bossRequest(env, `/bs/openapi/my-esims?userId=${encodeURIComponent(userId)}`) as BossEsimAsset[] | { items?: BossEsimAsset[] };
-    if (Array.isArray(data)) return data;
-    if (data && Array.isArray((data as { items?: BossEsimAsset[] }).items)) {
-      return (data as { items: BossEsimAsset[] }).items;
-    }
-    return [];
+    return await readBossEsimAssets(env, userId);
   } catch (error) {
     // Not-ready endpoint or unknown customer: an empty library is the
     // correct storefront answer (checkout falls back to "new eSIM").

@@ -14,12 +14,15 @@ import {
   accountApi,
   authApi,
   cardConnectApi,
+  esimAdminApi,
+  isAdminApiError,
   unwrapApiResponse,
   type PaginationParams,
   type OrderStatsData,
   type UserStatsData,
   type ProductStatsData,
   type CustomerCard,
+  type CustomerEsim,
 } from '../api';
 import type { ProductForm, Product, User, OrderKind } from '../types';
 import { useAuthStore } from '../store';
@@ -653,6 +656,29 @@ export function useCustomerCards(userId: string) {
     },
     enabled: !!userId,
     retry: false,
+  });
+}
+
+/** A customer's eSIMs and the quota of each. A store without the eSIM platform answers 404, read here as
+ *  "nothing to show". Any other failure stays a failure, so the page says the quota could not be read
+ *  instead of showing a customer without eSIMs. */
+export function useCustomerEsims(userId: string) {
+  return useQuery({
+    queryKey: ['customers', userId, 'esims'] as const,
+    queryFn: async () => {
+      let items: CustomerEsim[];
+      try {
+        items = (unwrapApiResponse(await esimAdminApi.getCustomerEsims(userId)) as unknown as { items: CustomerEsim[] }).items;
+      } catch (error) {
+        if (isAdminApiError(error) && error.code === 'NOT_FOUND') return null;
+        throw error;
+      }
+      return Array.isArray(items) ? items : [];
+    },
+    enabled: !!userId,
+    retry: false,
+    // The quota of an hour ago is not the quota now: read again whenever the block comes back into view.
+    staleTime: 0,
   });
 }
 
