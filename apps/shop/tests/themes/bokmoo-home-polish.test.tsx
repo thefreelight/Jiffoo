@@ -109,6 +109,8 @@ describe('bokmoo homepage polish guards', () => {
     expect(chips[0].getAttribute('href')).toBe('https://esim.bokmoo.com/zh-Hans/search?q=Japan');
 
     expect(container.textContent).toContain('国行 iPhone 可以用吗？买卡包含流量套餐吗？');
+    expect(container.textContent).toContain('50 秒看懂 BOKMOO');
+    expect(container.textContent).toContain('选择 Bokmoo 实体卡或智能 eSIM 卡。');
   });
 
   it('ships identical home polish CSS in both stylesheets and keeps mobile chat launcher clear of bottom nav', () => {

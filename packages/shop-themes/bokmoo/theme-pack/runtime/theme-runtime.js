@@ -18021,7 +18021,19 @@
       attempt(video, () => setState("poster"));
     };
     return /* @__PURE__ */ jsxs("section", { className: "bokmoo-film", "data-purpose": "promo-film", "data-state": state, "aria-labelledby": "bokmoo-promo-film-heading", children: [
-      /* @__PURE__ */ jsx("h2", { className: "bokmoo-film-heading", id: "bokmoo-promo-film-heading", children: t({ en: "Watch the BOKMOO film", hans: "\u89C2\u770B BOKMOO \u5BA3\u4F20\u7247", hant: "\u89C0\u770B BOKMOO \u5BA3\u50B3\u7247", ja: "BOKMOO \u306E\u7D39\u4ECB\u52D5\u753B\u3092\u898B\u308B", ko: "BOKMOO \uC18C\uAC1C \uC601\uC0C1 \uBCF4\uAE30", fr: "Voir le film BOKMOO", de: "Den BOKMOO-Film ansehen" }) }),
+      /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-head", children: [
+        /* @__PURE__ */ jsx("span", { className: "bokmoo-film-eyebrow", children: t({ en: "Brand Film", hans: "\u54C1\u724C\u5BA3\u4F20\u7247", hant: "\u54C1\u724C\u5BA3\u50B3\u7247", ja: "\u30D6\u30E9\u30F3\u30C9\u30E0\u30FC\u30D3\u30FC", ko: "\uBE0C\uB79C\uB4DC \uD544\uB984", fr: "Film de marque", de: "Markenfilm" }) }),
+        /* @__PURE__ */ jsx("h2", { className: "bokmoo-film-heading", id: "bokmoo-promo-film-heading", children: t({ en: "See BOKMOO in 50 Seconds", hans: "50 \u79D2\u770B\u61C2 BOKMOO", hant: "50 \u79D2\u770B\u61C2 BOKMOO", ja: "50 \u79D2\u3067\u308F\u304B\u308B BOKMOO", ko: "50\uCD08 \uB9CC\uC5D0 \uBCF4\uB294 BOKMOO", fr: "D\xE9couvrez BOKMOO en 50 secondes", de: "BOKMOO in 50 Sekunden erleben" }) }),
+        /* @__PURE__ */ jsx("p", { className: "bokmoo-film-lead", children: t({
+          en: "From inserting the card to switching travel eSIM profiles over Bluetooth in the app.",
+          hans: "\u4ECE\u53D6\u51FA\u5C0F\u5361\u63D2\u8FDB\u624B\u673A\uFF0C\u5230\u84DD\u7259\u76F4\u8FDE App \u5207\u6362\u5168\u7403 eSIM \u5957\u9910\uFF0C\u4E00\u955C\u770B\u61C2\u3002",
+          hant: "\u5F9E\u53D6\u51FA\u5C0F\u5361\u63D2\u9032\u624B\u6A5F\uFF0C\u5230\u85CD\u7259\u76F4\u9023 App \u5207\u63DB\u5168\u7403 eSIM \u65B9\u6848\uFF0C\u4E00\u93E1\u770B\u61C2\u3002",
+          ja: "\u30AB\u30FC\u30C9\u306E\u633F\u5165\u304B\u3089 Bluetooth \u3067\u306E eSIM \u5207\u308A\u66FF\u3048\u307E\u3067\u3001\u30A2\u30D7\u30EA\u64CD\u4F5C\u3092 1 \u672C\u3067\u7D39\u4ECB\u3002",
+          ko: "\uCE74\uB4DC \uC0BD\uC785\uBD80\uD130 \uBE14\uB8E8\uD22C\uC2A4 \uC571 \uC804\uD658\uAE4C\uC9C0, \uAE00\uB85C\uBC8C eSIM \uC0AC\uC6A9 \uACFC\uC815\uC744 \uD55C\uB208\uC5D0 \uD655\uC778\uD558\uC138\uC694.",
+          fr: "De l\u2019insertion de la carte au changement de profils eSIM en Bluetooth dans l\u2019application.",
+          de: "Vom Einlegen der Karte bis zum Bluetooth-Wechsel Ihrer Reise-eSIM-Profile in der App."
+        }) })
+      ] }),
       /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-frame", ref: frameRef, children: [
         /* @__PURE__ */ jsx(
           "video",
@@ -18892,7 +18904,7 @@
       /* @__PURE__ */ jsxs("section", { className: "relative overflow-hidden", children: [
         /* @__PURE__ */ jsx("div", { className: "pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_72%_30%,rgba(212,175,55,0.1),transparent_58%)]" }),
         /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "absolute top-0 h-px w-full bg-[rgba(255,255,255,0.08)]" }),
-        /* @__PURE__ */ jsxs("div", { className: "relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-6 pt-16 pb-20 lg:grid-cols-12 lg:gap-8 lg:py-24", children: [
+        /* @__PURE__ */ jsxs("div", { className: "relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-6 pt-10 pb-16 lg:grid-cols-12 lg:gap-8 lg:py-24", children: [
           /* @__PURE__ */ jsxs("div", { className: "space-y-6 text-left lg:col-span-6", children: [
             /* @__PURE__ */ jsxs("h1", { className: "text-4xl font-light leading-[1.15] tracking-tight text-white sm:text-5xl lg:text-6xl", children: [
               t({ en: "One Card,", hans: "\u4E00\u5F20\u5361\uFF0C", hant: "\u4E00\u5F35\u5361\uFF0C", ja: "\u4E00\u679A\u306E\u30AB\u30FC\u30C9\u3067\u3001", ko: "\uD558\uB098\uC758 \uCE74\uB4DC,", fr: "Une carte,", de: "Eine Karte," }),
@@ -19033,7 +19045,7 @@
         /* @__PURE__ */ jsx("div", { className: "mt-1 shrink-0 text-[#E5C365]", children: feature.icon }),
         /* @__PURE__ */ jsxs("div", { children: [
           /* @__PURE__ */ jsx("h3", { className: "text-base font-medium text-white", children: t(feature.title) }),
-          /* @__PURE__ */ jsx("p", { className: "mt-1 text-sm text-neutral-400", children: t(feature.copy) })
+          /* @__PURE__ */ jsx("p", { className: "mt-1 text-sm text-[var(--bokmoo-copy)]", children: t(feature.copy) })
         ] })
       ] }, feature.title.en)) }) }),
       /* @__PURE__ */ jsxs("section", { className: "mx-auto max-w-4xl px-6 py-16 text-center", "data-purpose": "destination-search", children: [
@@ -19091,7 +19103,15 @@
           {
             step: "1",
             title: { en: "Get BOKMOO", hans: "\u83B7\u53D6 BOKMOO", hant: "\u7372\u53D6 BOKMOO", ja: "BOKMOO\u3092\u5165\u624B", ko: "BOKMOO \uBC1B\uAE30", fr: "Obtenir BOKMOO", de: "BOKMOO holen" },
-            copy: { en: "Use the physical SIM or eSIM.", hans: "\u4F7F\u7528\u5B9E\u4F53 SIM \u6216 eSIM\u3002", hant: "\u4F7F\u7528\u5BE6\u9AD4 SIM \u6216 eSIM\u3002", ja: "\u7269\u7406SIM\u307E\u305F\u306FeSIM\u3092\u3054\u5229\u7528\u304F\u3060\u3055\u3044\u3002", ko: "\uBB3C\uB9AC SIM \uB610\uB294 eSIM\uC744 \uC0AC\uC6A9\uD558\uC138\uC694.", fr: "Utilisez la SIM physique ou l\u2019eSIM.", de: "Nutzen Sie die physische SIM oder eSIM." }
+            copy: {
+              en: "Pick the plug-in Card or Smart eSIM Card.",
+              hans: "\u9009\u62E9 Bokmoo \u5B9E\u4F53\u5361\u6216\u667A\u80FD eSIM \u5361\u3002",
+              hant: "\u9078\u64C7 Bokmoo \u5BE6\u9AD4\u5361\u6216\u667A\u6167 eSIM \u5361\u3002",
+              ja: "Bokmoo \u30AB\u30FC\u30C9\u307E\u305F\u306F\u30B9\u30DE\u30FC\u30C8 eSIM \u30AB\u30FC\u30C9\u3092\u9078\u629E\u3002",
+              ko: "Bokmoo \uCE74\uB4DC \uB610\uB294 \uC2A4\uB9C8\uD2B8 eSIM \uCE74\uB4DC\uB97C \uC120\uD0DD\uD558\uC138\uC694.",
+              fr: "Choisissez la Carte Bokmoo ou la Carte eSIM intelligente.",
+              de: "W\xE4hlen Sie die Bokmoo Karte oder die Smart eSIM-Karte."
+            }
           },
           {
             step: "2",
@@ -19107,7 +19127,7 @@
           /* @__PURE__ */ jsx("div", { className: "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5C365]/60 text-sm font-medium text-[#E5C365]", children: step.step }),
           /* @__PURE__ */ jsxs("div", { children: [
             /* @__PURE__ */ jsx("h3", { className: "text-base font-semibold text-white", children: t(step.title) }),
-            /* @__PURE__ */ jsx("p", { className: "mt-1 text-xs text-neutral-400 sm:text-sm", children: t(step.copy) })
+            /* @__PURE__ */ jsx("p", { className: "mt-1 text-xs text-[var(--bokmoo-copy)] sm:text-sm", children: t(step.copy) })
           ] }),
           index < 2 ? /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "ml-auto hidden pt-2 text-neutral-600 md:flex", children: /* @__PURE__ */ jsx("svg", { className: "h-6 w-6", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", children: /* @__PURE__ */ jsx("path", { d: "M14 5l7 7m0 0l-7 7m7-7H3", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5" }) }) }) : null
         ] }, step.step)) })
@@ -21809,17 +21829,54 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-film {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding: 2.5rem 1rem 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.bokmoo-film-head {
+  max-width: 40rem;
+  margin: 0 auto 1.5rem;
+  text-align: center;
+}
+
+.bokmoo-film-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid rgba(229, 195, 101, 0.35);
+  border-radius: 999px;
+  background: rgba(229, 195, 101, 0.08);
+  color: #e5c365;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.bokmoo-film-heading {
+  margin: 0.75rem 0 0;
+  color: var(--bokmoo-ink);
+  font-size: 1.65rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.bokmoo-film-lead {
+  margin: 0.5rem 0 0;
+  color: var(--bokmoo-copy);
+  font-size: 0.92rem;
+  line-height: 1.55;
 }
 
 .bokmoo-film-frame {
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(229, 195, 101, 0.24);
+  border: 1px solid rgba(229, 195, 101, 0.32);
   border-radius: 1.25rem;
   background: #0a0a0a;
-  box-shadow: 0 28px 64px -28px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 32px 72px -28px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
 }
 
 .bokmoo-film-video {
@@ -21870,19 +21927,13 @@ body[data-theme='bokmoo'] ::selection {
   color: #e5c365;
 }
 
-.bokmoo-film-heading {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @media (min-width: 640px) {
   .bokmoo-film {
-    padding: 0 1.5rem;
+    padding: 3.25rem 1.5rem 1.5rem;
+  }
+
+  .bokmoo-film-heading {
+    font-size: 2.1rem;
   }
 }
 /* <<< Promo film end */
@@ -23637,7 +23688,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.89",
+      version: "1.1.90",
       target: "shop"
     }
   };

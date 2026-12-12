@@ -127,4 +127,16 @@ describe('generatePublicPageMetadata', () => {
     expect(org).not.toHaveProperty('contactPoint');
     expect(org.logo).toBe('https://remoteradar.cc/icon-512x512.png');
   });
+
+  it('uses the 1200x630 wide OG share card for bokmoo and supports the /sale campaign route', () => {
+    const bokmooHome = generatePublicPageMetadata({ route: 'home', locale: 'zh-Hans', origin: 'https://bokmoo.com', brandName: 'BOKMOO', themeSlug: 'bokmoo' });
+    expect(bokmooHome.openGraph?.images).toEqual([
+      { url: 'https://bokmoo.com/bokmoo-og-1200x630.png', width: 1200, height: 630, alt: 'BOKMOO' },
+    ]);
+    expect(bokmooHome.twitter?.images).toEqual(['https://bokmoo.com/bokmoo-og-1200x630.png']);
+
+    const salePage = generatePublicPageMetadata({ route: 'sale', locale: 'zh-Hans', origin: 'https://bokmoo.com', brandName: 'BOKMOO', themeSlug: 'bokmoo' });
+    expect(salePage.alternates?.canonical).toBe('https://bokmoo.com/zh-Hans/sale');
+    expect(salePage.openGraph?.url).toBe('https://bokmoo.com/zh-Hans/sale');
+  });
 });

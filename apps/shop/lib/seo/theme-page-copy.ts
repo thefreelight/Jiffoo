@@ -89,7 +89,7 @@ export async function generateThemePageMetadata({
     resolveThemePageCopy({ route, locale, brandName, themeSlug: context?.theme?.slug }),
     fetchSeoOverride({ entityType: 'page', entityId: route, locale, origin }),
   ]);
-  const base = generatePublicPageMetadata({ route, locale, origin, brandName, copy });
+  const base = generatePublicPageMetadata({ route, locale, origin, brandName, copy, themeSlug: context?.theme?.slug });
   return applySeoOverrideToMetadata(base, override);
 }
 

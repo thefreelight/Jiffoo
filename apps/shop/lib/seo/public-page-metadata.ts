@@ -133,6 +133,16 @@ const PAGE_META = {
         '下載 {brand} iOS 與 Android App——藍牙啟用您的卡片、安裝 eSIM 配置檔，隨時掌握數據用量。',
     },
   },
+  sale: {
+    en: {
+      title: '{brand} Campaign – Rules and Offers',
+      description: 'The sale {brand} is running now: when it runs, what it takes off and which products are in it.',
+    },
+    'zh-Hant': {
+      title: '{brand} 活動 — 活動規則與優惠',
+      description: '{brand} 目前進行中的促銷活動：活動時間、優惠內容與參與商品。',
+    },
+  },
 } satisfies Record<string, { en: { title: string; description: string }; 'zh-Hant': { title: string; description: string }; jsonLd?: boolean }>;
 
 export type PageRoute = keyof typeof PAGE_META;
@@ -163,6 +173,14 @@ export function resolveSocialImagePath(themeSlug?: string | null): string {
   return themeSlug === 'bokmoo' || themeSlug === 'esim' ? '/bokmoo-icon-512x512.png' : '/icon-512x512.png';
 }
 
+/** Open Graph / Twitter share card dimensions per theme: BOKMOO ships a dedicated 1200x630 wide banner. */
+export function resolveSocialImage(themeSlug?: string | null): { path: string; width: number; height: number } {
+  if (themeSlug === 'bokmoo') {
+    return { path: '/bokmoo-og-1200x630.png', width: 1200, height: 630 };
+  }
+  return { path: '/icon-512x512.png', width: 512, height: 512 };
+}
+
 /** The brand appears once in a title: the root layout appends " | brand", so a title that already names it is made absolute. */
 export function titleWithBrandOnce(title: string, brand: string): Metadata['title'] {
   const named = brand.trim().toLowerCase();
@@ -184,12 +202,14 @@ export function generatePublicPageMetadata({
   origin,
   brandName,
   copy,
+  themeSlug,
 }: {
   route: PageRoute;
   locale: string;
   origin: string;
   brandName?: string;
   copy?: PageCopy | null;
+  themeSlug?: string | null;
 }): Metadata {
   const meta = PAGE_META[route];
   const lang = locale === 'zh-Hant' ? 'zh-Hant' : 'en';
@@ -213,7 +233,8 @@ export function generatePublicPageMetadata({
     ? { ...Object.fromEntries(offered.map((offeredLocale) => [offeredLocale, pathFor(offeredLocale)])), 'x-default': pathFor(storeDefaultLocale(offered)) }
     : undefined;
 
-  const socialImageUrl = new URL('/icon-512x512.png', base).toString();
+  const socialImage = resolveSocialImage(themeSlug);
+  const socialImageUrl = new URL(socialImage.path, base).toString();
 
   const metadata: Metadata = {
     title: titleWithBrandOnce(title, brand),
@@ -229,7 +250,7 @@ export function generatePublicPageMetadata({
       siteName: brandName || undefined,
       locale: ogLocale(locale),
       type: 'website',
-      images: [{ url: socialImageUrl, width: 512, height: 512, alt: brandName || title }],
+      images: [{ url: socialImageUrl, width: socialImage.width, height: socialImage.height, alt: brandName || title }],
     },
     twitter: {
       card: 'summary_large_image',
