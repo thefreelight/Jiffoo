@@ -7,8 +7,8 @@
   --bokmoo-surface: var(--bokmoo-bg-elevated);
   --bokmoo-surface-alt: var(--bokmoo-bg-soft);
   --bokmoo-ink: oklch(0.97 0.006 86);
-  --bokmoo-copy: oklch(0.78 0.011 82);
-  --bokmoo-copy-soft: oklch(0.57 0.01 82);
+  --bokmoo-copy: #bdbdc2;
+  --bokmoo-copy-soft: #9a9aa2;
   --bokmoo-line: oklch(0.29 0.019 78 / 0.34);
   --bokmoo-line-strong: oklch(0.52 0.034 78 / 0.52);
   --bokmoo-gold: oklch(0.76 0.105 80);
@@ -31,8 +31,8 @@
   --bokmoo-radius-lg: 1.5rem;
   --bokmoo-radius-md: 1rem;
   --bokmoo-radius-sm: 0.75rem;
-  --bokmoo-display: "Avenir Next", "Satoshi", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-  --bokmoo-sans: "Avenir Next", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --bokmoo-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --bokmoo-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --bokmoo-grid:
     linear-gradient(to right, color-mix(in oklab, var(--bokmoo-line) 72%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in oklab, var(--bokmoo-line) 72%, transparent) 1px, transparent 1px);
@@ -574,18 +574,19 @@ h6 {
     position: relative;
     z-index: 1;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 16px;
+    gap: 8px 12px;
     max-width: 80rem;
     margin: 0 auto;
-    padding: 10px 44px 10px 16px;
+    padding: 7px 38px 7px 12px;
   }
 
   @media (min-width: 640px) {
     .bokmoo-campaign-bar-inner {
       flex-wrap: nowrap;
+      gap: 8px 16px;
       padding: 14px 24px;
     }
   }
@@ -664,6 +665,12 @@ h6 {
     line-height: 1.25rem;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  @media (max-width: 639.98px) {
+    .bokmoo-campaign-badge + .bokmoo-campaign-text {
+      display: none;
+    }
   }
 
   @media (min-width: 640px) {
@@ -757,9 +764,9 @@ h6 {
 
   .bokmoo-campaign-actions {
     display: flex;
-    flex: 1 1 100%;
+    flex: 0 0 auto;
     align-items: center;
-    justify-content: stretch;
+    justify-content: flex-end;
     flex-shrink: 0;
   }
 
@@ -776,7 +783,7 @@ h6 {
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 6px 16px;
+    padding: 5px 12px;
     border-radius: 999px;
     background: linear-gradient(90deg, #f2ca50 0%, #e5c365 50%, #d4af37 100%);
     box-shadow: 0 2px 14px rgba(229, 195, 101, 0.35);
@@ -791,13 +798,8 @@ h6 {
 
   @media (min-width: 640px) {
     .bokmoo-campaign-cta {
+      padding: 6px 16px;
       font-size: 14px;
-    }
-  }
-
-  @media (max-width: 639.98px) {
-    .bokmoo-campaign-cta {
-      flex: 1 1 auto;
     }
   }
 
@@ -1788,6 +1790,26 @@ h6 {
   text-transform: uppercase;
 }
 
+.bokmoo-hardware-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bokmoo-hardware-rec {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid rgba(229, 195, 101, 0.45);
+  border-radius: 999px;
+  background: rgba(229, 195, 101, 0.14);
+  color: #f3d482;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .bokmoo-hardware-name {
   margin: 0.9rem 0 0;
   color: var(--bokmoo-ink);
@@ -1801,7 +1823,7 @@ h6 {
   margin: 0.6rem 0 0;
   color: var(--bokmoo-copy);
   font-size: 0.95rem;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.6;
 }
 
@@ -1897,6 +1919,7 @@ h6 {
 }
 
 .bokmoo-hardware-detail {
+  display: inline-block;
   align-self: flex-start;
   margin: 0.8rem 0 0;
   padding: 0;
@@ -1915,6 +1938,36 @@ h6 {
   color: #fff;
 }
 
+.bokmoo-hardware-trust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1.5rem;
+  margin: 1.75rem 0 0;
+  padding: 0.95rem 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.02);
+  list-style: none;
+}
+
+.bokmoo-hardware-trust-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--bokmoo-copy);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.bokmoo-hardware-trust-item svg {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+  color: #e5c365;
+}
+
 .bokmoo-hardware-fallback {
   margin: 0;
   color: var(--bokmoo-copy);
@@ -1929,8 +1982,9 @@ h6 {
 }
 
 .bokmoo-hardware-table-wrap {
-  margin-top: 2.5rem;
+  margin-top: 2rem;
   overflow-x: auto;
+  scroll-margin-top: 5.5rem;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 1rem;
   background: rgba(18, 18, 19, 0.9);
@@ -1940,7 +1994,7 @@ h6 {
   width: 100%;
   min-width: 34rem;
   border-collapse: collapse;
-  color: #d6d3cc;
+  color: #dedbd4;
   font-size: 0.92rem;
   text-align: left;
 }
@@ -1969,12 +2023,84 @@ h6 {
 
 .bokmoo-hardware-table thead th:first-child,
 .bokmoo-hardware-table tbody th {
-  color: var(--bokmoo-copy-soft);
-  font-size: 0.8rem;
+  color: var(--bokmoo-copy);
+  font-size: 0.85rem;
+  font-weight: 500;
 }
 
 .bokmoo-hardware-table tbody th {
   white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .bokmoo-hardware-table-wrap {
+    overflow-x: visible;
+  }
+
+  .bokmoo-hardware-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .bokmoo-hardware-table caption {
+    display: block;
+    padding: 1rem 1rem 0.75rem;
+  }
+
+  .bokmoo-hardware-table thead,
+  .bokmoo-hardware-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .bokmoo-hardware-table thead tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.025);
+  }
+
+  .bokmoo-hardware-table thead th:first-child {
+    display: none;
+  }
+
+  .bokmoo-hardware-table thead th {
+    border-top: 0;
+    padding: 0.75rem 0.85rem;
+    font-size: 0.84rem;
+  }
+
+  .bokmoo-hardware-table thead th:last-child {
+    border-left: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .bokmoo-hardware-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .bokmoo-hardware-table tbody th {
+    grid-column: 1 / -1;
+    border-top: 0;
+    padding: 0.7rem 0.85rem 0.25rem;
+    color: #e5c365;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  .bokmoo-hardware-table tbody td {
+    border-top: 0;
+    padding: 0.25rem 0.85rem 0.75rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
+  .bokmoo-hardware-table tbody td:last-child {
+    border-left: 1px solid rgba(255, 255, 255, 0.06);
+  }
 }
 
 .bokmoo-hardware-mall {
@@ -2025,6 +2151,91 @@ h6 {
   }
 }
 /* <<< Home hardware end */
+
+/* >>> Home polish (hero secondary CTA, app QR link, popular destinations). Keep byte-identical
+   in src/tokens.css and theme-pack/tokens.css. */
+.bokmoo-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.bokmoo-hero-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.85rem 1.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--bokmoo-ink);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.bokmoo-hero-secondary:hover {
+  border-color: rgba(229, 195, 101, 0.55);
+  background: rgba(229, 195, 101, 0.08);
+  color: #f3d482;
+}
+
+.bokmoo-app-qr-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.bokmoo-app-qr-note a {
+  color: var(--bokmoo-copy);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.bokmoo-app-qr-note a:hover {
+  color: #e5c365;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.bokmoo-dest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1.15rem;
+}
+
+.bokmoo-dest-chips-label {
+  color: var(--bokmoo-copy-soft);
+  font-size: 0.8rem;
+}
+
+.bokmoo-dest-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--bokmoo-copy);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.bokmoo-dest-chip:hover {
+  border-color: rgba(229, 195, 101, 0.55);
+  background: rgba(229, 195, 101, 0.1);
+  color: #f3d482;
+}
+/* <<< Home polish end */
 
 
 

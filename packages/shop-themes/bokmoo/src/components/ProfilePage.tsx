@@ -165,17 +165,17 @@ export const ProfilePage = React.memo(function ProfilePage({
               <UserRound className="h-8 w-8" />
             </div>
             <h2 className="mt-6 text-3xl leading-[1] tracking-[-0.04em] text-[var(--bokmoo-ink)]">
-              {pickCopy(locale, { en: 'Sign in to view your profile', hans: '登入以查看您的个人档案', hant: '登入以查看您的個人檔案' })}
+              {pickCopy(locale, { en: 'Sign in to view your profile', hans: '登录以查看您的个人资料', hant: '登入以查看您的個人檔案' })}
             </h2>
             <p className="mt-3 text-sm font-semibold uppercase tracking-[0.18em] text-[var(--bokmoo-copy-soft)]">
-              {pickCopy(locale, { en: 'Please log in to check your BOKMOO account', hans: '请登入以查看您的 BOKMOO 帐户', hant: '請登入以查看您的 BOKMOO 帳戶' })}
+              {pickCopy(locale, { en: 'Please log in to check your BOKMOO account', hans: '请登录以查看您的 BOKMOO 账户', hant: '請登入以查看您的 BOKMOO 帳戶' })}
             </p>
             <button
               onClick={onNavigateToLogin}
               className={`mt-8 h-12 w-full rounded-full px-6 text-sm font-semibold uppercase tracking-[0.18em] text-[var(--bokmoo-bg)] ${GOLD_GRADIENT_BG}`}
               type="button"
             >
-              {pickCopy(locale, { en: 'Log In', hans: '登入', hant: '登入' })}
+              {pickCopy(locale, { en: 'Log In', hans: '登录', hant: '登入' })}
             </button>
           </div>
         </div>
@@ -216,7 +216,7 @@ export const ProfilePage = React.memo(function ProfilePage({
 
   const navItems = [
     {
-      label: pickCopy(locale, { en: 'My Account', hans: '我的帐户', hant: '我的帳戶' }),
+      label: pickCopy(locale, { en: 'My Account', hans: '我的账户', hant: '我的帳戶' }),
       icon: UserRound,
       active: true,
       onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
@@ -388,7 +388,7 @@ export const ProfilePage = React.memo(function ProfilePage({
                 <div className="flex items-center gap-2.5">
                   <UserRound className="h-[1.1rem] w-[1.1rem] text-[var(--bokmoo-gold)]" />
                   <h3 className="text-[1.05rem] font-bold tracking-tight text-[var(--bokmoo-ink)]">
-                    {pickCopy(locale, { en: 'Account Information', hans: '帐户资料', hant: '帳戶資料' })}
+                    {pickCopy(locale, { en: 'Account Information', hans: '账户资料', hant: '帳戶資料' })}
                   </h3>
                 </div>
                 <button onClick={onNavigateToSettings} className={editButtonClass} type="button">
@@ -419,7 +419,7 @@ export const ProfilePage = React.memo(function ProfilePage({
                 <div className="flex items-center gap-3 py-3.5">
                   <UserRound className={infoRowIcon} />
                   <span className="w-28 shrink-0 text-sm text-[var(--bokmoo-copy-soft)] sm:w-32">
-                    {pickCopy(locale, { en: 'Account Status', hans: '帐户状态', hant: '帳戶狀態' })}
+                    {pickCopy(locale, { en: 'Account Status', hans: '账户状态', hant: '帳戶狀態' })}
                   </span>
                   <span className="inline-flex items-center rounded-[0.45rem] border border-[color:color-mix(in_oklab,var(--bokmoo-success)_28%,transparent)] bg-[color:color-mix(in_oklab,var(--bokmoo-success)_14%,transparent)] px-3 py-1 text-xs font-semibold text-[var(--bokmoo-success)]">
                     {pickCopy(locale, { en: 'Active Member', hans: '有效会员', hant: '有效會員' })}
@@ -691,7 +691,7 @@ export const ProfilePage = React.memo(function ProfilePage({
                   locale === 'zh-Hant'
                     ? ['全球頂級會所通行', '會員專屬優惠', '輕鬆預訂，即時確認', '專屬支援']
                     : locale === 'zh-Hans'
-                    ? ['全球顶级会所通行', '会员专属优惠', '轻松预订，即时确认', '专属支援']
+                    ? ['全球顶级会所通行', '会员专属优惠', '轻松预订，即时确认', '专属支持']
                     : [
                         'Access to premier clubs worldwide',
                         'Exclusive member-only offers',
@@ -715,7 +715,7 @@ export const ProfilePage = React.memo(function ProfilePage({
                 </h3>
               </div>
               <p className="mt-2.5 text-sm leading-relaxed text-[var(--bokmoo-copy-soft)]">
-                {pickCopy(locale, { en: 'Our support team is here for you.', hans: '我们的支援团队随时为您服务。', hant: '我們的支援團隊隨時為您服務。' })}
+                {pickCopy(locale, { en: 'Our support team is here for you.', hans: '我们的支持团队随时为您服务。', hant: '我們的支援團隊隨時為您服務。' })}
               </p>
               <button
                 onClick={() => go('/contact')}

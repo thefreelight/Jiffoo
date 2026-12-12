@@ -223,7 +223,9 @@ describe('ordering a card from the home page', () => {
     render(<HardwareSection locale="en" onAddToCart={vi.fn()} onNavigate={navigate} />);
     await settle();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]);
+    const detailLink = screen.getAllByRole('link', { name: 'Details' })[0];
+    expect(detailLink.getAttribute('href')).toBe('/en/products/odoo-product-6');
+    fireEvent.click(detailLink);
     expect(navigate).toHaveBeenCalledWith('/products/odoo-product-6');
   });
 });

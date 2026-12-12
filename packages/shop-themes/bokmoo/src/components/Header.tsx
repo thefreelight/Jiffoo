@@ -106,6 +106,25 @@ export const Header = React.memo(function Header({
     { value: 'de', label: 'Deutsch', short: 'DE' },
   ];
   const [isLocaleOpen, setIsLocaleOpen] = React.useState(false);
+  const localeMenuRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!isLocaleOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (localeMenuRef.current && !localeMenuRef.current.contains(event.target as Node)) {
+        setIsLocaleOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsLocaleOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isLocaleOpen]);
   const currentLocale = LOCALE_OPTIONS.find((option) => option.value === locale) ?? LOCALE_OPTIONS[0];
   const switchLocale = (next: 'en' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'fr' | 'de') => {
     if (next === locale) {
@@ -164,7 +183,7 @@ export const Header = React.memo(function Header({
         </nav>
 
         <div className="bokmoo-header-actions flex items-center shrink-0 flex-nowrap">
-          <div className="relative group" data-purpose="language-selector">
+          <div className="relative group" data-purpose="language-selector" ref={localeMenuRef}>
             <button
               aria-expanded={isLocaleOpen}
               aria-haspopup="true"
@@ -204,7 +223,7 @@ export const Header = React.memo(function Header({
                 onClick={() => setAccountMenuOpen((value) => !value)}
                 aria-haspopup="menu"
                 aria-expanded={accountMenuOpen}
-                aria-label={pickCopy(locale, { en: 'My Account', hans: '我的帐户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
+                aria-label={pickCopy(locale, { en: 'My Account', hans: '我的账户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
                 className={`bokmoo-header-signin items-center gap-2 rounded-full border border-[rgba(212,175,55,0.3)] bg-white/[0.03] pl-1 pr-3 py-1 text-sm font-medium text-[var(--bokmoo-ink)] transition-colors hover:border-[#E5C365]/50 ${FOCUS_VISIBLE_RING}`}
                 type="button"
               >
@@ -212,7 +231,7 @@ export const Header = React.memo(function Header({
                   {accountInitial}
                 </span>
                 <span className="bokmoo-header-signin-label">
-                  {pickCopy(locale, { en: 'My Account', hans: '我的帐户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
+                  {pickCopy(locale, { en: 'My Account', hans: '我的账户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
                 </span>
                 <ChevronDown className={`bokmoo-header-account-chevron h-3.5 w-3.5 transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
               </button>
@@ -230,7 +249,7 @@ export const Header = React.memo(function Header({
                     className="flex min-h-11 w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-medium text-[var(--bokmoo-ink)] hover:bg-white/[0.05]"
                     type="button"
                   >
-                    {pickCopy(locale, { en: 'My Account', hans: '我的帐户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
+                    {pickCopy(locale, { en: 'My Account', hans: '我的账户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
                   </button>
                   <div className="h-px bg-white/10" />
                   <button
@@ -242,7 +261,7 @@ export const Header = React.memo(function Header({
                     className="flex min-h-11 w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-[var(--bokmoo-copy)] hover:bg-white/[0.05]"
                     type="button"
                   >
-                    {pickCopy(locale, { en: 'Log Out', hans: '登出', hant: '登出', ja: 'ログアウト', ko: '로그아웃', fr: 'Se déconnecter', de: 'Abmelden' })}
+                    {pickCopy(locale, { en: 'Log Out', hans: '退出登录', hant: '登出', ja: 'ログアウト', ko: '로그아웃', fr: 'Se déconnecter', de: 'Abmelden' })}
                   </button>
                 </div>
               ) : null}
@@ -255,12 +274,12 @@ export const Header = React.memo(function Header({
                 event.preventDefault();
                 onNavigateToLogin();
               }}
-              title={pickCopy(locale, { en: 'Sign In / Manage My Cards', hans: '登入 / 管理我的卡片', hant: '登入 / 管理我的卡片', ja: 'サインイン・カード管理', ko: '로그인 · 카드 관리', fr: 'Connexion / Gérer mes cartes', de: 'Anmelden / Karten verwalten' })}
+              title={pickCopy(locale, { en: 'Sign In / Manage My Cards', hans: '登录 / 管理我的卡片', hant: '登入 / 管理我的卡片', ja: 'サインイン・カード管理', ko: '로그인 · 카드 관리', fr: 'Connexion / Gérer mes cartes', de: 'Anmelden / Karten verwalten' })}
             >
               <svg className="w-4 h-4 text-neutral-400 transition-colors shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <span className="bokmoo-header-signin-label">{pickCopy(locale, { en: 'Sign In', hans: '登入', hant: '登入', ja: 'サインイン', ko: '로그인', fr: 'Connexion', de: 'Anmelden' })}</span>
+              <span className="bokmoo-header-signin-label">{pickCopy(locale, { en: 'Sign In', hans: '登录', hant: '登入', ja: 'サインイン', ko: '로그인', fr: 'Connexion', de: 'Anmelden' })}</span>
             </a>
           )}
 
@@ -277,9 +296,7 @@ export const Header = React.memo(function Header({
               <span className="absolute top-1 right-1 min-w-[1rem] h-4 px-0.5 rounded-full bg-[#E5C365] shadow-[0_0_6px_rgba(229,195,101,0.6)] text-[9px] font-bold leading-4 text-[#0B0B0D] text-center cart-pulse">
                 {cartItemCount > 99 ? '99+' : cartItemCount}
               </span>
-            ) : (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#E5C365] shadow-[0_0_6px_rgba(229,195,101,0.6)]" />
-            )}
+            ) : null}
           </button>
 
           <a
@@ -301,7 +318,7 @@ export const Header = React.memo(function Header({
           className={`bokmoo-header-burger h-11 items-center justify-center rounded-[0.8rem] border border-white/10 text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING}`}
           aria-controls={mobileMenuId}
           aria-expanded={isMenuOpen}
-          aria-label={isMenuOpen ? pickCopy(locale, { en: 'Close menu', hans: '关闭选单', hant: '關閉選單', ja: 'メニューを閉じる', ko: '메뉴 닫기', fr: 'Fermer le menu', de: 'Menü schließen' }) : pickCopy(locale, { en: 'Open menu', hans: '开启选单', hant: '開啟選單', ja: 'メニューを開く', ko: '메뉴 열기', fr: 'Ouvrir le menu', de: 'Menü öffnen' })}
+          aria-label={isMenuOpen ? pickCopy(locale, { en: 'Close menu', hans: '关闭菜单', hant: '關閉選單', ja: 'メニューを閉じる', ko: '메뉴 닫기', fr: 'Fermer le menu', de: 'Menü schließen' }) : pickCopy(locale, { en: 'Open menu', hans: '打开菜单', hant: '開啟選單', ja: 'メニューを開く', ko: '메뉴 열기', fr: 'Ouvrir le menu', de: 'Menü öffnen' })}
           type="button"
         >
           {isMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -344,7 +361,7 @@ export const Header = React.memo(function Header({
                   className={`rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING}`}
                   type="button"
                 >
-                  {pickCopy(locale, { en: 'My Account', hans: '我的帐户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
+                  {pickCopy(locale, { en: 'My Account', hans: '我的账户', hant: '我的帳戶', ja: 'マイアカウント', ko: '내 계정', fr: 'Mon compte', de: 'Mein Konto' })}
                 </button>
                 <button
                   onClick={() => {
@@ -354,7 +371,7 @@ export const Header = React.memo(function Header({
                   className={`rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm text-[var(--bokmoo-copy)] ${FOCUS_VISIBLE_RING}`}
                   type="button"
                 >
-                  {pickCopy(locale, { en: 'Log Out', hans: '登出', hant: '登出', ja: 'ログアウト', ko: '로그아웃', fr: 'Se déconnecter', de: 'Abmelden' })}
+                  {pickCopy(locale, { en: 'Log Out', hans: '退出登录', hant: '登出', ja: 'ログアウト', ko: '로그아웃', fr: 'Se déconnecter', de: 'Abmelden' })}
                 </button>
               </>
             ) : (
@@ -367,7 +384,7 @@ export const Header = React.memo(function Header({
                   className={`rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING}`}
                   type="button"
                 >
-                  {pickCopy(locale, { en: 'Sign In', hans: '登入', hant: '登入', ja: 'サインイン', ko: '로그인', fr: 'Connexion', de: 'Anmelden' })}
+                  {pickCopy(locale, { en: 'Sign In', hans: '登录', hant: '登入', ja: 'サインイン', ko: '로그인', fr: 'Connexion', de: 'Anmelden' })}
                 </button>
                 <button
                   onClick={() => {
