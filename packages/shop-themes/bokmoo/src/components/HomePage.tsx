@@ -34,6 +34,22 @@ function PlayIcon() {
   );
 }
 
+const APP_STORE_URL = 'https://apps.apple.com/app/id6791455265';
+const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.bokmoo.app';
+const DIRECT_APK_URL = 'https://bokmoo.com/extensions/downloads/bokmoo-0.0.12-vc20.apk';
+
+const POPULAR_DESTINATIONS: Array<{
+  query: string;
+  label: { en: string; hans: string; hant: string; ja?: string; ko?: string; fr?: string; de?: string };
+}> = [
+  { query: 'Japan', label: { en: 'Japan', hans: '日本', hant: '日本', ja: '日本', ko: '일본', fr: 'Japon', de: 'Japan' } },
+  { query: 'Korea', label: { en: 'South Korea', hans: '韩国', hant: '韓國', ja: '韓国', ko: '한국', fr: 'Corée du Sud', de: 'Südkorea' } },
+  { query: 'Hong Kong', label: { en: 'Hong Kong & Macao', hans: '中国港澳', hant: '港澳地區', ja: '香港・マカオ', ko: '홍콩·마카오', fr: 'Hong Kong & Macao', de: 'Hongkong & Macau' } },
+  { query: 'Singapore', label: { en: 'Singapore', hans: '新加坡', hant: '新加坡', ja: 'シンガポール', ko: '싱가포르', fr: 'Singapour', de: 'Singapur' } },
+  { query: 'United States', label: { en: 'United States', hans: '美国', hant: '美國', ja: 'アメリカ', ko: '미국', fr: 'États-Unis', de: 'USA' } },
+  { query: 'Europe', label: { en: 'Europe', hans: '欧洲多国', hant: '歐洲多國', ja: 'ヨーロッパ', ko: '유럽', fr: 'Europe', de: 'Europa' } },
+];
+
 const HAIRLINE = 'border-[color:rgba(255,255,255,0.08)]';
 
 export const HomePage = React.memo(function HomePage({ locale, config, onNavigate, onAddToCart }: HomePageProps) {
@@ -53,16 +69,25 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
   );
 
   const [searchValue, setSearchValue] = React.useState('');
+  const mallLocale = locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en';
+  const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
   const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Destination search hands off to the eSIM mall (esim.bokmoo.com) where the
     // visitor picks a plan; the mall search page filters its catalog client-side
     // on ?q=. The mall instance currently serves en/zh-Hans/zh-Hant only, so
     // other storefront locales fall back to the English mall.
-    const mallLocale = locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en';
-    const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
     const value = searchValue.trim();
     window.location.assign(value ? `${mallSearchUrl}?q=${encodeURIComponent(value)}` : mallSearchUrl);
+  };
+
+  const scrollToCompare = () => {
+    const target = document.getElementById('hardware-compare');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    goToHardware(onNavigate);
   };
 
 
@@ -79,18 +104,18 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               <br />
               <span className="font-normal">{t({ en: 'One World.', hans: '连世界。', hant: '連世界。', ja: '世界をつなぐ。', ko: '하나의 세계.', fr: 'Un monde.', de: 'Eine Welt.' })}</span>
             </h1>
-            <p className="max-w-md text-base font-light leading-relaxed text-[var(--bokmoo-copy)] sm:text-lg">
+            <p className="max-w-lg text-base font-normal leading-relaxed text-[var(--bokmoo-copy)] sm:text-lg">
               {t({
-                en: 'Physical SIM and eSIM for borderless, reliable mobile connectivity.',
-                hans: '实体 SIM 与 eSIM，带来无边界、可靠的移动连接。',
-                hant: '實體 SIM 與 eSIM，帶來無邊界、可靠的行動連線。',
-                ja: '国境を越えた、信頼性の高いモバイル接続のための物理SIMとeSIM。',
-                ko: '국경 없이 신뢰할 수 있는 모바일 연결을 위한 물리 SIM과 eSIM.',
-                fr: 'SIM physique et eSIM pour une connectivité mobile fiable et sans frontières.',
-                de: 'Physische SIM und eSIM für grenzenlose, zuverlässige mobile Konnektivität.',
+                en: 'Bring eSIM to any unlocked phone — manage and switch travel eSIM profiles over Bluetooth in the BOKMOO app, with no reader or tray tool needed, across 190+ destinations.',
+                hans: '国行 iPhone 也能用 eSIM：通过 BOKMOO 智能 eSIM 卡蓝牙直连 App 切卡，无需读卡器或借安卓机，覆盖全球 190+ 国家与地区。',
+                hant: '無原生 eSIM 的手機也能用：透過 BOKMOO 智慧 eSIM 卡藍牙直連 App 切換方案，無需讀卡器，覆蓋全球 190+ 國家與地區。',
+                ja: 'eSIM 非対応のスマートフォンでも利用可能。BOKMOO アプリから Bluetooth で旅行用 eSIM プロファイルを直接切り替え、世界 190 以上の国・地域でつながります。',
+                ko: 'eSIM을 지원하지 않는 휴대폰에서도 사용 가능 — BOKMOO 앱에서 블루투스로 여행용 eSIM 프로필을 바로 전환하고, 전 세계 190개 이상 국가와 지역에서 연결하세요.',
+                fr: 'Apportez l’eSIM à tout téléphone débloqué : gérez et changez vos profils eSIM de voyage en Bluetooth dans l’application BOKMOO, sans lecteur, dans plus de 190 destinations.',
+                de: 'Bringen Sie eSIM auf jedes entsperrte Smartphone: Reise-eSIM-Profile per Bluetooth direkt in der BOKMOO App wechseln – ohne Lesegerät, in über 190 Ländern und Regionen.',
               })}
             </p>
-            <div className="pt-2">
+            <div className="bokmoo-hero-actions pt-2">
               <button
                 onClick={() => goToHardware(onNavigate)}
                 className="inline-flex items-center gap-3 rounded-full bg-[#E5C365] px-6 py-3.5 text-sm font-semibold text-[#111113] shadow-[0_2px_20px_rgba(229,195,101,0.25)] transition-all duration-200 hover:gap-4 hover:bg-[#F3D482]"
@@ -98,6 +123,13 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               >
                 <span>{t({ en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' })}</span>
                 <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                onClick={scrollToCompare}
+                className="bokmoo-hero-secondary"
+                type="button"
+              >
+                {t({ en: 'Compare cards', hans: '对比两款硬件', hant: '對比兩款硬體', ja: '2 枚のカードを比較', ko: '두 카드 비교하기', fr: 'Comparer les cartes', de: 'Karten vergleichen' })}
               </button>
             </div>
           </div>
@@ -134,7 +166,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                 de: 'Verwalten Sie Ihre Konnektivität mit der BOKMOO App',
               })}
             </h2>
-            <p className="text-sm font-light leading-relaxed text-neutral-400 sm:text-base">
+            <p className="text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)] sm:text-base">
               {t({
                 en: 'Switch profiles instantly, monitor data usage in real-time, and purchase destination packages directly inside the official BOKMOO application. Designed for effortless international control.',
                 hans: '在官方 BOKMOO App 内即时切换配置、实时监控流量，并直接购买目的地套餐，为轻松掌控全球连接而设计。',
@@ -147,8 +179,8 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               {[
-                { icon: <AppleIcon />, label: 'App Store' },
-                { icon: <PlayIcon />, label: 'Google Play' },
+                { icon: <AppleIcon />, label: 'App Store', href: APP_STORE_URL, external: true },
+                { icon: <PlayIcon />, label: 'Google Play', href: GOOGLE_PLAY_URL, external: true },
                 {
                   icon: (
                     <svg className="h-4 w-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24" aria-hidden="true">
@@ -156,22 +188,41 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                     </svg>
                   ),
                   label: 'Direct APK',
+                  href: DIRECT_APK_URL,
+                  external: true,
                 },
               ].map((store) => (
                 <a
                   className="inline-flex items-center gap-2 rounded-full border border-neutral-700 px-5 py-2.5 text-sm font-medium text-neutral-200 transition-colors hover:border-[#E5C365] hover:text-white"
-                  href={`/${locale}/download/app`}
+                  href={store.href}
                   key={store.label}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    openHref('/download/app');
-                  }}
+                  rel={store.external ? 'noopener noreferrer' : undefined}
+                  target={store.external ? '_blank' : undefined}
                 >
                   {store.icon}
                   <span>{store.label}</span>
                 </a>
               ))}
             </div>
+            <p className="bokmoo-app-qr-note">
+              <a
+                href={`/${locale}/download/app`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openHref('/download/app');
+                }}
+              >
+                {t({
+                  en: 'Prefer to scan a QR code or check system requirements? View download page →',
+                  hans: '手机扫码下载或查看系统要求？前往下载页 →',
+                  hant: '手機掃碼下載或查看系統需求？前往下載頁 →',
+                  ja: 'QR コードで読み取る・対応 OS を確認する →',
+                  ko: 'QR 코드로 스캔하거나 지원 버전을 확인하시겠어요? 다운로드 페이지 →',
+                  fr: 'Scanner un QR code ou vérifier la compatibilité ? Voir la page de téléchargement →',
+                  de: 'QR-Code scannen oder Systemanforderungen prüfen? Zur Download-Seite →',
+                })}
+              </a>
+            </p>
           </div>
       </section>
 
@@ -263,6 +314,22 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             </button>
           </div>
         </form>
+        <div className="bokmoo-dest-chips" data-purpose="popular-destinations">
+          <span className="bokmoo-dest-chips-label">
+            {t({ en: 'Popular:', hans: '热门目的地：', hant: '熱門目的地：', ja: '人気の渡航先：', ko: '인기 목적지:', fr: 'Populaires :', de: 'Beliebt:' })}
+          </span>
+          {POPULAR_DESTINATIONS.map((dest) => (
+            <a
+              className="bokmoo-dest-chip"
+              href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
+              key={dest.query}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {t(dest.label)}
+            </a>
+          ))}
+        </div>
       </section>
 
       {/* How it works */}
@@ -340,15 +407,43 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               },
             },
             {
-              q: { en: "What's the difference between the physical SIM and eSIM?", hans: '实体 SIM 和 eSIM 有什么区别？', hant: '實體 SIM 和 eSIM 有什麼區別？', ja: '物理SIMとeSIMの違いは？', ko: '물리 SIM과 eSIM의 차이점은 무엇인가요?', fr: 'Quelle est la différence entre la SIM physique et l’eSIM ?', de: 'Was ist der Unterschied zwischen der physischen SIM und der eSIM?' },
+              q: {
+                en: 'How do BOKMOO cards differ from a built-in eSIM?',
+                hans: 'BOKMOO 实体卡、智能 eSIM 卡和手机自带 eSIM 有什么区别？',
+                hant: 'BOKMOO 實體卡、智慧 eSIM 卡和手機內建 eSIM 有什麼區別？',
+                ja: 'BOKMOO カードと端末内蔵 eSIM の違いは？',
+                ko: 'BOKMOO 카드와 기기 내장 eSIM의 차이점은 무엇인가요?',
+                fr: 'Quelle est la différence entre les cartes BOKMOO et une eSIM intégrée ?',
+                de: 'Worin unterscheiden sich BOKMOO-Karten von einer fest verbauten eSIM?',
+              },
               a: {
-                en: 'Our physical SIM is delivered directly to your door and works seamlessly with all unlocked mobile phones and mobile Wi-Fi routers. The eSIM is completely digital and can be instantly downloaded, scanned, and activated on modern eSIM-compatible devices via our mobile application.',
-                hans: '实体 SIM 卡直送到家，兼容所有无锁手机与随身 Wi-Fi；eSIM 完全数字化，可通过移动 App 即时下载、扫码并激活于支持 eSIM 的现代设备。',
-                hant: '實體 SIM 卡直送到家，相容所有無鎖手機與行動 Wi-Fi；eSIM 完全數位化，可透過行動 App 即時下載、掃描並啟用於支援 eSIM 的現代裝置。',
-                ja: '物理SIMはご自宅までお届けし、ロック解除済みのすべての携帯電話で利用できます。eSIMは完全にデジタルで、モバイルアプリから即座にダウンロード・スキャン・有効化できます。',
-                ko: '물리 SIM은 집까지 배송되며 모든 잠금 해제된 휴대폰에서 사용할 수 있습니다. eSIM은 완전히 디지털이며 모바일 앱을 통해 즉시 다운로드, 스캔, 활성화할 수 있습니다.',
-                fr: 'Notre SIM physique est livrée chez vous et fonctionne avec tous les téléphones débloqués. L’eSIM est entièrement numérique et peut être téléchargée, scannée et activée instantanément via notre application.',
-                de: 'Unsere physische SIM wird Ihnen nach Hause geliefert und funktioniert mit allen entsperrten Handys. Die eSIM ist vollständig digital und lässt sich sofort über unsere App herunterladen, scannen und aktivieren.',
+                en: 'BOKMOO puts eSIM capability inside a removable physical SIM card, so phones without built-in eSIM can still download and switch travel eSIM profiles. The plug-in Bokmoo Card writes profiles directly from supported Android phones, while the Bokmoo Smart eSIM Card connects via Bluetooth so you can manage and switch profiles in the BOKMOO app on iPhone (including mainland China models) and Android without a card reader.',
+                hans: 'BOKMOO 把 eSIM 能力装进了可插拔实体 SIM 卡里，让本身不支持 eSIM 的手机也能自由下载和切换各国 eSIM 套餐。Bokmoo 实体卡适合支持直写的安卓机；Bokmoo 智能 eSIM 卡通过蓝牙连接 BOKMOO App，国行 iPhone 与安卓都能随时切卡，不用借安卓机也不用读卡器。',
+                hant: 'BOKMOO 將 eSIM 能力整合進可插拔的實體 SIM 卡，讓本身不支援 eSIM 的手機也能自由下載並切換各國 eSIM 方案。Bokmoo 實體卡適合支援直寫的 Android 手機；Bokmoo 智慧 eSIM 卡透過藍牙連接 BOKMOO App，iPhone 與 Android 都能隨時切換，無需讀卡器。',
+                ja: 'BOKMOO は取り外し可能な物理 SIM カードに eSIM 機能を搭載しており、eSIM 非対応のスマートフォンでも旅行用 eSIM をダウンロード・切り替えできます。Bokmoo カードは対応 Android 端末から直接書き込み、Bokmoo スマート eSIM カードは Bluetooth 経由で iPhone・Android 両方のアプリからカードリーダー不要で切り替えられます。',
+                ko: 'BOKMOO는 탈착식 물리 SIM 카드에 eSIM 기능을 담아 eSIM 미지원 휴대폰에서도 여행용 eSIM을 다운로드하고 전환할 수 있게 합니다. Bokmoo 카드는 지원 Android 기기에서 직접 기록하고, Bokmoo 스마트 eSIM 카드는 블루투스로 BOKMOO 앱과 연결되어 iPhone과 Android 모두에서 별도 리더기 없이 전환할 수 있습니다.',
+                fr: 'BOKMOO intègre la technologie eSIM dans une carte SIM physique amovible, permettant aux téléphones sans eSIM intégrée de télécharger et changer de profils eSIM. La Carte Bokmoo s’écrit directement sur les téléphones Android compatibles, tandis que la Carte eSIM intelligente Bokmoo se connecte en Bluetooth à l’application sur iPhone et Android, sans lecteur de carte.',
+                de: 'BOKMOO integriert die eSIM-Funktion in eine herausnehmbare physische SIM-Karte, sodass auch Smartphones ohne eingebaute eSIM Reise-eSIM-Profile nutzen können. Die Bokmoo Karte wird direkt über kompatible Android-Geräte beschrieben, während die Bokmoo Smart eSIM-Karte per Bluetooth mit der BOKMOO App auf iPhone und Android funktioniert – ganz ohne Kartenleser.',
+              },
+            },
+            {
+              q: {
+                en: 'Does it work on mainland China iPhones? Are data plans included?',
+                hans: '国行 iPhone 可以用吗？买卡包含流量套餐吗？',
+                hant: '無原生 eSIM 的 iPhone 可以用嗎？買卡包含流量方案嗎？',
+                ja: 'eSIM 非対応の iPhone でも使えますか？データプランは含まれますか？',
+                ko: 'eSIM 미지원 iPhone에서도 쓸 수 있나요? 데이터 요금제가 포함되나요?',
+                fr: 'Fonctionne-t-elle sur les iPhone sans eSIM ? Les forfaits data sont-ils inclus ?',
+                de: 'Funktioniert sie mit iPhones ohne eSIM? Sind Datentarife enthalten?',
+              },
+              a: {
+                en: 'Yes — choose the Bokmoo Smart eSIM Card (Bluetooth) for mainland China iPhones and other phones without native eSIM. The hardware card itself does not include data; you can purchase pay-as-you-go destination eSIM plans anytime in the BOKMOO App or eSIM mall (esim.bokmoo.com).',
+                hans: '可以，国行 iPhone 推荐选择 Bokmoo 智能 eSIM 卡（蓝牙版），插卡并通过蓝牙在 BOKMOO App 内即可写入和切换 eSIM。硬件卡片本身不含流量，出行前或旅途中随时可在 BOKMOO App 或 eSIM 商城（esim.bokmoo.com）按目的地选购套餐。',
+                hant: '可以，推薦選擇 Bokmoo 智慧 eSIM 卡（藍牙版），插卡並透過藍牙在 BOKMOO App 內即可寫入和切換 eSIM。硬體卡片本身不含流量，隨時可在 BOKMOO App 或 eSIM 商城（esim.bokmoo.com）按目的地選購方案。',
+                ja: 'はい。eSIM 非対応の iPhone には Bokmoo スマート eSIM カード（Bluetooth 対応）をおすすめします。カード本体にデータ通信量は含まれておらず、BOKMOO アプリまたは eSIM モール（esim.bokmoo.com）で渡航先のプランを随時購入できます。',
+                ko: '네. eSIM 미지원 iPhone에는 Bokmoo 스마트 eSIM 카드(블루투스 지원)를 추천합니다. 카드 자체에는 데이터가 포함되어 있지 않으며, BOKMOO 앱이나 eSIM 몰(esim.bokmoo.com)에서 목적지별 요금제를 필요할 때마다 구매할 수 있습니다.',
+                fr: 'Oui : choisissez la Carte eSIM intelligente Bokmoo (Bluetooth) pour les iPhone sans eSIM intégrée. La carte matérielle n’inclut pas de données ; vous pouvez acheter des forfaits à la demande dans l’application BOKMOO ou sur esim.bokmoo.com.',
+                de: 'Ja – wählen Sie die Bokmoo Smart eSIM-Karte (Bluetooth) für iPhones ohne eingebaute eSIM. Die Karte selbst enthält kein Datenvolumen; Reise-Datentarife können Sie jederzeit flexibel in der BOKMOO App oder im eSIM-Shop (esim.bokmoo.com) dazubuchen.',
               },
             },
             {
@@ -365,7 +460,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             },
           ].map((item) => (
             <details className="group py-5 transition-colors" key={item.q.en}>
-              <summary className="flex cursor-pointer list-none items-center justify-between text-neutral-200 transition-colors group-hover:text-white">
+              <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-neutral-200 transition-colors group-hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C365]">
                 <span className="text-sm font-medium sm:text-base">{t(item.q)}</span>
                 <span className="faq-icon text-neutral-400 transition-transform duration-200">
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -373,7 +468,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                   </svg>
                 </span>
               </summary>
-              <p className="mt-3 text-sm font-light leading-relaxed text-neutral-400">{t(item.a)}</p>
+              <p className="mt-3 text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)]">{t(item.a)}</p>
             </details>
           ))}
         </div>

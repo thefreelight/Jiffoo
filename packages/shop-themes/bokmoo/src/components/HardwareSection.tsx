@@ -29,14 +29,31 @@ const TITLE: Copy = {
   de: 'Wählen Sie Ihr BOKMOO-Hardware',
 };
 const LEAD: Copy = {
-  en: 'Two physical eSIM cards. Pick one and order it directly; the data plans that run on it are in the eSIM mall.',
-  hans: '两款实体 eSIM 卡。选一款直接下单；在卡上使用的流量套餐在 eSIM 商城。',
-  hant: '兩款實體 eSIM 卡。選一款直接下單；在卡上使用的流量方案在 eSIM 商城。',
-  ja: '2 種類の物理 eSIM カード。1 枚選んでそのまま注文できます。カードで使うデータプランは eSIM モールにあります。',
-  ko: '두 종류의 물리 eSIM 카드. 한 가지를 선택해 바로 주문하세요. 카드에서 쓸 데이터 요금제는 eSIM 몰에 있습니다.',
-  fr: 'Deux cartes eSIM physiques. Choisissez la vôtre et commandez-la directement ; les forfaits data qui tournent dessus sont sur la boutique eSIM.',
-  de: 'Zwei physische eSIM-Karten. Wählen Sie eine und bestellen Sie sie direkt; die Datentarife dafür gibt es im eSIM-Shop.',
+  en: 'Two physical eSIM cards. Pick one and order it directly; travel data plans are available anytime in the eSIM mall.',
+  hans: '两款实体 eSIM 卡，选好直接下单；卡内使用的流量套餐随时可在 eSIM 商城按需选购。',
+  hant: '兩款實體 eSIM 卡，選好直接下單；卡內使用的流量方案隨時可在 eSIM 商城按需選購。',
+  ja: '2 種類の物理 eSIM カード。1 枚選んでそのまま注文でき、データプランは eSIM モールでいつでも購入できます。',
+  ko: '두 종류의 물리 eSIM 카드. 원하는 카드를 바로 주문하고, 데이터 요금제는 eSIM 몰에서 언제든 구매하세요.',
+  fr: 'Deux cartes eSIM physiques. Choisissez la vôtre et commandez-la directement ; les forfaits data sont disponibles à tout moment sur la boutique eSIM.',
+  de: 'Zwei physische eSIM-Karten. Wählen Sie eine und bestellen Sie direkt; Datentarife gibt es jederzeit im eSIM-Shop.',
 };
+
+const RECOMMENDED: Copy = {
+  en: 'Recommended · iPhone & Android',
+  hans: '推荐 · 国行 iPhone 适用',
+  hant: '推薦 · iPhone / Android 適用',
+  ja: 'おすすめ · iPhone・Android対応',
+  ko: '추천 · iPhone·Android 지원',
+  fr: 'Recommandé · iPhone & Android',
+  de: 'Empfohlen · iPhone & Android',
+};
+
+const TRUST_ITEMS: Copy[] = [
+  { en: '190+ destinations supported', hans: '覆盖 190+ 国家与地区', hant: '覆蓋 190+ 國家與地區', ja: '190 以上の国・地域に対応', ko: '190+ 국가 및 지역 지원', fr: 'Plus de 190 destinations', de: 'Über 190 Länder & Regionen' },
+  { en: 'Worldwide shipping', hans: '支持全球配送', hant: '支援全球配送', ja: '世界各国へ配送', ko: '글로벌 배송 지원', fr: 'Livraison internationale', de: 'Weltweiter Versand' },
+  { en: 'Prices in USD', hans: '价格以美元（USD）结算', hant: '價格以美元（USD）結算', ja: '米ドル（USD）決済', ko: 'USD(미국 달러) 결제', fr: 'Prix en USD', de: 'Preise in USD' },
+  { en: 'Dedicated customer support', hans: '在线客服支持', hant: '線上客服支援', ja: 'カスタマーサポート対応', ko: '고객 지원 제공', fr: 'Support client dédié', de: 'Persönlicher Support' },
+];
 
 const KIND_LABEL: Record<CardKind, Copy> = {
   'plug-in': { en: 'Plug-in eSIM card', hans: '即插即用 eSIM 卡', hant: '即插即用 eSIM 卡', ja: '差し込み式 eSIM カード', ko: '꽂는 방식 eSIM 카드', fr: 'Carte eSIM à insérer', de: 'eSIM-Karte zum Einstecken' },
@@ -61,8 +78,8 @@ const TABLE_TITLE: Copy = { en: 'The two cards, side by side', hans: '两张卡�
 const COMPARE: Array<{ label: Copy; 'plug-in': Copy; bluetooth: Copy }> = [
   {
     label: { en: 'How it connects', hans: '怎么连接', hant: '怎麼連接', ja: '接続方法', ko: '연결 방식', fr: 'Connexion', de: 'Verbindung' },
-    'plug-in': { en: 'Insert it into the SIM tray', hans: '插进手机的 SIM 卡槽', hant: '插進手機的 SIM 卡槽', ja: 'SIM トレイに差し込む', ko: 'SIM 트레이에 꽂음', fr: 'À insérer dans le tiroir SIM', de: 'In den SIM-Schacht einstecken' },
-    bluetooth: { en: 'Bluetooth to your phone', hans: '通过蓝牙连接手机', hant: '透過藍牙連接手機', ja: 'スマートフォンと Bluetooth 接続', ko: '휴대폰과 블루투스 연결', fr: 'Bluetooth vers votre téléphone', de: 'Bluetooth zum Telefon' },
+    'plug-in': { en: 'Insert it into the SIM tray', hans: '插进手机 SIM 卡槽（支持直写的安卓机）', hant: '插進手機 SIM 卡槽（支援直寫的 Android 手機）', ja: 'SIM トレイに差し込む', ko: 'SIM 트레이에 꽂음', fr: 'À insérer dans le tiroir SIM', de: 'In den SIM-Schacht einstecken' },
+    bluetooth: { en: 'Bluetooth to your phone', hans: '插卡使用，并通过蓝牙连 App 切卡（含国行 iPhone）', hant: '插卡使用，並透過藍牙連 App 切卡（含 iPhone）', ja: 'スマートフォンと Bluetooth 接続', ko: '휴대폰과 블루투스 연결', fr: 'Bluetooth vers votre téléphone', de: 'Bluetooth zum Telefon' },
   },
   {
     label: { en: 'eSIM profiles', hans: 'eSIM 配置文件', hant: 'eSIM 設定檔', ja: 'eSIM プロファイル', ko: 'eSIM 프로필', fr: 'Profils eSIM', de: 'eSIM-Profile' },
@@ -218,7 +235,14 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
                       ) : null}
                     </div>
                     <div className="bokmoo-hardware-body">
-                      {kind ? <span className="bokmoo-hardware-kind">{t(KIND_LABEL[kind])}</span> : null}
+                      {kind ? (
+                        <div className="bokmoo-hardware-tags">
+                          <span className="bokmoo-hardware-kind">{t(KIND_LABEL[kind])}</span>
+                          {kind === 'bluetooth' ? (
+                            <span className="bokmoo-hardware-rec">{t(RECOMMENDED)}</span>
+                          ) : null}
+                        </div>
+                      ) : null}
                       <h3 className="bokmoo-hardware-name">{name}</h3>
                       <p className="bokmoo-hardware-summary">{cardLead(cardDescription(product, locale) ?? product.description)}</p>
                       {points.length ? (
@@ -246,9 +270,16 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
                           <ArrowIcon />
                         </button>
                       </div>
-                      <button className="bokmoo-hardware-detail" onClick={() => onNavigate?.(`/products/${product.id}`)} type="button">
+                      <a
+                        className="bokmoo-hardware-detail"
+                        href={`/${locale || 'en'}/products/${product.id}`}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          onNavigate?.(`/products/${product.id}`);
+                        }}
+                      >
                         {t(DETAILS)}
-                      </button>
+                      </a>
                     </div>
                   </article>
                 );
@@ -256,8 +287,17 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
         </div>
       )}
 
+      <ul className="bokmoo-hardware-trust" data-purpose="hardware-trust">
+        {TRUST_ITEMS.map((item) => (
+          <li className="bokmoo-hardware-trust-item" key={item.en}>
+            <CheckIcon />
+            <span>{t(item)}</span>
+          </li>
+        ))}
+      </ul>
+
       {plugIn && bluetooth ? (
-        <div className="bokmoo-hardware-table-wrap">
+        <div className="bokmoo-hardware-table-wrap" id="hardware-compare">
           <table className="bokmoo-hardware-table" data-purpose="hardware-table">
             <caption>{t(TABLE_TITLE)}</caption>
             <thead>
