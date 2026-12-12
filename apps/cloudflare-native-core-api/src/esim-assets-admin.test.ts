@@ -10,22 +10,23 @@ vi.mock('./smtp', () => ({ sendSmtpEmail: vi.fn(async () => '<sent@test.local>')
 
 const { tryNativeEsimAssets, tryNativeAdminEsimAssets } = await import('./esim-assets');
 
-const CUSTOMER = '40eaa7fa-44fb-4a00-9983-d794b20d7340';
-/** One eSIM as the platform answers `my-esims`: its plan, and the quota of every plan on it together. */
+const CUSTOMER = 'u-customer-1';
+/** One eSIM as the platform answers `my-esims`: its plan, and the quota of every plan on it together.
+ *  The figures are the ones the platform's own documentation shows for this answer. */
 const ASSET = {
-  iccid: '76010153',
+  iccid: '70000001',
   userId: CUSTOMER,
   status: 'ACTIVE',
-  sourceOrderNo: 'QW-20261123-1262',
+  sourceOrderNo: 'QW-20260000-0001',
   currentPackage: '中国大陆流量包 1GB/7天（中国大陆（国际漫游出口））',
   label: '',
-  quotaTotalMb: 1024,
-  quotaUsedMb: 384.47,
-  quotaExpiresAt: '2026-11-30T18:25:58.000+00:00',
+  quotaTotalMb: 2048,
+  quotaUsedMb: 676.5,
+  quotaExpiresAt: '2026-12-22T01:56:05.000+00:00',
   quotaState: 'EXPIRED',
 };
 /** An eSIM never used yet: the platform gives no expiry before its first use. */
-const FRESH = { iccid: '76010160', userId: CUSTOMER, status: 'ACTIVE', currentPackage: '日本流量包 3GB/15天', quotaTotalMb: 3072, quotaUsedMb: 0, quotaExpiresAt: null, quotaState: 'NOT_ACTIVATED' };
+const FRESH = { iccid: '70000002', userId: CUSTOMER, status: 'ACTIVE', currentPackage: '日本流量包 3GB/15天', quotaTotalMb: 3072, quotaUsedMb: 0, quotaExpiresAt: null, quotaState: 'NOT_ACTIVATED' };
 
 const ADMIN = { id: 'u-admin', email: 'admin@example.com', username: 'admin', role: 'ADMIN' };
 const env = (apiKey: string | undefined) => ({ JWT_SECRET: 'test-secret', BOSS_API_KEY: apiKey, BOSS_BASE_URL: 'https://boss.example' }) as never;
@@ -67,7 +68,7 @@ describe('an administrator reads a customer\'s eSIMs', () => {
     // Asked about the customer named in the path, and about no one else.
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(`https://boss.example/bs/openapi/my-esims?userId=${CUSTOMER}`);
-    expect(read.body.data?.items?.[0]).toMatchObject({ quotaTotalMb: 1024, quotaUsedMb: 384.47, quotaState: 'EXPIRED', quotaExpiresAt: '2026-11-30T18:25:58.000+00:00' });
+    expect(read.body.data?.items?.[0]).toMatchObject({ quotaTotalMb: 2048, quotaUsedMb: 676.5, quotaState: 'EXPIRED', quotaExpiresAt: '2026-12-22T01:56:05.000+00:00' });
     // Never cached: the quota of an hour ago is not the quota now.
     expect(read.cacheControl).toBe('no-store');
   });
@@ -119,7 +120,7 @@ describe('an administrator reads a customer\'s eSIMs', () => {
       ['GET', '/api/v1/admin/users'],
       ['GET', `/api/v1/admin/users/${CUSTOMER}`],
       ['POST', `/api/v1/admin/users/${CUSTOMER}/esims`],
-      ['GET', `/api/v1/admin/users/${CUSTOMER}/esims/76010153`],
+      ['GET', `/api/v1/admin/users/${CUSTOMER}/esims/70000001`],
       ['GET', `/api/v1/admin/orders/o-1/esims`],
     ] as const) {
       expect(await tryNativeAdminEsimAssets(new Request(`https://api.example${path}`, { method }), env('boss-key')), method + path).toBeNull();
@@ -136,6 +137,6 @@ describe('the customer\'s own eSIM library', () => {
     const response = await tryNativeEsimAssets(new Request('https://api.example/api/v1/esims'), env('boss-key'));
     const body = (await response?.json()) as { success: boolean; data?: { items: unknown[] } };
     expect(body).toEqual({ success: true, data: { items: [ASSET] } });
-    expect(body.data?.items?.[0]).toMatchObject({ quotaTotalMb: 1024, quotaUsedMb: 384.47, quotaState: 'EXPIRED' });
+    expect(body.data?.items?.[0]).toMatchObject({ quotaTotalMb: 2048, quotaUsedMb: 676.5, quotaState: 'EXPIRED' });
   });
 });

@@ -391,11 +391,11 @@ describe('BOSS paid-order fulfillment', () => {
     expect(bossClientOrderRef('ord_1', 'line-1', null)).toBe('ord_1/line-1');
     expect(bossClientOrderRef('ord_1', 'line-1', 'BOSS-3')).toBe('ord_1/line-1/BOSS-3');
     const longOrder = `ord_${'x'.repeat(200)}`;
-    const first = bossClientOrderRef(longOrder, 'line-1', 'QW-20261210-7524');
-    const second = bossClientOrderRef(longOrder, 'line-1', 'QW-20261211-0001');
+    const first = bossClientOrderRef(longOrder, 'line-1', 'QW-20260000-0002');
+    const second = bossClientOrderRef(longOrder, 'line-1', 'QW-20260000-0003');
     // The number of the order that failed is kept whole: it is what tells two attempts apart.
     expect(first.length).toBeLessThanOrEqual(128);
-    expect(first.endsWith('/QW-20261210-7524')).toBe(true);
+    expect(first.endsWith('/QW-20260000-0002')).toBe(true);
     expect(second.length).toBeLessThanOrEqual(128);
     expect(first).not.toBe(second);
   });
