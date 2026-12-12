@@ -584,5 +584,13 @@
   "Install and connect": "Installer et se connecter",
   "Scan the QR code or enter the activation code. Most plans start on first connection.": "Scannez le code QR ou saisissez le code d’activation. La plupart des forfaits démarrent à la première connexion.",
   "Three steps from checkout to connected.": "Trois étapes du paiement à la connexion.",
-  "Your eSIM plans for upcoming trips.": "Vos forfaits eSIM pour vos prochains voyages."
+  "Your eSIM plans for upcoming trips.": "Vos forfaits eSIM pour vos prochains voyages.",
+  "Not activated": "Non activé",
+  "In use": "En service",
+  "Used up": "Épuisé",
+  "Remaining": "Restant",
+  "Data used": "Données utilisées",
+  "Total data": "Total",
+  "Starts counting at first use": "Commence à la première utilisation",
+  "No data figure for this eSIM": "Volume de données indisponible pour cette eSIM"
 }

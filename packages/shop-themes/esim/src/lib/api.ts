@@ -750,6 +750,14 @@ export interface EsimAsset {
   currentPackage?: string;
   label?: string;
   sourceOrderNo?: string;
+  /** Every plan on the eSIM together, in megabytes, as the platform reports it. */
+  quotaTotalMb?: number | string | null;
+  /** Used of that, in megabytes. */
+  quotaUsedMb?: number | string | null;
+  /** When the plan in use runs out; null before the eSIM's first use. */
+  quotaExpiresAt?: string | null;
+  /** Whether the eSIM is in service: never used yet, in use, used up, or expired. */
+  quotaState?: string | null;
 }
 
 /**

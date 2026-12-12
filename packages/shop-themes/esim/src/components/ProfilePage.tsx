@@ -28,6 +28,7 @@ import type { ProfilePageProps } from 'shared/src/types/theme';
 import { pickCopy, resolveEsimSiteConfig, type ThemeCopy } from '../site';
 import { localeTag } from '../lib/esim/order-copy';
 import { getEsimAssets, redeemEsimCode, EsimApiError, type EsimAsset } from '../lib/api';
+import { esimQuotaOf, formatMb, quotaStateLabel } from '../lib/esim/quota';
 
 const SCRIPT_FONT =
   '"Snell Roundhand", "Savoye LET", "Segoe Script", "Brush Script MT", cursive';
@@ -116,6 +117,19 @@ function formatDate(iso: string, locale?: string): string {
   });
 }
 
+/** A moment in the browser's own time: a plan runs out at an hour, not only on a day. */
+function formatMoment(iso: string, locale?: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString(localeTag(locale), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function timezoneLabel(): string {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -167,22 +181,69 @@ function MyEsimAssets({ apiBaseUrl, email, locale }: { apiBaseUrl: string; email
         })}
       </p>
       <div className="mt-4 grid gap-3">
-        {assets.map((asset) => (
-          <div key={asset.iccid} className="rounded-[0.95rem] border border-[var(--esim-line)] bg-[color:color-mix(in_oklab,var(--esim-bg)_86%,black)] px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-medium text-[var(--esim-ink)]">
-                {asset.label || pickCopy(locale, { en: 'Bokmoo eSIM', hans: 'Bokmoo eSIM', hant: 'Bokmoo eSIM' })}
-              </p>
-              <span className="rounded-full border border-[color:color-mix(in_oklab,var(--esim-gold)_34%,transparent)] px-2 py-0.5 text-[10px] tracking-[0.14em] text-[var(--esim-gold)]">
-                {esimStatusLabel(asset.status, locale)}
-              </span>
+        {assets.map((asset) => {
+          // What is left of the plan comes from the platform with the eSIM; an older core that
+          // sends none of it leaves the card as it was: the eSIM, its package and its status.
+          const quota = esimQuotaOf(asset);
+          const usedMb = quota.usedMb;
+          const totalMb = quota.totalMb;
+          const hasFigures = usedMb !== null && totalMb !== null;
+          // The platform speaks of this eSIM's quota, though it gives no figure for it.
+          const speaksOfQuota = quota.state !== null || ['quotaState', 'quotaTotalMb', 'quotaUsedMb'].some((field) => asset[field as 'quotaState'] !== undefined);
+          return (
+            <div key={asset.iccid} className="rounded-[0.95rem] border border-[var(--esim-line)] bg-[color:color-mix(in_oklab,var(--esim-bg)_86%,black)] px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-medium text-[var(--esim-ink)]">
+                  {asset.label || pickCopy(locale, { en: 'Bokmoo eSIM', hans: 'Bokmoo eSIM', hant: 'Bokmoo eSIM' })}
+                </p>
+                <span className="rounded-full border border-[color:color-mix(in_oklab,var(--esim-gold)_34%,transparent)] px-2 py-0.5 text-[10px] tracking-[0.14em] text-[var(--esim-gold)]">
+                  {/* The plan's own state says more than the eSIM's: a profile can be active with an expired plan. */}
+                  {quota.state ? quotaStateLabel(quota.state, locale) : esimStatusLabel(asset.status, locale)}
+                </span>
+              </div>
+              <p className="mt-1.5 font-mono text-xs text-[var(--esim-copy-soft)]">ICCID ····{asset.iccid.slice(-6)}</p>
+              {asset.currentPackage ? (
+                <p className="mt-1 text-xs text-[var(--esim-copy)]">{asset.currentPackage}</p>
+              ) : null}
+              {hasFigures ? (
+                <div className="mt-3" data-esim-quota={asset.iccid}>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-[color:color-mix(in_oklab,var(--esim-line)_60%,transparent)]" aria-hidden>
+                    <div
+                      className="h-full rounded-full bg-[var(--esim-gold)] transition-[width]"
+                      style={{ width: `${Math.round((quota.usedShare ?? 0) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-[var(--esim-ink)]">
+                    <span className="text-base font-semibold tracking-[-0.01em]">
+                      {quota.remainingMb !== null ? formatMb(quota.remainingMb) : '—'}
+                    </span>
+                    <span className="text-xs text-[var(--esim-copy-soft)]">
+                      {pickCopy(locale, { en: 'Remaining', hans: '剩余', hant: '剩餘' })}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-[var(--esim-copy-soft)]">
+                    {pickCopy(locale, { en: 'Data used', hans: '已用', hant: '已用' })} {formatMb(usedMb)}
+                    {' · '}
+                    {pickCopy(locale, { en: 'Total data', hans: '共', hant: '共' })} {formatMb(totalMb)}
+                  </p>
+                </div>
+              ) : speaksOfQuota ? (
+                <p className="mt-2 text-xs leading-5 text-[var(--esim-copy-soft)]">
+                  {pickCopy(locale, { en: 'No data figure for this eSIM', hans: '平台没有这张 eSIM 的用量数据', hant: '平台沒有這張 eSIM 的用量資料' })}
+                </p>
+              ) : null}
+              {quota.expiresAt ? (
+                <p className="mt-2 text-xs leading-5 text-[var(--esim-copy-soft)]">
+                  {pickCopy(locale, { en: 'Expires', hans: '到期', hant: '到期' })} {formatMoment(quota.expiresAt, locale)}
+                </p>
+              ) : quota.state === 'NOT_ACTIVATED' ? (
+                <p className="mt-2 text-xs leading-5 text-[var(--esim-copy-soft)]">
+                  {pickCopy(locale, { en: 'Starts counting at first use', hans: '首次使用后开始计时', hant: '首次使用後開始計時' })}
+                </p>
+              ) : null}
             </div>
-            <p className="mt-1.5 font-mono text-xs text-[var(--esim-copy-soft)]">ICCID ····{asset.iccid.slice(-6)}</p>
-            {asset.currentPackage ? (
-              <p className="mt-1 text-xs text-[var(--esim-copy)]">{asset.currentPackage}</p>
-            ) : null}
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );
