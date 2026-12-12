@@ -1405,7 +1405,15 @@
     "Install and connect": "Installieren und verbinden",
     "Scan the QR code or enter the activation code. Most plans start on first connection.": "Scannen Sie den QR-Code oder geben Sie den Aktivierungscode ein. Die meisten Tarife starten bei der ersten Verbindung.",
     "Three steps from checkout to connected.": "Drei Schritte von der Zahlung bis zur Verbindung.",
-    "Your eSIM plans for upcoming trips.": "Ihre eSIM-Tarife f\xFCr anstehende Reisen."
+    "Your eSIM plans for upcoming trips.": "Ihre eSIM-Tarife f\xFCr anstehende Reisen.",
+    "Not activated": "Nicht aktiviert",
+    "In use": "Aktiv",
+    "Used up": "Aufgebraucht",
+    Remaining: "Rest",
+    "Data used": "Verbraucht",
+    "Total data": "Gesamt",
+    "Starts counting at first use": "Beginnt mit der ersten Nutzung",
+    "No data figure for this eSIM": "Kein Datenvolumen f\xFCr diese eSIM angegeben"
   };
 
   // src/i18n/fr.json
@@ -1995,7 +2003,15 @@
     "Install and connect": "Installer et se connecter",
     "Scan the QR code or enter the activation code. Most plans start on first connection.": "Scannez le code QR ou saisissez le code d\u2019activation. La plupart des forfaits d\xE9marrent \xE0 la premi\xE8re connexion.",
     "Three steps from checkout to connected.": "Trois \xE9tapes du paiement \xE0 la connexion.",
-    "Your eSIM plans for upcoming trips.": "Vos forfaits eSIM pour vos prochains voyages."
+    "Your eSIM plans for upcoming trips.": "Vos forfaits eSIM pour vos prochains voyages.",
+    "Not activated": "Non activ\xE9",
+    "In use": "En service",
+    "Used up": "\xC9puis\xE9",
+    Remaining: "Restant",
+    "Data used": "Donn\xE9es utilis\xE9es",
+    "Total data": "Total",
+    "Starts counting at first use": "Commence \xE0 la premi\xE8re utilisation",
+    "No data figure for this eSIM": "Volume de donn\xE9es indisponible pour cette eSIM"
   };
 
   // src/i18n/ja.json
@@ -2585,7 +2601,15 @@
     "Install and connect": "\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB\u3057\u3066\u63A5\u7D9A",
     "Scan the QR code or enter the activation code. Most plans start on first connection.": "QR\u30B3\u30FC\u30C9\u3092\u30B9\u30AD\u30E3\u30F3\u3059\u308B\u304B\u3001\u30A2\u30AF\u30C6\u30A3\u30D9\u30FC\u30B7\u30E7\u30F3\u30B3\u30FC\u30C9\u3092\u5165\u529B\u3057\u307E\u3059\u3002\u307B\u3068\u3093\u3069\u306E\u30D7\u30E9\u30F3\u306F\u521D\u56DE\u63A5\u7D9A\u6642\u306B\u958B\u59CB\u3055\u308C\u307E\u3059\u3002",
     "Three steps from checkout to connected.": "\u304A\u6CE8\u6587\u304B\u3089\u63A5\u7D9A\u307E\u3067\u30013\u3064\u306E\u30B9\u30C6\u30C3\u30D7\u3002",
-    "Your eSIM plans for upcoming trips.": "\u4ECA\u5F8C\u306E\u65C5\u884C\u306B\u4F7F\u3046 eSIM \u30D7\u30E9\u30F3\u3002"
+    "Your eSIM plans for upcoming trips.": "\u4ECA\u5F8C\u306E\u65C5\u884C\u306B\u4F7F\u3046 eSIM \u30D7\u30E9\u30F3\u3002",
+    "Not activated": "\u672A\u30A2\u30AF\u30C6\u30A3\u30D6",
+    "In use": "\u4F7F\u7528\u4E2D",
+    "Used up": "\u4F7F\u3044\u5207\u308A",
+    Remaining: "\u6B8B\u308A",
+    "Data used": "\u4F7F\u7528\u91CF",
+    "Total data": "\u5408\u8A08",
+    "Starts counting at first use": "\u521D\u56DE\u4F7F\u7528\u6642\u306B\u958B\u59CB",
+    "No data figure for this eSIM": "\u3053\u306E eSIM \u306E\u30C7\u30FC\u30BF\u91CF\u306F\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093"
   };
 
   // src/i18n/ko.json
@@ -3175,7 +3199,15 @@
     "Install and connect": "\uC124\uCE58\uD558\uACE0 \uC5F0\uACB0",
     "Scan the QR code or enter the activation code. Most plans start on first connection.": "QR \uCF54\uB4DC\uB97C \uC2A4\uCE94\uD558\uAC70\uB098 \uD65C\uC131\uD654 \uCF54\uB4DC\uB97C \uC785\uB825\uD558\uC138\uC694. \uB300\uBD80\uBD84\uC758 \uC694\uAE08\uC81C\uB294 \uCCAB \uC5F0\uACB0 \uC2DC \uC2DC\uC791\uB3FC\uC694.",
     "Three steps from checkout to connected.": "\uACB0\uC81C\uBD80\uD130 \uC5F0\uACB0\uAE4C\uC9C0 \uC138 \uB2E8\uACC4.",
-    "Your eSIM plans for upcoming trips.": "\uB2E4\uAC00\uC624\uB294 \uC5EC\uD589\uC744 \uC704\uD55C eSIM \uC694\uAE08\uC81C."
+    "Your eSIM plans for upcoming trips.": "\uB2E4\uAC00\uC624\uB294 \uC5EC\uD589\uC744 \uC704\uD55C eSIM \uC694\uAE08\uC81C.",
+    "Not activated": "\uBE44\uD65C\uC131",
+    "In use": "\uC0AC\uC6A9 \uC911",
+    "Used up": "\uC18C\uC9C4\uB428",
+    Remaining: "\uB0A8\uC740 \uC6A9\uB7C9",
+    "Data used": "\uC0AC\uC6A9\uB7C9",
+    "Total data": "\uC804\uCCB4",
+    "Starts counting at first use": "\uCC98\uC74C \uC0AC\uC6A9\uD560 \uB54C \uC2DC\uC791",
+    "No data figure for this eSIM": "\uC774 eSIM\uC758 \uB370\uC774\uD130 \uC0AC\uC6A9\uB7C9\uC744 \uBD88\uB7EC\uC62C \uC218 \uC5C6\uC5B4\uC694"
   };
 
   // src/i18n/index.ts
@@ -3799,6 +3831,42 @@
     });
   }
 
+  // src/lib/esim/quota.ts
+  var QUOTA_STATES = ["NOT_ACTIVATED", "ACTIVE", "EXHAUSTED", "EXPIRED"];
+  function megabytes(value) {
+    if (typeof value === "string" && !value.trim()) return null;
+    if (typeof value !== "number" && typeof value !== "string") return null;
+    const figure = Number(value);
+    return Number.isFinite(figure) && figure >= 0 ? figure : null;
+  }
+  function esimQuotaOf(asset) {
+    const totalMb = megabytes(asset.quotaTotalMb);
+    const usedMb = megabytes(asset.quotaUsedMb);
+    const both = totalMb !== null && usedMb !== null;
+    const rawState = typeof asset.quotaState === "string" ? asset.quotaState.trim().toUpperCase() : "";
+    return {
+      totalMb,
+      usedMb,
+      remainingMb: both ? Math.max(totalMb - usedMb, 0) : null,
+      usedShare: both && totalMb > 0 ? Math.min(usedMb / totalMb, 1) : null,
+      expiresAt: typeof asset.quotaExpiresAt === "string" && asset.quotaExpiresAt.trim() ? asset.quotaExpiresAt : null,
+      state: QUOTA_STATES.includes(rawState) ? rawState : null
+    };
+  }
+  function formatMb(megabytes2) {
+    const plain = (value, digits) => String(Number(value.toFixed(digits)));
+    return megabytes2 < 1024 ? `${plain(megabytes2, 1)} MB` : `${plain(megabytes2 / 1024, 2)} GB`;
+  }
+  var QUOTA_STATE = {
+    NOT_ACTIVATED: { en: "Not activated", hans: "\u672A\u6FC0\u6D3B", hant: "\u672A\u555F\u7528", ja: "\u672A\u30A2\u30AF\u30C6\u30A3\u30D6", ko: "\uBE44\uD65C\uC131", fr: "Non activ\xE9", de: "Nicht aktiviert" },
+    ACTIVE: { en: "In use", hans: "\u4F7F\u7528\u4E2D", hant: "\u4F7F\u7528\u4E2D", ja: "\u4F7F\u7528\u4E2D", ko: "\uC0AC\uC6A9 \uC911", fr: "En service", de: "Aktiv" },
+    EXHAUSTED: { en: "Used up", hans: "\u5DF2\u7528\u5B8C", hant: "\u5DF2\u7528\u5B8C", ja: "\u4F7F\u3044\u5207\u308A", ko: "\uC18C\uC9C4\uB428", fr: "\xC9puis\xE9", de: "Aufgebraucht" },
+    EXPIRED: { en: "Expired", hans: "\u5DF2\u8FC7\u671F", hant: "\u5DF2\u904E\u671F", ja: "\u6709\u52B9\u671F\u9650\u5207\u308C", ko: "\uB9CC\uB8CC\uB428", fr: "Expir\xE9", de: "Abgelaufen" }
+  };
+  function quotaStateLabel(state, locale) {
+    return pickCopy(locale, QUOTA_STATE[state]);
+  }
+
   // src/components/ProfilePage.tsx
   var SCRIPT_FONT = '"Snell Roundhand", "Savoye LET", "Segoe Script", "Brush Script MT", cursive';
   function svgBackgroundUri(svg) {
@@ -3830,6 +3898,17 @@
       year: "numeric",
       month: "short",
       day: "numeric"
+    });
+  }
+  function formatMoment(iso, locale) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "\u2014";
+    return date.toLocaleString(localeTag(locale), {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
     });
   }
   function timezoneLabel() {
@@ -3869,17 +3948,51 @@
         hans: "\u65B0\u8D2D\u5957\u9910\u4F1A\u76F4\u63A5\u52A0\u8FDB\u8FD9\u4E9B profile\u2014\u2014\u4E0D\u53D1\u65B0\u4E8C\u7EF4\u7801\u3001\u65E0\u9700\u91CD\u88C5\u3002",
         hant: "\u65B0\u8CFC\u5957\u9910\u6703\u76F4\u63A5\u52A0\u9032\u9019\u4E9B profile\u2014\u2014\u4E0D\u767C\u65B0\u4E8C\u7DAD\u78BC\u3001\u7121\u9700\u91CD\u88DD\u3002"
       }) }),
-      /* @__PURE__ */ jsx("div", { className: "mt-4 grid gap-3", children: assets.map((asset) => /* @__PURE__ */ jsxs("div", { className: "rounded-[0.95rem] border border-[var(--esim-line)] bg-[color:color-mix(in_oklab,var(--esim-bg)_86%,black)] px-4 py-3", children: [
-        /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-3", children: [
-          /* @__PURE__ */ jsx("p", { className: "text-sm font-medium text-[var(--esim-ink)]", children: asset.label || pickCopy(locale, { en: "Bokmoo eSIM", hans: "Bokmoo eSIM", hant: "Bokmoo eSIM" }) }),
-          /* @__PURE__ */ jsx("span", { className: "rounded-full border border-[color:color-mix(in_oklab,var(--esim-gold)_34%,transparent)] px-2 py-0.5 text-[10px] tracking-[0.14em] text-[var(--esim-gold)]", children: esimStatusLabel(asset.status, locale) })
-        ] }),
-        /* @__PURE__ */ jsxs("p", { className: "mt-1.5 font-mono text-xs text-[var(--esim-copy-soft)]", children: [
-          "ICCID \xB7\xB7\xB7\xB7",
-          asset.iccid.slice(-6)
-        ] }),
-        asset.currentPackage ? /* @__PURE__ */ jsx("p", { className: "mt-1 text-xs text-[var(--esim-copy)]", children: asset.currentPackage }) : null
-      ] }, asset.iccid)) })
+      /* @__PURE__ */ jsx("div", { className: "mt-4 grid gap-3", children: assets.map((asset) => {
+        const quota = esimQuotaOf(asset);
+        const usedMb = quota.usedMb;
+        const totalMb = quota.totalMb;
+        const hasFigures = usedMb !== null && totalMb !== null;
+        const speaksOfQuota = quota.state !== null || ["quotaState", "quotaTotalMb", "quotaUsedMb"].some((field) => asset[field] !== void 0);
+        return /* @__PURE__ */ jsxs("div", { className: "rounded-[0.95rem] border border-[var(--esim-line)] bg-[color:color-mix(in_oklab,var(--esim-bg)_86%,black)] px-4 py-3", children: [
+          /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-3", children: [
+            /* @__PURE__ */ jsx("p", { className: "text-sm font-medium text-[var(--esim-ink)]", children: asset.label || pickCopy(locale, { en: "Bokmoo eSIM", hans: "Bokmoo eSIM", hant: "Bokmoo eSIM" }) }),
+            /* @__PURE__ */ jsx("span", { className: "rounded-full border border-[color:color-mix(in_oklab,var(--esim-gold)_34%,transparent)] px-2 py-0.5 text-[10px] tracking-[0.14em] text-[var(--esim-gold)]", children: quota.state ? quotaStateLabel(quota.state, locale) : esimStatusLabel(asset.status, locale) })
+          ] }),
+          /* @__PURE__ */ jsxs("p", { className: "mt-1.5 font-mono text-xs text-[var(--esim-copy-soft)]", children: [
+            "ICCID \xB7\xB7\xB7\xB7",
+            asset.iccid.slice(-6)
+          ] }),
+          asset.currentPackage ? /* @__PURE__ */ jsx("p", { className: "mt-1 text-xs text-[var(--esim-copy)]", children: asset.currentPackage }) : null,
+          hasFigures ? /* @__PURE__ */ jsxs("div", { className: "mt-3", "data-esim-quota": asset.iccid, children: [
+            /* @__PURE__ */ jsx("div", { className: "h-1.5 overflow-hidden rounded-full bg-[color:color-mix(in_oklab,var(--esim-line)_60%,transparent)]", "aria-hidden": true, children: /* @__PURE__ */ jsx(
+              "div",
+              {
+                className: "h-full rounded-full bg-[var(--esim-gold)] transition-[width]",
+                style: { width: `${Math.round((quota.usedShare ?? 0) * 100)}%` }
+              }
+            ) }),
+            /* @__PURE__ */ jsxs("p", { className: "mt-2 flex flex-wrap items-baseline gap-x-2 text-[var(--esim-ink)]", children: [
+              /* @__PURE__ */ jsx("span", { className: "text-base font-semibold tracking-[-0.01em]", children: quota.remainingMb !== null ? formatMb(quota.remainingMb) : "\u2014" }),
+              /* @__PURE__ */ jsx("span", { className: "text-xs text-[var(--esim-copy-soft)]", children: pickCopy(locale, { en: "Remaining", hans: "\u5269\u4F59", hant: "\u5269\u9918" }) })
+            ] }),
+            /* @__PURE__ */ jsxs("p", { className: "mt-1 text-xs leading-5 text-[var(--esim-copy-soft)]", children: [
+              pickCopy(locale, { en: "Data used", hans: "\u5DF2\u7528", hant: "\u5DF2\u7528" }),
+              " ",
+              formatMb(usedMb),
+              " \xB7 ",
+              pickCopy(locale, { en: "Total data", hans: "\u5171", hant: "\u5171" }),
+              " ",
+              formatMb(totalMb)
+            ] })
+          ] }) : speaksOfQuota ? /* @__PURE__ */ jsx("p", { className: "mt-2 text-xs leading-5 text-[var(--esim-copy-soft)]", children: pickCopy(locale, { en: "No data figure for this eSIM", hans: "\u5E73\u53F0\u6CA1\u6709\u8FD9\u5F20 eSIM \u7684\u7528\u91CF\u6570\u636E", hant: "\u5E73\u53F0\u6C92\u6709\u9019\u5F35 eSIM \u7684\u7528\u91CF\u8CC7\u6599" }) }) : null,
+          quota.expiresAt ? /* @__PURE__ */ jsxs("p", { className: "mt-2 text-xs leading-5 text-[var(--esim-copy-soft)]", children: [
+            pickCopy(locale, { en: "Expires", hans: "\u5230\u671F", hant: "\u5230\u671F" }),
+            " ",
+            formatMoment(quota.expiresAt, locale)
+          ] }) : quota.state === "NOT_ACTIVATED" ? /* @__PURE__ */ jsx("p", { className: "mt-2 text-xs leading-5 text-[var(--esim-copy-soft)]", children: pickCopy(locale, { en: "Starts counting at first use", hans: "\u9996\u6B21\u4F7F\u7528\u540E\u5F00\u59CB\u8BA1\u65F6", hant: "\u9996\u6B21\u4F7F\u7528\u5F8C\u958B\u59CB\u8A08\u6642" }) }) : null
+        ] }, asset.iccid);
+      }) })
     ] });
   }
   var ProfilePage = react_default.memo(function ProfilePage2({
@@ -22838,7 +22951,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "esim",
-      version: "0.0.33",
+      version: "0.0.34",
       target: "shop"
     }
   };

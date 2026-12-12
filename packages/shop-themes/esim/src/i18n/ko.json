@@ -584,5 +584,13 @@
   "Install and connect": "설치하고 연결",
   "Scan the QR code or enter the activation code. Most plans start on first connection.": "QR 코드를 스캔하거나 활성화 코드를 입력하세요. 대부분의 요금제는 첫 연결 시 시작돼요.",
   "Three steps from checkout to connected.": "결제부터 연결까지 세 단계.",
-  "Your eSIM plans for upcoming trips.": "다가오는 여행을 위한 eSIM 요금제."
+  "Your eSIM plans for upcoming trips.": "다가오는 여행을 위한 eSIM 요금제.",
+  "Not activated": "비활성",
+  "In use": "사용 중",
+  "Used up": "소진됨",
+  "Remaining": "남은 용량",
+  "Data used": "사용량",
+  "Total data": "전체",
+  "Starts counting at first use": "처음 사용할 때 시작",
+  "No data figure for this eSIM": "이 eSIM의 데이터 사용량을 불러올 수 없어요"
 }

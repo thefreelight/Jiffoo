@@ -584,5 +584,13 @@
   "Install and connect": "インストールして接続",
   "Scan the QR code or enter the activation code. Most plans start on first connection.": "QRコードをスキャンするか、アクティベーションコードを入力します。ほとんどのプランは初回接続時に開始されます。",
   "Three steps from checkout to connected.": "お注文から接続まで、3つのステップ。",
-  "Your eSIM plans for upcoming trips.": "今後の旅行に使う eSIM プラン。"
+  "Your eSIM plans for upcoming trips.": "今後の旅行に使う eSIM プラン。",
+  "Not activated": "未アクティブ",
+  "In use": "使用中",
+  "Used up": "使い切り",
+  "Remaining": "残り",
+  "Data used": "使用量",
+  "Total data": "合計",
+  "Starts counting at first use": "初回使用時に開始",
+  "No data figure for this eSIM": "この eSIM のデータ量は取得できません"
 }
