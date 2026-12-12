@@ -28,6 +28,7 @@ import { UserRole } from '@/lib/types'
 import { ResetPasswordDialog } from '@/components/customers/reset-password-dialog'
 import { DeleteCustomerDialog } from '@/components/customers/delete-customer-dialog'
 import { CustomerCards } from '@/components/customers/customer-cards'
+import { CustomerEsims } from '@/components/customers/customer-esims'
 import { resolveApiErrorMessage } from '@/lib/error-utils'
 import { UserAvatar } from '@/components/ui/user-avatar'
 
@@ -477,7 +478,9 @@ export default function CustomerDetailPage() {
             </Card>
 
             {/* Cards: the plans on them and the orders that bought those plans */}
+            {/* eSIMs: the plan in use on each and how much of it is left, as the eSIM platform reports them */}
             <CustomerCards userId={userId} />
+            <CustomerEsims userId={userId} />
           </div>
 
           {/* Right Column: Analytics & Status */}

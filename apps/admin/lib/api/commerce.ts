@@ -309,6 +309,33 @@ export const cardConnectApi = {
     apiClient.get(`/extensions/plugin/bokmoo-connect/api/admin/customers/${userId}/cards`),
 };
 
+/** Whether an eSIM is in service, as the eSIM platform reports it. */
+export type EsimQuotaState = 'NOT_ACTIVATED' | 'ACTIVE' | 'EXHAUSTED' | 'EXPIRED';
+
+// An eSIM of a customer as the eSIM platform holds it: the plan in use on it
+// and the quota of every plan on it together. A figure may be spelled out
+// instead of given as a number, so both are accepted.
+export interface CustomerEsim {
+  iccid: string;
+  status?: string | null;
+  label?: string | null;
+  currentPackage?: string | null;
+  sourceOrderNo?: string | null;
+  quotaTotalMb?: number | string | null;
+  quotaUsedMb?: number | string | null;
+  /** When the plan in use runs out; null before the eSIM's first use. */
+  quotaExpiresAt?: string | null;
+  quotaState?: EsimQuotaState | string | null;
+}
+
+// A customer's eSIMs and the quota of each, read by the core out of the eSIM
+// platform. A store without the platform answers 404 and the customer page
+// shows no block for it.
+export const esimAdminApi = {
+  getCustomerEsims: (userId: string): Promise<ApiResponse<{ items: CustomerEsim[] }>> =>
+    apiClient.get(`/admin/users/${userId}/esims`),
+};
+
 // Users API
 export const usersApi = {
   getAll: (params: PaginationParams = {}): Promise<ApiResponse<PageResult<UserProfile>>> => {

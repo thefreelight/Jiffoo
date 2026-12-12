@@ -45,7 +45,7 @@ import { tryNativeMailReceipts } from './mail-receipts';
 import { processScheduledOdooCatalogSync, tryNativeOdooCatalogSync } from './odoo-catalog';
 import { processScheduledBossCatalogSync } from './boss-upstream';
 import { readSnapshotWithProductCopy, type Snapshot } from './snapshot-read';
-import { tryNativeEsimAssets, tryNativeEsimInstallSession } from './esim-assets';
+import { tryNativeAdminEsimAssets, tryNativeEsimAssets, tryNativeEsimInstallSession } from './esim-assets';
 import { catchUpEsimIssuedMails, syncBossOrderStatuses } from './boss-orders';
 import { authenticateNativeAdmin } from './auth';
 import { authenticateJobsUser, processNativeJobsSync, tryNativeJobsAdminProxy, tryNativeJobsProxy, type NativeJobsProxyEnv } from './jobs-proxy';
@@ -426,6 +426,7 @@ export const NATIVE_ROUTE_HANDLERS: readonly NativeRouteHandler<NativeRouteConte
   { name: 'admin-writes', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminWrites(nativeRequest, env) },
   { name: 'admin-webhooks', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminWebhooks(nativeRequest, env) },
   { name: 'external-order-sync', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeExternalOrderSync(nativeRequest, env) },
+  { name: 'admin-esim-assets', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminEsimAssets(nativeRequest, env) },
   { name: 'admin-users', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminUsers(nativeRequest, env) },
   { name: 'admin-staff', domain: 'admin', handle: ({ nativeRequest, env }) => tryNativeAdminStaff(nativeRequest, env) },
   { name: 'order-read', domain: 'commerce', handle: ({ nativeRequest, env }) => tryNativeOrderRead(nativeRequest, env, (proxyRequest) => proxy(proxyRequest, env)) },

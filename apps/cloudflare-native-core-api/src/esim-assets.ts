@@ -1,5 +1,7 @@
 import { authenticateNativeUser, type NativeAuthEnv } from './auth';
-import { fetchBossEsimAssets, fetchBossSimInstallCode } from './boss-upstream';
+import { fetchBossEsimAssets, fetchBossSimInstallCode, readBossEsimAssets } from './boss-upstream';
+import { requireAdminPermission } from './admin-access';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 
 /**
  * eSIM asset library reads (eSIM reuse design).
@@ -37,6 +39,46 @@ export async function tryNativeEsimAssets(request: Request, env: EsimAssetsEnv):
 
   const items = await fetchBossEsimAssets(env, user.id);
   return Response.json({ success: true, data: { items } });
+}
+
+const ADMIN_ESIMS_PATH = /^\/api\/v1\/admin\/users\/([^/]+)\/esims$/;
+
+/**
+ * An administrator's read of a customer's eSIMs: the same records the
+ * customer's own library is made of, each with the plan in use and how much
+ * of it is left.
+ *
+ * GET /api/v1/admin/users/{userId}/esims — `customers.read`.
+ *
+ * Unlike the storefront read, a platform that cannot be read is not answered
+ * as "this customer holds no eSIM": the call fails (502), so nobody is told
+ * a customer has nothing when the truth is that it could not be looked at.
+ * A store without the eSIM platform (no key) answers 404, and a page shows
+ * no block for it.
+ */
+export async function tryNativeAdminEsimAssets(request: Request, env: EsimAssetsEnv): Promise<Response | null> {
+  const url = new URL(request.url);
+  const match = url.pathname.match(ADMIN_ESIMS_PATH);
+  if (!match || request.method !== 'GET') return null;
+  const gate = await requireAdminPermission(request, env, ADMIN_PERMISSIONS.CUSTOMERS_READ);
+  if (!gate.ok) return gate.response;
+  const noStore = { status: 404, headers: { 'cache-control': 'no-store' } };
+  if (!env.BOSS_API_KEY) return Response.json({ success: false, error: { code: 'NOT_FOUND', message: 'Not found' } }, noStore);
+  let userId = '';
+  try {
+    userId = decodeURIComponent(match[1]!);
+  } catch {
+    return Response.json({ success: false, error: { code: 'NOT_FOUND', message: 'Not found' } }, noStore);
+  }
+  try {
+    const items = await readBossEsimAssets(env, userId);
+    return Response.json({ success: true, data: { items } }, { headers: { 'cache-control': 'no-store' } });
+  } catch (error) {
+    return Response.json({
+      success: false,
+      error: { code: 'UPSTREAM_UNAVAILABLE', message: 'The eSIM platform could not be read just now' },
+    }, { status: 502, headers: { 'cache-control': 'no-store' } });
+  }
 }
 
 /**
