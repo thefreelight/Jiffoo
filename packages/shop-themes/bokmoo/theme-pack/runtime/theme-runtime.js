@@ -19111,7 +19111,7 @@
               )
             ] }),
             /* @__PURE__ */ jsx("ul", { className: "bokmoo-hero-proof", "data-purpose": "hero-proof", children: HERO_PROOF_ITEMS.map((item) => /* @__PURE__ */ jsxs("li", { className: "bokmoo-hero-proof-item", children: [
-              /* @__PURE__ */ jsx(Check, { className: "h-3.5 w-3.5 shrink-0 text-[#E5C365]", "aria-hidden": "true" }),
+              /* @__PURE__ */ jsx(Check, { className: "bokmoo-hero-proof-check h-3.5 w-3.5 shrink-0", "aria-hidden": "true" }),
               /* @__PURE__ */ jsx("span", { children: t(item) })
             ] }, item.en)) })
           ] }),
@@ -19128,9 +19128,10 @@
           onNavigate
         }
       ),
-      /* @__PURE__ */ jsx("section", { className: "mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-12", "data-purpose": "features-summary", children: /* @__PURE__ */ jsx("div", { className: "grid grid-cols-1 divide-y divide-neutral-800/80 gap-8 md:grid-cols-3 md:gap-6 md:divide-y-0 md:divide-x", children: [
+      /* @__PURE__ */ jsx("section", { className: "bokmoo-band-light", "data-purpose": "features-summary", "data-surface": "light", children: /* @__PURE__ */ jsx("div", { className: "bokmoo-band-inner", children: /* @__PURE__ */ jsx("div", { className: "bokmoo-feature-grid", children: [
         {
-          icon: /* @__PURE__ */ jsx("svg", { className: "h-8 w-8", fill: "none", stroke: "currentColor", strokeWidth: "1.5", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10", strokeLinecap: "round", strokeLinejoin: "round" }) }),
+          tone: "emerald",
+          icon: /* @__PURE__ */ jsx("svg", { className: "h-6 w-6", fill: "none", stroke: "currentColor", strokeWidth: "1.7", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10", strokeLinecap: "round", strokeLinejoin: "round" }) }),
           title: {
             en: "Open Standard eSIM",
             hans: "\u4E0D\u9501\u5E73\u53F0 \xB7 \u4EFB\u610F\u6807\u51C6 eSIM",
@@ -19151,7 +19152,8 @@
           }
         },
         {
-          icon: /* @__PURE__ */ jsx("svg", { className: "h-8 w-8", fill: "none", stroke: "currentColor", strokeWidth: "1.5", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M13 10V3L4 14h7v7l9-11h-7z", strokeLinecap: "round", strokeLinejoin: "round" }) }),
+          tone: "blue",
+          icon: /* @__PURE__ */ jsx("svg", { className: "h-6 w-6", fill: "none", stroke: "currentColor", strokeWidth: "1.7", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M13 10V3L4 14h7v7l9-11h-7z", strokeLinecap: "round", strokeLinejoin: "round" }) }),
           title: {
             en: "Switch in Seconds via App",
             hans: "\u56FD\u884C iPhone \u84DD\u7259\u79D2\u5207\u5361",
@@ -19172,7 +19174,8 @@
           }
         },
         {
-          icon: /* @__PURE__ */ jsxs("svg", { className: "h-8 w-8", fill: "none", stroke: "currentColor", strokeWidth: "1.5", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
+          tone: "gold",
+          icon: /* @__PURE__ */ jsxs("svg", { className: "h-6 w-6", fill: "none", stroke: "currentColor", strokeWidth: "1.7", viewBox: "0 0 24 24", "aria-hidden": "true", children: [
             /* @__PURE__ */ jsx("circle", { cx: "12", cy: "12", r: "10" }),
             /* @__PURE__ */ jsx("line", { x1: "2", x2: "22", y1: "12", y2: "12" }),
             /* @__PURE__ */ jsx("path", { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" })
@@ -19196,15 +19199,13 @@
             de: "Keine Hardware-Grundgeb\xFChr \u2013 nutzen Sie dieselbe Karte auf jeder Reise weltweit wieder."
           }
         }
-      ].map((feature) => /* @__PURE__ */ jsxs("div", { className: "flex items-start gap-4 pt-4 md:pt-0 md:px-4 first:pl-0", children: [
-        /* @__PURE__ */ jsx("div", { className: "mt-1 shrink-0 text-[#E5C365]", children: feature.icon }),
-        /* @__PURE__ */ jsxs("div", { children: [
-          /* @__PURE__ */ jsx("h3", { className: "text-base font-medium text-white", children: t(feature.title) }),
-          /* @__PURE__ */ jsx("p", { className: "mt-1 text-sm text-[var(--bokmoo-copy)]", children: t(feature.copy) })
-        ] })
-      ] }, feature.title.en)) }) }),
-      /* @__PURE__ */ jsxs("section", { className: "mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-16", "data-purpose": "three-steps", id: "how-it-works", children: [
-        /* @__PURE__ */ jsx("h2", { className: "mb-12 text-center text-3xl font-light tracking-tight text-white sm:text-4xl", children: t({ en: "Get Connected in 3 Steps", hans: "\u4E09\u6B65\u5B8C\u6210\u8FDE\u63A5", hant: "\u4E09\u6B65\u5B8C\u6210\u9023\u7DDA", ja: "3 \u30B9\u30C6\u30C3\u30D7\u3067\u63A5\u7D9A", ko: "3\uB2E8\uACC4\uB85C \uC5F0\uACB0\uD558\uAE30", fr: "Connectez-vous en 3 \xE9tapes", de: "In 3 Schritten verbunden" }) }),
+      ].map((feature) => /* @__PURE__ */ jsxs("article", { className: "bokmoo-feature-card", children: [
+        /* @__PURE__ */ jsx("div", { className: "bokmoo-feature-icon", "data-tone": feature.tone, children: feature.icon }),
+        /* @__PURE__ */ jsx("h3", { className: "bokmoo-feature-title", children: t(feature.title) }),
+        /* @__PURE__ */ jsx("p", { className: "bokmoo-feature-copy", children: t(feature.copy) })
+      ] }, feature.title.en)) }) }) }),
+      /* @__PURE__ */ jsx("section", { className: "bokmoo-band-light", "data-purpose": "three-steps", "data-surface": "light", id: "how-it-works", children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-band-inner", children: [
+        /* @__PURE__ */ jsx("h2", { className: "bokmoo-light-heading mb-12 text-center text-3xl sm:text-4xl", children: t({ en: "Get Connected in 3 Steps", hans: "\u4E09\u6B65\u5B8C\u6210\u8FDE\u63A5", hant: "\u4E09\u6B65\u5B8C\u6210\u9023\u7DDA", ja: "3 \u30B9\u30C6\u30C3\u30D7\u3067\u63A5\u7D9A", ko: "3\uB2E8\uACC4\uB85C \uC5F0\uACB0\uD558\uAE30", fr: "Connectez-vous en 3 \xE9tapes", de: "In 3 Schritten verbunden" }) }),
         /* @__PURE__ */ jsx("div", { className: "relative grid grid-cols-1 items-start gap-8 md:grid-cols-3", children: [
           {
             step: "1",
@@ -19230,90 +19231,83 @@
             copy: { en: "Enjoy reliable connectivity around the world.", hans: "\u5728\u5168\u7403\u4EAB\u53D7\u53EF\u9760\u7684\u8FDE\u63A5\u3002", hant: "\u5728\u5168\u7403\u4EAB\u53D7\u53EF\u9760\u7684\u9023\u7DDA\u3002", ja: "\u4E16\u754C\u4E2D\u3067\u4FE1\u983C\u6027\u306E\u9AD8\u3044\u63A5\u7D9A\u3092\u304A\u697D\u3057\u307F\u304F\u3060\u3055\u3044\u3002", ko: "\uC804 \uC138\uACC4 \uC5B4\uB514\uC11C\uB098 \uC2E0\uB8B0\uD560 \uC218 \uC788\uB294 \uC5F0\uACB0\uC744 \uC990\uAE30\uC138\uC694.", fr: "Profitez d\u2019une connectivit\xE9 fiable partout dans le monde.", de: "Genie\xDFen Sie zuverl\xE4ssige Konnektivit\xE4t weltweit." }
           }
         ].map((step, index) => /* @__PURE__ */ jsxs("div", { className: "flex items-start gap-4", children: [
-          /* @__PURE__ */ jsx("div", { className: "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5C365]/60 text-sm font-medium text-[#E5C365]", children: step.step }),
+          /* @__PURE__ */ jsx("div", { className: "bokmoo-step-badge", children: step.step }),
           /* @__PURE__ */ jsxs("div", { children: [
-            /* @__PURE__ */ jsx("h3", { className: "text-base font-semibold text-white", children: t(step.title) }),
-            /* @__PURE__ */ jsx("p", { className: "mt-1 text-xs text-[var(--bokmoo-copy)] sm:text-sm", children: t(step.copy) })
+            /* @__PURE__ */ jsx("h3", { className: "bokmoo-light-heading text-base font-semibold", children: t(step.title) }),
+            /* @__PURE__ */ jsx("p", { className: "bokmoo-light-copy mt-1 text-xs sm:text-sm", children: t(step.copy) })
           ] }),
-          index < 2 ? /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "ml-auto hidden pt-2 text-neutral-600 md:flex", children: /* @__PURE__ */ jsx("svg", { className: "h-6 w-6", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", children: /* @__PURE__ */ jsx("path", { d: "M14 5l7 7m0 0l-7 7m7-7H3", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5" }) }) }) : null
+          index < 2 ? /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-step-arrow ml-auto hidden pt-2 md:flex", children: /* @__PURE__ */ jsx("svg", { className: "h-6 w-6", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", children: /* @__PURE__ */ jsx("path", { d: "M14 5l7 7m0 0l-7 7m7-7H3", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5" }) }) }) : null
         ] }, step.step)) })
-      ] }),
-      /* @__PURE__ */ jsxs(
-        "section",
-        {
-          className: "mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 border-t border-neutral-800/60 px-6 py-16 lg:grid-cols-12 lg:gap-8 lg:py-20",
-          id: "products",
-          children: [
-            /* @__PURE__ */ jsx("div", { className: "order-2 flex justify-center lg:order-1 lg:col-span-6", "data-purpose": "app-phone-mockup", children: /* @__PURE__ */ jsx(PhoneCardPage, { locale }) }),
-            /* @__PURE__ */ jsxs("div", { className: "order-1 space-y-6 text-left lg:order-2 lg:col-span-6", children: [
-              /* @__PURE__ */ jsx("h2", { className: "text-3xl font-light leading-tight tracking-tight text-white sm:text-4xl", children: t({
-                en: "Manage Your Connectivity with the BOKMOO App",
-                hans: "\u7528 BOKMOO App \u7BA1\u7406\u4F60\u7684\u8FDE\u63A5",
-                hant: "\u7528 BOKMOO App \u7BA1\u7406\u4F60\u7684\u9023\u7DDA",
-                ja: "BOKMOO \u30A2\u30D7\u30EA\u3067\u63A5\u7D9A\u3092\u7BA1\u7406",
-                ko: "BOKMOO \uC571\uC73C\uB85C \uC5F0\uACB0\uC744 \uAD00\uB9AC\uD558\uC138\uC694",
-                fr: "G\xE9rez votre connectivit\xE9 avec l\u2019application BOKMOO",
-                de: "Verwalten Sie Ihre Konnektivit\xE4t mit der BOKMOO App"
-              }) }),
-              /* @__PURE__ */ jsx("p", { className: "text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)] sm:text-base", children: t({
-                en: "Switch profiles instantly, monitor data usage in real-time, and purchase destination packages directly inside the official BOKMOO application. Designed for effortless international control.",
-                hans: "\u5728\u5B98\u65B9 BOKMOO App \u5185\u5373\u65F6\u5207\u6362\u914D\u7F6E\u3001\u5B9E\u65F6\u76D1\u63A7\u6D41\u91CF\uFF0C\u5E76\u76F4\u63A5\u8D2D\u4E70\u76EE\u7684\u5730\u5957\u9910\uFF0C\u4E3A\u8F7B\u677E\u638C\u63A7\u5168\u7403\u8FDE\u63A5\u800C\u8BBE\u8BA1\u3002",
-                hant: "\u5728\u5B98\u65B9 BOKMOO App \u5167\u5373\u6642\u5207\u63DB\u8A2D\u5B9A\u6A94\u3001\u5373\u6642\u76E3\u63A7\u6D41\u91CF\uFF0C\u4E26\u76F4\u63A5\u8CFC\u8CB7\u76EE\u7684\u5730\u5957\u9910\uFF0C\u70BA\u8F15\u9B06\u638C\u63A7\u5168\u7403\u9023\u7DDA\u800C\u8A2D\u8A08\u3002",
-                ja: "\u516C\u5F0F BOKMOO \u30A2\u30D7\u30EA\u3067\u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u5373\u5EA7\u306B\u5207\u308A\u66FF\u3048\u3001\u30C7\u30FC\u30BF\u4F7F\u7528\u91CF\u3092\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u3067\u76E3\u8996\u3057\u3001\u76EE\u7684\u5730\u30D1\u30C3\u30B1\u30FC\u30B8\u3092\u76F4\u63A5\u8CFC\u5165\u3067\u304D\u307E\u3059\u3002\u4E16\u754C\u4E2D\u3092\u7C21\u5358\u306B\u7BA1\u7406\u3059\u308B\u305F\u3081\u306B\u8A2D\u8A08\u3055\u308C\u3066\u3044\u307E\u3059\u3002",
-                ko: "\uACF5\uC2DD BOKMOO \uC571\uC5D0\uC11C \uD504\uB85C\uD544\uC744 \uC989\uC2DC \uC804\uD658\uD558\uACE0, \uB370\uC774\uD130 \uC0AC\uC6A9\uB7C9\uC744 \uC2E4\uC2DC\uAC04\uC73C\uB85C \uBAA8\uB2C8\uD130\uB9C1\uD558\uACE0, \uBAA9\uC801\uC9C0 \uD328\uD0A4\uC9C0\uB97C \uC9C1\uC811 \uAD6C\uB9E4\uD558\uC138\uC694. \uC190\uC26C\uC6B4 \uAE00\uB85C\uBC8C \uAD00\uB9AC\uB97C \uC704\uD574 \uC124\uACC4\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
-                fr: "Changez de profil instantan\xE9ment, suivez votre consommation en temps r\xE9el et achetez des forfaits de destination directement dans l\u2019application officielle BOKMOO. Con\xE7u pour un contr\xF4le international sans effort.",
-                de: "Profile sofort wechseln, Datennutzung in Echtzeit \xFCberwachen und Zielpakete direkt in der offiziellen BOKMOO App kaufen. F\xFCr m\xFChelose internationale Kontrolle entwickelt."
-              }) }),
-              /* @__PURE__ */ jsx("div", { className: "flex flex-wrap items-center gap-4 pt-2", children: [
-                { icon: /* @__PURE__ */ jsx(AppleIcon2, {}), label: "App Store", href: APP_STORE_URL, external: true },
-                { icon: /* @__PURE__ */ jsx(PlayIcon, {}), label: "Google Play", href: GOOGLE_PLAY_URL, external: true },
-                {
-                  icon: /* @__PURE__ */ jsx("svg", { className: "h-4 w-4 fill-none stroke-current stroke-2", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4", strokeLinecap: "round", strokeLinejoin: "round" }) }),
-                  label: "Direct APK",
-                  href: DIRECT_APK_URL,
-                  external: true
-                }
-              ].map((store) => /* @__PURE__ */ jsxs(
-                "a",
-                {
-                  className: "inline-flex items-center gap-2 rounded-full border border-neutral-700 px-5 py-2.5 text-sm font-medium text-neutral-200 transition-colors hover:border-[#E5C365] hover:text-white",
-                  href: store.href,
-                  rel: store.external ? "noopener noreferrer" : void 0,
-                  target: store.external ? "_blank" : void 0,
-                  children: [
-                    store.icon,
-                    /* @__PURE__ */ jsx("span", { children: store.label })
-                  ]
-                },
-                store.label
-              )) }),
-              /* @__PURE__ */ jsx("p", { className: "bokmoo-app-qr-note", children: /* @__PURE__ */ jsx(
-                "a",
-                {
-                  href: `/${locale}/download/app`,
-                  onClick: (event) => {
-                    event.preventDefault();
-                    openHref("/download/app");
-                  },
-                  children: t({
-                    en: "Prefer to scan a QR code or check system requirements? View download page \u2192",
-                    hans: "\u624B\u673A\u626B\u7801\u4E0B\u8F7D\u6216\u67E5\u770B\u7CFB\u7EDF\u8981\u6C42\uFF1F\u524D\u5F80\u4E0B\u8F7D\u9875 \u2192",
-                    hant: "\u624B\u6A5F\u6383\u78BC\u4E0B\u8F09\u6216\u67E5\u770B\u7CFB\u7D71\u9700\u6C42\uFF1F\u524D\u5F80\u4E0B\u8F09\u9801 \u2192",
-                    ja: "QR \u30B3\u30FC\u30C9\u3067\u8AAD\u307F\u53D6\u308B\u30FB\u5BFE\u5FDC OS \u3092\u78BA\u8A8D\u3059\u308B \u2192",
-                    ko: "QR \uCF54\uB4DC\uB85C \uC2A4\uCE94\uD558\uAC70\uB098 \uC9C0\uC6D0 \uBC84\uC804\uC744 \uD655\uC778\uD558\uC2DC\uACA0\uC5B4\uC694? \uB2E4\uC6B4\uB85C\uB4DC \uD398\uC774\uC9C0 \u2192",
-                    fr: "Scanner un QR code ou v\xE9rifier la compatibilit\xE9 ? Voir la page de t\xE9l\xE9chargement \u2192",
-                    de: "QR-Code scannen oder Systemanforderungen pr\xFCfen? Zur Download-Seite \u2192"
-                  })
-                }
-              ) })
-            ] })
-          ]
-        }
-      ),
+      ] }) }),
+      /* @__PURE__ */ jsx("section", { className: "bokmoo-band-light", "data-surface": "light", id: "products", children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-band-inner grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-8", children: [
+        /* @__PURE__ */ jsx("div", { className: "bokmoo-phone-shell order-2 flex justify-center lg:order-1 lg:col-span-6", "data-purpose": "app-phone-mockup", children: /* @__PURE__ */ jsx(PhoneCardPage, { locale }) }),
+        /* @__PURE__ */ jsxs("div", { className: "order-1 space-y-6 text-left lg:order-2 lg:col-span-6", children: [
+          /* @__PURE__ */ jsx("h2", { className: "bokmoo-light-heading text-3xl leading-tight sm:text-4xl", children: t({
+            en: "Manage Your Connectivity with the BOKMOO App",
+            hans: "\u7528 BOKMOO App \u7BA1\u7406\u4F60\u7684\u8FDE\u63A5",
+            hant: "\u7528 BOKMOO App \u7BA1\u7406\u4F60\u7684\u9023\u7DDA",
+            ja: "BOKMOO \u30A2\u30D7\u30EA\u3067\u63A5\u7D9A\u3092\u7BA1\u7406",
+            ko: "BOKMOO \uC571\uC73C\uB85C \uC5F0\uACB0\uC744 \uAD00\uB9AC\uD558\uC138\uC694",
+            fr: "G\xE9rez votre connectivit\xE9 avec l\u2019application BOKMOO",
+            de: "Verwalten Sie Ihre Konnektivit\xE4t mit der BOKMOO App"
+          }) }),
+          /* @__PURE__ */ jsx("p", { className: "bokmoo-light-copy text-sm font-normal leading-relaxed sm:text-base", children: t({
+            en: "Switch profiles instantly, monitor data usage in real-time, and purchase destination packages directly inside the official BOKMOO application. Designed for effortless international control.",
+            hans: "\u5728\u5B98\u65B9 BOKMOO App \u5185\u5373\u65F6\u5207\u6362\u914D\u7F6E\u3001\u5B9E\u65F6\u76D1\u63A7\u6D41\u91CF\uFF0C\u5E76\u76F4\u63A5\u8D2D\u4E70\u76EE\u7684\u5730\u5957\u9910\uFF0C\u4E3A\u8F7B\u677E\u638C\u63A7\u5168\u7403\u8FDE\u63A5\u800C\u8BBE\u8BA1\u3002",
+            hant: "\u5728\u5B98\u65B9 BOKMOO App \u5167\u5373\u6642\u5207\u63DB\u8A2D\u5B9A\u6A94\u3001\u5373\u6642\u76E3\u63A7\u6D41\u91CF\uFF0C\u4E26\u76F4\u63A5\u8CFC\u8CB7\u76EE\u7684\u5730\u5957\u9910\uFF0C\u70BA\u8F15\u9B06\u638C\u63A7\u5168\u7403\u9023\u7DDA\u800C\u8A2D\u8A08\u3002",
+            ja: "\u516C\u5F0F BOKMOO \u30A2\u30D7\u30EA\u3067\u30D7\u30ED\u30D5\u30A1\u30A4\u30EB\u3092\u5373\u5EA7\u306B\u5207\u308A\u66FF\u3048\u3001\u30C7\u30FC\u30BF\u4F7F\u7528\u91CF\u3092\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u3067\u76E3\u8996\u3057\u3001\u76EE\u7684\u5730\u30D1\u30C3\u30B1\u30FC\u30B8\u3092\u76F4\u63A5\u8CFC\u5165\u3067\u304D\u307E\u3059\u3002\u4E16\u754C\u4E2D\u3092\u7C21\u5358\u306B\u7BA1\u7406\u3059\u308B\u305F\u3081\u306B\u8A2D\u8A08\u3055\u308C\u3066\u3044\u307E\u3059\u3002",
+            ko: "\uACF5\uC2DD BOKMOO \uC571\uC5D0\uC11C \uD504\uB85C\uD544\uC744 \uC989\uC2DC \uC804\uD658\uD558\uACE0, \uB370\uC774\uD130 \uC0AC\uC6A9\uB7C9\uC744 \uC2E4\uC2DC\uAC04\uC73C\uB85C \uBAA8\uB2C8\uD130\uB9C1\uD558\uACE0, \uBAA9\uC801\uC9C0 \uD328\uD0A4\uC9C0\uB97C \uC9C1\uC811 \uAD6C\uB9E4\uD558\uC138\uC694. \uC190\uC26C\uC6B4 \uAE00\uB85C\uBC8C \uAD00\uB9AC\uB97C \uC704\uD574 \uC124\uACC4\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
+            fr: "Changez de profil instantan\xE9ment, suivez votre consommation en temps r\xE9el et achetez des forfaits de destination directement dans l\u2019application officielle BOKMOO. Con\xE7u pour un contr\xF4le international sans effort.",
+            de: "Profile sofort wechseln, Datennutzung in Echtzeit \xFCberwachen und Zielpakete direkt in der offiziellen BOKMOO App kaufen. F\xFCr m\xFChelose internationale Kontrolle entwickelt."
+          }) }),
+          /* @__PURE__ */ jsx("div", { className: "flex flex-wrap items-center gap-3 pt-2", children: [
+            { icon: /* @__PURE__ */ jsx(AppleIcon2, {}), label: "App Store", href: APP_STORE_URL, external: true },
+            { icon: /* @__PURE__ */ jsx(PlayIcon, {}), label: "Google Play", href: GOOGLE_PLAY_URL, external: true },
+            {
+              icon: /* @__PURE__ */ jsx("svg", { className: "h-4 w-4 fill-none stroke-current stroke-2", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4", strokeLinecap: "round", strokeLinejoin: "round" }) }),
+              label: "Direct APK",
+              href: DIRECT_APK_URL,
+              external: true
+            }
+          ].map((store) => /* @__PURE__ */ jsxs(
+            "a",
+            {
+              className: "bokmoo-app-store-btn",
+              href: store.href,
+              rel: store.external ? "noopener noreferrer" : void 0,
+              target: store.external ? "_blank" : void 0,
+              children: [
+                store.icon,
+                /* @__PURE__ */ jsx("span", { children: store.label })
+              ]
+            },
+            store.label
+          )) }),
+          /* @__PURE__ */ jsx("p", { className: "bokmoo-app-qr-note", children: /* @__PURE__ */ jsx(
+            "a",
+            {
+              href: `/${locale}/download/app`,
+              onClick: (event) => {
+                event.preventDefault();
+                openHref("/download/app");
+              },
+              children: t({
+                en: "Prefer to scan a QR code or check system requirements? View download page \u2192",
+                hans: "\u624B\u673A\u626B\u7801\u4E0B\u8F7D\u6216\u67E5\u770B\u7CFB\u7EDF\u8981\u6C42\uFF1F\u524D\u5F80\u4E0B\u8F7D\u9875 \u2192",
+                hant: "\u624B\u6A5F\u6383\u78BC\u4E0B\u8F09\u6216\u67E5\u770B\u7CFB\u7D71\u9700\u6C42\uFF1F\u524D\u5F80\u4E0B\u8F09\u9801 \u2192",
+                ja: "QR \u30B3\u30FC\u30C9\u3067\u8AAD\u307F\u53D6\u308B\u30FB\u5BFE\u5FDC OS \u3092\u78BA\u8A8D\u3059\u308B \u2192",
+                ko: "QR \uCF54\uB4DC\uB85C \uC2A4\uCE94\uD558\uAC70\uB098 \uC9C0\uC6D0 \uBC84\uC804\uC744 \uD655\uC778\uD558\uC2DC\uACA0\uC5B4\uC694? \uB2E4\uC6B4\uB85C\uB4DC \uD398\uC774\uC9C0 \u2192",
+                fr: "Scanner un QR code ou v\xE9rifier la compatibilit\xE9 ? Voir la page de t\xE9l\xE9chargement \u2192",
+                de: "QR-Code scannen oder Systemanforderungen pr\xFCfen? Zur Download-Seite \u2192"
+              })
+            }
+          ) })
+        ] })
+      ] }) }),
       /* @__PURE__ */ jsx(PromoFilm, { locale, config }),
-      /* @__PURE__ */ jsxs("section", { className: "mx-auto max-w-4xl px-6 py-16 text-center", "data-purpose": "destination-search", children: [
-        /* @__PURE__ */ jsx("h2", { className: "text-3xl font-light tracking-tight text-white sm:text-4xl", children: t({ en: "Find Your Destination", hans: "\u627E\u5230\u4F60\u7684\u76EE\u7684\u5730", hant: "\u627E\u5230\u4F60\u7684\u76EE\u7684\u5730", ja: "\u76EE\u7684\u5730\u3092\u63A2\u3059", ko: "\uBAA9\uC801\uC9C0 \uCC3E\uAE30", fr: "Trouvez votre destination", de: "Finden Sie Ihr Reiseziel" }) }),
-        /* @__PURE__ */ jsx("p", { className: "mt-2 mb-8 text-sm text-[var(--bokmoo-copy)] sm:text-base", children: t({
+      /* @__PURE__ */ jsx("section", { className: "bokmoo-band-light text-center", "data-purpose": "destination-search", "data-surface": "light", children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-band-inner-narrow", children: [
+        /* @__PURE__ */ jsx("h2", { className: "bokmoo-light-heading text-3xl sm:text-4xl", children: t({ en: "Find Your Destination", hans: "\u627E\u5230\u4F60\u7684\u76EE\u7684\u5730", hant: "\u627E\u5230\u4F60\u7684\u76EE\u7684\u5730", ja: "\u76EE\u7684\u5730\u3092\u63A2\u3059", ko: "\uBAA9\uC801\uC9C0 \uCC3E\uAE30", fr: "Trouvez votre destination", de: "Finden Sie Ihr Reiseziel" }) }),
+        /* @__PURE__ */ jsx("p", { className: "bokmoo-light-copy mt-2 mb-8 text-sm sm:text-base", children: t({
           en: "Search for a country or region to explore eSIM data plans in the mall.",
           hans: "\u641C\u7D22\u56FD\u5BB6\u6216\u5730\u533A\uFF0C\u67E5\u770B eSIM \u5546\u57CE\u70ED\u95E8\u6D41\u91CF\u5957\u9910\u4E0E\u5B9E\u65F6\u8D77\u4EF7\u3002",
           hant: "\u641C\u5C0B\u570B\u5BB6\u6216\u5730\u5340\uFF0C\u67E5\u770B eSIM \u5546\u57CE\u71B1\u9580\u6D41\u91CF\u65B9\u6848\u8207\u5373\u6642\u8D77\u50F9\u3002",
@@ -19322,13 +19316,13 @@
           fr: "Recherchez un pays ou une r\xE9gion pour explorer les forfaits eSIM et leurs tarifs.",
           de: "Suchen Sie nach einem Land oder einer Region f\xFCr eSIM-Datentarife und Startpreise."
         }) }),
-        /* @__PURE__ */ jsx("form", { className: "relative mx-auto max-w-xl", onSubmit: submitSearch, children: /* @__PURE__ */ jsxs("div", { className: "flex items-center rounded-full border border-neutral-700/80 bg-[#1d1d21] py-1.5 pl-5 pr-2 shadow-lg transition-colors focus-within:border-[#E5C365]", children: [
-          /* @__PURE__ */ jsx("svg", { className: "mr-3 h-5 w-5 shrink-0 text-neutral-400", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2" }) }),
+        /* @__PURE__ */ jsx("form", { className: "relative mx-auto max-w-xl", onSubmit: submitSearch, children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-dest-search-box", children: [
+          /* @__PURE__ */ jsx("svg", { className: "bokmoo-dest-search-icon mr-3 h-5 w-5 shrink-0", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "2" }) }),
           /* @__PURE__ */ jsx(
             "input",
             {
               "aria-label": t({ en: "Search a country or region", hans: "\u641C\u7D22\u56FD\u5BB6\u6216\u5730\u533A", hant: "\u641C\u5C0B\u570B\u5BB6\u6216\u5730\u5340", ja: "\u56FD\u307E\u305F\u306F\u5730\u57DF\u3092\u691C\u7D22", ko: "\uAD6D\uAC00 \uB610\uB294 \uC9C0\uC5ED \uAC80\uC0C9", fr: "Rechercher un pays ou une r\xE9gion", de: "Land oder Region suchen" }),
-              className: "w-full border-none bg-transparent py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:ring-0",
+              className: "bokmoo-dest-search-input",
               onChange: (event) => setSearchValue(event.target.value),
               placeholder: t({ en: "Search a country or region", hans: "\u641C\u7D22\u56FD\u5BB6\u6216\u5730\u533A", hant: "\u641C\u5C0B\u570B\u5BB6\u6216\u5730\u5340", ja: "\u56FD\u307E\u305F\u306F\u5730\u57DF\u3092\u691C\u7D22", ko: "\uAD6D\uAC00 \uB610\uB294 \uC9C0\uC5ED \uAC80\uC0C9", fr: "Rechercher un pays ou une r\xE9gion", de: "Land oder Region suchen" }),
               type: "text",
@@ -19365,14 +19359,14 @@
             );
           })
         ] })
-      ] }),
-      /* @__PURE__ */ jsxs("section", { className: "mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-16", "data-purpose": "faq-section", id: "support", children: [
+      ] }) }),
+      /* @__PURE__ */ jsx("section", { className: "bokmoo-band-light", "data-purpose": "faq-section", "data-surface": "light", id: "support", children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-band-inner", children: [
         /* @__PURE__ */ jsxs("div", { className: "mb-8 flex items-center justify-between", children: [
-          /* @__PURE__ */ jsx("h2", { className: "text-2xl font-light tracking-tight text-white sm:text-3xl", children: t({ en: "FAQ", hans: "\u5E38\u89C1\u95EE\u9898", hant: "\u5E38\u898B\u554F\u984C", ja: "\u3088\u304F\u3042\u308B\u8CEA\u554F", ko: "\uC790\uC8FC \uBB3B\uB294 \uC9C8\uBB38", fr: "FAQ", de: "H\xE4ufige Fragen" }) }),
+          /* @__PURE__ */ jsx("h2", { className: "bokmoo-light-heading text-2xl sm:text-3xl", children: t({ en: "FAQ", hans: "\u5E38\u89C1\u95EE\u9898", hant: "\u5E38\u898B\u554F\u984C", ja: "\u3088\u304F\u3042\u308B\u8CEA\u554F", ko: "\uC790\uC8FC \uBB3B\uB294 \uC9C8\uBB38", fr: "FAQ", de: "H\xE4ufige Fragen" }) }),
           /* @__PURE__ */ jsxs(
             "button",
             {
-              className: "inline-flex items-center gap-1.5 text-xs text-[#E5C365] hover:underline sm:text-sm",
+              className: "bokmoo-faq-all-btn",
               onClick: () => openHref("/help"),
               type: "button",
               children: [
@@ -19382,7 +19376,7 @@
             }
           )
         ] }),
-        /* @__PURE__ */ jsx("div", { className: "divide-y divide-neutral-800 border-y border-neutral-800", children: [
+        /* @__PURE__ */ jsx("div", { className: "bokmoo-faq-list", children: [
           {
             q: { en: "What is BOKMOO?", hans: "BOKMOO \u662F\u4EC0\u4E48\uFF1F", hant: "BOKMOO \u662F\u4EC0\u9EBC\uFF1F", ja: "BOKMOO\u3068\u306F\uFF1F", ko: "BOKMOO\uB780 \uBB34\uC5C7\uC778\uAC00\uC694?", fr: "Qu\u2019est-ce que BOKMOO ?", de: "Was ist BOKMOO?" },
             a: {
@@ -19467,14 +19461,14 @@
               de: "BOKMOO ist in \xFCber 190 L\xE4ndern und Regionen weltweit verf\xFCgbar und arbeitet mit Top-Netzbetreibern zusammen, um \xFCberall schnelles 4G LTE und 5G zu gew\xE4hrleisten."
             }
           }
-        ].map((item) => /* @__PURE__ */ jsxs("details", { className: "group py-5 transition-colors", children: [
-          /* @__PURE__ */ jsxs("summary", { className: "flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-neutral-200 transition-colors group-hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C365]", children: [
+        ].map((item) => /* @__PURE__ */ jsxs("details", { className: "bokmoo-faq-item group py-5 transition-colors", children: [
+          /* @__PURE__ */ jsxs("summary", { className: "bokmoo-faq-summary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C365]", children: [
             /* @__PURE__ */ jsx("span", { className: "text-sm font-medium sm:text-base", children: t(item.q) }),
-            /* @__PURE__ */ jsx("span", { className: "faq-icon text-neutral-400 transition-transform duration-200", children: /* @__PURE__ */ jsx("svg", { className: "h-5 w-5", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M12 4v16m8-8H4", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.8" }) }) })
+            /* @__PURE__ */ jsx("span", { className: "faq-icon transition-transform duration-200", children: /* @__PURE__ */ jsx("svg", { className: "h-5 w-5", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M12 4v16m8-8H4", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.8" }) }) })
           ] }),
-          /* @__PURE__ */ jsx("p", { className: "mt-3 text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)]", children: t(item.a) })
+          /* @__PURE__ */ jsx("p", { className: "bokmoo-faq-answer", children: t(item.a) })
         ] }, item.q.en)) })
-      ] }),
+      ] }) }),
       /* @__PURE__ */ jsx("section", { className: "bokmoo-closing-cta", "data-purpose": "closing-cta", children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-closing-cta-card", children: [
         /* @__PURE__ */ jsx("h2", { className: "bokmoo-closing-cta-title", children: t({
           en: "Ready to bring eSIM to your phone?",
@@ -23600,18 +23594,18 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-hardware-compat {
   margin: 0.85rem 0 0;
   padding: 0.55rem 0.8rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 0.65rem;
-  background: rgba(255, 255, 255, 0.035);
-  color: #d6d3cc;
+  background: rgba(148, 163, 184, 0.08);
+  color: #cbd5e1;
   font-size: 0.8rem;
   font-weight: 500;
   line-height: 1.45;
 }
 
 .bokmoo-hardware-compat[data-kind="bluetooth"] {
-  border-color: rgba(229, 195, 101, 0.38);
-  background: rgba(229, 195, 101, 0.1);
+  border-color: rgba(229, 195, 101, 0.42);
+  background: rgba(229, 195, 101, 0.11);
   color: #f3d482;
 }
 
@@ -23637,7 +23631,7 @@ body[data-theme='bokmoo'] ::selection {
   width: 1rem;
   height: 1rem;
   margin-top: 0.15rem;
-  color: #e5c365;
+  color: #34d399;
 }
 
 .bokmoo-hardware-card[data-state="loading"] .bokmoo-hardware-summary,
@@ -23747,9 +23741,9 @@ body[data-theme='bokmoo'] ::selection {
   gap: 0.75rem 1.5rem;
   margin: 1.75rem 0 0;
   padding: 0.95rem 1.25rem;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.2);
   border-radius: 0.9rem;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(52, 211, 153, 0.045);
   list-style: none;
 }
 
@@ -23757,7 +23751,7 @@ body[data-theme='bokmoo'] ::selection {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--bokmoo-copy);
+  color: #e2e4e1;
   font-size: 0.85rem;
   line-height: 1.4;
 }
@@ -23766,7 +23760,7 @@ body[data-theme='bokmoo'] ::selection {
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
-  color: #e5c365;
+  color: #34d399;
 }
 
 .bokmoo-hardware-fallback {
@@ -24006,6 +24000,267 @@ body[data-theme='bokmoo'] ::selection {
   line-height: 1.4;
 }
 
+.bokmoo-hero-proof-check {
+  color: #34d399;
+}
+
+/* Warm ivory breathing bands (Apple-style dark/light rhythm echoing the brand film cream) */
+.bokmoo-band-light {
+  background: #f5f2eb;
+  color: #141416;
+}
+
+.bokmoo-band-light + .bokmoo-band-light {
+  border-top: 1px solid rgba(20, 20, 22, 0.08);
+}
+
+.bokmoo-band-inner {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.bokmoo-band-inner-narrow {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.bokmoo-light-heading {
+  color: #141416;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.bokmoo-light-copy {
+  color: #4a4945;
+}
+
+.bokmoo-feature-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .bokmoo-feature-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+}
+
+.bokmoo-feature-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  border: 1px solid rgba(20, 20, 22, 0.08);
+  border-radius: 1.1rem;
+  background: #ffffff;
+  box-shadow: 0 12px 32px -18px rgba(20, 20, 22, 0.14);
+}
+
+.bokmoo-feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.75rem;
+}
+
+.bokmoo-feature-icon[data-tone="emerald"] {
+  background: rgba(16, 185, 129, 0.12);
+  color: #0f8a5f;
+}
+
+.bokmoo-feature-icon[data-tone="blue"] {
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+}
+
+.bokmoo-feature-icon[data-tone="gold"] {
+  background: rgba(180, 134, 34, 0.14);
+  color: #9a6f18;
+}
+
+.bokmoo-feature-title {
+  margin: 0;
+  color: #141416;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.bokmoo-feature-copy {
+  margin: 0;
+  color: #4a4945;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.bokmoo-step-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: #141416;
+  color: #e5c365;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 6px 16px -6px rgba(20, 20, 22, 0.35);
+}
+
+.bokmoo-step-arrow {
+  color: rgba(20, 20, 22, 0.25);
+}
+
+.bokmoo-band-light .bokmoo-phone-shell {
+  filter: drop-shadow(0 28px 44px rgba(20, 20, 22, 0.22));
+}
+
+.bokmoo-app-store-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  border: 1px solid rgba(20, 20, 22, 0.16);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #141416;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: 0 4px 14px -8px rgba(20, 20, 22, 0.2);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.bokmoo-app-store-btn:hover {
+  border-color: #141416;
+  background: #141416;
+  color: #f5f2eb;
+  transform: translateY(-1px);
+}
+
+.bokmoo-band-light .bokmoo-app-qr-note a {
+  color: #4a4945;
+}
+
+.bokmoo-band-light .bokmoo-app-qr-note a:hover {
+  color: #9a6f18;
+}
+
+.bokmoo-dest-search-box {
+  display: flex;
+  align-items: center;
+  padding: 0.375rem 0.5rem 0.375rem 1.25rem;
+  border: 1px solid rgba(20, 20, 22, 0.14);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 14px 36px -18px rgba(20, 20, 22, 0.2);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.bokmoo-dest-search-box:focus-within {
+  border-color: #b58927;
+  box-shadow: 0 14px 36px -16px rgba(181, 137, 39, 0.28);
+}
+
+.bokmoo-dest-search-icon {
+  color: #6b6860;
+}
+
+.bokmoo-dest-search-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0.5rem 0;
+  color: #141416;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.bokmoo-dest-search-input::placeholder {
+  color: #7c7970;
+}
+
+.bokmoo-band-light .bokmoo-dest-chips-label {
+  color: #5b5952;
+}
+
+.bokmoo-band-light .bokmoo-dest-chip {
+  border-color: rgba(20, 20, 22, 0.12);
+  background: #ffffff;
+  color: #141416;
+  box-shadow: 0 4px 12px -8px rgba(20, 20, 22, 0.16);
+}
+
+.bokmoo-band-light .bokmoo-dest-chip-price {
+  color: #9a6f18;
+}
+
+.bokmoo-band-light .bokmoo-dest-chip:hover {
+  border-color: #b58927;
+  background: #fffdf7;
+  color: #141416;
+}
+
+.bokmoo-faq-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 0;
+  background: transparent;
+  color: #9a6f18;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bokmoo-faq-all-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.bokmoo-faq-list {
+  border-top: 1px solid rgba(20, 20, 22, 0.12);
+  border-bottom: 1px solid rgba(20, 20, 22, 0.12);
+}
+
+.bokmoo-faq-item + .bokmoo-faq-item {
+  border-top: 1px solid rgba(20, 20, 22, 0.1);
+}
+
+.bokmoo-faq-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0;
+  color: #141416;
+  cursor: pointer;
+  list-style: none;
+  transition: color 0.15s ease;
+}
+
+.bokmoo-faq-summary:hover {
+  color: #9a6f18;
+}
+
+.bokmoo-faq-answer {
+  margin: 0.75rem 0 0;
+  color: #4a4945;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.bokmoo-band-light .faq-icon {
+  color: #6b6860;
+}
+
 .bokmoo-app-qr-note {
   margin: 0.5rem 0 0;
   font-size: 0.82rem;
@@ -24069,7 +24324,7 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-closing-cta {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 1rem 1.5rem 4.5rem;
+  padding: 4.5rem 1.5rem;
 }
 
 .bokmoo-closing-cta-card {
@@ -24181,7 +24436,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.91",
+      version: "1.1.92",
       target: "shop"
     }
   };

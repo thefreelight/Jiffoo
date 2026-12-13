@@ -186,7 +186,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             <ul className="bokmoo-hero-proof" data-purpose="hero-proof">
               {HERO_PROOF_ITEMS.map((item) => (
                 <li className="bokmoo-hero-proof-item" key={item.en}>
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#E5C365]" aria-hidden="true" />
+                  <Check className="bokmoo-hero-proof-check h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{t(item)}</span>
                 </li>
               ))}
@@ -209,162 +209,167 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         onNavigate={onNavigate}
       />
 
-      {/* Feature strip: verified conversion advantages */}
-      <section className="mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-12" data-purpose="features-summary">
-        <div className="grid grid-cols-1 divide-y divide-neutral-800/80 gap-8 md:grid-cols-3 md:gap-6 md:divide-y-0 md:divide-x">
-          {[
-            {
-              icon: (
-                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              ),
-              title: {
-                en: 'Open Standard eSIM',
-                hans: '不锁平台 · 任意标准 eSIM',
-                hant: '不鎖平台 · 任意標準 eSIM',
-                ja: 'キャリア非固定・標準 eSIM 対応',
-                ko: '플랫폼 비종속 · 표준 eSIM 지원',
-                fr: 'eSIM standard ouverte',
-                de: 'Offener eSIM-Standard',
-              },
-              copy: {
-                en: 'Use BOKMOO mall plans or import any standard GSMA eSIM QR from carriers worldwide.',
-                hans: '既可在 BOKMOO 商城选购，也支持导入全球运营商与第三方平台的标准 eSIM 二维码。',
-                hant: '既可在 BOKMOO 商城選購，也支援匯入全球電信商與第三方平台的標準 eSIM QR Code。',
-                ja: 'BOKMOO モールだけでなく、世界中の通信事業者や他社サービスの標準 eSIM QR も利用できます。',
-                ko: 'BOKMOO 몰 요금제는 물론 전 세계 통신사 및 타사 표준 eSIM QR 코드도 자유롭게 등록하세요.',
-                fr: 'Utilisez la boutique BOKMOO ou importez tout QR code eSIM GSMA d’un opérateur tiers.',
-                de: 'Nutzen Sie den BOKMOO-Shop oder importieren Sie jeden Standard-GSMA-eSIM-QR weltweit.',
-              },
-            },
-            {
-              icon: (
-                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M13 10V3L4 14h7v7l9-11h-7z" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              ),
-              title: {
-                en: 'Switch in Seconds via App',
-                hans: '国行 iPhone 蓝牙秒切卡',
-                hant: 'App 藍牙無線秒切方案',
-                ja: 'アプリから Bluetooth で即切替',
-                ko: '앱에서 블루투스로 즉시 전환',
-                fr: 'Changement instantané via l’app',
-                de: 'Sekundenschnell per App wechseln',
-              },
-              copy: {
-                en: 'Manage multiple eSIM profiles wirelessly on iPhone & Android — no card reader or SIM pin required.',
-                hans: '插卡后在 BOKMOO App 内无线管理多个 eSIM 套餐，无需读卡器、无需借安卓机或取卡针。',
-                hant: '插卡後在 BOKMOO App 內無線管理多個 eSIM 方案，無需讀卡器或退卡針。',
-                ja: 'カードリーダーやピン不要。iPhone・Android のアプリから複数の eSIM プロファイルを無線管理。',
-                ko: '리더기나 유심 핀 없이 iPhone과 Android 앱에서 여러 eSIM 프로필을 무선으로 관리합니다.',
-                fr: 'Gérez plusieurs profils eSIM sans fil sur iPhone et Android, sans lecteur ni épingle SIM.',
-                de: 'Verwalten Sie mehrere eSIM-Profile drahtlos auf iPhone & Android – ganz ohne Kartenleser.',
-              },
-            },
-            {
-              icon: (
-                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="2" x2="22" y1="12" y2="12" />
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                </svg>
-              ),
-              title: {
-                en: 'One-Time Buy · 190+ Destinations',
-                hans: '一次买断 · 覆盖 190+ 国家',
-                hant: '一次買斷 · 覆蓋 190+ 國家',
-                ja: '買い切り · 190 以上の国・地域',
-                ko: '일회성 구매 · 190+ 국가 지원',
-                fr: 'Achat unique · 190+ destinations',
-                de: 'Einmalkauf · 190+ Reiseziele',
-              },
-              copy: {
-                en: 'No hardware subscription fees — keep reusing the same card on every trip around the world.',
-                hans: '硬件一次买断无月租，出行前按目的地随买随用，下趟旅程继续复用同一张卡。',
-                hant: '硬體一次買斷無月租，出行前按目的地隨買隨用，下趟旅程繼續複用同一張卡。',
-                ja: 'ハードウェアの月額費用は不要。1 枚のカードを毎回の海外渡航で繰り返し使えます。',
-                ko: '하드웨어 월 구독료 없이 여행할 때마다 목적지 요금제만 추가해 계속 재사용하세요.',
-                fr: 'Aucun abonnement matériel : réutilisez la même carte à chaque voyage dans le monde.',
-                de: 'Keine Hardware-Grundgebühr – nutzen Sie dieselbe Karte auf jeder Reise weltweit wieder.',
-              },
-            },
-          ].map((feature) => (
-            <div className="flex items-start gap-4 pt-4 md:pt-0 md:px-4 first:pl-0" key={feature.title.en}>
-              <div className="mt-1 shrink-0 text-[#E5C365]">{feature.icon}</div>
-              <div>
-                <h3 className="text-base font-medium text-white">{t(feature.title)}</h3>
-                <p className="mt-1 text-sm text-[var(--bokmoo-copy)]">{t(feature.copy)}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* How it works */}
-      <section className="mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-16" data-purpose="three-steps" id="how-it-works">
-        <h2 className="mb-12 text-center text-3xl font-light tracking-tight text-white sm:text-4xl">
-          {t({ en: 'Get Connected in 3 Steps', hans: '三步完成连接', hant: '三步完成連線', ja: '3 ステップで接続', ko: '3단계로 연결하기', fr: 'Connectez-vous en 3 étapes', de: 'In 3 Schritten verbunden' })}
-        </h2>
-        <div className="relative grid grid-cols-1 items-start gap-8 md:grid-cols-3">
-          {[
-            {
-              step: '1',
-              title: { en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' },
-              copy: {
-                en: 'Pick the plug-in Card or Smart eSIM Card.',
-                hans: '选择 Bokmoo 实体卡或智能 eSIM 卡。',
-                hant: '選擇 Bokmoo 實體卡或智慧 eSIM 卡。',
-                ja: 'Bokmoo カードまたはスマート eSIM カードを選択。',
-                ko: 'Bokmoo 카드 또는 스마트 eSIM 카드를 선택하세요.',
-                fr: 'Choisissez la Carte Bokmoo ou la Carte eSIM intelligente.',
-                de: 'Wählen Sie die Bokmoo Karte oder die Smart eSIM-Karte.',
-              },
-            },
-            {
-              step: '2',
-              title: { en: 'Add & Activate', hans: '添加并激活', hant: '添加並激活', ja: '追加と有効化', ko: '추가 및 활성화', fr: 'Ajouter et activer', de: 'Hinzufügen und aktivieren' },
-              copy: { en: 'Set up in the BOKMOO app.', hans: '在 BOKMOO App 中完成设置。', hant: '在 BOKMOO App 中完成設定。', ja: 'BOKMOO アプリで設定します。', ko: 'BOKMOO 앱에서 설정하세요.', fr: 'Configurez-la dans l’application BOKMOO.', de: 'Richten Sie sie in der BOKMOO App ein.' },
-            },
-            {
-              step: '3',
-              title: { en: 'Stay Online', hans: '保持在线', hant: '保持在線', ja: '常にオンライン', ko: '온라인 유지', fr: 'Restez en ligne', de: 'Bleiben Sie online' },
-              copy: { en: 'Enjoy reliable connectivity around the world.', hans: '在全球享受可靠的连接。', hant: '在全球享受可靠的連線。', ja: '世界中で信頼性の高い接続をお楽しみください。', ko: '전 세계 어디서나 신뢰할 수 있는 연결을 즐기세요.', fr: 'Profitez d’une connectivité fiable partout dans le monde.', de: 'Genießen Sie zuverlässige Konnektivität weltweit.' },
-            },
-          ].map((step, index) => (
-            <div className="flex items-start gap-4" key={step.step}>
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5C365]/60 text-sm font-medium text-[#E5C365]">
-                {step.step}
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-white">{t(step.title)}</h3>
-                <p className="mt-1 text-xs text-[var(--bokmoo-copy)] sm:text-sm">{t(step.copy)}</p>
-              </div>
-              {index < 2 ? (
-                <div aria-hidden="true" className="ml-auto hidden pt-2 text-neutral-600 md:flex">
-                  <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      {/* Feature strip: verified conversion advantages on warm ivory light band */}
+      <section className="bokmoo-band-light" data-purpose="features-summary" data-surface="light">
+        <div className="bokmoo-band-inner">
+          <div className="bokmoo-feature-grid">
+            {[
+              {
+                tone: 'emerald',
+                icon: (
+                  <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
+                ),
+                title: {
+                  en: 'Open Standard eSIM',
+                  hans: '不锁平台 · 任意标准 eSIM',
+                  hant: '不鎖平台 · 任意標準 eSIM',
+                  ja: 'キャリア非固定・標準 eSIM 対応',
+                  ko: '플랫폼 비종속 · 표준 eSIM 지원',
+                  fr: 'eSIM standard ouverte',
+                  de: 'Offener eSIM-Standard',
+                },
+                copy: {
+                  en: 'Use BOKMOO mall plans or import any standard GSMA eSIM QR from carriers worldwide.',
+                  hans: '既可在 BOKMOO 商城选购，也支持导入全球运营商与第三方平台的标准 eSIM 二维码。',
+                  hant: '既可在 BOKMOO 商城選購，也支援匯入全球電信商與第三方平台的標準 eSIM QR Code。',
+                  ja: 'BOKMOO モールだけでなく、世界中の通信事業者や他社サービスの標準 eSIM QR も利用できます。',
+                  ko: 'BOKMOO 몰 요금제는 물론 전 세계 통신사 및 타사 표준 eSIM QR 코드도 자유롭게 등록하세요.',
+                  fr: 'Utilisez la boutique BOKMOO ou importez tout QR code eSIM GSMA d’un opérateur tiers.',
+                  de: 'Nutzen Sie den BOKMOO-Shop oder importieren Sie jeden Standard-GSMA-eSIM-QR weltweit.',
+                },
+              },
+              {
+                tone: 'blue',
+                icon: (
+                  <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M13 10V3L4 14h7v7l9-11h-7z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ),
+                title: {
+                  en: 'Switch in Seconds via App',
+                  hans: '国行 iPhone 蓝牙秒切卡',
+                  hant: 'App 藍牙無線秒切方案',
+                  ja: 'アプリから Bluetooth で即切替',
+                  ko: '앱에서 블루투스로 즉시 전환',
+                  fr: 'Changement instantané via l’app',
+                  de: 'Sekundenschnell per App wechseln',
+                },
+                copy: {
+                  en: 'Manage multiple eSIM profiles wirelessly on iPhone & Android — no card reader or SIM pin required.',
+                  hans: '插卡后在 BOKMOO App 内无线管理多个 eSIM 套餐，无需读卡器、无需借安卓机或取卡针。',
+                  hant: '插卡後在 BOKMOO App 內無線管理多個 eSIM 方案，無需讀卡器或退卡針。',
+                  ja: 'カードリーダーやピン不要。iPhone・Android のアプリから複数の eSIM プロファイルを無線管理。',
+                  ko: '리더기나 유심 핀 없이 iPhone과 Android 앱에서 여러 eSIM 프로필을 무선으로 관리합니다.',
+                  fr: 'Gérez plusieurs profils eSIM sans fil sur iPhone et Android, sans lecteur ni épingle SIM.',
+                  de: 'Verwalten Sie mehrere eSIM-Profile drahtlos auf iPhone & Android – ganz ohne Kartenleser.',
+                },
+              },
+              {
+                tone: 'gold',
+                icon: (
+                  <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="2" x2="22" y1="12" y2="12" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                  </svg>
+                ),
+                title: {
+                  en: 'One-Time Buy · 190+ Destinations',
+                  hans: '一次买断 · 覆盖 190+ 国家',
+                  hant: '一次買斷 · 覆蓋 190+ 國家',
+                  ja: '買い切り · 190 以上の国・地域',
+                  ko: '일회성 구매 · 190+ 국가 지원',
+                  fr: 'Achat unique · 190+ destinations',
+                  de: 'Einmalkauf · 190+ Reiseziele',
+                },
+                copy: {
+                  en: 'No hardware subscription fees — keep reusing the same card on every trip around the world.',
+                  hans: '硬件一次买断无月租，出行前按目的地随买随用，下趟旅程继续复用同一张卡。',
+                  hant: '硬體一次買斷無月租，出行前按目的地隨買隨用，下趟旅程繼續複用同一張卡。',
+                  ja: 'ハードウェアの月額費用は不要。1 枚のカードを毎回の海外渡航で繰り返し使えます。',
+                  ko: '하드웨어 월 구독료 없이 여행할 때마다 목적지 요금제만 추가해 계속 재사용하세요.',
+                  fr: 'Aucun abonnement matériel : réutilisez la même carte à chaque voyage dans le monde.',
+                  de: 'Keine Hardware-Grundgebühr – nutzen Sie dieselbe Karte auf jeder Reise weltweit wieder.',
+                },
+              },
+            ].map((feature) => (
+              <article className="bokmoo-feature-card" key={feature.title.en}>
+                <div className="bokmoo-feature-icon" data-tone={feature.tone}>
+                  {feature.icon}
                 </div>
-              ) : null}
-            </div>
-          ))}
+                <h3 className="bokmoo-feature-title">{t(feature.title)}</h3>
+                <p className="bokmoo-feature-copy">{t(feature.copy)}</p>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* App */}
-      <section
-        className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 border-t border-neutral-800/60 px-6 py-16 lg:grid-cols-12 lg:gap-8 lg:py-20"
-        id="products"
-      >
-        {/* Phone App Mockup (Left) */}
-        <div className="order-2 flex justify-center lg:order-1 lg:col-span-6" data-purpose="app-phone-mockup">
-          <PhoneCardPage locale={locale} />
+      {/* How it works (warm ivory light band) */}
+      <section className="bokmoo-band-light" data-purpose="three-steps" data-surface="light" id="how-it-works">
+        <div className="bokmoo-band-inner">
+          <h2 className="bokmoo-light-heading mb-12 text-center text-3xl sm:text-4xl">
+            {t({ en: 'Get Connected in 3 Steps', hans: '三步完成连接', hant: '三步完成連線', ja: '3 ステップで接続', ko: '3단계로 연결하기', fr: 'Connectez-vous en 3 étapes', de: 'In 3 Schritten verbunden' })}
+          </h2>
+          <div className="relative grid grid-cols-1 items-start gap-8 md:grid-cols-3">
+            {[
+              {
+                step: '1',
+                title: { en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' },
+                copy: {
+                  en: 'Pick the plug-in Card or Smart eSIM Card.',
+                  hans: '选择 Bokmoo 实体卡或智能 eSIM 卡。',
+                  hant: '選擇 Bokmoo 實體卡或智慧 eSIM 卡。',
+                  ja: 'Bokmoo カードまたはスマート eSIM カードを選択。',
+                  ko: 'Bokmoo 카드 또는 스마트 eSIM 카드를 선택하세요.',
+                  fr: 'Choisissez la Carte Bokmoo ou la Carte eSIM intelligente.',
+                  de: 'Wählen Sie die Bokmoo Karte oder die Smart eSIM-Karte.',
+                },
+              },
+              {
+                step: '2',
+                title: { en: 'Add & Activate', hans: '添加并激活', hant: '添加並激活', ja: '追加と有効化', ko: '추가 및 활성화', fr: 'Ajouter et activer', de: 'Hinzufügen und aktivieren' },
+                copy: { en: 'Set up in the BOKMOO app.', hans: '在 BOKMOO App 中完成设置。', hant: '在 BOKMOO App 中完成設定。', ja: 'BOKMOO アプリで設定します。', ko: 'BOKMOO 앱에서 설정하세요.', fr: 'Configurez-la dans l’application BOKMOO.', de: 'Richten Sie sie in der BOKMOO App ein.' },
+              },
+              {
+                step: '3',
+                title: { en: 'Stay Online', hans: '保持在线', hant: '保持在線', ja: '常にオンライン', ko: '온라인 유지', fr: 'Restez en ligne', de: 'Bleiben Sie online' },
+                copy: { en: 'Enjoy reliable connectivity around the world.', hans: '在全球享受可靠的连接。', hant: '在全球享受可靠的連線。', ja: '世界中で信頼性の高い接続をお楽しみください。', ko: '전 세계 어디서나 신뢰할 수 있는 연결을 즐기세요.', fr: 'Profitez d’une connectivité fiable partout dans le monde.', de: 'Genießen Sie zuverlässige Konnektivität weltweit.' },
+              },
+            ].map((step, index) => (
+              <div className="flex items-start gap-4" key={step.step}>
+                <div className="bokmoo-step-badge">
+                  {step.step}
+                </div>
+                <div>
+                  <h3 className="bokmoo-light-heading text-base font-semibold">{t(step.title)}</h3>
+                  <p className="bokmoo-light-copy mt-1 text-xs sm:text-sm">{t(step.copy)}</p>
+                </div>
+                {index < 2 ? (
+                  <div aria-hidden="true" className="bokmoo-step-arrow ml-auto hidden pt-2 md:flex">
+                    <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                    </svg>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </div>
+      </section>
+
+      {/* App (warm ivory light band — dark phone mockup pops on warm ivory) */}
+      <section className="bokmoo-band-light" data-surface="light" id="products">
+        <div className="bokmoo-band-inner grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-8">
+          {/* Phone App Mockup (Left) */}
+          <div className="bokmoo-phone-shell order-2 flex justify-center lg:order-1 lg:col-span-6" data-purpose="app-phone-mockup">
+            <PhoneCardPage locale={locale} />
+          </div>
           {/* App Description & CTA (Right) */}
           <div className="order-1 space-y-6 text-left lg:order-2 lg:col-span-6">
-            <h2 className="text-3xl font-light leading-tight tracking-tight text-white sm:text-4xl">
+            <h2 className="bokmoo-light-heading text-3xl leading-tight sm:text-4xl">
               {t({
                 en: 'Manage Your Connectivity with the BOKMOO App',
                 hans: '用 BOKMOO App 管理你的连接',
@@ -375,7 +380,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                 de: 'Verwalten Sie Ihre Konnektivität mit der BOKMOO App',
               })}
             </h2>
-            <p className="text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)] sm:text-base">
+            <p className="bokmoo-light-copy text-sm font-normal leading-relaxed sm:text-base">
               {t({
                 en: 'Switch profiles instantly, monitor data usage in real-time, and purchase destination packages directly inside the official BOKMOO application. Designed for effortless international control.',
                 hans: '在官方 BOKMOO App 内即时切换配置、实时监控流量，并直接购买目的地套餐，为轻松掌控全球连接而设计。',
@@ -386,7 +391,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                 de: 'Profile sofort wechseln, Datennutzung in Echtzeit überwachen und Zielpakete direkt in der offiziellen BOKMOO App kaufen. Für mühelose internationale Kontrolle entwickelt.',
               })}
             </p>
-            <div className="flex flex-wrap items-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               {[
                 { icon: <AppleIcon />, label: 'App Store', href: APP_STORE_URL, external: true },
                 { icon: <PlayIcon />, label: 'Google Play', href: GOOGLE_PLAY_URL, external: true },
@@ -402,7 +407,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                 },
               ].map((store) => (
                 <a
-                  className="inline-flex items-center gap-2 rounded-full border border-neutral-700 px-5 py-2.5 text-sm font-medium text-neutral-200 transition-colors hover:border-[#E5C365] hover:text-white"
+                  className="bokmoo-app-store-btn"
                   href={store.href}
                   key={store.label}
                   rel={store.external ? 'noopener noreferrer' : undefined}
@@ -433,93 +438,97 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               </a>
             </p>
           </div>
+        </div>
       </section>
 
-      {/* The brand film: sits right after the app section so high-intent visitors reach hardware first */}
+      {/* The brand film: dark cinema band right after the warm-ivory app section */}
       <PromoFilm locale={locale} config={config} />
 
-      {/* Destinations */}
-      <section className="mx-auto max-w-4xl px-6 py-16 text-center" data-purpose="destination-search">
-        <h2 className="text-3xl font-light tracking-tight text-white sm:text-4xl">
-          {t({ en: 'Find Your Destination', hans: '找到你的目的地', hant: '找到你的目的地', ja: '目的地を探す', ko: '목적지 찾기', fr: 'Trouvez votre destination', de: 'Finden Sie Ihr Reiseziel' })}
-        </h2>
-        <p className="mt-2 mb-8 text-sm text-[var(--bokmoo-copy)] sm:text-base">
-          {t({
-            en: 'Search for a country or region to explore eSIM data plans in the mall.',
-            hans: '搜索国家或地区，查看 eSIM 商城热门流量套餐与实时起价。',
-            hant: '搜尋國家或地區，查看 eSIM 商城熱門流量方案與即時起價。',
-            ja: '国または地域を検索して、eSIM モールのデータプランと最安価格を確認できます。',
-            ko: '국가 또는 지역을 검색해 eSIM 몰의 데이터 요금제와 시작 가격을 확인하세요.',
-            fr: 'Recherchez un pays ou une région pour explorer les forfaits eSIM et leurs tarifs.',
-            de: 'Suchen Sie nach einem Land oder einer Region für eSIM-Datentarife und Startpreise.',
-          })}
-        </p>
-        <form className="relative mx-auto max-w-xl" onSubmit={submitSearch}>
-          <div className="flex items-center rounded-full border border-neutral-700/80 bg-[#1d1d21] py-1.5 pl-5 pr-2 shadow-lg transition-colors focus-within:border-[#E5C365]">
-            <svg className="mr-3 h-5 w-5 shrink-0 text-neutral-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-            </svg>
-            <input
-              aria-label={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
-              className="w-full border-none bg-transparent py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:ring-0"
-              onChange={(event) => setSearchValue(event.target.value)}
-              placeholder={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
-              type="text"
-              value={searchValue}
-            />
+      {/* Destinations (warm ivory light band for crisp scanning & price discovery) */}
+      <section className="bokmoo-band-light text-center" data-purpose="destination-search" data-surface="light">
+        <div className="bokmoo-band-inner-narrow">
+          <h2 className="bokmoo-light-heading text-3xl sm:text-4xl">
+            {t({ en: 'Find Your Destination', hans: '找到你的目的地', hant: '找到你的目的地', ja: '目的地を探す', ko: '목적지 찾기', fr: 'Trouvez votre destination', de: 'Finden Sie Ihr Reiseziel' })}
+          </h2>
+          <p className="bokmoo-light-copy mt-2 mb-8 text-sm sm:text-base">
+            {t({
+              en: 'Search for a country or region to explore eSIM data plans in the mall.',
+              hans: '搜索国家或地区，查看 eSIM 商城热门流量套餐与实时起价。',
+              hant: '搜尋國家或地區，查看 eSIM 商城熱門流量方案與即時起價。',
+              ja: '国または地域を検索して、eSIM モールのデータプランと最安価格を確認できます。',
+              ko: '국가 또는 지역을 검색해 eSIM 몰의 데이터 요금제와 시작 가격을 확인하세요.',
+              fr: 'Recherchez un pays ou une région pour explorer les forfaits eSIM et leurs tarifs.',
+              de: 'Suchen Sie nach einem Land oder einer Region für eSIM-Datentarife und Startpreise.',
+            })}
+          </p>
+          <form className="relative mx-auto max-w-xl" onSubmit={submitSearch}>
+            <div className="bokmoo-dest-search-box">
+              <svg className="bokmoo-dest-search-icon mr-3 h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+              </svg>
+              <input
+                aria-label={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
+                className="bokmoo-dest-search-input"
+                onChange={(event) => setSearchValue(event.target.value)}
+                placeholder={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
+                type="text"
+                value={searchValue}
+              />
+              <button
+                aria-label={t({ en: 'Search', hans: '搜索', hant: '搜索', ja: '検索', ko: '검색', fr: 'Rechercher', de: 'Suchen' })}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E5C365] text-black transition-transform active:scale-95 hover:bg-[#F3D482]"
+                type="submit"
+              >
+                <svg className="h-4 w-4 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </div>
+          </form>
+          <div className="bokmoo-dest-chips" data-purpose="popular-destinations">
+            <span className="bokmoo-dest-chips-label">
+              {t({ en: 'Popular:', hans: '热门目的地：', hant: '熱門目的地：', ja: '人気の渡航先：', ko: '인기 목적지:', fr: 'Populaires :', de: 'Beliebt:' })}
+            </span>
+            {POPULAR_DESTINATIONS.map((dest) => {
+              const minPrice = destPrices[dest.code];
+              return (
+                <a
+                  className="bokmoo-dest-chip"
+                  href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
+                  key={dest.query}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <span>{t(dest.label)}</span>
+                  {minPrice !== undefined ? (
+                    <span className="bokmoo-dest-chip-price">{formatFromPrice(locale, minPrice)}</span>
+                  ) : null}
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ (warm ivory light band for effortless reading) */}
+      <section className="bokmoo-band-light" data-purpose="faq-section" data-surface="light" id="support">
+        <div className="bokmoo-band-inner">
+          <div className="mb-8 flex items-center justify-between">
+            <h2 className="bokmoo-light-heading text-2xl sm:text-3xl">
+              {t({ en: 'FAQ', hans: '常见问题', hant: '常見問題', ja: 'よくある質問', ko: '자주 묻는 질문', fr: 'FAQ', de: 'Häufige Fragen' })}
+            </h2>
             <button
-              aria-label={t({ en: 'Search', hans: '搜索', hant: '搜索', ja: '検索', ko: '검색', fr: 'Rechercher', de: 'Suchen' })}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E5C365] text-black transition-transform active:scale-95 hover:bg-[#F3D482]"
-              type="submit"
+              className="bokmoo-faq-all-btn"
+              onClick={() => openHref('/help')}
+              type="button"
             >
-              <svg className="h-4 w-4 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <span>{t({ en: 'View All Questions', hans: '查看全部问题', hant: '查看全部問題', ja: 'すべての質問を見る', ko: '모든 질문 보기', fr: 'Voir toutes les questions', de: 'Alle Fragen ansehen' })}</span>
+              <svg className="h-3.5 w-3.5 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
           </div>
-        </form>
-        <div className="bokmoo-dest-chips" data-purpose="popular-destinations">
-          <span className="bokmoo-dest-chips-label">
-            {t({ en: 'Popular:', hans: '热门目的地：', hant: '熱門目的地：', ja: '人気の渡航先：', ko: '인기 목적지:', fr: 'Populaires :', de: 'Beliebt:' })}
-          </span>
-          {POPULAR_DESTINATIONS.map((dest) => {
-            const minPrice = destPrices[dest.code];
-            return (
-              <a
-                className="bokmoo-dest-chip"
-                href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
-                key={dest.query}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                <span>{t(dest.label)}</span>
-                {minPrice !== undefined ? (
-                  <span className="bokmoo-dest-chip-price">{formatFromPrice(locale, minPrice)}</span>
-                ) : null}
-              </a>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* FAQ */}
-      <section className="mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-16" data-purpose="faq-section" id="support">
-        <div className="mb-8 flex items-center justify-between">
-          <h2 className="text-2xl font-light tracking-tight text-white sm:text-3xl">
-            {t({ en: 'FAQ', hans: '常见问题', hant: '常見問題', ja: 'よくある質問', ko: '자주 묻는 질문', fr: 'FAQ', de: 'Häufige Fragen' })}
-          </h2>
-          <button
-            className="inline-flex items-center gap-1.5 text-xs text-[#E5C365] hover:underline sm:text-sm"
-            onClick={() => openHref('/help')}
-            type="button"
-          >
-            <span>{t({ en: 'View All Questions', hans: '查看全部问题', hant: '查看全部問題', ja: 'すべての質問を見る', ko: '모든 질문 보기', fr: 'Voir toutes les questions', de: 'Alle Fragen ansehen' })}</span>
-            <svg className="h-3.5 w-3.5 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </div>
-        <div className="divide-y divide-neutral-800 border-y border-neutral-800">
+          <div className="bokmoo-faq-list">
           {[
             {
               q: { en: 'What is BOKMOO?', hans: 'BOKMOO 是什么？', hant: 'BOKMOO 是什麼？', ja: 'BOKMOOとは？', ko: 'BOKMOO란 무엇인가요?', fr: 'Qu’est-ce que BOKMOO ?', de: 'Was ist BOKMOO?' },
@@ -606,18 +615,19 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               },
             },
           ].map((item) => (
-            <details className="group py-5 transition-colors" key={item.q.en}>
-              <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-neutral-200 transition-colors group-hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C365]">
+            <details className="bokmoo-faq-item group py-5 transition-colors" key={item.q.en}>
+              <summary className="bokmoo-faq-summary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C365]">
                 <span className="text-sm font-medium sm:text-base">{t(item.q)}</span>
-                <span className="faq-icon text-neutral-400 transition-transform duration-200">
+                <span className="faq-icon transition-transform duration-200">
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 4v16m8-8H4" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
                   </svg>
                 </span>
               </summary>
-              <p className="mt-3 text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)]">{t(item.a)}</p>
+              <p className="bokmoo-faq-answer">{t(item.a)}</p>
             </details>
           ))}
+          </div>
         </div>
       </section>
 
