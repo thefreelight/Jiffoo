@@ -49,11 +49,74 @@ const RECOMMENDED: Copy = {
 };
 
 const TRUST_ITEMS: Copy[] = [
-  { en: '190+ destinations supported', hans: '覆盖 190+ 国家与地区', hant: '覆蓋 190+ 國家與地區', ja: '190 以上の国・地域に対応', ko: '190+ 국가 및 지역 지원', fr: 'Plus de 190 destinations', de: 'Über 190 Länder & Regionen' },
-  { en: 'Worldwide shipping', hans: '支持全球配送', hant: '支援全球配送', ja: '世界各国へ配送', ko: '글로벌 배송 지원', fr: 'Livraison internationale', de: 'Weltweiter Versand' },
-  { en: 'Prices in USD', hans: '价格以美元（USD）结算', hant: '價格以美元（USD）結算', ja: '米ドル（USD）決済', ko: 'USD(미국 달러) 결제', fr: 'Prix en USD', de: 'Preise in USD' },
-  { en: 'Dedicated customer support', hans: '在线客服支持', hant: '線上客服支援', ja: 'カスタマーサポート対応', ko: '고객 지원 제공', fr: 'Support client dédié', de: 'Persönlicher Support' },
+  {
+    en: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+    hans: '支持支付宝 · 微信支付 · Apple Pay · Stripe',
+    hant: '支援支付寶 · 微信支付 · Apple Pay · Stripe',
+    ja: 'Alipay・WeChat Pay・Apple Pay・Stripe 対応',
+    ko: 'Alipay · WeChat Pay · Apple Pay · Stripe 지원',
+    fr: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+    de: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+  },
+  {
+    en: '3-day delivery in Mainland China · 7–15 days worldwide',
+    hans: '大陆 3 天内送达 · 海外 7–15 天',
+    hant: '中國大陸 3 天內送達 · 海外 7–15 天',
+    ja: '中国本土 3 日以内 · 海外 7〜15 日配送',
+    ko: '중국 본토 3일 이내 · 해외 7~15일 배송',
+    fr: 'Livraison : 3 j Chine continentale · 7–15 j international',
+    de: 'Lieferung: 3 Tage Festlandchina · 7–15 Tage weltweit',
+  },
+  {
+    en: 'Open eSIM: works with any standard eSIM QR',
+    hans: '不锁平台：支持任意标准 eSIM 二维码',
+    hant: '不鎖平台：支援任意標準 eSIM QR Code',
+    ja: 'オープン eSIM：標準 eSIM QR コードに幅広く対応',
+    ko: '오픈 eSIM: 모든 표준 eSIM QR 코드 지원',
+    fr: 'eSIM ouverte : compatible avec tout QR code eSIM standard',
+    de: 'Offene eSIM: funktioniert mit jedem Standard-eSIM-QR',
+  },
+  {
+    en: '190+ destinations · Dedicated support',
+    hans: '覆盖 190+ 国家与地区 · 在线客服支持',
+    hant: '覆蓋 190+ 國家與地區 · 線上客服支援',
+    ja: '190 以上の国・地域に対応 · サポート完備',
+    ko: '190+ 국가·지역 지원 · 전담 고객 지원',
+    fr: '190+ destinations · Support dédié',
+    de: '190+ Reiseziele · Persönlicher Support',
+  },
 ];
+
+const COMPAT_NOTE: Record<CardKind, Copy> = {
+  'plug-in': {
+    en: 'For Android phones with direct eSIM write (iPhone users: choose Smart eSIM Card)',
+    hans: '适用设备：支持直写的安卓手机（国行 iPhone 请选右侧智能 eSIM 卡）',
+    hant: '適用裝置：支援直寫的 Android 手機（iPhone 請選右側智慧 eSIM 卡）',
+    ja: '対応端末：直接書き込み対応 Android（iPhone は右のスマート eSIM カード）',
+    ko: '지원 기기: 직접 쓰기 지원 Android (iPhone은 오른쪽 스마트 eSIM 카드 선택)',
+    fr: 'Appareils : Android à écriture directe (iPhone : choisissez la Carte eSIM intelligente)',
+    de: 'Geräte: Android mit direktem Schreiben (iPhone: Smart eSIM-Karte rechts wählen)',
+  },
+  bluetooth: {
+    en: 'For iPhone (incl. China mainland) & Android · Works with any standard eSIM QR',
+    hans: '适用设备：国行 / 海外 iPhone 及全部安卓机 · 支持任意标准 eSIM 二维码',
+    hant: '適用裝置：iPhone 及全系列 Android · 支援任意標準 eSIM QR Code',
+    ja: '対応端末：iPhone・全 Android · 標準 eSIM QR コードに対応',
+    ko: '지원 기기: iPhone 및 모든 Android · 표준 eSIM QR 코드 지원',
+    fr: 'Appareils : iPhone et tout Android · Compatible tout QR code eSIM standard',
+    de: 'Geräte: iPhone & alle Android · Kompatibel mit jedem Standard-eSIM-QR',
+  },
+};
+
+const PRICE_NOTE: Copy = {
+  en: 'One-time buy · No monthly fee',
+  hans: '一次买断 · 终身复用无月租',
+  hant: '一次買斷 · 終身複用無月租',
+  ja: '買い切り · 月額費用なし',
+  ko: '일회성 구매 · 월 구독료 없음',
+  fr: 'Achat unique · Sans abonnement',
+  de: 'Einmalkauf · Keine Grundgebühr',
+};
 
 const KIND_LABEL: Record<CardKind, Copy> = {
   'plug-in': { en: 'Plug-in eSIM card', hans: '即插即用 eSIM 卡', hant: '即插即用 eSIM 卡', ja: '差し込み式 eSIM カード', ko: '꽂는 방식 eSIM 카드', fr: 'Carte eSIM à insérer', de: 'eSIM-Karte zum Einstecken' },
@@ -64,11 +127,13 @@ const KIND_LABEL: Record<CardKind, Copy> = {
 const POINTS: Record<CardKind, Copy[]> = {
   'plug-in': [
     { en: 'Writes eSIM profiles straight from the BOKMOO app', hans: '用 BOKMOO App 直接把 eSIM 配置文件写入卡中', hant: '用 BOKMOO App 直接把 eSIM 設定檔寫入卡中', ja: 'BOKMOO アプリから eSIM プロファイルを直接書き込み', ko: 'BOKMOO 앱에서 eSIM 프로필을 카드에 바로 작성', fr: 'Écrit les profils eSIM directement depuis l’app BOKMOO', de: 'Schreibt eSIM-Profile direkt aus der BOKMOO-App' },
+    { en: 'Works with BOKMOO mall and any standard third-party eSIM QR', hans: '不锁平台：支持 BOKMOO 商城及任意第三方标准 eSIM 二维码', hant: '不鎖平台：支援 BOKMOO 商城及任意第三方標準 eSIM QR Code', ja: 'BOKMOO モールに加え、他社キャリアの標準 eSIM QR にも対応', ko: 'BOKMOO 몰은 물론 타사 표준 eSIM QR 코드도 자유롭게 사용', fr: 'Compatible boutique BOKMOO et tout QR code eSIM standard tiers', de: 'Funktioniert mit dem BOKMOO-Shop und jedem Standard-eSIM-QR' },
     { en: 'A second number, or a backup for your main eSIM', hans: '带上第二个号码，或为主 eSIM 留一份备份', hant: '帶上第二個門號，或為主要 eSIM 保留一份備份', ja: '2 番目の回線として、またはメイン eSIM のバックアップとして', ko: '두 번째 회선으로, 또는 주 eSIM의 백업으로', fr: 'Un second numéro, ou une sauvegarde de votre eSIM principale', de: 'Eine zweite Nummer oder ein Ersatz für Ihre Haupt-eSIM' },
     { en: 'No Bluetooth pairing needed', hans: '无需蓝牙配对', hant: '無需藍牙配對', ja: 'Bluetooth のペアリングは不要', ko: '블루투스 페어링 불필요', fr: 'Aucun jumelage Bluetooth nécessaire', de: 'Kein Bluetooth-Pairing nötig' },
   ],
   bluetooth: [
     { en: 'Manages several eSIM profiles wirelessly in the BOKMOO app', hans: '在 BOKMOO App 里无线管理多个 eSIM 配置文件', hant: '在 BOKMOO App 裡無線管理多個 eSIM 設定檔', ja: 'BOKMOO アプリで複数の eSIM プロファイルをワイヤレス管理', ko: 'BOKMOO 앱에서 여러 eSIM 프로필을 무선으로 관리', fr: 'Gère plusieurs profils eSIM sans fil dans l’app BOKMOO', de: 'Verwaltet mehrere eSIM-Profile drahtlos in der BOKMOO-App' },
+    { en: 'Works with BOKMOO mall and any standard third-party eSIM QR', hans: '不锁平台：支持 BOKMOO 商城及任意第三方标准 eSIM 二维码', hant: '不鎖平台：支援 BOKMOO 商城及任意第三方標準 eSIM QR Code', ja: 'BOKMOO モールに加え、他社キャリアの標準 eSIM QR にも対応', ko: 'BOKMOO 몰은 물론 타사 표준 eSIM QR 코드도 자유롭게 사용', fr: 'Compatible boutique BOKMOO et tout QR code eSIM standard tiers', de: 'Funktioniert mit dem BOKMOO-Shop und jedem Standard-eSIM-QR' },
     { en: 'Switch profiles in seconds, no tray tools', hans: '几秒内切换配置文件，无需取卡针', hant: '幾秒內切換設定檔，無需退卡針', ja: '数秒でプロファイルを切り替え。ピンは不要', ko: '몇 초 만에 프로필 전환, 핀 도구 불필요', fr: 'Changez de profil en quelques secondes, sans outil d’éjection', de: 'Profile in Sekunden wechseln, ohne Simnad' },
     { en: 'Keep travel, work and personal lines apart', hans: '旅行、工作和个人号码分开使用', hant: '旅行、工作和個人門號分開使用', ja: '旅行・仕事・個人用の回線を切り分け', ko: '여행·업무·개인 회선을 구분해 사용', fr: 'Séparez les lignes voyage, travail et personnel', de: 'Reise-, Arbeits- und Privatanschluss getrennt halten' },
   ],
@@ -90,6 +155,11 @@ const COMPARE: Array<{ label: Copy; 'plug-in': Copy; bluetooth: Copy }> = [
     label: { en: 'Bluetooth pairing', hans: '蓝牙配对', hant: '藍牙配對', ja: 'Bluetooth のペアリング', ko: '블루투스 페어링', fr: 'Jumelage Bluetooth', de: 'Bluetooth-Pairing' },
     'plug-in': { en: 'Not needed', hans: '不需要', hant: '不需要', ja: '不要', ko: '불필요', fr: 'Pas nécessaire', de: 'Nicht nötig' },
     bluetooth: { en: 'Needed once', hans: '配对一次', hant: '配對一次', ja: '初回のみ必要', ko: '한 번만 하면 됨', fr: 'Nécessaire une fois', de: 'Einmal nötig' },
+  },
+  {
+    label: { en: 'Standard eSIM QR', hans: '第三方 eSIM', hant: '第三方 eSIM', ja: '他社標準 eSIM', ko: '타사 표준 eSIM', fr: 'QR eSIM standard', de: 'Standard-eSIM-QR' },
+    'plug-in': { en: 'BOKMOO mall & any standard third-party eSIM', hans: '支持 BOKMOO 商城及任意第三方标准 eSIM', hant: '支援 BOKMOO 商城及任意第三方標準 eSIM', ja: 'BOKMOO モール・他社標準 eSIM に対応', ko: 'BOKMOO 몰 및 모든 표준 eSIM 지원', fr: 'Boutique BOKMOO et toute eSIM standard', de: 'BOKMOO-Shop & jede Standard-eSIM' },
+    bluetooth: { en: 'BOKMOO mall & any standard third-party eSIM', hans: '支持 BOKMOO 商城及任意第三方标准 eSIM', hant: '支援 BOKMOO 商城及任意第三方標準 eSIM', ja: 'BOKMOO モール・他社標準 eSIM に対応', ko: 'BOKMOO 몰 및 모든 표준 eSIM 지원', fr: 'Boutique BOKMOO et toute eSIM standard', de: 'BOKMOO-Shop & jede Standard-eSIM' },
   },
   {
     label: { en: 'Best for', hans: '适合', hant: '適合', ja: '向いている人', ko: '이런 분께', fr: 'Idéal pour', de: 'Gut für' },
@@ -127,6 +197,67 @@ function rankOf(product: Product): number {
   return kind === 'plug-in' ? 0 : kind === 'bluetooth' ? 1 : 2;
 }
 
+const COUNTRY_NAME_TO_CODE: Record<string, string> = {
+  japan: 'JP',
+  korea: 'KR',
+  'south korea': 'KR',
+  'hong kong': 'HK',
+  macao: 'HK',
+  macau: 'HK',
+  singapore: 'SG',
+  'united states': 'US',
+  usa: 'US',
+  europe: 'EU',
+};
+
+function extractDestinationMinPrices(items: BokmooApiProduct[]): Record<string, number> {
+  const minPrices: Record<string, number> = {};
+  const record = (code: string, price: number) => {
+    if (!code) return;
+    const prev = minPrices[code];
+    if (prev === undefined || price < prev) {
+      minPrices[code] = price;
+    }
+  };
+
+  for (const item of items) {
+    if (item.productKind !== 'digital') continue;
+    const price = Number(item.price);
+    if (!Number.isFinite(price) || price <= 0) continue;
+
+    const esim = item.typeData?.esim;
+    const dests = Array.isArray(esim?.destinations)
+      ? esim.destinations.map((code) => String(code).trim().toUpperCase()).filter(Boolean)
+      : [];
+
+    for (const code of dests) {
+      record(code, price);
+    }
+    if (dests.includes('MO')) {
+      record('HK', price);
+    }
+    if (
+      (dests.length >= 6 && dests.includes('FR') && dests.includes('DE'))
+      || /(?:^|[-_])eu(?:[-_]|$)/i.test(item.id)
+      || /(?:^|[-_])eu(?:[-_]|$)/i.test(item.slug ?? '')
+    ) {
+      record('EU', price);
+    }
+
+    for (const field of [esim?.country, esim?.region]) {
+      if (!field) continue;
+      const mapped = COUNTRY_NAME_TO_CODE[String(field).trim().toLowerCase()];
+      if (mapped) record(mapped, price);
+    }
+  }
+
+  return minPrices;
+}
+
+export interface HardwareSectionProps extends HomePageProps {
+  onDestinationPrices?: (prices: Record<string, number>) => void;
+}
+
 /**
  * The two BOKMOO cards on the home page, each drawn on its podium (black for the Bluetooth card, white for the
  * plug-in card — the two look alike from the front), with its price and a way to order it, and the table
@@ -134,7 +265,7 @@ function rankOf(product: Product): number {
  * hands one over since 2026-12) an order adds the card and goes straight to checkout; without it, the button
  * opens the card's page, where the order is a step away.
  */
-export const HardwareSection = React.memo(function HardwareSection({ locale, config, onNavigate, onAddToCart }: HomePageProps) {
+export const HardwareSection = React.memo(function HardwareSection({ locale, config, onNavigate, onAddToCart, onDestinationPrices }: HardwareSectionProps) {
   const t = (copy: Copy) => pickCopy(locale, copy);
   const apiBaseUrl = resolveBokmooSiteConfig(config, locale).apiBaseUrl;
   const sales = useActiveSales(locale);
@@ -142,6 +273,8 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
   const [state, setState] = React.useState<'loading' | 'ready' | 'empty'>('loading');
   const [adding, setAdding] = React.useState<string | null>(null);
   const alive = React.useRef(true);
+  const onDestinationPricesRef = React.useRef(onDestinationPrices);
+  onDestinationPricesRef.current = onDestinationPrices;
 
   // Depends on plain values only: the store hands down a new config object on every render.
   React.useEffect(() => {
@@ -157,6 +290,7 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
         goods.sort((a, b) => rankOf(a) - rankOf(b));
         setCards(goods);
         setState(goods.length ? 'ready' : 'empty');
+        onDestinationPricesRef.current?.(extractDestinationMinPrices(response.items as BokmooApiProduct[]));
       } catch {
         if (!current) return;
         setCards([]);
@@ -245,6 +379,11 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
                       ) : null}
                       <h3 className="bokmoo-hardware-name">{name}</h3>
                       <p className="bokmoo-hardware-summary">{cardLead(cardDescription(product, locale) ?? product.description)}</p>
+                      {kind ? (
+                        <p className="bokmoo-hardware-compat" data-kind={kind}>
+                          {t(COMPAT_NOTE[kind])}
+                        </p>
+                      ) : null}
                       {points.length ? (
                         <ul className="bokmoo-hardware-points">
                           {points.map((point) => (
@@ -256,9 +395,12 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
                         </ul>
                       ) : null}
                       <div className="bokmoo-hardware-buy">
-                        <span className="bokmoo-hardware-price">
-                          <SalePrice sale={saleFor(sales, product.id)} unitPrice={Number(Number.isFinite(Number(product.price)) ? Number(product.price) : 0)} />
-                        </span>
+                        <div className="bokmoo-hardware-price-wrap">
+                          <span className="bokmoo-hardware-price">
+                            <SalePrice sale={saleFor(sales, product.id)} unitPrice={Number(Number.isFinite(Number(product.price)) ? Number(product.price) : 0)} />
+                          </span>
+                          <span className="bokmoo-hardware-price-note">{t(PRICE_NOTE)}</span>
+                        </div>
                         <button
                           aria-label={`${t(ORDER)}: ${name}`}
                           className="bokmoo-hardware-order"

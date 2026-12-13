@@ -109,8 +109,40 @@ describe('bokmoo homepage polish guards', () => {
     expect(chips[0].getAttribute('href')).toBe('https://esim.bokmoo.com/zh-Hans/search?q=Japan');
 
     expect(container.textContent).toContain('国行 iPhone 可以用吗？买卡包含流量套餐吗？');
+    expect(container.textContent).toContain('支持第三方 eSIM 二维码吗？支持哪些支付方式与发货时效？');
     expect(container.textContent).toContain('50 秒看懂 BOKMOO');
     expect(container.textContent).toContain('选择 Bokmoo 实体卡或智能 eSIM 卡。');
+  });
+
+  it('places hardware directly after the hero with conversion proof, payment/shipping facts, and closing CTA', () => {
+    const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
+
+    const hardware = container.querySelector<HTMLElement>('#hardware');
+    expect(hardware).toBeTruthy();
+    expect(hardware?.previousElementSibling?.querySelector('[data-purpose="hero-card"]')).toBeTruthy();
+
+    const proof = container.querySelector('[data-purpose="hero-proof"]')?.textContent ?? '';
+    expect(proof).toContain('一次买断无月租');
+    expect(proof).toContain('支持任意标准 eSIM 二维码');
+    expect(proof).toContain('大陆 3 天内送达 · 海外 7–15 天');
+    expect(proof).toContain('支付宝 · 微信 · Apple Pay · Stripe');
+
+    const trust = container.querySelector('[data-purpose="hardware-trust"]')?.textContent ?? '';
+    expect(trust).toContain('支付宝');
+    expect(trust).toContain('微信支付');
+    expect(trust).toContain('Apple Pay');
+    expect(trust).toContain('Stripe');
+    expect(trust).toContain('大陆 3 天内送达 · 海外 7–15 天');
+
+    const closing = container.querySelector('[data-purpose="closing-cta"]');
+    expect(closing?.textContent).toContain('立即选购 BOKMOO 卡片');
+  });
+
+  it('explicitly resets .bokmoo-film-heading visibility in both stylesheets', () => {
+    for (const file of ['src/tokens.css', 'theme-pack/tokens.css']) {
+      const css = read(file);
+      expect(css, file).toMatch(/\.bokmoo-film-heading \{[^}]*position: static;[^}]*clip-path: none;/);
+    }
   });
 
   it('ships identical home polish CSS in both stylesheets and keeps mobile chat launcher clear of bottom nav', () => {

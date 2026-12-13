@@ -39,16 +39,66 @@ const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.bokmo
 const DIRECT_APK_URL = 'https://bokmoo.com/extensions/downloads/bokmoo-0.0.12-vc20.apk';
 
 const POPULAR_DESTINATIONS: Array<{
+  code: string;
   query: string;
   label: { en: string; hans: string; hant: string; ja?: string; ko?: string; fr?: string; de?: string };
 }> = [
-  { query: 'Japan', label: { en: 'Japan', hans: '日本', hant: '日本', ja: '日本', ko: '일본', fr: 'Japon', de: 'Japan' } },
-  { query: 'Korea', label: { en: 'South Korea', hans: '韩国', hant: '韓國', ja: '韓国', ko: '한국', fr: 'Corée du Sud', de: 'Südkorea' } },
-  { query: 'Hong Kong', label: { en: 'Hong Kong & Macao', hans: '中国港澳', hant: '港澳地區', ja: '香港・マカオ', ko: '홍콩·마카오', fr: 'Hong Kong & Macao', de: 'Hongkong & Macau' } },
-  { query: 'Singapore', label: { en: 'Singapore', hans: '新加坡', hant: '新加坡', ja: 'シンガポール', ko: '싱가포르', fr: 'Singapour', de: 'Singapur' } },
-  { query: 'United States', label: { en: 'United States', hans: '美国', hant: '美國', ja: 'アメリカ', ko: '미국', fr: 'États-Unis', de: 'USA' } },
-  { query: 'Europe', label: { en: 'Europe', hans: '欧洲多国', hant: '歐洲多國', ja: 'ヨーロッパ', ko: '유럽', fr: 'Europe', de: 'Europa' } },
+  { code: 'JP', query: 'Japan', label: { en: 'Japan', hans: '日本', hant: '日本', ja: '日本', ko: '일본', fr: 'Japon', de: 'Japan' } },
+  { code: 'KR', query: 'Korea', label: { en: 'South Korea', hans: '韩国', hant: '韓國', ja: '韓国', ko: '한국', fr: 'Corée du Sud', de: 'Südkorea' } },
+  { code: 'HK', query: 'Hong Kong', label: { en: 'Hong Kong & Macao', hans: '中国港澳', hant: '港澳地區', ja: '香港・マカオ', ko: '홍콩·마카오', fr: 'Hong Kong & Macao', de: 'Hongkong & Macau' } },
+  { code: 'SG', query: 'Singapore', label: { en: 'Singapore', hans: '新加坡', hant: '新加坡', ja: 'シンガポール', ko: '싱가포르', fr: 'Singapour', de: 'Singapur' } },
+  { code: 'US', query: 'United States', label: { en: 'United States', hans: '美国', hant: '美國', ja: 'アメリカ', ko: '미국', fr: 'États-Unis', de: 'USA' } },
+  { code: 'EU', query: 'Europe', label: { en: 'Europe', hans: '欧洲多国', hant: '歐洲多國', ja: 'ヨーロッパ', ko: '유럽', fr: 'Europe', de: 'Europa' } },
 ];
+
+const HERO_PROOF_ITEMS: Array<{ en: string; hans: string; hant: string; ja?: string; ko?: string; fr?: string; de?: string }> = [
+  {
+    en: 'One-time buy · No monthly fee',
+    hans: '一次买断无月租',
+    hant: '一次買斷無月租',
+    ja: '買い切り・月額費用なし',
+    ko: '일회성 구매 · 월 구독료 없음',
+    fr: 'Achat unique · Sans abonnement',
+    de: 'Einmalkauf · Keine Grundgebühr',
+  },
+  {
+    en: 'Works with any standard eSIM QR',
+    hans: '支持任意标准 eSIM 二维码',
+    hant: '支援任意標準 eSIM QR Code',
+    ja: '標準 eSIM QR コードに幅広く対応',
+    ko: '모든 표준 eSIM QR 코드 지원',
+    fr: 'Compatible tout QR eSIM standard',
+    de: 'Für jeden Standard-eSIM-QR',
+  },
+  {
+    en: '3d China / 7–15d global delivery',
+    hans: '大陆 3 天内送达 · 海外 7–15 天',
+    hant: '大陸 3 天內送達 · 海外 7–15 天',
+    ja: '中国本土 3 日以内 · 海外 7〜15 日',
+    ko: '중국 3일 이내 · 해외 7~15일 배송',
+    fr: 'Livraison 3 j Chine · 7–15 j monde',
+    de: '3 T. China · 7–15 T. weltweit',
+  },
+  {
+    en: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+    hans: '支付宝 · 微信 · Apple Pay · Stripe',
+    hant: '支付寶 · 微信 · Apple Pay · Stripe',
+    ja: 'Alipay・WeChat Pay・Apple Pay・Stripe',
+    ko: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+    fr: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+    de: 'Alipay · WeChat Pay · Apple Pay · Stripe',
+  },
+];
+
+function formatFromPrice(locale: string | undefined, price: number): string {
+  const formatted = `$${price.toFixed(2)}`;
+  if (locale === 'zh-Hans' || locale === 'zh-Hant') return `${formatted}起`;
+  if (locale === 'ja') return `${formatted}〜`;
+  if (locale === 'ko') return `${formatted}~`;
+  if (locale === 'fr') return `dès ${formatted}`;
+  if (locale === 'de') return `ab ${formatted}`;
+  return `from ${formatted}`;
+}
 
 const HAIRLINE = 'border-[color:rgba(255,255,255,0.08)]';
 
@@ -69,6 +119,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
   );
 
   const [searchValue, setSearchValue] = React.useState('');
+  const [destPrices, setDestPrices] = React.useState<Record<string, number>>({});
   const mallLocale = locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en';
   const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
   const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
@@ -132,6 +183,14 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                 {t({ en: 'Compare cards', hans: '对比两款硬件', hant: '對比兩款硬體', ja: '2 枚のカードを比較', ko: '두 카드 비교하기', fr: 'Comparer les cartes', de: 'Karten vergleichen' })}
               </button>
             </div>
+            <ul className="bokmoo-hero-proof" data-purpose="hero-proof">
+              {HERO_PROOF_ITEMS.map((item) => (
+                <li className="bokmoo-hero-proof-item" key={item.en}>
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#E5C365]" aria-hidden="true" />
+                  <span>{t(item)}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
           {/* Hero Visual Column: the card standing on its podium */}
@@ -141,12 +200,162 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         </div>
       </section>
 
-      {/* The brand film: between the hero and the app section it is the film of */}
-      <PromoFilm locale={locale} config={config} />
+      {/* Conversion-first funnel: offer the two hardware cards directly below the hero */}
+      <HardwareSection
+        config={config}
+        locale={locale}
+        onAddToCart={onAddToCart}
+        onDestinationPrices={setDestPrices}
+        onNavigate={onNavigate}
+      />
+
+      {/* Feature strip: verified conversion advantages */}
+      <section className="mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-12" data-purpose="features-summary">
+        <div className="grid grid-cols-1 divide-y divide-neutral-800/80 gap-8 md:grid-cols-3 md:gap-6 md:divide-y-0 md:divide-x">
+          {[
+            {
+              icon: (
+                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ),
+              title: {
+                en: 'Open Standard eSIM',
+                hans: '不锁平台 · 任意标准 eSIM',
+                hant: '不鎖平台 · 任意標準 eSIM',
+                ja: 'キャリア非固定・標準 eSIM 対応',
+                ko: '플랫폼 비종속 · 표준 eSIM 지원',
+                fr: 'eSIM standard ouverte',
+                de: 'Offener eSIM-Standard',
+              },
+              copy: {
+                en: 'Use BOKMOO mall plans or import any standard GSMA eSIM QR from carriers worldwide.',
+                hans: '既可在 BOKMOO 商城选购，也支持导入全球运营商与第三方平台的标准 eSIM 二维码。',
+                hant: '既可在 BOKMOO 商城選購，也支援匯入全球電信商與第三方平台的標準 eSIM QR Code。',
+                ja: 'BOKMOO モールだけでなく、世界中の通信事業者や他社サービスの標準 eSIM QR も利用できます。',
+                ko: 'BOKMOO 몰 요금제는 물론 전 세계 통신사 및 타사 표준 eSIM QR 코드도 자유롭게 등록하세요.',
+                fr: 'Utilisez la boutique BOKMOO ou importez tout QR code eSIM GSMA d’un opérateur tiers.',
+                de: 'Nutzen Sie den BOKMOO-Shop oder importieren Sie jeden Standard-GSMA-eSIM-QR weltweit.',
+              },
+            },
+            {
+              icon: (
+                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M13 10V3L4 14h7v7l9-11h-7z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ),
+              title: {
+                en: 'Switch in Seconds via App',
+                hans: '国行 iPhone 蓝牙秒切卡',
+                hant: 'App 藍牙無線秒切方案',
+                ja: 'アプリから Bluetooth で即切替',
+                ko: '앱에서 블루투스로 즉시 전환',
+                fr: 'Changement instantané via l’app',
+                de: 'Sekundenschnell per App wechseln',
+              },
+              copy: {
+                en: 'Manage multiple eSIM profiles wirelessly on iPhone & Android — no card reader or SIM pin required.',
+                hans: '插卡后在 BOKMOO App 内无线管理多个 eSIM 套餐，无需读卡器、无需借安卓机或取卡针。',
+                hant: '插卡後在 BOKMOO App 內無線管理多個 eSIM 方案，無需讀卡器或退卡針。',
+                ja: 'カードリーダーやピン不要。iPhone・Android のアプリから複数の eSIM プロファイルを無線管理。',
+                ko: '리더기나 유심 핀 없이 iPhone과 Android 앱에서 여러 eSIM 프로필을 무선으로 관리합니다.',
+                fr: 'Gérez plusieurs profils eSIM sans fil sur iPhone et Android, sans lecteur ni épingle SIM.',
+                de: 'Verwalten Sie mehrere eSIM-Profile drahtlos auf iPhone & Android – ganz ohne Kartenleser.',
+              },
+            },
+            {
+              icon: (
+                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" x2="22" y1="12" y2="12" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+              ),
+              title: {
+                en: 'One-Time Buy · 190+ Destinations',
+                hans: '一次买断 · 覆盖 190+ 国家',
+                hant: '一次買斷 · 覆蓋 190+ 國家',
+                ja: '買い切り · 190 以上の国・地域',
+                ko: '일회성 구매 · 190+ 국가 지원',
+                fr: 'Achat unique · 190+ destinations',
+                de: 'Einmalkauf · 190+ Reiseziele',
+              },
+              copy: {
+                en: 'No hardware subscription fees — keep reusing the same card on every trip around the world.',
+                hans: '硬件一次买断无月租，出行前按目的地随买随用，下趟旅程继续复用同一张卡。',
+                hant: '硬體一次買斷無月租，出行前按目的地隨買隨用，下趟旅程繼續複用同一張卡。',
+                ja: 'ハードウェアの月額費用は不要。1 枚のカードを毎回の海外渡航で繰り返し使えます。',
+                ko: '하드웨어 월 구독료 없이 여행할 때마다 목적지 요금제만 추가해 계속 재사용하세요.',
+                fr: 'Aucun abonnement matériel : réutilisez la même carte à chaque voyage dans le monde.',
+                de: 'Keine Hardware-Grundgebühr – nutzen Sie dieselbe Karte auf jeder Reise weltweit wieder.',
+              },
+            },
+          ].map((feature) => (
+            <div className="flex items-start gap-4 pt-4 md:pt-0 md:px-4 first:pl-0" key={feature.title.en}>
+              <div className="mt-1 shrink-0 text-[#E5C365]">{feature.icon}</div>
+              <div>
+                <h3 className="text-base font-medium text-white">{t(feature.title)}</h3>
+                <p className="mt-1 text-sm text-[var(--bokmoo-copy)]">{t(feature.copy)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* How it works */}
+      <section className="mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-16" data-purpose="three-steps" id="how-it-works">
+        <h2 className="mb-12 text-center text-3xl font-light tracking-tight text-white sm:text-4xl">
+          {t({ en: 'Get Connected in 3 Steps', hans: '三步完成连接', hant: '三步完成連線', ja: '3 ステップで接続', ko: '3단계로 연결하기', fr: 'Connectez-vous en 3 étapes', de: 'In 3 Schritten verbunden' })}
+        </h2>
+        <div className="relative grid grid-cols-1 items-start gap-8 md:grid-cols-3">
+          {[
+            {
+              step: '1',
+              title: { en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' },
+              copy: {
+                en: 'Pick the plug-in Card or Smart eSIM Card.',
+                hans: '选择 Bokmoo 实体卡或智能 eSIM 卡。',
+                hant: '選擇 Bokmoo 實體卡或智慧 eSIM 卡。',
+                ja: 'Bokmoo カードまたはスマート eSIM カードを選択。',
+                ko: 'Bokmoo 카드 또는 스마트 eSIM 카드를 선택하세요.',
+                fr: 'Choisissez la Carte Bokmoo ou la Carte eSIM intelligente.',
+                de: 'Wählen Sie die Bokmoo Karte oder die Smart eSIM-Karte.',
+              },
+            },
+            {
+              step: '2',
+              title: { en: 'Add & Activate', hans: '添加并激活', hant: '添加並激活', ja: '追加と有効化', ko: '추가 및 활성화', fr: 'Ajouter et activer', de: 'Hinzufügen und aktivieren' },
+              copy: { en: 'Set up in the BOKMOO app.', hans: '在 BOKMOO App 中完成设置。', hant: '在 BOKMOO App 中完成設定。', ja: 'BOKMOO アプリで設定します。', ko: 'BOKMOO 앱에서 설정하세요.', fr: 'Configurez-la dans l’application BOKMOO.', de: 'Richten Sie sie in der BOKMOO App ein.' },
+            },
+            {
+              step: '3',
+              title: { en: 'Stay Online', hans: '保持在线', hant: '保持在線', ja: '常にオンライン', ko: '온라인 유지', fr: 'Restez en ligne', de: 'Bleiben Sie online' },
+              copy: { en: 'Enjoy reliable connectivity around the world.', hans: '在全球享受可靠的连接。', hant: '在全球享受可靠的連線。', ja: '世界中で信頼性の高い接続をお楽しみください。', ko: '전 세계 어디서나 신뢰할 수 있는 연결을 즐기세요.', fr: 'Profitez d’une connectivité fiable partout dans le monde.', de: 'Genießen Sie zuverlässige Konnektivität weltweit.' },
+            },
+          ].map((step, index) => (
+            <div className="flex items-start gap-4" key={step.step}>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5C365]/60 text-sm font-medium text-[#E5C365]">
+                {step.step}
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-white">{t(step.title)}</h3>
+                <p className="mt-1 text-xs text-[var(--bokmoo-copy)] sm:text-sm">{t(step.copy)}</p>
+              </div>
+              {index < 2 ? (
+                <div aria-hidden="true" className="ml-auto hidden pt-2 text-neutral-600 md:flex">
+                  <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                  </svg>
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* App */}
       <section
-        className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-6 py-16 lg:grid-cols-12 lg:gap-8 lg:py-20"
+        className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 border-t border-neutral-800/60 px-6 py-16 lg:grid-cols-12 lg:gap-8 lg:py-20"
         id="products"
       >
         {/* Phone App Mockup (Left) */}
@@ -226,68 +435,23 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
           </div>
       </section>
 
-      {/* The two cards, offered here: "Get BOKMOO" brings this section into view */}
-      <HardwareSection config={config} locale={locale} onAddToCart={onAddToCart} onNavigate={onNavigate} />
-
-      {/* Feature strip */}
-      <section className="mx-auto border-t border-neutral-800/60 px-6 py-12" data-purpose="features-summary">
-        <div className="grid grid-cols-1 divide-y divide-neutral-800/80 gap-8 md:grid-cols-3 md:gap-6 md:divide-y-0 md:divide-x">
-          {[
-            {
-              icon: (
-                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M13 10V3L4 14h7v7l9-11h-7z" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              ),
-              title: { en: 'Fast Activation', hans: '极速激活', hant: '極速激活', ja: '迅速なアクティベーション', ko: '빠른 활성화', fr: 'Activation rapide', de: 'Schnelle Aktivierung' },
-              copy: { en: 'Get online in minutes', hans: '几分钟即可上网', hant: '幾分鐘即可上網', ja: '数分でオンラインに', ko: '몇 분 만에 온라인', fr: 'En ligne en quelques minutes', de: 'In Minuten online' },
-            },
-            {
-              icon: (
-                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="2" x2="22" y1="12" y2="12" />
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                </svg>
-              ),
-              title: { en: 'Global Coverage', hans: '全球覆盖', hant: '全球覆蓋', ja: 'グローバルカバレッジ', ko: '글로벌 커버리지', fr: 'Couverture mondiale', de: 'Globale Abdeckung' },
-              copy: { en: 'Stay connected abroad', hans: '海外保持在线', hant: '海外保持在線', ja: '海外でも接続を維持', ko: '해외에서도 연결 유지', fr: 'Restez connecté à l’étranger', de: 'Im Ausland verbunden bleiben' },
-            },
-            {
-              icon: (
-                <svg className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              ),
-              title: { en: 'Flexible Options', hans: '灵活选择', hant: '靈活選擇', ja: '柔軟な選択肢', ko: '유연한 옵션', fr: 'Options flexibles', de: 'Flexible Optionen' },
-              copy: { en: 'SIM and eSIM, your choice', hans: 'SIM 与 eSIM，随你选择', hant: 'SIM 與 eSIM，隨你選擇', ja: 'SIMとeSIM、選べる', ko: 'SIM과 eSIM, 선택은 자유', fr: 'SIM et eSIM, à vous de choisir', de: 'SIM und eSIM, Ihre Wahl' },
-            },
-          ].map((feature) => (
-            <div className="flex items-start gap-4 pt-4 md:pt-0 md:px-4 first:pl-0" key={feature.title.en}>
-              <div className="mt-1 shrink-0 text-[#E5C365]">{feature.icon}</div>
-              <div>
-                <h3 className="text-base font-medium text-white">{t(feature.title)}</h3>
-                <p className="mt-1 text-sm text-[var(--bokmoo-copy)]">{t(feature.copy)}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {/* The brand film: sits right after the app section so high-intent visitors reach hardware first */}
+      <PromoFilm locale={locale} config={config} />
 
       {/* Destinations */}
       <section className="mx-auto max-w-4xl px-6 py-16 text-center" data-purpose="destination-search">
         <h2 className="text-3xl font-light tracking-tight text-white sm:text-4xl">
           {t({ en: 'Find Your Destination', hans: '找到你的目的地', hant: '找到你的目的地', ja: '目的地を探す', ko: '목적지 찾기', fr: 'Trouvez votre destination', de: 'Finden Sie Ihr Reiseziel' })}
         </h2>
-        <p className="mt-2 mb-8 text-sm text-neutral-400 sm:text-base">
+        <p className="mt-2 mb-8 text-sm text-[var(--bokmoo-copy)] sm:text-base">
           {t({
-            en: 'Search for a country or region to explore connectivity options.',
-            hans: '搜索国家或地区，探索可用的连接方案。',
-            hant: '搜索國家或地區，探索可用的連線方案。',
-            ja: '国または地域を検索して、接続オプションをご確認ください。',
-            ko: '국가 또는 지역을 검색하여 연결 옵션을 확인하세요.',
-            fr: 'Recherchez un pays ou une région pour découvrir les options de connectivité.',
-            de: 'Suchen Sie nach einem Land oder einer Region, um Konnektivitätsoptionen zu entdecken.',
+            en: 'Search for a country or region to explore eSIM data plans in the mall.',
+            hans: '搜索国家或地区，查看 eSIM 商城热门流量套餐与实时起价。',
+            hant: '搜尋國家或地區，查看 eSIM 商城熱門流量方案與即時起價。',
+            ja: '国または地域を検索して、eSIM モールのデータプランと最安価格を確認できます。',
+            ko: '국가 또는 지역을 검색해 eSIM 몰의 데이터 요금제와 시작 가격을 확인하세요.',
+            fr: 'Recherchez un pays ou une région pour explorer les forfaits eSIM et leurs tarifs.',
+            de: 'Suchen Sie nach einem Land oder einer Region für eSIM-Datentarife und Startpreise.',
           })}
         </p>
         <form className="relative mx-auto max-w-xl" onSubmit={submitSearch}>
@@ -318,73 +482,28 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
           <span className="bokmoo-dest-chips-label">
             {t({ en: 'Popular:', hans: '热门目的地：', hant: '熱門目的地：', ja: '人気の渡航先：', ko: '인기 목적지:', fr: 'Populaires :', de: 'Beliebt:' })}
           </span>
-          {POPULAR_DESTINATIONS.map((dest) => (
-            <a
-              className="bokmoo-dest-chip"
-              href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
-              key={dest.query}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              {t(dest.label)}
-            </a>
-          ))}
-        </div>
-      </section>
-
-      {/* How it works */}
-      <section className="mx-auto border-t border-neutral-800/60 px-6 py-16" data-purpose="three-steps" id="how-it-works">
-        <h2 className="mb-12 text-center text-3xl font-light tracking-tight text-white sm:text-4xl">
-          {t({ en: 'Get Connected in 3 Steps', hans: '三步完成连接', hant: '三步完成連線', ja: '3 ステップで接続', ko: '3단계로 연결하기', fr: 'Connectez-vous en 3 étapes', de: 'In 3 Schritten verbunden' })}
-        </h2>
-        <div className="relative grid grid-cols-1 items-start gap-8 md:grid-cols-3">
-          {[
-            {
-              step: '1',
-              title: { en: 'Get BOKMOO', hans: '获取 BOKMOO', hant: '獲取 BOKMOO', ja: 'BOKMOOを入手', ko: 'BOKMOO 받기', fr: 'Obtenir BOKMOO', de: 'BOKMOO holen' },
-              copy: {
-                en: 'Pick the plug-in Card or Smart eSIM Card.',
-                hans: '选择 Bokmoo 实体卡或智能 eSIM 卡。',
-                hant: '選擇 Bokmoo 實體卡或智慧 eSIM 卡。',
-                ja: 'Bokmoo カードまたはスマート eSIM カードを選択。',
-                ko: 'Bokmoo 카드 또는 스마트 eSIM 카드를 선택하세요.',
-                fr: 'Choisissez la Carte Bokmoo ou la Carte eSIM intelligente.',
-                de: 'Wählen Sie die Bokmoo Karte oder die Smart eSIM-Karte.',
-              },
-            },
-            {
-              step: '2',
-              title: { en: 'Add & Activate', hans: '添加并激活', hant: '添加並激活', ja: '追加と有効化', ko: '추가 및 활성화', fr: 'Ajouter et activer', de: 'Hinzufügen und aktivieren' },
-              copy: { en: 'Set up in the BOKMOO app.', hans: '在 BOKMOO App 中完成设置。', hant: '在 BOKMOO App 中完成設定。', ja: 'BOKMOO アプリで設定します。', ko: 'BOKMOO 앱에서 설정하세요.', fr: 'Configurez-la dans l’application BOKMOO.', de: 'Richten Sie sie in der BOKMOO App ein.' },
-            },
-            {
-              step: '3',
-              title: { en: 'Stay Online', hans: '保持在线', hant: '保持在線', ja: '常にオンライン', ko: '온라인 유지', fr: 'Restez en ligne', de: 'Bleiben Sie online' },
-              copy: { en: 'Enjoy reliable connectivity around the world.', hans: '在全球享受可靠的连接。', hant: '在全球享受可靠的連線。', ja: '世界中で信頼性の高い接続をお楽しみください。', ko: '전 세계 어디서나 신뢰할 수 있는 연결을 즐기세요.', fr: 'Profitez d’une connectivité fiable partout dans le monde.', de: 'Genießen Sie zuverlässige Konnektivität weltweit.' },
-            },
-          ].map((step, index) => (
-            <div className="flex items-start gap-4" key={step.step}>
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5C365]/60 text-sm font-medium text-[#E5C365]">
-                {step.step}
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-white">{t(step.title)}</h3>
-                <p className="mt-1 text-xs text-[var(--bokmoo-copy)] sm:text-sm">{t(step.copy)}</p>
-              </div>
-              {index < 2 ? (
-                <div aria-hidden="true" className="ml-auto hidden pt-2 text-neutral-600 md:flex">
-                  <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                  </svg>
-                </div>
-              ) : null}
-            </div>
-          ))}
+          {POPULAR_DESTINATIONS.map((dest) => {
+            const minPrice = destPrices[dest.code];
+            return (
+              <a
+                className="bokmoo-dest-chip"
+                href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
+                key={dest.query}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <span>{t(dest.label)}</span>
+                {minPrice !== undefined ? (
+                  <span className="bokmoo-dest-chip-price">{formatFromPrice(locale, minPrice)}</span>
+                ) : null}
+              </a>
+            );
+          })}
         </div>
       </section>
 
       {/* FAQ */}
-      <section className="mx-auto border-t border-neutral-800/60 px-6 py-16" data-purpose="faq-section" id="support">
+      <section className="mx-auto max-w-6xl border-t border-neutral-800/60 px-6 py-16" data-purpose="faq-section" id="support">
         <div className="mb-8 flex items-center justify-between">
           <h2 className="text-2xl font-light tracking-tight text-white sm:text-3xl">
             {t({ en: 'FAQ', hans: '常见问题', hant: '常見問題', ja: 'よくある質問', ko: '자주 묻는 질문', fr: 'FAQ', de: 'Häufige Fragen' })}
@@ -455,6 +574,26 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               },
             },
             {
+              q: {
+                en: 'Can I use third-party eSIM QR codes? What payment and shipping options are supported?',
+                hans: '支持第三方 eSIM 二维码吗？支持哪些支付方式与发货时效？',
+                hant: '支援第三方 eSIM QR Code 嗎？支援哪些付款方式與配送時效？',
+                ja: '他社の標準 eSIM QR コードも使えますか？決済方法と配送日数は？',
+                ko: '타사 표준 eSIM QR 코드도 사용할 수 있나요? 결제 수단과 배송 기간은요?',
+                fr: 'Puis-je utiliser des QR codes eSIM tiers ? Quels sont les paiements et délais ?',
+                de: 'Funktionieren Drittanbieter-eSIM-QR-Codes? Welche Zahlungen und Lieferzeiten gelten?',
+              },
+              a: {
+                en: 'Yes — BOKMOO cards are not platform-locked. You can buy plans in the BOKMOO eSIM mall or import any standard GSMA eSIM QR code from global carriers and third-party providers. Checkout supports Alipay, WeChat Pay, Apple Pay, and Stripe. Delivery takes within 3 days in Mainland China and 7–15 days overseas.',
+                hans: '支持！BOKMOO 卡片不锁定平台，既可在 BOKMOO eSIM 商城选购流量套餐，也支持导入全球运营商与第三方平台的标准 eSIM 二维码。结账支持支付宝、微信支付、Apple Pay 与 Stripe；中国大陆地区 3 天内送达，海外地区 7–15 天送达。',
+                hant: '支援！BOKMOO 卡片不鎖定平台，既可在 BOKMOO eSIM 商城選購流量方案，也支援匯入全球電信商與第三方平台的標準 eSIM QR Code。結帳支援支付寶、微信支付、Apple Pay 與 Stripe；中國大陸地區 3 天內送達，海外地區 7–15 天送達。',
+                ja: 'はい。BOKMOO カードはプラットフォーム非固定で、BOKMOO モールに加え世界中の通信事業者や他社サービスの標準 eSIM QR コードにも対応します。決済は Alipay・WeChat Pay・Apple Pay・Stripe に対応。配送は中国本土 3 日以内、海外 7〜15 日です。',
+                ko: '네. BOKMOO 카드는 플랫폼에 종속되지 않아 BOKMOO eSIM 몰은 물론 전 세계 통신사와 타사 표준 eSIM QR 코드도 자유롭게 등록할 수 있습니다. 결제는 Alipay, WeChat Pay, Apple Pay, Stripe를 지원하며, 중국 본토 3일 이내, 해외 7~15일 내 배송됩니다.',
+                fr: 'Oui : les cartes BOKMOO ne sont pas verrouillées. Vous pouvez acheter sur esim.bokmoo.com ou importer tout QR code eSIM standard d’un opérateur tiers. Paiement par Alipay, WeChat Pay, Apple Pay et Stripe ; livraison en 3 jours en Chine continentale et 7 à 15 jours à l’international.',
+                de: 'Ja – BOKMOO-Karten sind nicht an eine Plattform gebunden. Nutzen Sie den BOKMOO-Shop oder jeden Standard-eSIM-QR weltweit. Zahlung per Alipay, WeChat Pay, Apple Pay und Stripe; Lieferung innerhalb von 3 Tagen in Festlandchina und 7–15 Tagen weltweit.',
+              },
+            },
+            {
               q: { en: 'Where can I use BOKMOO?', hans: 'BOKMOO 可以在哪些地方使用？', hant: 'BOKMOO 可以在哪些地方使用？', ja: 'BOKMOOはどこで使えますか？', ko: 'BOKMOO는 어디에서 사용할 수 있나요?', fr: 'Où puis-je utiliser BOKMOO ?', de: 'Wo kann ich BOKMOO nutzen?' },
               a: {
                 en: 'BOKMOO operates in over 190+ countries and territories worldwide, collaborating with top-tier telecommunications carriers to ensure high-speed 4G LTE and 5G connectivity wherever your journeys take you.',
@@ -479,6 +618,81 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               <p className="mt-3 text-sm font-normal leading-relaxed text-[var(--bokmoo-copy)]">{t(item.a)}</p>
             </details>
           ))}
+        </div>
+      </section>
+
+      {/* Closing conversion CTA */}
+      <section className="bokmoo-closing-cta" data-purpose="closing-cta">
+        <div className="bokmoo-closing-cta-card">
+          <h2 className="bokmoo-closing-cta-title">
+            {t({
+              en: 'Ready to bring eSIM to your phone?',
+              hans: '准备好让手机拥有全球 eSIM 了吗？',
+              hant: '準備好讓手機擁有全球 eSIM 嗎？',
+              ja: 'あなたのスマホで、世界の eSIM を使いませんか？',
+              ko: '내 휴대폰에서 전 세계 eSIM을 시작해 보세요',
+              fr: 'Prêt à ajouter l’eSIM à votre téléphone ?',
+              de: 'Bereit für weltweite eSIM auf Ihrem Smartphone?',
+            })}
+          </h2>
+          <p className="bokmoo-closing-cta-copy">
+            {t({
+              en: 'One-time hardware purchase, works with any standard eSIM QR, delivered in 3 days in Mainland China or 7–15 days worldwide.',
+              hans: '一次买断硬件无月租，不锁平台支持任意标准 eSIM 二维码；大陆 3 天内送达，海外 7–15 天。',
+              hant: '一次買斷硬體無月租，不鎖平台支援任意標準 eSIM QR Code；大陸 3 天內送達，海外 7–15 天。',
+              ja: '買い切り・月額費用なし。標準 eSIM QR コードに対応し、中国本土 3 日以内・海外 7〜15 日でお届けします。',
+              ko: '일회성 구매로 월 구독료 없이 모든 표준 eSIM QR 지원. 중국 본토 3일 이내, 해외 7~15일 배송.',
+              fr: 'Achat unique sans abonnement, compatible tout QR eSIM standard. Livraison en 3 j (Chine) ou 7–15 j (monde).',
+              de: 'Einmalkauf ohne Grundgebühr, für jeden Standard-eSIM-QR. Lieferung in 3 Tagen (China) oder 7–15 Tagen weltweit.',
+            })}
+          </p>
+          <div className="bokmoo-closing-cta-actions">
+            <button
+              className="bokmoo-closing-cta-primary"
+              onClick={() => goToHardware(onNavigate)}
+              type="button"
+            >
+              <span>
+                {t({
+                  en: 'Choose your BOKMOO card',
+                  hans: '立即选购 BOKMOO 卡片',
+                  hant: '立即選購 BOKMOO 卡片',
+                  ja: 'BOKMOO カードを選ぶ',
+                  ko: 'BOKMOO 카드 선택하기',
+                  fr: 'Choisir ma carte BOKMOO',
+                  de: 'BOKMOO-Karte wählen',
+                })}
+              </span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <a
+              className="bokmoo-closing-cta-secondary"
+              href="https://esim.bokmoo.com"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {t({
+                en: 'Browse eSIM data plans →',
+                hans: '先逛 eSIM 流量商城 →',
+                hant: '先逛 eSIM 流量商城 →',
+                ja: 'eSIM データプランを見る →',
+                ko: 'eSIM 데이터 요금제 보기 →',
+                fr: 'Voir les forfaits eSIM →',
+                de: 'eSIM-Datentarife ansehen →',
+              })}
+            </a>
+          </div>
+          <p className="bokmoo-closing-cta-meta">
+            {t({
+              en: 'Checkout supports Alipay · WeChat Pay · Apple Pay · Stripe',
+              hans: '支持支付宝 · 微信支付 · Apple Pay · Stripe',
+              hant: '支援支付寶 · 微信支付 · Apple Pay · Stripe',
+              ja: '決済対応：Alipay・WeChat Pay・Apple Pay・Stripe',
+              ko: '결제 지원: Alipay · WeChat Pay · Apple Pay · Stripe',
+              fr: 'Paiement : Alipay · WeChat Pay · Apple Pay · Stripe',
+              de: 'Zahlung: Alipay · WeChat Pay · Apple Pay · Stripe',
+            })}
+          </p>
         </div>
       </section>
     </div>

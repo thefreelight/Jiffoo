@@ -119,8 +119,10 @@ describe('the home page offers its two cards', () => {
     // a drawing, not a picture, and decoration: the card's name is right below it
     expect(cards(container).every((card) => card.querySelector('img') === null)).toBe(true);
     expect(art.every((card) => card?.getAttribute('aria-hidden') === 'true')).toBe(true);
-    // the plan in the catalog is not a card: it stays in the mall
+    // the plan in the catalog is not a card: it stays in the mall, while its starting price enriches the destination chip
     expect(container.textContent).not.toContain('Japan 1GB/7 days');
+    const jpChip = container.querySelector('[data-purpose="popular-destinations"] a[href*="Japan"]');
+    expect(jpChip?.textContent).toContain('from $4.90');
   });
 
   it('shows each price under the running promotion: the sale on the Bluetooth card, the list price on the other', async () => {
@@ -149,6 +151,7 @@ describe('the home page offers its two cards', () => {
       ['How it connects', 'Insert it into the SIM tray', 'Bluetooth to your phone'],
       ['eSIM profiles', 'Written to the card from the app', 'Several on one card, switched in the app'],
       ['Bluetooth pairing', 'Not needed', 'Needed once'],
+      ['Standard eSIM QR', 'BOKMOO mall & any standard third-party eSIM', 'BOKMOO mall & any standard third-party eSIM'],
       ['Best for', 'A second number or a backup', 'Several lines on one card'],
     ]);
     const mall = container.querySelector('.bokmoo-hardware-mall a');

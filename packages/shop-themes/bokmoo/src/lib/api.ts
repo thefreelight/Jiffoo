@@ -23,6 +23,7 @@ export interface BokmooApiConfig {
 export interface BokmooEsimAttributes {
   country?: string;
   region?: string;
+  destinations?: string[];
   carrier?: string;
   validityDays?: number;
   data?: {
