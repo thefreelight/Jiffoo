@@ -145,6 +145,24 @@ describe('bokmoo homepage polish guards', () => {
     }
   });
 
+  it('alternates dark obsidian and warm ivory light bands with semantic emerald/blue/gold accents', () => {
+    const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
+    const lightSections = [...container.querySelectorAll('section[data-surface="light"]')];
+    expect(lightSections.map((el) => el.id || el.getAttribute('data-purpose'))).toEqual([
+      'features-summary',
+      'how-it-works',
+      'products',
+      'destination-search',
+      'support',
+    ]);
+    for (const file of ['src/tokens.css', 'theme-pack/tokens.css']) {
+      const css = read(file);
+      expect(css, file).toContain('background: #f5f2eb;');
+      expect(css, file).toContain('.bokmoo-hero-proof-check');
+      expect(css, file).toContain('#34d399');
+    }
+  });
+
   it('ships identical home polish CSS in both stylesheets and keeps mobile chat launcher clear of bottom nav', () => {
     const block = /\/\* >>> Home polish[\s\S]*?\/\* <<< Home polish end \*\//;
     const srcBlock = block.exec(read('src/tokens.css'))?.[0];

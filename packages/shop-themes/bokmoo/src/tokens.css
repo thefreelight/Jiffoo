@@ -2048,18 +2048,18 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-hardware-compat {
   margin: 0.85rem 0 0;
   padding: 0.55rem 0.8rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 0.65rem;
-  background: rgba(255, 255, 255, 0.035);
-  color: #d6d3cc;
+  background: rgba(148, 163, 184, 0.08);
+  color: #cbd5e1;
   font-size: 0.8rem;
   font-weight: 500;
   line-height: 1.45;
 }
 
 .bokmoo-hardware-compat[data-kind="bluetooth"] {
-  border-color: rgba(229, 195, 101, 0.38);
-  background: rgba(229, 195, 101, 0.1);
+  border-color: rgba(229, 195, 101, 0.42);
+  background: rgba(229, 195, 101, 0.11);
   color: #f3d482;
 }
 
@@ -2085,7 +2085,7 @@ body[data-theme='bokmoo'] ::selection {
   width: 1rem;
   height: 1rem;
   margin-top: 0.15rem;
-  color: #e5c365;
+  color: #34d399;
 }
 
 .bokmoo-hardware-card[data-state="loading"] .bokmoo-hardware-summary,
@@ -2195,9 +2195,9 @@ body[data-theme='bokmoo'] ::selection {
   gap: 0.75rem 1.5rem;
   margin: 1.75rem 0 0;
   padding: 0.95rem 1.25rem;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.2);
   border-radius: 0.9rem;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(52, 211, 153, 0.045);
   list-style: none;
 }
 
@@ -2205,7 +2205,7 @@ body[data-theme='bokmoo'] ::selection {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--bokmoo-copy);
+  color: #e2e4e1;
   font-size: 0.85rem;
   line-height: 1.4;
 }
@@ -2214,7 +2214,7 @@ body[data-theme='bokmoo'] ::selection {
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
-  color: #e5c365;
+  color: #34d399;
 }
 
 .bokmoo-hardware-fallback {
@@ -2454,6 +2454,267 @@ body[data-theme='bokmoo'] ::selection {
   line-height: 1.4;
 }
 
+.bokmoo-hero-proof-check {
+  color: #34d399;
+}
+
+/* Warm ivory breathing bands (Apple-style dark/light rhythm echoing the brand film cream) */
+.bokmoo-band-light {
+  background: #f5f2eb;
+  color: #141416;
+}
+
+.bokmoo-band-light + .bokmoo-band-light {
+  border-top: 1px solid rgba(20, 20, 22, 0.08);
+}
+
+.bokmoo-band-inner {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.bokmoo-band-inner-narrow {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.bokmoo-light-heading {
+  color: #141416;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.bokmoo-light-copy {
+  color: #4a4945;
+}
+
+.bokmoo-feature-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .bokmoo-feature-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+}
+
+.bokmoo-feature-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  border: 1px solid rgba(20, 20, 22, 0.08);
+  border-radius: 1.1rem;
+  background: #ffffff;
+  box-shadow: 0 12px 32px -18px rgba(20, 20, 22, 0.14);
+}
+
+.bokmoo-feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.75rem;
+}
+
+.bokmoo-feature-icon[data-tone="emerald"] {
+  background: rgba(16, 185, 129, 0.12);
+  color: #0f8a5f;
+}
+
+.bokmoo-feature-icon[data-tone="blue"] {
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+}
+
+.bokmoo-feature-icon[data-tone="gold"] {
+  background: rgba(180, 134, 34, 0.14);
+  color: #9a6f18;
+}
+
+.bokmoo-feature-title {
+  margin: 0;
+  color: #141416;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.bokmoo-feature-copy {
+  margin: 0;
+  color: #4a4945;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.bokmoo-step-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: #141416;
+  color: #e5c365;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 6px 16px -6px rgba(20, 20, 22, 0.35);
+}
+
+.bokmoo-step-arrow {
+  color: rgba(20, 20, 22, 0.25);
+}
+
+.bokmoo-band-light .bokmoo-phone-shell {
+  filter: drop-shadow(0 28px 44px rgba(20, 20, 22, 0.22));
+}
+
+.bokmoo-app-store-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  border: 1px solid rgba(20, 20, 22, 0.16);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #141416;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: 0 4px 14px -8px rgba(20, 20, 22, 0.2);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.bokmoo-app-store-btn:hover {
+  border-color: #141416;
+  background: #141416;
+  color: #f5f2eb;
+  transform: translateY(-1px);
+}
+
+.bokmoo-band-light .bokmoo-app-qr-note a {
+  color: #4a4945;
+}
+
+.bokmoo-band-light .bokmoo-app-qr-note a:hover {
+  color: #9a6f18;
+}
+
+.bokmoo-dest-search-box {
+  display: flex;
+  align-items: center;
+  padding: 0.375rem 0.5rem 0.375rem 1.25rem;
+  border: 1px solid rgba(20, 20, 22, 0.14);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 14px 36px -18px rgba(20, 20, 22, 0.2);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.bokmoo-dest-search-box:focus-within {
+  border-color: #b58927;
+  box-shadow: 0 14px 36px -16px rgba(181, 137, 39, 0.28);
+}
+
+.bokmoo-dest-search-icon {
+  color: #6b6860;
+}
+
+.bokmoo-dest-search-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0.5rem 0;
+  color: #141416;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.bokmoo-dest-search-input::placeholder {
+  color: #7c7970;
+}
+
+.bokmoo-band-light .bokmoo-dest-chips-label {
+  color: #5b5952;
+}
+
+.bokmoo-band-light .bokmoo-dest-chip {
+  border-color: rgba(20, 20, 22, 0.12);
+  background: #ffffff;
+  color: #141416;
+  box-shadow: 0 4px 12px -8px rgba(20, 20, 22, 0.16);
+}
+
+.bokmoo-band-light .bokmoo-dest-chip-price {
+  color: #9a6f18;
+}
+
+.bokmoo-band-light .bokmoo-dest-chip:hover {
+  border-color: #b58927;
+  background: #fffdf7;
+  color: #141416;
+}
+
+.bokmoo-faq-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 0;
+  background: transparent;
+  color: #9a6f18;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bokmoo-faq-all-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.bokmoo-faq-list {
+  border-top: 1px solid rgba(20, 20, 22, 0.12);
+  border-bottom: 1px solid rgba(20, 20, 22, 0.12);
+}
+
+.bokmoo-faq-item + .bokmoo-faq-item {
+  border-top: 1px solid rgba(20, 20, 22, 0.1);
+}
+
+.bokmoo-faq-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0;
+  color: #141416;
+  cursor: pointer;
+  list-style: none;
+  transition: color 0.15s ease;
+}
+
+.bokmoo-faq-summary:hover {
+  color: #9a6f18;
+}
+
+.bokmoo-faq-answer {
+  margin: 0.75rem 0 0;
+  color: #4a4945;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.bokmoo-band-light .faq-icon {
+  color: #6b6860;
+}
+
 .bokmoo-app-qr-note {
   margin: 0.5rem 0 0;
   font-size: 0.82rem;
@@ -2517,7 +2778,7 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-closing-cta {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 1rem 1.5rem 4.5rem;
+  padding: 4.5rem 1.5rem;
 }
 
 .bokmoo-closing-cta-card {
