@@ -82,13 +82,13 @@ const posterOf = (container: HTMLElement) => band(container)?.querySelector('img
 const buttonOf = (container: HTMLElement) => band(container)?.querySelector('button') ?? null;
 
 describe('where the film sits', () => {
-  it('is the band between the hero and the app section', () => {
+  it('sits right after the app section and before destination search in the conversion-first funnel', () => {
     const { container } = render(<HomePage locale="en" />);
 
     const film = band(container);
     expect(film, 'the home page carries the film band').toBeTruthy();
-    expect(film?.previousElementSibling?.querySelector('[data-purpose="hero-card"]'), 'the hero comes first').toBeTruthy();
-    expect(film?.nextElementSibling?.id).toBe('products');
+    expect(film?.previousElementSibling?.id, 'the app showcase precedes the film').toBe('products');
+    expect(film?.nextElementSibling?.getAttribute('data-purpose'), 'destination search follows the film').toBe('destination-search');
   });
 });
 
