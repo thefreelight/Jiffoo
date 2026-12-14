@@ -158,6 +158,13 @@ export function matchLocaleFromAcceptLanguage(
     const lower = tag.toLowerCase();
     const exact = locales.find((locale) => locale.toLowerCase() === lower);
     if (exact) return exact;
+    // Script/region prefix match on a subtag boundary (e.g. Safari/iOS
+    // 'zh-Hans-CN' → 'zh-Hans', 'zh-Hant-TW' → 'zh-Hant', 'en-US' → 'en'),
+    // preferring the most specific supported tag.
+    const prefixMatch = locales
+      .filter((locale) => lower.startsWith(`${locale.toLowerCase()}-`))
+      .sort((a, b) => b.length - a.length)[0];
+    if (prefixMatch) return prefixMatch;
     const base = lower.split('-')[0];
     const baseMatches = locales.filter((locale) => locale.toLowerCase().split('-')[0] === base);
     if (baseMatches.length === 0) continue;
