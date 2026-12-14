@@ -56,11 +56,11 @@ export const Header = React.memo(function Header({
 }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const mobileMenuId = 'bokmoo-mobile-menu';
-  // The footer's mobile "Menu" tab asks the header to open this same panel.
+  // The footer's mobile "Account" tab toggles this same panel so phone users can open and close it cleanly.
   React.useEffect(() => {
-    const openMenu = () => setIsMenuOpen(true);
-    window.addEventListener(OPEN_MOBILE_MENU_EVENT, openMenu);
-    return () => window.removeEventListener(OPEN_MOBILE_MENU_EVENT, openMenu);
+    const toggleMenu = () => setIsMenuOpen((open) => !open);
+    window.addEventListener(OPEN_MOBILE_MENU_EVENT, toggleMenu);
+    return () => window.removeEventListener(OPEN_MOBILE_MENU_EVENT, toggleMenu);
   }, []);
   const accountInitial = ((user?.firstName || user?.email || 'B').trim().charAt(0) || 'B').toUpperCase();
   // Desktop account menu (My Account / Log Out)
@@ -327,6 +327,19 @@ export const Header = React.memo(function Header({
 
       {isMenuOpen ? (
         <div id={mobileMenuId} className="bokmoo-header-menu border-t border-white/5 bg-[#0B0B0D]/95 backdrop-blur-md px-4 py-4">
+          <div className="mb-3 flex items-center justify-between px-1">
+            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E5C365]">
+              {pickCopy(locale, { en: 'Account & Menu', hans: '我的与导航', hant: '我的與導覽', ja: 'アカウント・メニュー', ko: '내 정보 · 메뉴', fr: 'Compte & Menu', de: 'Konto & Menü' })}
+            </span>
+            <button
+              aria-label={pickCopy(locale, { en: 'Close menu drawer', hans: '关闭导航抽屉', hant: '關閉導覽抽屜', ja: 'メニューを閉じる', ko: '메뉴 닫기', fr: 'Fermer le panneau', de: 'Menü schließen' })}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-neutral-200 hover:border-[#E5C365]/60 hover:text-[#E5C365] ${FOCUS_VISIBLE_RING}`}
+              onClick={() => setIsMenuOpen(false)}
+              type="button"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
           <div className="grid gap-2">
             {navItems.map((item) => (
               <button
