@@ -220,7 +220,7 @@ export const PromoFilmModal = React.memo(function PromoFilmModal({
       <div className="bokmoo-film-modal-box">
         <div className="bokmoo-film-modal-bar">
           <span className="bokmoo-film-modal-title">
-            {t({ en: 'BOKMOO · Product Film (00:44)', hans: 'BOKMOO · 产品短片（00:44）', hant: 'BOKMOO · 產品短片（00:44）', ja: 'BOKMOO · 製品ムービー（00:44）', ko: 'BOKMOO · 제품 영상 (00:44)', fr: 'BOKMOO · Film produit (00:44)', de: 'BOKMOO · Produktfilm (00:44)' })}
+            {t({ en: 'BOKMOO · Product Film (00:36)', hans: 'BOKMOO · 产品短片（00:36）', hant: 'BOKMOO · 產品短片（00:36）', ja: 'BOKMOO · 製品ムービー（00:36）', ko: 'BOKMOO · 제품 영상 (00:36)', fr: 'BOKMOO · Film produit (00:36)', de: 'BOKMOO · Produktfilm (00:36)' })}
           </span>
           <button
             aria-label={t({ en: 'Close film', hans: '关闭短片', hant: '關閉短片', ja: '動画を閉じる', ko: '영상 닫기', fr: 'Fermer la vidéo', de: 'Video schließen' })}

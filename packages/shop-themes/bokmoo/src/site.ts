@@ -34,19 +34,41 @@ export interface BokmooPromoFilm {
   sound: string;
 }
 
-// The film lives in the store's own asset bucket, under a path that carries its cut: the service worker
-// keeps video files for a day, so a new cut must come under a new path to reach returning visitors.
-// A cut is one encode of the picture: the three files share it, so they are equally sharp and the band
-// never jumps when the visitor switches to sound. On a high-density screen the band is the widest thing
-// on the page, so the wide-screen loop and the narrated film are 1080p; the phone loop is 720p.
-const PROMO_FILM_PATH = '/extensions/media/promo/v5';
-const PROMO_FILM_DEFAULTS = {
-  poster: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1280.jpg`,
-  posterLarge: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1920.jpg`,
-  muted: `${PROMO_FILM_PATH}/bokmoo-promo-1080p-muted.mp4`,
-  mutedSmall: `${PROMO_FILM_PATH}/bokmoo-promo-720p-muted.mp4`,
-  sound: `${PROMO_FILM_PATH}/bokmoo-promo-1080p.mp4`,
-};
+// The film lives in the store's own asset bucket, under a path that carries its cut and storefront language:
+// the service worker keeps video files for a day, so a new cut comes under a new path (v6) to reach returning
+// visitors. Each of the 7 storefront languages carries its own localized narration, titles, and captions.
+const PROMO_FILM_ROOT = '/extensions/media/promo/v6';
+
+type PromoFilmLocale = 'en' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'fr' | 'de';
+
+function promoFilmLocaleOf(locale: string | undefined | null): PromoFilmLocale {
+  const normalized = locale?.trim().toLowerCase() ?? '';
+  if (normalized === 'zh-hans' || normalized === 'zh-cn' || normalized === 'zh-sg' || normalized === 'zh') return 'zh-Hans';
+  if (normalized === 'zh-hant' || normalized === 'zh-tw' || normalized === 'zh-hk' || normalized === 'zh-mo') return 'zh-Hant';
+  if (normalized === 'ja' || normalized.startsWith('ja-')) return 'ja';
+  if (normalized === 'ko' || normalized.startsWith('ko-')) return 'ko';
+  if (normalized === 'fr' || normalized.startsWith('fr-')) return 'fr';
+  if (normalized === 'de' || normalized.startsWith('de-')) return 'de';
+  return 'en';
+}
+
+function defaultPromoFilmFor(locale?: string | null): BokmooPromoFilm {
+  const base = `${PROMO_FILM_ROOT}/${promoFilmLocaleOf(locale)}`;
+  return {
+    poster: `${base}/bokmoo-promo-poster-1280.jpg`,
+    posterLarge: `${base}/bokmoo-promo-poster-1920.jpg`,
+    muted: `${base}/bokmoo-promo-1080p-muted.mp4`,
+    mutedSmall: `${base}/bokmoo-promo-720p-muted.mp4`,
+    sound: `${base}/bokmoo-promo-1080p.mp4`,
+  };
+}
+
+const EN_PROMO_DEFAULTS = defaultPromoFilmFor('en');
+
+function isUnmodifiedPromoDefault(value: string | undefined, englishDefault: string): boolean {
+  if (!value) return true;
+  return value === englishDefault || /^\/extensions\/media\/promo\/v[1-5]\//.test(value);
+}
 
 // The theme's English defaultConfig is deep-merged into the store config
 // before it reaches components, so those fields always carry a value. Treat
@@ -90,19 +112,28 @@ export function resolveBokmooSiteConfig(config?: ThemeConfig, locale?: string): 
   const mode = zhModeOf(locale);
   const englishSubheadline = `Use multiple eSIM profiles on your ${brandName} card. Stay connected in 200+ countries.`;
 
-  // "none" (or nothing at all) in the poster setting turns the film off
+  // "none" (or nothing at all) in the poster setting turns the film off.
+  // Default English/legacy paths resolve per visitor locale so each language plays its own localized cut.
+  const localizedFilm = defaultPromoFilmFor(locale);
   const posterSetting = siteConfig.promoPoster?.trim();
-  const poster = posterSetting || PROMO_FILM_DEFAULTS.poster;
-  const posterLarge = posterSetting && posterSetting !== PROMO_FILM_DEFAULTS.poster ? poster : PROMO_FILM_DEFAULTS.posterLarge;
+  const customPoster = !isUnmodifiedPromoDefault(posterSetting, EN_PROMO_DEFAULTS.poster);
+  const poster = customPoster && posterSetting ? posterSetting : localizedFilm.poster;
+  const posterLarge = customPoster && posterSetting ? posterSetting : localizedFilm.posterLarge;
+  const mutedSetting = siteConfig.promoMutedVideo?.trim();
+  const mutedSmallSetting = siteConfig.promoMutedVideoSmall?.trim();
+  const soundSetting = siteConfig.promoSoundVideo?.trim();
   const promoFilm =
     posterSetting?.toLowerCase() === 'none' || siteConfig.promoPoster === ''
       ? null
       : {
           poster,
           posterLarge,
-          muted: siteConfig.promoMutedVideo?.trim() || PROMO_FILM_DEFAULTS.muted,
-          mutedSmall: siteConfig.promoMutedVideoSmall?.trim() || PROMO_FILM_DEFAULTS.mutedSmall,
-          sound: siteConfig.promoSoundVideo?.trim() || PROMO_FILM_DEFAULTS.sound,
+          muted: !isUnmodifiedPromoDefault(mutedSetting, EN_PROMO_DEFAULTS.muted) && mutedSetting ? mutedSetting : localizedFilm.muted,
+          mutedSmall:
+            !isUnmodifiedPromoDefault(mutedSmallSetting, EN_PROMO_DEFAULTS.mutedSmall) && mutedSmallSetting
+              ? mutedSmallSetting
+              : localizedFilm.mutedSmall,
+          sound: !isUnmodifiedPromoDefault(soundSetting, EN_PROMO_DEFAULTS.sound) && soundSetting ? soundSetting : localizedFilm.sound,
         };
   // A setting the theme does not know falls back to cards, the official store's assortment
   const catalogSetting = String(siteConfig.catalogProducts ?? '').trim().toLowerCase();

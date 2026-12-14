@@ -18,7 +18,7 @@ import { resolveBokmooSiteConfig } from '@shop-themes/bokmoo/src/site';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const themeRoot = path.resolve(__dirname, '../../../../packages/shop-themes/bokmoo');
-const FILM = '/extensions/media/promo/v5';
+const FILM = '/extensions/media/promo/v6/en';
 
 type IntersectionCallback = (entries: Array<{ isIntersecting: boolean }>) => void;
 let nearObservers: IntersectionCallback[] = [];
@@ -263,6 +263,40 @@ describe('the settings', () => {
     expect(band(container)).toBeNull();
   });
 
+  it('resolves each of the seven storefront languages to its own localized v6 video and poster, even when defaultConfig or legacy v5 values are present', () => {
+    const cases: Array<[string, string]> = [
+      ['en', 'en'],
+      ['zh-Hans', 'zh-Hans'],
+      ['zh-CN', 'zh-Hans'],
+      ['zh-Hant', 'zh-Hant'],
+      ['zh-TW', 'zh-Hant'],
+      ['ja', 'ja'],
+      ['ko', 'ko'],
+      ['fr', 'fr'],
+      ['de', 'de'],
+    ];
+    for (const [inputLocale, expectedDir] of cases) {
+      const mergedDefault = site({
+        promoPoster: '/extensions/media/promo/v6/en/bokmoo-promo-poster-1280.jpg',
+        promoMutedVideo: '/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4',
+        promoMutedVideoSmall: '/extensions/media/promo/v6/en/bokmoo-promo-720p-muted.mp4',
+        promoSoundVideo: '/extensions/media/promo/v6/en/bokmoo-promo-1080p.mp4',
+      });
+      expect(resolveBokmooSiteConfig(mergedDefault, inputLocale).promoFilm, inputLocale).toEqual({
+        poster: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-poster-1280.jpg`,
+        posterLarge: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-poster-1920.jpg`,
+        muted: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-1080p-muted.mp4`,
+        mutedSmall: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-720p-muted.mp4`,
+        sound: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-1080p.mp4`,
+      });
+    }
+    const legacyV5 = site({
+      promoPoster: '/extensions/media/promo/v5/bokmoo-promo-poster-1280.jpg',
+      promoSoundVideo: '/extensions/media/promo/v5/bokmoo-promo-1080p.mp4',
+    });
+    expect(resolveBokmooSiteConfig(legacyV5, 'ja').promoFilm?.sound).toBe('/extensions/media/promo/v6/ja/bokmoo-promo-1080p.mp4');
+  });
+
   it('are offered by the settings schema, with the same defaults', () => {
     const schema = JSON.parse(readFileSync(path.join(themeRoot, 'theme-pack/schemas/settings.schema.json'), 'utf8'));
     const properties = schema.properties.site.properties;
@@ -288,7 +322,7 @@ describe('the settings', () => {
         expect(source, `${file} ${key}`).toContain(`${key}: '${value}'`);
       }
       // and no address of an earlier cut is left behind
-      expect(source, `${file} still names an earlier cut`).not.toMatch(/promo\/v[0-4]\//);
+      expect(source, `${file} still names an earlier cut`).not.toMatch(/promo\/v[0-5]\//);
     }
   });
 });

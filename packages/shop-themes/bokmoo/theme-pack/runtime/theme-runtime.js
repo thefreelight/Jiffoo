@@ -11559,14 +11559,32 @@
 
   // packages/shop-themes/bokmoo/src/site.ts
   var CATALOG_PRODUCTS = ["cards", "plans", "all"];
-  var PROMO_FILM_PATH = "/extensions/media/promo/v5";
-  var PROMO_FILM_DEFAULTS = {
-    poster: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1280.jpg`,
-    posterLarge: `${PROMO_FILM_PATH}/bokmoo-promo-poster-1920.jpg`,
-    muted: `${PROMO_FILM_PATH}/bokmoo-promo-1080p-muted.mp4`,
-    mutedSmall: `${PROMO_FILM_PATH}/bokmoo-promo-720p-muted.mp4`,
-    sound: `${PROMO_FILM_PATH}/bokmoo-promo-1080p.mp4`
-  };
+  var PROMO_FILM_ROOT = "/extensions/media/promo/v6";
+  function promoFilmLocaleOf(locale) {
+    const normalized = locale?.trim().toLowerCase() ?? "";
+    if (normalized === "zh-hans" || normalized === "zh-cn" || normalized === "zh-sg" || normalized === "zh") return "zh-Hans";
+    if (normalized === "zh-hant" || normalized === "zh-tw" || normalized === "zh-hk" || normalized === "zh-mo") return "zh-Hant";
+    if (normalized === "ja" || normalized.startsWith("ja-")) return "ja";
+    if (normalized === "ko" || normalized.startsWith("ko-")) return "ko";
+    if (normalized === "fr" || normalized.startsWith("fr-")) return "fr";
+    if (normalized === "de" || normalized.startsWith("de-")) return "de";
+    return "en";
+  }
+  function defaultPromoFilmFor(locale) {
+    const base = `${PROMO_FILM_ROOT}/${promoFilmLocaleOf(locale)}`;
+    return {
+      poster: `${base}/bokmoo-promo-poster-1280.jpg`,
+      posterLarge: `${base}/bokmoo-promo-poster-1920.jpg`,
+      muted: `${base}/bokmoo-promo-1080p-muted.mp4`,
+      mutedSmall: `${base}/bokmoo-promo-720p-muted.mp4`,
+      sound: `${base}/bokmoo-promo-1080p.mp4`
+    };
+  }
+  var EN_PROMO_DEFAULTS = defaultPromoFilmFor("en");
+  function isUnmodifiedPromoDefault(value, englishDefault) {
+    if (!value) return true;
+    return value === englishDefault || /^\/extensions\/media\/promo\/v[1-5]\//.test(value);
+  }
   function zhModeOf(locale) {
     if (locale === "zh-Hant") return "zh-Hant";
     if (locale === "zh-Hans") return "zh-Hans";
@@ -11594,15 +11612,20 @@
     const siteConfig = config?.site || {};
     const mode = zhModeOf(locale);
     const englishSubheadline = `Use multiple eSIM profiles on your ${brandName} card. Stay connected in 200+ countries.`;
+    const localizedFilm = defaultPromoFilmFor(locale);
     const posterSetting = siteConfig.promoPoster?.trim();
-    const poster = posterSetting || PROMO_FILM_DEFAULTS.poster;
-    const posterLarge = posterSetting && posterSetting !== PROMO_FILM_DEFAULTS.poster ? poster : PROMO_FILM_DEFAULTS.posterLarge;
+    const customPoster = !isUnmodifiedPromoDefault(posterSetting, EN_PROMO_DEFAULTS.poster);
+    const poster = customPoster && posterSetting ? posterSetting : localizedFilm.poster;
+    const posterLarge = customPoster && posterSetting ? posterSetting : localizedFilm.posterLarge;
+    const mutedSetting = siteConfig.promoMutedVideo?.trim();
+    const mutedSmallSetting = siteConfig.promoMutedVideoSmall?.trim();
+    const soundSetting = siteConfig.promoSoundVideo?.trim();
     const promoFilm = posterSetting?.toLowerCase() === "none" || siteConfig.promoPoster === "" ? null : {
       poster,
       posterLarge,
-      muted: siteConfig.promoMutedVideo?.trim() || PROMO_FILM_DEFAULTS.muted,
-      mutedSmall: siteConfig.promoMutedVideoSmall?.trim() || PROMO_FILM_DEFAULTS.mutedSmall,
-      sound: siteConfig.promoSoundVideo?.trim() || PROMO_FILM_DEFAULTS.sound
+      muted: !isUnmodifiedPromoDefault(mutedSetting, EN_PROMO_DEFAULTS.muted) && mutedSetting ? mutedSetting : localizedFilm.muted,
+      mutedSmall: !isUnmodifiedPromoDefault(mutedSmallSetting, EN_PROMO_DEFAULTS.mutedSmall) && mutedSmallSetting ? mutedSmallSetting : localizedFilm.mutedSmall,
+      sound: !isUnmodifiedPromoDefault(soundSetting, EN_PROMO_DEFAULTS.sound) && soundSetting ? soundSetting : localizedFilm.sound
     };
     const catalogSetting = String(siteConfig.catalogProducts ?? "").trim().toLowerCase();
     const catalogProducts = CATALOG_PRODUCTS.includes(catalogSetting) ? catalogSetting : "cards";
@@ -18171,7 +18194,7 @@
         role: "dialog",
         children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-modal-box", children: [
           /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-modal-bar", children: [
-            /* @__PURE__ */ jsx("span", { className: "bokmoo-film-modal-title", children: t({ en: "BOKMOO \xB7 Product Film (00:44)", hans: "BOKMOO \xB7 \u4EA7\u54C1\u77ED\u7247\uFF0800:44\uFF09", hant: "BOKMOO \xB7 \u7522\u54C1\u77ED\u7247\uFF0800:44\uFF09", ja: "BOKMOO \xB7 \u88FD\u54C1\u30E0\u30FC\u30D3\u30FC\uFF0800:44\uFF09", ko: "BOKMOO \xB7 \uC81C\uD488 \uC601\uC0C1 (00:44)", fr: "BOKMOO \xB7 Film produit (00:44)", de: "BOKMOO \xB7 Produktfilm (00:44)" }) }),
+            /* @__PURE__ */ jsx("span", { className: "bokmoo-film-modal-title", children: t({ en: "BOKMOO \xB7 Product Film (00:36)", hans: "BOKMOO \xB7 \u4EA7\u54C1\u77ED\u7247\uFF0800:36\uFF09", hant: "BOKMOO \xB7 \u7522\u54C1\u77ED\u7247\uFF0800:36\uFF09", ja: "BOKMOO \xB7 \u88FD\u54C1\u30E0\u30FC\u30D3\u30FC\uFF0800:36\uFF09", ko: "BOKMOO \xB7 \uC81C\uD488 \uC601\uC0C1 (00:36)", fr: "BOKMOO \xB7 Film produit (00:36)", de: "BOKMOO \xB7 Produktfilm (00:36)" }) }),
             /* @__PURE__ */ jsxs(
               "button",
               {
@@ -19434,13 +19457,13 @@
                   /* @__PURE__ */ jsx("path", { fill: "currentColor", d: "M33 26L55 40 33 54Z" })
                 ] }) }),
                 /* @__PURE__ */ jsx("span", { className: "bokmoo-hero-watch-label", children: t({
-                  en: "Watch Film  00:44",
-                  hans: "\u89C2\u770B\u77ED\u7247 00:44",
-                  hant: "\u89C0\u770B\u77ED\u7247 00:44",
-                  ja: "\u30E0\u30FC\u30D3\u30FC\u3092\u898B\u308B 00:44",
-                  ko: "\uC601\uC0C1 \uBCF4\uAE30 00:44",
-                  fr: "Voir le film 00:44",
-                  de: "Film ansehen 00:44"
+                  en: "Watch Film  00:36",
+                  hans: "\u89C2\u770B\u77ED\u7247 00:36",
+                  hant: "\u89C0\u770B\u77ED\u7247 00:36",
+                  ja: "\u30E0\u30FC\u30D3\u30FC\u3092\u898B\u308B 00:36",
+                  ko: "\uC601\uC0C1 \uBCF4\uAE30 00:36",
+                  fr: "Voir le film 00:36",
+                  de: "Film ansehen 00:36"
                 }) })
               ]
             }
@@ -21786,10 +21809,10 @@
         demoHref: "/products",
         docsHref: "/help",
         supportEmail: "support@bokmoo.com",
-        promoPoster: "/extensions/media/promo/v5/bokmoo-promo-poster-1280.jpg",
-        promoMutedVideo: "/extensions/media/promo/v5/bokmoo-promo-1080p-muted.mp4",
-        promoMutedVideoSmall: "/extensions/media/promo/v5/bokmoo-promo-720p-muted.mp4",
-        promoSoundVideo: "/extensions/media/promo/v5/bokmoo-promo-1080p.mp4",
+        promoPoster: "/extensions/media/promo/v6/en/bokmoo-promo-poster-1280.jpg",
+        promoMutedVideo: "/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4",
+        promoMutedVideoSmall: "/extensions/media/promo/v6/en/bokmoo-promo-720p-muted.mp4",
+        promoSoundVideo: "/extensions/media/promo/v6/en/bokmoo-promo-1080p.mp4",
         catalogProducts: "cards"
       }
     }
@@ -25313,7 +25336,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.97",
+      version: "1.1.98",
       target: "shop"
     }
   };
