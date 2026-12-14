@@ -68,7 +68,7 @@ describe('bokmoo homepage polish guards', () => {
     expect(filledCartBtn.textContent).toContain('2');
   });
 
-  it('uses Simplified Chinese wording consistently in zh-Hans chrome', () => {
+  it('uses Simplified Chinese wording consistently in zh-Hans chrome and native 4-tab mobile bar', () => {
     const { container } = render(
       <>
         <Header {...headerProps} locale="zh-Hans" />
@@ -76,9 +76,12 @@ describe('bokmoo homepage polish guards', () => {
       </>,
     );
     expect(container.querySelector('.bokmoo-header-signin-label')?.textContent).toBe('登录');
-    expect(screen.getByRole('button', { name: '打开菜单' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '支持' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '菜单' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '首页' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '硬件卡' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'eSIM 套餐' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '我的' })).toBeTruthy();
+    expect(container.querySelector('[data-purpose="footer-payments"]')?.textContent).toContain('支付宝');
+    expect(container.querySelector('[data-purpose="footer-payments"]')?.textContent).toContain('Stripe');
     expect(container.textContent).not.toMatch(/登入|支援|选单/);
   });
 
@@ -92,8 +95,9 @@ describe('bokmoo homepage polish guards', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('offers hero value copy, compare CTA, direct app links, popular destinations, and product-aligned FAQs', () => {
+  it('offers hero misty lake backdrop, value copy, compare CTA, direct app links, popular destinations, and product-aligned FAQs', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
+    expect(container.querySelector('[data-purpose="hero-mist-backdrop"]')).toBeTruthy();
     expect(container.textContent).toContain('国行 iPhone 也能用 eSIM');
     expect(screen.getByRole('button', { name: '对比两款硬件' })).toBeTruthy();
 
@@ -145,21 +149,21 @@ describe('bokmoo homepage polish guards', () => {
     }
   });
 
-  it('alternates dark obsidian and warm ivory light bands with semantic emerald/blue/gold accents', () => {
+  it('uses unified Obsidian Aurum dark tonal layering with semantic emerald, sky-blue, and gold accents', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
-    const lightSections = [...container.querySelectorAll('section[data-surface="light"]')];
-    expect(lightSections.map((el) => el.id || el.getAttribute('data-purpose'))).toEqual([
+    expect(container.querySelectorAll('section[data-surface="light"]')).toHaveLength(0);
+    const elevatedSections = [...container.querySelectorAll('section[data-surface="elevated"]')];
+    expect(elevatedSections.map((el) => el.id || el.getAttribute('data-purpose'))).toEqual([
       'features-summary',
-      'how-it-works',
       'products',
-      'destination-search',
-      'support',
+      'destinations',
     ]);
     for (const file of ['src/tokens.css', 'theme-pack/tokens.css']) {
       const css = read(file);
-      expect(css, file).toContain('background: #f5f2eb;');
-      expect(css, file).toContain('.bokmoo-hero-proof-check');
+      expect(css, file).not.toContain('background: #f5f2eb;');
+      expect(css, file).toContain('.bokmoo-band-elevated');
       expect(css, file).toContain('#34d399');
+      expect(css, file).toContain('#38bdf8');
     }
   });
 

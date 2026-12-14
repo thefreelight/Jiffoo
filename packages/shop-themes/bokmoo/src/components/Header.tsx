@@ -343,6 +343,16 @@ export const Header = React.memo(function Header({
             ))}
             <button
               onClick={() => {
+                openHref('/orders');
+                setIsMenuOpen(false);
+              }}
+              className={`rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING}`}
+              type="button"
+            >
+              {pickCopy(locale, { en: 'Orders', hans: '我的订单', hant: '我的訂單', ja: '注文履歴', ko: '주문 내역', fr: 'Commandes', de: 'Bestellungen' })}
+            </button>
+            <button
+              onClick={() => {
                 onNavigateToCart();
                 setIsMenuOpen(false);
               }}

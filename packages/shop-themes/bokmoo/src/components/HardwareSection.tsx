@@ -38,6 +38,16 @@ const LEAD: Copy = {
   de: 'Zwei physische eSIM-Karten. Wählen Sie eine und bestellen Sie direkt; Datentarife gibt es jederzeit im eSIM-Shop.',
 };
 
+const STANDARD_BADGE: Copy = {
+  en: 'Direct-Write · Android',
+  hans: '直写版 · 安卓适用',
+  hant: '直寫版 · Android 適用',
+  ja: '直接書込 · Android対応',
+  ko: '직접 쓰기 · Android 지원',
+  fr: 'Écriture directe · Android',
+  de: 'Direktschreiben · Android',
+};
+
 const RECOMMENDED: Copy = {
   en: 'Recommended · iPhone & Android',
   hans: '推荐 · 国行 iPhone 适用',
@@ -374,7 +384,9 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
                           <span className="bokmoo-hardware-kind">{t(KIND_LABEL[kind])}</span>
                           {kind === 'bluetooth' ? (
                             <span className="bokmoo-hardware-rec">{t(RECOMMENDED)}</span>
-                          ) : null}
+                          ) : (
+                            <span className="bokmoo-hardware-std">{t(STANDARD_BADGE)}</span>
+                          )}
                         </div>
                       ) : null}
                       <h3 className="bokmoo-hardware-name">{name}</h3>
@@ -404,6 +416,7 @@ export const HardwareSection = React.memo(function HardwareSection({ locale, con
                         <button
                           aria-label={`${t(ORDER)}: ${name}`}
                           className="bokmoo-hardware-order"
+                          data-variant={kind === 'bluetooth' ? 'primary' : 'secondary'}
                           disabled={adding === product.id}
                           onClick={() => void order(product)}
                           type="button"
