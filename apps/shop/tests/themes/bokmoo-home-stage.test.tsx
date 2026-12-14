@@ -144,15 +144,15 @@ describe('the one picture left', () => {
 });
 
 describe('the hero\u2019s card is drawn', () => {
-  it('is the Bluetooth card on its black podium, named for screen readers, and nothing in the stage is a picture', () => {
+  it('is the floating 3D Bluetooth card above the misty lake, named for screen readers, and nothing in the stage is a picture', () => {
     const { container } = render(<HomePage locale="en" />);
     const art = hero(container);
     expect(art?.getAttribute('data-kind')).toBe('bluetooth');
     expect(art?.getAttribute('data-tone')).toBe('black');
     expect(art?.getAttribute('role')).toBe('img');
-    expect(art?.getAttribute('aria-label')).toBe('The BOKMOO Bluetooth eSIM card standing on a black and gold podium');
-    expect(art?.querySelector('.bokmoo-hero-card-face'), 'the printed face, a box').toBeTruthy();
-    expect(art?.querySelector('.bokmoo-hero-card-podium'), 'the podium, boxes').toBeTruthy();
+    expect(art?.getAttribute('aria-label')).toBe('The BOKMOO Bluetooth Smart eSIM card floating above a misty mountain lake');
+    expect(art?.tagName.toLowerCase()).toBe('svg');
+    expect(art?.querySelector('path[d^="M489.7 84"]'), 'the Bluetooth mark').toBeTruthy();
     expect(container.querySelector('[data-purpose="hero-card"] img')).toBeNull();
   });
 
@@ -310,9 +310,9 @@ describe('the bundle that ships', () => {
     const { container } = render(<Page locale="en" />);
     const art = hero(container);
     expect(art?.getAttribute('role')).toBe('img');
-    expect(art?.querySelector('.bokmoo-hero-card-face'), 'the card face').toBeTruthy();
-    expect(art?.querySelector('svg.bokmoo-hero-card-tray rect[fill^="url(#"]'), 'the chip').toBeTruthy();
-    expect(textOf(art!, '.bokmoo-hero-card-line1')).toBe('YOUR GLOBAL PARTNER.');
+    expect(art?.getAttribute('data-kind')).toBe('bluetooth');
+    expect(art?.querySelector('rect[fill^="url(#"][width="50"][height="44"]'), 'the chip').toBeTruthy();
+    expect(art?.querySelector('path[d^="M489.7 84"]'), 'the Bluetooth mark').toBeTruthy();
     expect(container.querySelector('[data-purpose="hero-card"] img'), 'no picture in the hero').toBeNull();
   });
 });
@@ -353,7 +353,7 @@ describe('the phone shows the app’s card page', () => {
     expect(textOf(page, '.bokmoo-phone-nav-title')).toBe('我的 eSIM 卡片');
     expect(textOf(page, '.bokmoo-phone-sheet-title')).toBe('下载 eSIM 到智能 eSIM 卡');
     expect(textOf(page, '.bokmoo-phone-step:last-child span:last-child')).toBe('写入并完成安装');
-    expect(hero(container)?.getAttribute('aria-label')).toBe('BOKMOO 蓝牙 eSIM 卡立在黑金圆台上');
+    expect(hero(container)?.getAttribute('aria-label')).toBe('BOKMOO 蓝牙智能 eSIM 卡悬浮于雾山湖泊之上');
   });
 
   it('is a picture of the app: nothing in it takes input, and it names itself for screen readers', () => {

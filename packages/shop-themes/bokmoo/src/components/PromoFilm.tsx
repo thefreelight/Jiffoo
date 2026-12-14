@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2 } from 'lucide-react';
+import { Volume2, X } from 'lucide-react';
 import type { ThemeConfig } from 'shared/src/types/theme';
 import { pickCopy, resolveBokmooSiteConfig } from '../site';
 
@@ -166,5 +166,81 @@ export const PromoFilm = React.memo(function PromoFilm({ locale, config }: { loc
         )}
       </div>
     </section>
+  );
+});
+
+/**
+ * Cinema modal opened by the centered Hero "Watch Film 00:44" trigger.
+ * Keeps the landing page unified in dark Obsidian Aurum while preserving full-resolution video playback with sound.
+ */
+export const PromoFilmModal = React.memo(function PromoFilmModal({
+  open,
+  onClose,
+  locale,
+  config,
+}: {
+  open: boolean;
+  onClose: () => void;
+  locale?: string;
+  config?: ThemeConfig;
+}) {
+  const film = resolveBokmooSiteConfig(config, locale).promoFilm;
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const t = (copy: { en: string; hans?: string; hant?: string; ja?: string; ko?: string; fr?: string; de?: string }) => pickCopy(locale, copy);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const video = videoRef.current;
+    if (video) {
+      attempt(video, () => undefined);
+    }
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (video && typeof video.pause === 'function') video.pause();
+    };
+  }, [open, onClose]);
+
+  if (!open || !film) return null;
+
+  return (
+    <div
+      aria-label={t({ en: 'BOKMOO product film', hans: 'BOKMOO 产品短片', hant: 'BOKMOO 產品短片', ja: 'BOKMOO 製品ムービー', ko: 'BOKMOO 제품 영상', fr: 'Film produit BOKMOO', de: 'BOKMOO Produktfilm' })}
+      aria-modal="true"
+      className="bokmoo-film-modal-backdrop"
+      data-purpose="promo-film-modal"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      role="dialog"
+    >
+      <div className="bokmoo-film-modal-box">
+        <div className="bokmoo-film-modal-bar">
+          <span className="bokmoo-film-modal-title">
+            {t({ en: 'BOKMOO · Product Film (00:44)', hans: 'BOKMOO · 产品短片（00:44）', hant: 'BOKMOO · 產品短片（00:44）', ja: 'BOKMOO · 製品ムービー（00:44）', ko: 'BOKMOO · 제품 영상 (00:44)', fr: 'BOKMOO · Film produit (00:44)', de: 'BOKMOO · Produktfilm (00:44)' })}
+          </span>
+          <button
+            aria-label={t({ en: 'Close film', hans: '关闭短片', hant: '關閉短片', ja: '動画を閉じる', ko: '영상 닫기', fr: 'Fermer la vidéo', de: 'Video schließen' })}
+            className="bokmoo-film-modal-close"
+            onClick={onClose}
+            type="button"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+            <span>{t({ en: 'Close', hans: '关闭', hant: '關閉', ja: '閉じる', ko: '닫기', fr: 'Fermer', de: 'Schließen' })}</span>
+          </button>
+        </div>
+        <video
+          className="bokmoo-film-modal-video"
+          controls
+          playsInline
+          poster={film.posterLarge || film.poster}
+          ref={videoRef}
+          src={film.sound}
+        />
+      </div>
+    </div>
   );
 });
