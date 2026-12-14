@@ -9,7 +9,7 @@
  */
 
 import { DEFAULT_LOCALE, isSupportedLocale } from 'shared/src/i18n';
-import { createProxyHandler, type ProxyConfig } from 'shared/src/proxy';
+import { createProxyHandler, shouldSkipLocaleHandling, type ProxyConfig } from 'shared/src/proxy';
 import { NextResponse } from 'next/server';
 import { storeDefaultLocale, storeLocales, unofferedLocaleTarget } from '@/lib/store-locales';
 import { STOREFRONT_LOCALE_HEADER, requestLocale } from '@/lib/storefront-locale';
@@ -106,41 +106,118 @@ type ProxyRequest = Parameters<typeof baseProxy>[0];
  * Locale list sourced from the Store Localization (i18n) plugin.
  *
  * The plugin's `i18n_locales` table is the source of truth for which
- * languages a store offers. The middleware refreshes the enabled-locale
- * list from the plugin's public read route on a TTL (per isolate, never
- * blocking the in-flight request) and falls back to the deployment var,
- * then to the framework-wide list.
+ * languages a store offers. On a cold isolate the first page request awaits
+ * the lookup once (with a short timeout) so first-visit Accept-Language
+ * detection sees the store's enabled locales immediately; thereafter the list
+ * is served from memory on a 5-minute TTL and refreshed in the background
+ * when stale. Falls back to the deployment var, then to the framework list.
  */
 const PLUGIN_LOCALES_TTL_MS = 5 * 60 * 1000;
-let pluginLocales: readonly string[] | null = null;
-let pluginLocalesRefreshedAt = 0;
+const PLUGIN_LOCALES_ERROR_TTL_MS = 60 * 1000;
+const PLUGIN_LOCALES_TIMEOUT_MS = 1500;
 
-async function refreshPluginLocales(request: ProxyRequest): Promise<void> {
-  if (pluginLocales && Date.now() - pluginLocalesRefreshedAt < PLUGIN_LOCALES_TTL_MS) return;
-  pluginLocalesRefreshedAt = Date.now();
+interface PluginLocalesState {
+  locales: readonly string[] | null;
+  defaultLocale: string | null;
+  refreshedAt: number;
+  ttlMs: number;
+}
+
+let pluginLocalesState: PluginLocalesState | null = null;
+let pluginLocalesRefresh: Promise<void> | null = null;
+
+async function fetchPluginLocales(request: ProxyRequest): Promise<{
+  locales: readonly string[];
+  defaultLocale: string;
+} | null> {
+  // Prefer direct Core API origin when available so the lookup does not
+  // round-trip through the storefront worker; fall back to same-origin when
+  // the middleware runtime does not expose API_SERVICE_URL.
+  const apiOrigin = process.env.API_SERVICE_URL?.trim().replace(/\/+$/, '') || request.nextUrl.origin;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PLUGIN_LOCALES_TIMEOUT_MS);
   try {
-    // Same-origin subrequest: the middleware runtime does not expose
-    // wrangler vars on process.env, and /api/* re-enters this worker on its
-    // way to the Core API; the middleware lets it through without a fetch.
-    const response = await fetch(`${request.nextUrl.origin}/api/v1/plugins/i18n/store/locales`, {
+    const response = await fetch(`${apiOrigin}/api/v1/plugins/i18n/store/locales`, {
       cache: 'no-store',
       headers: { accept: 'application/json' },
+      signal: controller.signal,
     });
-    if (!response.ok) return;
-    const body = await response.json();
+    if (!response.ok) return null;
+    const body = (await response.json()) as {
+      data?: {
+        items?: Array<{ locale?: unknown; isEnabled?: unknown; isDefault?: unknown }>;
+      };
+    };
     const items = body?.data?.items;
-    if (!Array.isArray(items)) return;
-    const locales = items
-      .filter((item: { isEnabled?: boolean }) => item.isEnabled !== false)
-      .map((item: { locale?: string }) => item.locale)
-      .filter((locale: unknown): locale is string => typeof locale === 'string' && isSupportedLocale(locale));
-    if (locales.length > 0) {
-      pluginLocales = locales;
-      shopProxyConfig.locales = locales;
-    }
+    if (!Array.isArray(items)) return null;
+    const enabledItems = items.filter(
+      (item): item is { locale: string; isEnabled?: boolean; isDefault?: boolean } =>
+        item.isEnabled !== false && typeof item.locale === 'string' && isSupportedLocale(item.locale),
+    );
+    const locales = enabledItems.map((item) => item.locale);
+    if (locales.length === 0) return null;
+    const explicitDefault = enabledItems.find((item) => item.isDefault === true)?.locale;
+    return {
+      locales,
+      defaultLocale: explicitDefault ?? storeDefaultLocale(locales),
+    };
   } catch {
-    // Plugin unavailable (not installed / DB error): keep the current list.
+    // Plugin unavailable (not installed / timeout / DB error): keep the current list.
+    return null;
+  } finally {
+    clearTimeout(timeout);
   }
+}
+
+function applyPluginLocales(result: { locales: readonly string[]; defaultLocale: string } | null): void {
+  if (result) {
+    shopProxyConfig.locales = result.locales;
+    shopProxyConfig.defaultLocale = result.defaultLocale;
+    pluginLocalesState = {
+      locales: result.locales,
+      defaultLocale: result.defaultLocale,
+      refreshedAt: Date.now(),
+      ttlMs: PLUGIN_LOCALES_TTL_MS,
+    };
+    return;
+  }
+  pluginLocalesState = {
+    locales: pluginLocalesState?.locales ?? null,
+    defaultLocale: pluginLocalesState?.defaultLocale ?? null,
+    refreshedAt: Date.now(),
+    ttlMs: PLUGIN_LOCALES_ERROR_TTL_MS,
+  };
+}
+
+async function ensurePluginLocales(request: ProxyRequest): Promise<void> {
+  const now = Date.now();
+  if (pluginLocalesState && now - pluginLocalesState.refreshedAt < pluginLocalesState.ttlMs) return;
+  if (pluginLocalesState && pluginLocalesRefresh) return;
+  if (!pluginLocalesState) {
+    if (!pluginLocalesRefresh) {
+      pluginLocalesRefresh = fetchPluginLocales(request)
+        .then(applyPluginLocales)
+        .finally(() => {
+          pluginLocalesRefresh = null;
+        });
+    }
+    await pluginLocalesRefresh;
+    return;
+  }
+  if (!pluginLocalesRefresh) {
+    pluginLocalesRefresh = fetchPluginLocales(request)
+      .then(applyPluginLocales)
+      .finally(() => {
+        pluginLocalesRefresh = null;
+      });
+  }
+}
+
+export function resetPluginLocalesForTest(): void {
+  pluginLocalesState = null;
+  pluginLocalesRefresh = null;
+  shopProxyConfig.locales = storeLocales();
+  shopProxyConfig.defaultLocale = storeDefaultLocale(shopProxyConfig.locales);
 }
 
 
@@ -236,6 +313,12 @@ export async function middleware(request: ProxyRequest) {
 
   if (isInstallRootRequest(request)) {
     return NextResponse.redirect(new URL('/install.sh', request.url));
+  }
+
+  // Refresh the store's enabled locale list from the Store Localization (i18n)
+  // plugin before any locale-dependent redirect or negotiation runs.
+  if (!shouldSkipLocaleHandling(request.nextUrl.pathname)) {
+    await ensurePluginLocales(request);
   }
 
   // Retired URL shapes are answered with one 301 to their localized page,

@@ -71,11 +71,14 @@ describe('matchLocaleFromAcceptLanguage with multi-variant stores', () => {
 
   it('routes Simplified-Chinese browsers to zh-Hans', () => {
     expect(matchLocaleFromAcceptLanguage('zh-CN,zh;q=0.9', TRILINGUAL.locales)).toBe('zh-Hans');
+    expect(matchLocaleFromAcceptLanguage('zh-Hans-CN,zh-Hans;q=0.9', ['en', 'zh-Hant', 'zh-Hans'])).toBe('zh-Hans');
   });
 
   it('routes Traditional-Chinese regions to zh-Hant', () => {
     expect(matchLocaleFromAcceptLanguage('zh-TW,zh;q=0.9', TRILINGUAL.locales)).toBe('zh-Hant');
     expect(matchLocaleFromAcceptLanguage('zh-HK', TRILINGUAL.locales)).toBe('zh-Hant');
+    expect(matchLocaleFromAcceptLanguage('zh-Hant-TW,zh-Hant;q=0.9', TRILINGUAL.locales)).toBe('zh-Hant');
+    expect(matchLocaleFromAcceptLanguage('zh-Hant-HK,zh-Hant;q=0.9', TRILINGUAL.locales)).toBe('zh-Hant');
   });
 
   it('routes bare zh to the store-first zh variant', () => {
