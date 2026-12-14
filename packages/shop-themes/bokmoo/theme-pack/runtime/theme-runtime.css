@@ -2467,9 +2467,51 @@ body[data-theme=bokmoo] ::selection {
     margin-top: 2.75rem;
   }
 }
+.bokmoo-plinth-ripples {
+  position: absolute;
+  left: 50%;
+  top: 64%;
+  width: 92%;
+  height: 14%;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+.bokmoo-plinth-ripple-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(246, 214, 134, 0.78);
+  box-shadow: 0 0 14px rgba(229, 195, 101, 0.42);
+  opacity: 0;
+  transform: scale(0.32);
+  animation: bokmoo-plinth-ripple 1.25s cubic-bezier(0.16, 0.84, 0.28, 1) forwards;
+}
+.bokmoo-plinth-ripple-ring-2 {
+  border-color: rgba(255, 236, 178, 0.55);
+  animation-delay: 0.18s;
+  animation-duration: 1.45s;
+}
+@keyframes bokmoo-plinth-ripple {
+  0% {
+    opacity: 0.82;
+    transform: scale(0.32);
+  }
+  35% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .bokmoo-plinth-tilt {
     transition: none;
+  }
+  .bokmoo-plinth-ripple-ring {
+    animation: none;
+    display: none;
   }
 }
 .bokmoo-section-kicker {
@@ -3147,9 +3189,113 @@ body[data-theme=bokmoo] ::selection {
     bottom: calc(5.5rem + env(safe-area-inset-bottom));
   }
 }
+.bokmoo-hero-ripples {
+  position: absolute;
+  left: 50%;
+  bottom: -21%;
+  width: min(96vw, 960px);
+  height: clamp(120px, 15vw, 200px);
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+.bokmoo-hero-ripple-wave {
+  position: absolute;
+  inset: 0;
+  transform: translateX(var(--ripple-x, 0px));
+}
+.bokmoo-hero-ripple-bloom {
+  position: absolute;
+  left: 26%;
+  right: 26%;
+  top: 18%;
+  bottom: 18%;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      ellipse at center,
+      rgba(255, 229, 152, 0.56) 0%,
+      rgba(229, 195, 101, 0.24) 40%,
+      transparent 74%);
+  filter: blur(8px);
+  opacity: 0;
+  transform: scale(0.35);
+  animation: bokmoo-water-bloom 1.15s cubic-bezier(0.18, 0.82, 0.3, 1) forwards;
+}
+.bokmoo-hero-ripple-wave[data-kind=trail] .bokmoo-hero-ripple-bloom {
+  opacity: 0;
+  animation-duration: 0.9s;
+}
+.bokmoo-hero-ripple-ring {
+  position: absolute;
+  inset: 6% 4%;
+  border-radius: 50%;
+  border: 1.8px solid rgba(255, 232, 162, 0.92);
+  box-shadow: 0 0 18px rgba(246, 206, 114, 0.55), inset 0 0 10px rgba(255, 236, 178, 0.34);
+  opacity: 0;
+  transform: scale(0.18);
+  will-change: transform, opacity;
+  animation: bokmoo-water-ripple 1.55s cubic-bezier(0.16, 0.84, 0.28, 1) forwards;
+}
+.bokmoo-hero-ripple-ring-2 {
+  border-width: 1.4px;
+  border-color: rgba(232, 195, 104, 0.8);
+  box-shadow: 0 0 14px rgba(229, 195, 101, 0.4);
+  animation-delay: 0.22s;
+  animation-duration: 1.8s;
+}
+.bokmoo-hero-ripple-ring-3 {
+  border-width: 1.1px;
+  border-color: rgba(246, 215, 154, 0.62);
+  box-shadow: 0 0 12px rgba(229, 195, 101, 0.28);
+  animation-delay: 0.46s;
+  animation-duration: 2.05s;
+}
+.bokmoo-hero-ripple-wave[data-kind=trail] .bokmoo-hero-ripple-ring {
+  border-width: 1.3px;
+  border-color: rgba(246, 214, 134, 0.72);
+  animation-duration: 1.45s;
+}
+.bokmoo-hero-hit[data-active=true] .bokmoo-hero-reflection {
+  opacity: 0.94;
+  filter: blur(10px) brightness(1.18);
+  transition: opacity 0.25s ease, filter 0.25s ease;
+}
+@keyframes bokmoo-water-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.16);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  55% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+@keyframes bokmoo-water-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.32);
+  }
+  20% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .bokmoo-hero-tilt {
     transition: none;
+  }
+  .bokmoo-hero-ripples {
+    display: none;
   }
 }
 details summary::-webkit-details-marker {

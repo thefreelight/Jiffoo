@@ -18482,21 +18482,107 @@
     className
   }) {
     const id3 = `bokmoo-hero3d-${react_default.useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-    const { ref, onPointerMove, onPointerReset } = useCardTilt(true);
+    const { ref, onPointerMove: tiltMove, onPointerReset } = useCardTilt(true);
     const paint = (name) => `url(#${id3}-${name})`;
+    const [ripples, setRipples] = react_default.useState([]);
+    const seqRef = react_default.useRef(0);
+    const lastTrailRef = react_default.useRef(0);
+    const timersRef = react_default.useRef(/* @__PURE__ */ new Map());
+    const removeRipple = react_default.useCallback((rippleId) => {
+      const timer = timersRef.current.get(rippleId);
+      if (timer !== void 0) {
+        window.clearTimeout(timer);
+        timersRef.current.delete(rippleId);
+      }
+      setRipples((prev) => prev.filter((item) => item.id !== rippleId));
+    }, []);
+    const emitRipple = react_default.useCallback(
+      (kind, offsetX = 0) => {
+        if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+          return;
+        }
+        const nextId = ++seqRef.current;
+        setRipples((prev) => [...prev.slice(-4), { id: nextId, kind, offsetX }]);
+        if (typeof window !== "undefined") {
+          const ttl = kind === "burst" ? 2400 : 1900;
+          const timer = window.setTimeout(() => removeRipple(nextId), ttl);
+          timersRef.current.set(nextId, timer);
+        }
+      },
+      [removeRipple]
+    );
+    react_default.useEffect(() => {
+      const timers = timersRef.current;
+      return () => {
+        for (const timer of timers.values()) {
+          window.clearTimeout(timer);
+        }
+        timers.clear();
+      };
+    }, []);
+    const handleEnter = react_default.useCallback(
+      (event) => {
+        tiltMove(event);
+        lastTrailRef.current = Date.now();
+        emitRipple("burst", 0);
+      },
+      [emitRipple, tiltMove]
+    );
+    const handleMove = react_default.useCallback(
+      (event) => {
+        tiltMove(event);
+        const now2 = Date.now();
+        if (now2 - lastTrailRef.current < 380) return;
+        lastTrailRef.current = now2;
+        const rect = ref.current?.getBoundingClientRect();
+        const offsetX = rect && rect.width ? Math.round(((event.clientX - rect.left) / rect.width - 0.5) * 48) : 0;
+        emitRipple("trail", offsetX);
+      },
+      [emitRipple, ref, tiltMove]
+    );
+    const handleDown = react_default.useCallback(
+      (event) => {
+        tiltMove(event);
+        lastTrailRef.current = Date.now();
+        emitRipple("burst", 0);
+      },
+      [emitRipple, tiltMove]
+    );
     return /* @__PURE__ */ jsxs(
       "div",
       {
         className: `bokmoo-hero-hit${className ? ` ${className}` : ""}`,
         "data-purpose": "hero-card",
         onPointerCancel: onPointerReset,
-        onPointerDown: onPointerMove,
-        onPointerEnter: onPointerMove,
+        onPointerDown: handleDown,
+        onPointerEnter: handleEnter,
         onPointerLeave: onPointerReset,
-        onPointerMove,
+        onPointerMove: handleMove,
         onPointerUp: onPointerReset,
         ref,
         children: [
+          /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-hero-ripples", children: ripples.map((wave) => /* @__PURE__ */ jsxs(
+            "div",
+            {
+              className: "bokmoo-hero-ripple-wave",
+              "data-kind": wave.kind,
+              "data-purpose": "hero-water-ripple",
+              style: { "--ripple-x": `${wave.offsetX}px` },
+              children: [
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-hero-ripple-bloom" }),
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-hero-ripple-ring bokmoo-hero-ripple-ring-1" }),
+                /* @__PURE__ */ jsx("span", { className: "bokmoo-hero-ripple-ring bokmoo-hero-ripple-ring-2" }),
+                wave.kind === "burst" ? /* @__PURE__ */ jsx(
+                  "span",
+                  {
+                    className: "bokmoo-hero-ripple-ring bokmoo-hero-ripple-ring-3",
+                    onAnimationEnd: () => removeRipple(wave.id)
+                  }
+                ) : null
+              ]
+            },
+            wave.id
+          )) }),
           /* @__PURE__ */ jsx("div", { "aria-hidden": "true", className: "bokmoo-hero-reflection" }),
           /* @__PURE__ */ jsxs(
             "svg",
@@ -18550,9 +18636,22 @@
   }) {
     const id3 = `bokmoo-plinth-${react_default.useId().replace(/[^a-zA-Z0-9]/g, "")}`;
     const isSmart = kind === "bluetooth";
-    const { ref, onPointerMove, onPointerReset } = useCardTilt(false);
+    const { ref, onPointerMove: tiltMove, onPointerReset } = useCardTilt(false);
     const paint = (name) => `url(#${id3}-${name})`;
+    const [pulseKey, setPulseKey] = react_default.useState(0);
+    const handleEnter = react_default.useCallback(
+      (event) => {
+        tiltMove(event);
+        if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+        setPulseKey((k) => k + 1);
+      },
+      [tiltMove]
+    );
     return /* @__PURE__ */ jsxs("div", { className: `bokmoo-plinth-stand${className ? ` ${className}` : ""}`, "data-kind": kind, children: [
+      pulseKey > 0 ? /* @__PURE__ */ jsxs("div", { "aria-hidden": "true", className: "bokmoo-plinth-ripples", children: [
+        /* @__PURE__ */ jsx("span", { className: "bokmoo-plinth-ripple-ring bokmoo-plinth-ripple-ring-1" }),
+        /* @__PURE__ */ jsx("span", { className: "bokmoo-plinth-ripple-ring bokmoo-plinth-ripple-ring-2" })
+      ] }, pulseKey) : null,
       /* @__PURE__ */ jsxs("svg", { "aria-hidden": "true", className: "bokmoo-plinth-svg", viewBox: "0 0 560 614", children: [
         /* @__PURE__ */ jsxs("defs", { children: [
           isSmart ? /* @__PURE__ */ jsxs(Fragment2, { children: [
@@ -18618,10 +18717,10 @@
         {
           className: "bokmoo-plinth-hit",
           onPointerCancel: onPointerReset,
-          onPointerDown: onPointerMove,
-          onPointerEnter: onPointerMove,
+          onPointerDown: handleEnter,
+          onPointerEnter: handleEnter,
           onPointerLeave: onPointerReset,
-          onPointerMove,
+          onPointerMove: tiltMove,
           onPointerUp: onPointerReset,
           ref,
           children: /* @__PURE__ */ jsx(
@@ -24287,9 +24386,56 @@ body[data-theme='bokmoo'] ::selection {
   }
 }
 
+.bokmoo-plinth-ripples {
+  position: absolute;
+  left: 50%;
+  top: 64%;
+  width: 92%;
+  height: 14%;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.bokmoo-plinth-ripple-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(246, 214, 134, 0.78);
+  box-shadow: 0 0 14px rgba(229, 195, 101, 0.42);
+  opacity: 0;
+  transform: scale(0.32);
+  animation: bokmoo-plinth-ripple 1.25s cubic-bezier(0.16, 0.84, 0.28, 1) forwards;
+}
+
+.bokmoo-plinth-ripple-ring-2 {
+  border-color: rgba(255, 236, 178, 0.55);
+  animation-delay: 0.18s;
+  animation-duration: 1.45s;
+}
+
+@keyframes bokmoo-plinth-ripple {
+  0% {
+    opacity: 0.82;
+    transform: scale(0.32);
+  }
+  35% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bokmoo-plinth-tilt {
     transition: none;
+  }
+
+  .bokmoo-plinth-ripple-ring {
+    animation: none;
+    display: none;
   }
 }
 /* <<< Home hardware end */
@@ -25039,9 +25185,120 @@ body[data-theme='bokmoo'] ::selection {
   }
 }
 
+.bokmoo-hero-ripples {
+  position: absolute;
+  left: 50%;
+  bottom: -21%;
+  width: min(96vw, 960px);
+  height: clamp(120px, 15vw, 200px);
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.bokmoo-hero-ripple-wave {
+  position: absolute;
+  inset: 0;
+  transform: translateX(var(--ripple-x, 0px));
+}
+
+.bokmoo-hero-ripple-bloom {
+  position: absolute;
+  left: 26%;
+  right: 26%;
+  top: 18%;
+  bottom: 18%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 229, 152, 0.56) 0%, rgba(229, 195, 101, 0.24) 40%, transparent 74%);
+  filter: blur(8px);
+  opacity: 0;
+  transform: scale(0.35);
+  animation: bokmoo-water-bloom 1.15s cubic-bezier(0.18, 0.82, 0.3, 1) forwards;
+}
+
+.bokmoo-hero-ripple-wave[data-kind="trail"] .bokmoo-hero-ripple-bloom {
+  opacity: 0;
+  animation-duration: 0.9s;
+}
+
+.bokmoo-hero-ripple-ring {
+  position: absolute;
+  inset: 6% 4%;
+  border-radius: 50%;
+  border: 1.8px solid rgba(255, 232, 162, 0.92);
+  box-shadow: 0 0 18px rgba(246, 206, 114, 0.55), inset 0 0 10px rgba(255, 236, 178, 0.34);
+  opacity: 0;
+  transform: scale(0.18);
+  will-change: transform, opacity;
+  animation: bokmoo-water-ripple 1.55s cubic-bezier(0.16, 0.84, 0.28, 1) forwards;
+}
+
+.bokmoo-hero-ripple-ring-2 {
+  border-width: 1.4px;
+  border-color: rgba(232, 195, 104, 0.8);
+  box-shadow: 0 0 14px rgba(229, 195, 101, 0.4);
+  animation-delay: 0.22s;
+  animation-duration: 1.8s;
+}
+
+.bokmoo-hero-ripple-ring-3 {
+  border-width: 1.1px;
+  border-color: rgba(246, 215, 154, 0.62);
+  box-shadow: 0 0 12px rgba(229, 195, 101, 0.28);
+  animation-delay: 0.46s;
+  animation-duration: 2.05s;
+}
+
+.bokmoo-hero-ripple-wave[data-kind="trail"] .bokmoo-hero-ripple-ring {
+  border-width: 1.3px;
+  border-color: rgba(246, 214, 134, 0.72);
+  animation-duration: 1.45s;
+}
+
+.bokmoo-hero-hit[data-active="true"] .bokmoo-hero-reflection {
+  opacity: 0.94;
+  filter: blur(10px) brightness(1.18);
+  transition: opacity 0.25s ease, filter 0.25s ease;
+}
+
+@keyframes bokmoo-water-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.16);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  55% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes bokmoo-water-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.32);
+  }
+  20% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bokmoo-hero-tilt {
     transition: none;
+  }
+
+  .bokmoo-hero-ripples {
+    display: none;
   }
 }
 /* <<< Home polish end */
@@ -25056,7 +25313,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.96",
+      version: "1.1.97",
       target: "shop"
     }
   };

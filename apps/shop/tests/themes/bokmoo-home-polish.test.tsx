@@ -162,6 +162,22 @@ describe('bokmoo homepage polish guards', () => {
     }
   });
 
+  it('emits expanding golden water ripples when hovering or touching the hero card', () => {
+    const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
+    const heroCard = container.querySelector<HTMLElement>('[data-purpose="hero-card"]');
+    expect(heroCard).toBeTruthy();
+    expect(container.querySelectorAll('[data-purpose="hero-water-ripple"]')).toHaveLength(0);
+
+    fireEvent.pointerEnter(heroCard!);
+    const waves = container.querySelectorAll('[data-purpose="hero-water-ripple"]');
+    expect(waves).toHaveLength(1);
+    expect(waves[0].querySelectorAll('.bokmoo-hero-ripple-ring')).toHaveLength(3);
+
+    const outerRing = waves[0].querySelector('.bokmoo-hero-ripple-ring-3')!;
+    fireEvent.animationEnd(outerRing);
+    expect(container.querySelectorAll('[data-purpose="hero-water-ripple"]')).toHaveLength(0);
+  });
+
   it('ships identical home polish CSS in both stylesheets and keeps mobile chat launcher clear of bottom nav', () => {
     const block = /\/\* >>> Home polish[\s\S]*?\/\* <<< Home polish end \*\//;
     const srcBlock = block.exec(read('src/tokens.css'))?.[0];
