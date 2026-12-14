@@ -84,7 +84,7 @@ function classTokens(markup: string): string[][] {
 }
 
 describe('bokmoo responsive header and footer', () => {
-  it('opens the header menu from the footer Menu tab instead of leaving the page', () => {
+  it('opens the account/menu drawer from the footer Account tab instead of leaving the page', () => {
     render(
       <>
         <Header {...headerProps} />
@@ -93,7 +93,7 @@ describe('bokmoo responsive header and footer', () => {
     );
     expect(document.getElementById('bokmoo-mobile-menu')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
 
     expect(document.getElementById('bokmoo-mobile-menu')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Close menu' })).toBeTruthy();
@@ -162,6 +162,9 @@ describe('bokmoo responsive header and footer', () => {
 
   it.each([
     // [class, width, expected display]
+    // Phones (< 640px) use the native App bottom tab bar instead of a top-right hamburger.
+    ['bokmoo-header-burger', 390, 'none'],
+    ['bokmoo-header-burger', 640, 'flex'],
     ['bokmoo-header-burger', 1279, 'flex'],
     ['bokmoo-header-burger', 1280, 'none'],
     ['bokmoo-header-nav', 1279, 'none'],
@@ -171,7 +174,7 @@ describe('bokmoo responsive header and footer', () => {
     ['bokmoo-header-signin', 768, 'inline-flex'],
     ['bokmoo-header-signin-label', 1359, 'none'],
     ['bokmoo-header-signin-label', 1360, 'inline'],
-    ['bokmoo-header-locale-label', 639, 'none'],
+    ['bokmoo-header-locale-label', 390, 'inline'],
     ['bokmoo-header-locale-label', 640, 'inline'],
     // the tight tier runs to 1535: the chevron stays out of the row until then
     ['bokmoo-header-locale-chevron', 639, 'none'],
@@ -183,6 +186,8 @@ describe('bokmoo responsive header and footer', () => {
     ['bokmoo-header-account-chevron', 1400, 'none'],
     ['bokmoo-header-account-chevron', 1536, 'block'],
     ['bokmoo-header-menu', 1400, 'none'],
+    ['bokmoo-footer-tabbar', 390, undefined],
+    ['bokmoo-footer-tabbar', 640, 'none'],
   ])('styles .%s at %ipx as %s', (name, width, expected) => {
     expect(propertyAt(readThemeFile('theme-pack/tokens.css'), name, width, 'display')).toBe(expected);
   });

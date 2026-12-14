@@ -1,7 +1,8 @@
 import React from 'react';
-import { Home, LayoutGrid, LifeBuoy, ReceiptText, Smartphone } from 'lucide-react';
+import { CreditCard, Globe, Home, User } from 'lucide-react';
 import type { FooterProps } from 'shared/src/types/theme';
 import { pickCopy, resolveBokmooSiteConfig } from '../site';
+import { goToHardware } from '../lib/hardware';
 import { requestOpenMobileMenu } from '../lib/mobile-menu';
 import { SupportChat } from './SupportChat';
 
@@ -57,6 +58,22 @@ export const Footer = React.memo(function Footer({
     [onNavigate]
   );
 
+  const openPlans = React.useCallback(() => {
+    const section = typeof document !== 'undefined' ? document.getElementById('destinations') : null;
+    if (section) {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    openHref('https://esim.bokmoo.com');
+  }, [openHref]);
+
+  const paymentBadges = [
+    pickCopy(locale, { en: 'Alipay', hans: '支付宝', hant: '支付寶', ja: 'Alipay', ko: 'Alipay', fr: 'Alipay', de: 'Alipay' }),
+    pickCopy(locale, { en: 'WeChat Pay', hans: '微信支付', hant: '微信支付', ja: 'WeChat Pay', ko: 'WeChat Pay', fr: 'WeChat Pay', de: 'WeChat Pay' }),
+    'Apple Pay',
+    'Stripe',
+  ];
+
   // Every item carries its real address in the page's language, so a crawler that
   // reads the HTML — or a visitor opening the link in a new tab — lands somewhere.
   // The click handler keeps navigation inside the app where the host provides one.
@@ -96,6 +113,13 @@ export const Footer = React.memo(function Footer({
               </a>
             ))}
           </nav>
+          <div className="bokmoo-footer-payments" data-purpose="footer-payments">
+            {paymentBadges.map((badge) => (
+              <span className="bokmoo-footer-pay-pill" key={badge}>
+                {badge}
+              </span>
+            ))}
+          </div>
           <span className="bokmoo-footer-copy text-neutral-500">
             © {year} {site.brandName.toUpperCase()}. All rights reserved.
             {showPoweredByJiffoo ? (
@@ -118,28 +142,56 @@ export const Footer = React.memo(function Footer({
       {/* Room for the fixed mobile navigation below, so the footer's last lines are not kept under it. */}
       <div aria-hidden="true" className="bokmoo-footer-dock-space" />
 
-      {/* Mobile bottom navigation (theme feature) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[rgba(255,255,255,0.08)] bg-[#0B0B0D]/95 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-18px_50px_rgba(0,0,0,0.36)] backdrop-blur-xl sm:hidden">
-        <div className="mx-auto grid max-w-[420px] grid-cols-5 gap-1">
+      {/* Native App frosted glass 4-tab bottom bar (mobile < 640px) */}
+      <nav
+        aria-label={pickCopy(locale, { en: 'Primary mobile navigation', hans: '底部主导航', hant: '底部主導覽', ja: 'モバイルナビゲーション', ko: '모바일 내비게이션', fr: 'Navigation mobile', de: 'Mobile Navigation' })}
+        className="bokmoo-footer-tabbar"
+        data-purpose="mobile-app-tabbar"
+      >
+        <div className="bokmoo-footer-tabgrid">
           {[
-            { label: pickCopy(locale, { en: 'Home', hans: '首页', hant: '首頁', ja: 'ホーム', ko: '홈', fr: 'Accueil', de: 'Startseite' }), icon: Home, onClick: () => onNavigate?.('/') },
-            { label: pickCopy(locale, { en: 'Store', hans: '商店', hant: '商店', ja: 'ストア', ko: '스토어', fr: 'Boutique', de: 'Shop' }), icon: LayoutGrid, onClick: onNavigateToProducts },
-            { label: pickCopy(locale, { en: 'Orders', hans: '订单', hant: '訂單', ja: '注文', ko: '주문', fr: 'Commandes', de: 'Bestellungen' }), icon: ReceiptText, onClick: () => onNavigate?.('/orders') },
-            { label: pickCopy(locale, { en: 'Support', hans: '支持', hant: '支援', ja: 'サポート', ko: '지원', fr: 'Assistance', de: 'Support' }), icon: LifeBuoy, onClick: onNavigateToHelp },
-            { label: pickCopy(locale, { en: 'Menu', hans: '菜单', hant: '選單', ja: 'メニュー', ko: '메뉴', fr: 'Menu', de: 'Menü' }), icon: Smartphone, onClick: requestOpenMobileMenu },
-          ].map(({ label, icon: Icon, onClick }) => (
+            {
+              key: 'home',
+              active: true,
+              label: pickCopy(locale, { en: 'Home', hans: '首页', hant: '首頁', ja: 'ホーム', ko: '홈', fr: 'Accueil', de: 'Startseite' }),
+              icon: Home,
+              onClick: () => onNavigate?.('/'),
+            },
+            {
+              key: 'cards',
+              active: false,
+              label: pickCopy(locale, { en: 'Cards', hans: '硬件卡', hant: '硬體卡', ja: 'カード', ko: '하드웨어', fr: 'Cartes', de: 'Karten' }),
+              icon: CreditCard,
+              onClick: () => goToHardware(onNavigate),
+            },
+            {
+              key: 'plans',
+              active: false,
+              label: pickCopy(locale, { en: 'eSIM Plans', hans: 'eSIM 套餐', hant: 'eSIM 方案', ja: 'eSIM', ko: 'eSIM', fr: 'Forfaits', de: 'eSIM-Tarife' }),
+              icon: Globe,
+              onClick: openPlans,
+            },
+            {
+              key: 'account',
+              active: false,
+              label: pickCopy(locale, { en: 'Account', hans: '我的', hant: '我的', ja: 'マイページ', ko: '내 정보', fr: 'Compte', de: 'Konto' }),
+              icon: User,
+              onClick: requestOpenMobileMenu,
+            },
+          ].map(({ key, active, label, icon: Icon, onClick }) => (
             <button
-              key={label}
+              aria-current={active ? 'page' : undefined}
+              className={`bokmoo-footer-tab${active ? ' bokmoo-footer-tab-active' : ''}`}
+              key={key}
               onClick={onClick}
-              className="flex flex-col items-center justify-center gap-1 rounded-[0.85rem] border border-transparent px-2 py-2 text-[11px] text-[var(--bokmoo-copy-soft)] transition-colors hover:border-[rgba(212,175,55,0.18)] hover:bg-[rgba(212,175,55,0.08)] hover:text-[#E5C365]"
               type="button"
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4" aria-hidden="true" />
               <span>{label}</span>
             </button>
           ))}
         </div>
-      </div>
+      </nav>
 
       <SupportChat locale={locale} />
     </footer>

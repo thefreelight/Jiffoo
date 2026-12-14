@@ -15,6 +15,7 @@ import { PromoFilm } from './PromoFilm';
 import { HardwareSection } from './HardwareSection';
 import { goToHardware, useHardwareHash } from '../lib/hardware';
 import { HomeStage } from './HomeStage';
+import { HeroMistyBackdrop } from './HeroMistyBackdrop';
 import { PhoneCardPage } from './PhoneCardPage';
 import { isExternalHref, pickCopy, resolveBokmooSiteConfig } from '../site';
 
@@ -143,12 +144,12 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
 
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-[var(--bokmoo-ink)]">
-      {/* Hero */}
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_72%_30%,rgba(212,175,55,0.1),transparent_58%)]" />
-        <div aria-hidden="true" className="absolute top-0 h-px w-full bg-[rgba(255,255,255,0.08)]" />
-        <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-6 pt-10 pb-16 lg:grid-cols-12 lg:gap-8 lg:py-24">
+    <div className="min-h-screen bg-[#090A0D] text-[var(--bokmoo-ink)]">
+      {/* Hero with Misty Mountain Lake atmospheric vector backdrop */}
+      <section className="bokmoo-hero-section relative overflow-hidden">
+        <HeroMistyBackdrop />
+        <div aria-hidden="true" className="absolute top-0 z-10 h-px w-full bg-[rgba(255,255,255,0.08)]" />
+        <div className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-6 pt-10 pb-16 lg:grid-cols-12 lg:gap-8 lg:py-24">
           <div className="space-y-6 text-left lg:col-span-6">
             <h1 className="text-4xl font-light leading-[1.15] tracking-tight text-white sm:text-5xl lg:text-6xl">
               {t({ en: 'One Card,', hans: '一张卡，', hant: '一張卡，', ja: '一枚のカードで、', ko: '하나의 카드,', fr: 'Une carte,', de: 'Eine Karte,' })}
@@ -209,8 +210,8 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         onNavigate={onNavigate}
       />
 
-      {/* Feature strip: verified conversion advantages on warm ivory light band */}
-      <section className="bokmoo-band-light" data-purpose="features-summary" data-surface="light">
+      {/* Feature strip: Obsidian Aurum elevated dark band with restrained semantic accents */}
+      <section className="bokmoo-band-elevated" data-purpose="features-summary" data-surface="elevated">
         <div className="bokmoo-band-inner">
           <div className="bokmoo-feature-grid">
             {[
@@ -307,10 +308,10 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         </div>
       </section>
 
-      {/* How it works (warm ivory light band) */}
-      <section className="bokmoo-band-light" data-purpose="three-steps" data-surface="light" id="how-it-works">
+      {/* How it works (obsidian ground matching Stitch design) */}
+      <section className="bokmoo-band-ground" data-purpose="three-steps" data-surface="ground" id="how-it-works">
         <div className="bokmoo-band-inner">
-          <h2 className="bokmoo-light-heading mb-12 text-center text-3xl sm:text-4xl">
+          <h2 className="bokmoo-section-heading mb-12 text-center text-3xl sm:text-4xl">
             {t({ en: 'Get Connected in 3 Steps', hans: '三步完成连接', hant: '三步完成連線', ja: '3 ステップで接続', ko: '3단계로 연결하기', fr: 'Connectez-vous en 3 étapes', de: 'In 3 Schritten verbunden' })}
           </h2>
           <div className="relative grid grid-cols-1 items-start gap-8 md:grid-cols-3">
@@ -344,8 +345,8 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                   {step.step}
                 </div>
                 <div>
-                  <h3 className="bokmoo-light-heading text-base font-semibold">{t(step.title)}</h3>
-                  <p className="bokmoo-light-copy mt-1 text-xs sm:text-sm">{t(step.copy)}</p>
+                  <h3 className="bokmoo-section-heading text-base font-semibold">{t(step.title)}</h3>
+                  <p className="bokmoo-section-copy mt-1 text-xs sm:text-sm">{t(step.copy)}</p>
                 </div>
                 {index < 2 ? (
                   <div aria-hidden="true" className="bokmoo-step-arrow ml-auto hidden pt-2 md:flex">
@@ -360,8 +361,8 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         </div>
       </section>
 
-      {/* App (warm ivory light band — dark phone mockup pops on warm ivory) */}
-      <section className="bokmoo-band-light" data-surface="light" id="products">
+      {/* App (elevated obsidian band with warm bronze studio glow) */}
+      <section className="bokmoo-band-elevated bokmoo-app-band" data-surface="elevated" id="products">
         <div className="bokmoo-band-inner grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-8">
           {/* Phone App Mockup (Left) */}
           <div className="bokmoo-phone-shell order-2 flex justify-center lg:order-1 lg:col-span-6" data-purpose="app-phone-mockup">
@@ -369,7 +370,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
           </div>
           {/* App Description & CTA (Right) */}
           <div className="order-1 space-y-6 text-left lg:order-2 lg:col-span-6">
-            <h2 className="bokmoo-light-heading text-3xl leading-tight sm:text-4xl">
+            <h2 className="bokmoo-section-heading text-3xl leading-tight sm:text-4xl">
               {t({
                 en: 'Manage Your Connectivity with the BOKMOO App',
                 hans: '用 BOKMOO App 管理你的连接',
@@ -380,7 +381,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                 de: 'Verwalten Sie Ihre Konnektivität mit der BOKMOO App',
               })}
             </h2>
-            <p className="bokmoo-light-copy text-sm font-normal leading-relaxed sm:text-base">
+            <p className="bokmoo-section-copy text-sm font-normal leading-relaxed sm:text-base">
               {t({
                 en: 'Switch profiles instantly, monitor data usage in real-time, and purchase destination packages directly inside the official BOKMOO application. Designed for effortless international control.',
                 hans: '在官方 BOKMOO App 内即时切换配置、实时监控流量，并直接购买目的地套餐，为轻松掌控全球连接而设计。',
@@ -441,94 +442,112 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         </div>
       </section>
 
-      {/* The brand film: dark cinema band right after the warm-ivory app section */}
+      {/* The brand film: dark cinema band */}
       <PromoFilm locale={locale} config={config} />
 
-      {/* Destinations (warm ivory light band for crisp scanning & price discovery) */}
-      <section className="bokmoo-band-light text-center" data-purpose="destination-search" data-surface="light">
-        <div className="bokmoo-band-inner-narrow">
-          <h2 className="bokmoo-light-heading text-3xl sm:text-4xl">
-            {t({ en: 'Find Your Destination', hans: '找到你的目的地', hant: '找到你的目的地', ja: '目的地を探す', ko: '목적지 찾기', fr: 'Trouvez votre destination', de: 'Finden Sie Ihr Reiseziel' })}
-          </h2>
-          <p className="bokmoo-light-copy mt-2 mb-8 text-sm sm:text-base">
-            {t({
-              en: 'Search for a country or region to explore eSIM data plans in the mall.',
-              hans: '搜索国家或地区，查看 eSIM 商城热门流量套餐与实时起价。',
-              hant: '搜尋國家或地區，查看 eSIM 商城熱門流量方案與即時起價。',
-              ja: '国または地域を検索して、eSIM モールのデータプランと最安価格を確認できます。',
-              ko: '국가 또는 지역을 검색해 eSIM 몰의 데이터 요금제와 시작 가격을 확인하세요.',
-              fr: 'Recherchez un pays ou une région pour explorer les forfaits eSIM et leurs tarifs.',
-              de: 'Suchen Sie nach einem Land oder einer Region für eSIM-Datentarife und Startpreise.',
-            })}
-          </p>
-          <form className="relative mx-auto max-w-xl" onSubmit={submitSearch}>
-            <div className="bokmoo-dest-search-box">
-              <svg className="bokmoo-dest-search-icon mr-3 h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-              </svg>
-              <input
-                aria-label={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
-                className="bokmoo-dest-search-input"
-                onChange={(event) => setSearchValue(event.target.value)}
-                placeholder={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
-                type="text"
-                value={searchValue}
-              />
-              <button
-                aria-label={t({ en: 'Search', hans: '搜索', hant: '搜索', ja: '検索', ko: '검색', fr: 'Rechercher', de: 'Suchen' })}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E5C365] text-black transition-transform active:scale-95 hover:bg-[#F3D482]"
-                type="submit"
-              >
-                <svg className="h-4 w-4 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Destinations (elevated obsidian-slate showcase with recessed search + 6-card price grid) */}
+      <section className="bokmoo-band-elevated text-center" data-purpose="destination-search" data-surface="elevated" id="destinations">
+        <div className="bokmoo-band-inner">
+          <div className="bokmoo-dest-shell">
+            <span className="bokmoo-section-kicker">GLOBAL PLANS · 190+</span>
+            <h2 className="bokmoo-section-heading text-3xl sm:text-4xl">
+              {t({ en: 'Find Your Destination', hans: '找到你的目的地', hant: '找到你的目的地', ja: '目的地を探す', ko: '목적지 찾기', fr: 'Trouvez votre destination', de: 'Finden Sie Ihr Reiseziel' })}
+            </h2>
+            <p className="bokmoo-section-copy mx-auto mt-2 mb-8 max-w-xl text-sm sm:text-base">
+              {t({
+                en: 'Search for a country or region to explore eSIM data plans in the mall.',
+                hans: '搜索国家或地区，查看 eSIM 商城热门流量套餐与实时起价。',
+                hant: '搜尋國家或地區，查看 eSIM 商城熱門流量方案與即時起價。',
+                ja: '国または地域を検索して、eSIM モールのデータプランと最安価格を確認できます。',
+                ko: '국가 또는 지역을 검색해 eSIM 몰의 데이터 요금제와 시작 가격을 확인하세요.',
+                fr: 'Recherchez un pays ou une région pour explorer les forfaits eSIM et leurs tarifs.',
+                de: 'Suchen Sie nach einem Land oder einer Region für eSIM-Datentarife und Startpreise.',
+              })}
+            </p>
+            <form className="relative mx-auto max-w-xl" onSubmit={submitSearch}>
+              <div className="bokmoo-dest-search-box">
+                <svg className="bokmoo-dest-search-icon mr-3 h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
                 </svg>
-              </button>
-            </div>
-          </form>
-          <div className="bokmoo-dest-chips" data-purpose="popular-destinations">
-            <span className="bokmoo-dest-chips-label">
-              {t({ en: 'Popular:', hans: '热门目的地：', hant: '熱門目的地：', ja: '人気の渡航先：', ko: '인기 목적지:', fr: 'Populaires :', de: 'Beliebt:' })}
-            </span>
-            {POPULAR_DESTINATIONS.map((dest) => {
-              const minPrice = destPrices[dest.code];
-              return (
-                <a
-                  className="bokmoo-dest-chip"
-                  href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
-                  key={dest.query}
-                  rel="noopener noreferrer"
-                  target="_blank"
+                <input
+                  aria-label={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
+                  className="bokmoo-dest-search-input"
+                  onChange={(event) => setSearchValue(event.target.value)}
+                  placeholder={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
+                  type="text"
+                  value={searchValue}
+                />
+                <button
+                  aria-label={t({ en: 'Search', hans: '搜索', hant: '搜索', ja: '検索', ko: '검색', fr: 'Rechercher', de: 'Suchen' })}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E5C365] text-black transition-transform active:scale-95 hover:bg-[#F3D482]"
+                  type="submit"
                 >
-                  <span>{t(dest.label)}</span>
-                  {minPrice !== undefined ? (
-                    <span className="bokmoo-dest-chip-price">{formatFromPrice(locale, minPrice)}</span>
-                  ) : null}
-                </a>
-              );
-            })}
+                  <svg className="h-4 w-4 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </div>
+            </form>
+            <div className="bokmoo-dest-chips" data-purpose="popular-destinations">
+              <span className="bokmoo-dest-chips-label">
+                {t({ en: 'Popular:', hans: '热门目的地：', hant: '熱門目的地：', ja: '人気の渡航先：', ko: '인기 목적지:', fr: 'Populaires :', de: 'Beliebt:' })}
+              </span>
+              {POPULAR_DESTINATIONS.map((dest) => {
+                const minPrice = destPrices[dest.code];
+                return (
+                  <a
+                    className="bokmoo-dest-chip"
+                    href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
+                    key={dest.query}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                  >
+                    <span className="bokmoo-dest-chip-name">{t(dest.label)}</span>
+                    {minPrice !== undefined ? (
+                      <span className="bokmoo-dest-chip-price">{formatFromPrice(locale, minPrice)}</span>
+                    ) : (
+                      <span className="bokmoo-dest-chip-net">4G / 5G</span>
+                    )}
+                  </a>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* FAQ (warm ivory light band for effortless reading) */}
-      <section className="bokmoo-band-light" data-purpose="faq-section" data-surface="light" id="support">
+      {/* FAQ (Atelier 2-column editorial layout on obsidian ground) */}
+      <section className="bokmoo-band-ground" data-purpose="faq-section" data-surface="ground" id="support">
         <div className="bokmoo-band-inner">
-          <div className="mb-8 flex items-center justify-between">
-            <h2 className="bokmoo-light-heading text-2xl sm:text-3xl">
-              {t({ en: 'FAQ', hans: '常见问题', hant: '常見問題', ja: 'よくある質問', ko: '자주 묻는 질문', fr: 'FAQ', de: 'Häufige Fragen' })}
-            </h2>
-            <button
-              className="bokmoo-faq-all-btn"
-              onClick={() => openHref('/help')}
-              type="button"
-            >
-              <span>{t({ en: 'View All Questions', hans: '查看全部问题', hant: '查看全部問題', ja: 'すべての質問を見る', ko: '모든 질문 보기', fr: 'Voir toutes les questions', de: 'Alle Fragen ansehen' })}</span>
-              <svg className="h-3.5 w-3.5 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </div>
-          <div className="bokmoo-faq-list">
+          <div className="bokmoo-faq-layout">
+            <div className="bokmoo-faq-aside">
+              <span className="bokmoo-section-kicker">SUPPORT</span>
+              <h2 className="bokmoo-section-heading text-2xl sm:text-3xl">
+                {t({ en: 'FAQ', hans: '常见问题', hant: '常見問題', ja: 'よくある質問', ko: '자주 묻는 질문', fr: 'FAQ', de: 'Häufige Fragen' })}
+              </h2>
+              <p className="bokmoo-section-copy mt-3 text-sm leading-relaxed">
+                {t({
+                  en: 'Answers on phone compatibility, shipping timelines, payments, and open eSIM plans.',
+                  hans: '关于机型兼容、物流时效、支付方式与开放 eSIM 套餐的常见解答。',
+                  hant: '關於機型相容、物流時效、付款方式與開放 eSIM 方案的常見解答。',
+                  ja: '対応端末・配送日数・お支払い・オープン eSIM プランに関するよくある質問。',
+                  ko: '기기 호환성, 배송 기간, 결제 수단 및 오픈 eSIM 요금제 안내입니다.',
+                  fr: 'Réponses sur la compatibilité, la livraison, les paiements et les forfaits eSIM.',
+                  de: 'Antworten zu Gerätekompatibilität, Versand, Zahlung und offenen eSIM-Tarifen.',
+                })}
+              </p>
+              <button
+                className="bokmoo-faq-all-btn mt-5"
+                onClick={() => openHref('/help')}
+                type="button"
+              >
+                <span>{t({ en: 'View All Questions', hans: '查看全部问题', hant: '查看全部問題', ja: 'すべての質問を見る', ko: '모든 질문 보기', fr: 'Voir toutes les questions', de: 'Alle Fragen ansehen' })}</span>
+                <svg className="h-3.5 w-3.5 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </div>
+            <div className="bokmoo-faq-list">
           {[
             {
               q: { en: 'What is BOKMOO?', hans: 'BOKMOO 是什么？', hant: 'BOKMOO 是什麼？', ja: 'BOKMOOとは？', ko: 'BOKMOO란 무엇인가요?', fr: 'Qu’est-ce que BOKMOO ?', de: 'Was ist BOKMOO?' },
@@ -627,6 +646,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
               <p className="bokmoo-faq-answer">{t(item.a)}</p>
             </details>
           ))}
+            </div>
           </div>
         </div>
       </section>
