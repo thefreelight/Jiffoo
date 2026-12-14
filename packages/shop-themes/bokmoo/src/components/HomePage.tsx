@@ -122,13 +122,13 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
             </span>
             <span className="bokmoo-hero-watch-label">
               {t({
-                en: 'Watch Film  00:44',
-                hans: '观看短片 00:44',
-                hant: '觀看短片 00:44',
-                ja: 'ムービーを見る 00:44',
-                ko: '영상 보기 00:44',
-                fr: 'Voir le film 00:44',
-                de: 'Film ansehen 00:44',
+                en: 'Watch Film  00:36',
+                hans: '观看短片 00:36',
+                hant: '觀看短片 00:36',
+                ja: 'ムービーを見る 00:36',
+                ko: '영상 보기 00:36',
+                fr: 'Voir le film 00:36',
+                de: 'Film ansehen 00:36',
               })}
             </span>
           </button>
