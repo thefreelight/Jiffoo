@@ -470,14 +470,20 @@ body[data-theme=bokmoo] ::selection {
 .bokmoo-footer-nav {
   flex-wrap: wrap;
   justify-content: center;
-  column-gap: 1.5rem;
+  column-gap: 1.25rem;
   row-gap: 0.25rem;
+  flex-shrink: 0;
+}
+.bokmoo-footer-nav a {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .bokmoo-footer-payments {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.4rem;
+  flex-shrink: 0;
 }
 .bokmoo-footer-pay-pill {
   padding: 0.22rem 0.55rem;
@@ -498,6 +504,7 @@ body[data-theme=bokmoo] ::selection {
   .bokmoo-footer-copy {
     flex-basis: auto;
     text-align: left;
+    white-space: nowrap;
   }
   .bokmoo-footer-nav {
     flex-wrap: nowrap;

@@ -17559,9 +17559,9 @@
     const [isMenuOpen, setIsMenuOpen] = react_default.useState(false);
     const mobileMenuId = "bokmoo-mobile-menu";
     react_default.useEffect(() => {
-      const openMenu = () => setIsMenuOpen(true);
-      window.addEventListener(OPEN_MOBILE_MENU_EVENT, openMenu);
-      return () => window.removeEventListener(OPEN_MOBILE_MENU_EVENT, openMenu);
+      const toggleMenu = () => setIsMenuOpen((open) => !open);
+      window.addEventListener(OPEN_MOBILE_MENU_EVENT, toggleMenu);
+      return () => window.removeEventListener(OPEN_MOBILE_MENU_EVENT, toggleMenu);
     }, []);
     const accountInitial = ((user?.firstName || user?.email || "B").trim().charAt(0) || "B").toUpperCase();
     const [accountMenuOpen, setAccountMenuOpen] = react_default.useState(false);
@@ -17814,96 +17814,111 @@
           }
         )
       ] }),
-      isMenuOpen ? /* @__PURE__ */ jsx("div", { id: mobileMenuId, className: "bokmoo-header-menu border-t border-white/5 bg-[#0B0B0D]/95 backdrop-blur-md px-4 py-4", children: /* @__PURE__ */ jsxs("div", { className: "grid gap-2", children: [
-        navItems.map((item) => /* @__PURE__ */ jsx(
-          "button",
-          {
-            onClick: () => {
-              item.onClick();
-              setIsMenuOpen(false);
-            },
-            className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
-            type: "button",
-            children: item.label
-          },
-          item.label
-        )),
-        /* @__PURE__ */ jsx(
-          "button",
-          {
-            onClick: () => {
-              openHref("/orders");
-              setIsMenuOpen(false);
-            },
-            className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
-            type: "button",
-            children: pickCopy(locale, { en: "Orders", hans: "\u6211\u7684\u8BA2\u5355", hant: "\u6211\u7684\u8A02\u55AE", ja: "\u6CE8\u6587\u5C65\u6B74", ko: "\uC8FC\uBB38 \uB0B4\uC5ED", fr: "Commandes", de: "Bestellungen" })
-          }
-        ),
-        /* @__PURE__ */ jsx(
-          "button",
-          {
-            onClick: () => {
-              onNavigateToCart();
-              setIsMenuOpen(false);
-            },
-            className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
-            type: "button",
-            children: pickCopy(locale, { en: "Cart", hans: "\u8D2D\u7269\u8F66", hant: "\u8CFC\u7269\u8ECA", ja: "\u30AB\u30FC\u30C8", ko: "\uC7A5\uBC14\uAD6C\uB2C8", fr: "Panier", de: "Warenkorb" })
-          }
-        ),
-        isAuthenticated ? /* @__PURE__ */ jsxs(Fragment2, { children: [
+      isMenuOpen ? /* @__PURE__ */ jsxs("div", { id: mobileMenuId, className: "bokmoo-header-menu border-t border-white/5 bg-[#0B0B0D]/95 backdrop-blur-md px-4 py-4", children: [
+        /* @__PURE__ */ jsxs("div", { className: "mb-3 flex items-center justify-between px-1", children: [
+          /* @__PURE__ */ jsx("span", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-[#E5C365]", children: pickCopy(locale, { en: "Account & Menu", hans: "\u6211\u7684\u4E0E\u5BFC\u822A", hant: "\u6211\u7684\u8207\u5C0E\u89BD", ja: "\u30A2\u30AB\u30A6\u30F3\u30C8\u30FB\u30E1\u30CB\u30E5\u30FC", ko: "\uB0B4 \uC815\uBCF4 \xB7 \uBA54\uB274", fr: "Compte & Menu", de: "Konto & Men\xFC" }) }),
           /* @__PURE__ */ jsx(
             "button",
             {
+              "aria-label": pickCopy(locale, { en: "Close menu drawer", hans: "\u5173\u95ED\u5BFC\u822A\u62BD\u5C49", hant: "\u95DC\u9589\u5C0E\u89BD\u62BD\u5C5C", ja: "\u30E1\u30CB\u30E5\u30FC\u3092\u9589\u3058\u308B", ko: "\uBA54\uB274 \uB2EB\uAE30", fr: "Fermer le panneau", de: "Men\xFC schlie\xDFen" }),
+              className: `inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-neutral-200 hover:border-[#E5C365]/60 hover:text-[#E5C365] ${FOCUS_VISIBLE_RING4}`,
+              onClick: () => setIsMenuOpen(false),
+              type: "button",
+              children: /* @__PURE__ */ jsx(X, { className: "h-4 w-4", "aria-hidden": "true" })
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxs("div", { className: "grid gap-2", children: [
+          navItems.map((item) => /* @__PURE__ */ jsx(
+            "button",
+            {
               onClick: () => {
-                onNavigateToProfile();
+                item.onClick();
                 setIsMenuOpen(false);
               },
               className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
               type: "button",
-              children: pickCopy(locale, { en: "My Account", hans: "\u6211\u7684\u8D26\u6237", hant: "\u6211\u7684\u5E33\u6236", ja: "\u30DE\u30A4\u30A2\u30AB\u30A6\u30F3\u30C8", ko: "\uB0B4 \uACC4\uC815", fr: "Mon compte", de: "Mein Konto" })
+              children: item.label
+            },
+            item.label
+          )),
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              onClick: () => {
+                openHref("/orders");
+                setIsMenuOpen(false);
+              },
+              className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
+              type: "button",
+              children: pickCopy(locale, { en: "Orders", hans: "\u6211\u7684\u8BA2\u5355", hant: "\u6211\u7684\u8A02\u55AE", ja: "\u6CE8\u6587\u5C65\u6B74", ko: "\uC8FC\uBB38 \uB0B4\uC5ED", fr: "Commandes", de: "Bestellungen" })
             }
           ),
           /* @__PURE__ */ jsx(
             "button",
             {
               onClick: () => {
-                onLogout();
-                setIsMenuOpen(false);
-              },
-              className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm text-[var(--bokmoo-copy)] ${FOCUS_VISIBLE_RING4}`,
-              type: "button",
-              children: pickCopy(locale, { en: "Log Out", hans: "\u9000\u51FA\u767B\u5F55", hant: "\u767B\u51FA", ja: "\u30ED\u30B0\u30A2\u30A6\u30C8", ko: "\uB85C\uADF8\uC544\uC6C3", fr: "Se d\xE9connecter", de: "Abmelden" })
-            }
-          )
-        ] }) : /* @__PURE__ */ jsxs(Fragment2, { children: [
-          /* @__PURE__ */ jsx(
-            "button",
-            {
-              onClick: () => {
-                onNavigateToLogin();
+                onNavigateToCart();
                 setIsMenuOpen(false);
               },
               className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
               type: "button",
-              children: pickCopy(locale, { en: "Sign In", hans: "\u767B\u5F55", hant: "\u767B\u5165", ja: "\u30B5\u30A4\u30F3\u30A4\u30F3", ko: "\uB85C\uADF8\uC778", fr: "Connexion", de: "Anmelden" })
+              children: pickCopy(locale, { en: "Cart", hans: "\u8D2D\u7269\u8F66", hant: "\u8CFC\u7269\u8ECA", ja: "\u30AB\u30FC\u30C8", ko: "\uC7A5\uBC14\uAD6C\uB2C8", fr: "Panier", de: "Warenkorb" })
             }
           ),
-          /* @__PURE__ */ jsx(
-            "button",
-            {
-              onClick: () => {
-                onNavigateToRegister();
-                setIsMenuOpen(false);
-              },
-              className: `rounded-[0.9rem] bg-[#E5C365] px-4 py-3 text-left text-sm font-semibold text-[#0d0d0d] ${FOCUS_VISIBLE_RING4}`,
-              type: "button",
-              children: pickCopy(locale, { en: "Get Started", hans: "\u7ACB\u5373\u5F00\u59CB", hant: "\u7ACB\u5373\u958B\u59CB", ja: "\u306F\u3058\u3081\u308B", ko: "\uC2DC\uC791\uD558\uAE30", fr: "Commencer", de: "Los geht es" })
-            }
-          )
+          isAuthenticated ? /* @__PURE__ */ jsxs(Fragment2, { children: [
+            /* @__PURE__ */ jsx(
+              "button",
+              {
+                onClick: () => {
+                  onNavigateToProfile();
+                  setIsMenuOpen(false);
+                },
+                className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
+                type: "button",
+                children: pickCopy(locale, { en: "My Account", hans: "\u6211\u7684\u8D26\u6237", hant: "\u6211\u7684\u5E33\u6236", ja: "\u30DE\u30A4\u30A2\u30AB\u30A6\u30F3\u30C8", ko: "\uB0B4 \uACC4\uC815", fr: "Mon compte", de: "Mein Konto" })
+              }
+            ),
+            /* @__PURE__ */ jsx(
+              "button",
+              {
+                onClick: () => {
+                  onLogout();
+                  setIsMenuOpen(false);
+                },
+                className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm text-[var(--bokmoo-copy)] ${FOCUS_VISIBLE_RING4}`,
+                type: "button",
+                children: pickCopy(locale, { en: "Log Out", hans: "\u9000\u51FA\u767B\u5F55", hant: "\u767B\u51FA", ja: "\u30ED\u30B0\u30A2\u30A6\u30C8", ko: "\uB85C\uADF8\uC544\uC6C3", fr: "Se d\xE9connecter", de: "Abmelden" })
+              }
+            )
+          ] }) : /* @__PURE__ */ jsxs(Fragment2, { children: [
+            /* @__PURE__ */ jsx(
+              "button",
+              {
+                onClick: () => {
+                  onNavigateToLogin();
+                  setIsMenuOpen(false);
+                },
+                className: `rounded-[0.9rem] border border-white/10 bg-[#141414] px-4 py-3 text-left text-sm font-medium text-[var(--bokmoo-ink)] ${FOCUS_VISIBLE_RING4}`,
+                type: "button",
+                children: pickCopy(locale, { en: "Sign In", hans: "\u767B\u5F55", hant: "\u767B\u5165", ja: "\u30B5\u30A4\u30F3\u30A4\u30F3", ko: "\uB85C\uADF8\uC778", fr: "Connexion", de: "Anmelden" })
+              }
+            ),
+            /* @__PURE__ */ jsx(
+              "button",
+              {
+                onClick: () => {
+                  onNavigateToRegister();
+                  setIsMenuOpen(false);
+                },
+                className: `rounded-[0.9rem] bg-[#E5C365] px-4 py-3 text-left text-sm font-semibold text-[#0d0d0d] ${FOCUS_VISIBLE_RING4}`,
+                type: "button",
+                children: pickCopy(locale, { en: "Get Started", hans: "\u7ACB\u5373\u5F00\u59CB", hant: "\u7ACB\u5373\u958B\u59CB", ja: "\u306F\u3058\u3081\u308B", ko: "\uC2DC\uC791\uD558\uAE30", fr: "Commencer", de: "Los geht es" })
+              }
+            )
+          ] })
         ] })
-      ] }) }) : null
+      ] }) : null
     ] });
   });
   function isExternalHrefSafe(href) {
@@ -22084,8 +22099,14 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-footer-nav {
   flex-wrap: wrap;
   justify-content: center;
-  column-gap: 1.5rem;
+  column-gap: 1.25rem;
   row-gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.bokmoo-footer-nav a {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .bokmoo-footer-payments {
@@ -22093,6 +22114,7 @@ body[data-theme='bokmoo'] ::selection {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.4rem;
+  flex-shrink: 0;
 }
 
 .bokmoo-footer-pay-pill {
@@ -22116,6 +22138,7 @@ body[data-theme='bokmoo'] ::selection {
   .bokmoo-footer-copy {
     flex-basis: auto;
     text-align: left;
+    white-space: nowrap;
   }
 
   .bokmoo-footer-nav {
@@ -24740,7 +24763,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.93",
+      version: "1.1.94",
       target: "shop"
     }
   };
