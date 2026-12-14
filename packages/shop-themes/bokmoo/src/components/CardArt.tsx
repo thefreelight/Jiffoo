@@ -357,7 +357,8 @@ function useCardTilt(isHero: boolean) {
 
 /**
  * Hero floating 3D Bluetooth eSIM card hovering above the misty mountain lake
- * with brushed gold bevel rim, soft sheen, interactive pointer tilt, and lake water reflection.
+ * with brushed gold bevel rim, soft sheen, interactive pointer tilt, lake water reflection,
+ * and expanding golden water ripples when touched or hovered.
  */
 export const HeroFloatingCard = React.memo(function HeroFloatingCard({
   label,
@@ -367,21 +368,114 @@ export const HeroFloatingCard = React.memo(function HeroFloatingCard({
   className?: string;
 }) {
   const id = `bokmoo-hero3d-${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const { ref, onPointerMove, onPointerReset } = useCardTilt(true);
+  const { ref, onPointerMove: tiltMove, onPointerReset } = useCardTilt(true);
   const paint = (name: string) => `url(#${id}-${name})`;
+
+  const [ripples, setRipples] = React.useState<Array<{ id: number; kind: 'burst' | 'trail'; offsetX: number }>>([]);
+  const seqRef = React.useRef(0);
+  const lastTrailRef = React.useRef(0);
+  const timersRef = React.useRef<Map<number, number>>(new Map());
+
+  const removeRipple = React.useCallback((rippleId: number) => {
+    const timer = timersRef.current.get(rippleId);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(rippleId);
+    }
+    setRipples((prev) => prev.filter((item) => item.id !== rippleId));
+  }, []);
+
+  const emitRipple = React.useCallback(
+    (kind: 'burst' | 'trail', offsetX = 0) => {
+      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        return;
+      }
+      const nextId = ++seqRef.current;
+      setRipples((prev) => [...prev.slice(-4), { id: nextId, kind, offsetX }]);
+      if (typeof window !== 'undefined') {
+        const ttl = kind === 'burst' ? 2400 : 1900;
+        const timer = window.setTimeout(() => removeRipple(nextId), ttl);
+        timersRef.current.set(nextId, timer);
+      }
+    },
+    [removeRipple],
+  );
+
+  React.useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const handleEnter = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      tiltMove(event);
+      lastTrailRef.current = Date.now();
+      emitRipple('burst', 0);
+    },
+    [emitRipple, tiltMove],
+  );
+
+  const handleMove = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      tiltMove(event);
+      const now = Date.now();
+      if (now - lastTrailRef.current < 380) return;
+      lastTrailRef.current = now;
+      const rect = ref.current?.getBoundingClientRect();
+      const offsetX = rect && rect.width ? Math.round(((event.clientX - rect.left) / rect.width - 0.5) * 48) : 0;
+      emitRipple('trail', offsetX);
+    },
+    [emitRipple, ref, tiltMove],
+  );
+
+  const handleDown = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      tiltMove(event);
+      lastTrailRef.current = Date.now();
+      emitRipple('burst', 0);
+    },
+    [emitRipple, tiltMove],
+  );
 
   return (
     <div
       className={`bokmoo-hero-hit${className ? ` ${className}` : ''}`}
       data-purpose="hero-card"
       onPointerCancel={onPointerReset}
-      onPointerDown={onPointerMove}
-      onPointerEnter={onPointerMove}
+      onPointerDown={handleDown}
+      onPointerEnter={handleEnter}
       onPointerLeave={onPointerReset}
-      onPointerMove={onPointerMove}
+      onPointerMove={handleMove}
       onPointerUp={onPointerReset}
       ref={ref}
     >
+      {/* Expanding golden water ripples across the misty mountain lake */}
+      <div aria-hidden="true" className="bokmoo-hero-ripples">
+        {ripples.map((wave) => (
+          <div
+            className="bokmoo-hero-ripple-wave"
+            data-kind={wave.kind}
+            data-purpose="hero-water-ripple"
+            key={wave.id}
+            style={{ '--ripple-x': `${wave.offsetX}px` } as React.CSSProperties}
+          >
+            <span className="bokmoo-hero-ripple-bloom" />
+            <span className="bokmoo-hero-ripple-ring bokmoo-hero-ripple-ring-1" />
+            <span className="bokmoo-hero-ripple-ring bokmoo-hero-ripple-ring-2" />
+            {wave.kind === 'burst' ? (
+              <span
+                className="bokmoo-hero-ripple-ring bokmoo-hero-ripple-ring-3"
+                onAnimationEnd={() => removeRipple(wave.id)}
+              />
+            ) : null}
+          </div>
+        ))}
+      </div>
       {/* Subtle golden water reflection column extending down into the lake */}
       <div aria-hidden="true" className="bokmoo-hero-reflection" />
       <svg
@@ -442,11 +536,27 @@ export const CardOnPlinth = React.memo(function CardOnPlinth({
 }) {
   const id = `bokmoo-plinth-${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const isSmart = kind === 'bluetooth';
-  const { ref, onPointerMove, onPointerReset } = useCardTilt(false);
+  const { ref, onPointerMove: tiltMove, onPointerReset } = useCardTilt(false);
   const paint = (name: string) => `url(#${id}-${name})`;
+  const [pulseKey, setPulseKey] = React.useState(0);
+
+  const handleEnter = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      tiltMove(event);
+      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      setPulseKey((k) => k + 1);
+    },
+    [tiltMove],
+  );
 
   return (
     <div className={`bokmoo-plinth-stand${className ? ` ${className}` : ''}`} data-kind={kind}>
+      {pulseKey > 0 ? (
+        <div aria-hidden="true" className="bokmoo-plinth-ripples" key={pulseKey}>
+          <span className="bokmoo-plinth-ripple-ring bokmoo-plinth-ripple-ring-1" />
+          <span className="bokmoo-plinth-ripple-ring bokmoo-plinth-ripple-ring-2" />
+        </div>
+      ) : null}
       <svg aria-hidden="true" className="bokmoo-plinth-svg" viewBox="0 0 560 614">
         <defs>
           {isSmart ? (
@@ -516,10 +626,10 @@ export const CardOnPlinth = React.memo(function CardOnPlinth({
       <div
         className="bokmoo-plinth-hit"
         onPointerCancel={onPointerReset}
-        onPointerDown={onPointerMove}
-        onPointerEnter={onPointerMove}
+        onPointerDown={handleEnter}
+        onPointerEnter={handleEnter}
         onPointerLeave={onPointerReset}
-        onPointerMove={onPointerMove}
+        onPointerMove={tiltMove}
         onPointerUp={onPointerReset}
         ref={ref}
       >
