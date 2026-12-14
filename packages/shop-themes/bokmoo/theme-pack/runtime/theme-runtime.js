@@ -23845,7 +23845,18 @@ body[data-theme='bokmoo'] ::selection {
 
 .bokmoo-hardware-stage {
   position: relative;
+  display: block;
   width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .bokmoo-hardware-plinth {
@@ -23898,9 +23909,12 @@ body[data-theme='bokmoo'] ::selection {
   position: relative;
   z-index: 2;
   margin-top: -15%;
+  padding: 0;
+  gap: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-align: center;
 }
 
 .bokmoo-hardware-tags {
@@ -24073,6 +24087,7 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hardware-trust {
+  display: block;
   margin: 2rem auto 0;
   padding: 1rem 1.25rem;
   border-radius: 0.9rem;
@@ -24091,6 +24106,12 @@ body[data-theme='bokmoo'] ::selection {
 .bokmoo-hardware-table-wrap {
   width: 100%;
   margin: 2.75rem auto 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
   scroll-margin-top: 5rem;
 }
 
@@ -24102,7 +24123,10 @@ body[data-theme='bokmoo'] ::selection {
 }
 
 .bokmoo-hardware-table caption {
-  margin-bottom: 1.25rem;
+  margin: 0 0 1.35rem;
+  padding: 0;
+  border: none;
+  text-align: center;
   color: #fafafa;
   font-size: clamp(1.35rem, 2.4vw, 1.85rem);
   font-weight: 550;
@@ -24111,6 +24135,9 @@ body[data-theme='bokmoo'] ::selection {
 
 .bokmoo-hardware-table thead th {
   padding: 0.75rem 0.65rem 1.35rem;
+  border: none;
+  background: transparent;
+  text-align: center;
   color: #fafafa;
   font-size: clamp(0.92rem, 1.6vw, 1.3rem);
   font-weight: 500;
@@ -24122,7 +24149,10 @@ body[data-theme='bokmoo'] ::selection {
 
 .bokmoo-compare-label-row th {
   padding: 0.9rem 0.5rem 0.2rem;
+  border: none;
   border-top: 1px solid rgba(255, 255, 255, 0.13);
+  background: transparent;
+  text-align: center;
   color: #e2c588;
   font-size: 0.82rem;
   font-weight: 500;
@@ -24131,6 +24161,9 @@ body[data-theme='bokmoo'] ::selection {
 
 .bokmoo-compare-val-row td {
   padding: 0.25rem 0.75rem 1.1rem;
+  border: none;
+  background: transparent;
+  text-align: center;
   color: #e4e7ee;
   font-size: clamp(0.8rem, 1.25vw, 1.04rem);
   line-height: 1.5;
@@ -24181,18 +24214,33 @@ body[data-theme='bokmoo'] ::selection {
     border: none;
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
     padding: 0;
+    gap: 0;
     overflow: visible;
   }
 
   .bokmoo-hardware-card[data-kind="bluetooth"] {
     order: 0;
-    border-color: transparent;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .bokmoo-hardware-stage {
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: none;
+    border-radius: 0;
     background: transparent;
   }
 
   .bokmoo-hardware-body {
     margin-top: -17%;
+    padding: 0;
   }
 
   .bokmoo-hardware-sub {
@@ -25008,7 +25056,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.95",
+      version: "1.1.96",
       target: "shop"
     }
   };
