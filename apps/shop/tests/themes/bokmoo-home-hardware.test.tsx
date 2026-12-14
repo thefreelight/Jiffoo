@@ -146,8 +146,9 @@ describe('the home page offers its two cards', () => {
 
     const table = container.querySelector('[data-purpose="hardware-table"]');
     expect(table).toBeTruthy();
-    const rows = [...table!.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
-    expect(rows).toEqual([
+    const labelRows = [...table!.querySelectorAll('tbody tr.bokmoo-compare-label-row th')].map((cell) => cell.textContent);
+    const valueRows = [...table!.querySelectorAll('tbody tr.bokmoo-compare-val-row')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent));
+    expect(labelRows.map((label, idx) => [label, ...valueRows[idx]])).toEqual([
       ['How it connects', 'Insert it into the SIM tray', 'Bluetooth to your phone'],
       ['eSIM profiles', 'Written to the card from the app', 'Several on one card, switched in the app'],
       ['Bluetooth pairing', 'Not needed', 'Needed once'],
@@ -226,7 +227,7 @@ describe('ordering a card from the home page', () => {
     render(<HardwareSection locale="en" onAddToCart={vi.fn()} onNavigate={navigate} />);
     await settle();
 
-    const detailLink = screen.getAllByRole('link', { name: 'Details' })[0];
+    const detailLink = screen.getAllByRole('link', { name: /Details/ })[0];
     expect(detailLink.getAttribute('href')).toBe('/en/products/odoo-product-6');
     fireEvent.click(detailLink);
     expect(navigate).toHaveBeenCalledWith('/products/odoo-product-6');
@@ -253,13 +254,13 @@ describe('when the catalog cannot be read', () => {
   });
 });
 
-describe('"Get BOKMOO" leads to the cards', () => {
+describe('"Choose a Card" / "Get BOKMOO" leads to the cards', () => {
   it('scrolls to them on the home page', async () => {
     const navigate = vi.fn();
     const { container } = render(<HomePage locale="en" onNavigate={navigate} />);
     await settle();
 
-    fireEvent.click(screen.getByRole('button', { name: /Get BOKMOO/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Choose a Card/ }));
     const section = container.querySelector(`#${HARDWARE_SECTION_ID}`);
     expect(section?.scrollIntoView).toHaveBeenCalledTimes(1);
     expect((section!.scrollIntoView as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0]).toMatchObject({ block: 'start' });

@@ -82,13 +82,18 @@ const posterOf = (container: HTMLElement) => band(container)?.querySelector('img
 const buttonOf = (container: HTMLElement) => band(container)?.querySelector('button') ?? null;
 
 describe('where the film sits', () => {
-  it('sits right after the app section and before destination search in the conversion-first funnel', () => {
+  it('opens in a cinema modal directly from the centered Hero Watch Film trigger', () => {
     const { container } = render(<HomePage locale="en" />);
 
-    const film = band(container);
-    expect(film, 'the home page carries the film band').toBeTruthy();
-    expect(film?.previousElementSibling?.id, 'the app showcase precedes the film').toBe('products');
-    expect(film?.nextElementSibling?.getAttribute('data-purpose'), 'destination search follows the film').toBe('destination-search');
+    expect(container.querySelector('[data-purpose="promo-film-modal"]')).toBeNull();
+    const trigger = container.querySelector<HTMLButtonElement>('[data-purpose="watch-film-trigger"]');
+    expect(trigger, 'the hero carries the watch film trigger').toBeTruthy();
+
+    fireEvent.click(trigger!);
+
+    const modal = container.querySelector('[data-purpose="promo-film-modal"]');
+    expect(modal, 'clicking watch film opens the cinema modal').toBeTruthy();
+    expect(modal?.querySelector('video')?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-1080p.mp4`);
   });
 });
 

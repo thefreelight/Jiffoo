@@ -324,3 +324,218 @@ export const CardOnPodium = React.memo(function CardOnPodium({
     </svg>
   );
 });
+
+/** Interactive pointer-tilt handler matching Stitch BOKMOO-Nav 3D hover physics. */
+function useCardTilt(isHero: boolean) {
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  const onPointerMove = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const el = ref.current;
+      if (!el) return;
+      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const u = (event.clientX - rect.left) / rect.width - 0.5;
+      const v = (event.clientY - rect.top) / rect.height - 0.5;
+      el.style.setProperty('--rx', `${(-v * 20).toFixed(2)}deg`);
+      el.style.setProperty('--ry', `${(u * 28 + (isHero ? 14 : 0)).toFixed(2)}deg`);
+      el.style.setProperty('--up', isHero ? '-10px' : '-4px');
+      el.dataset.active = 'true';
+    },
+    [isHero],
+  );
+  const onPointerReset = React.useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    delete el.dataset.active;
+    el.style.removeProperty('--rx');
+    el.style.removeProperty('--ry');
+    el.style.removeProperty('--up');
+  }, []);
+  return { ref, onPointerMove, onPointerReset };
+}
+
+/**
+ * Hero floating 3D Bluetooth eSIM card hovering above the misty mountain lake
+ * with brushed gold bevel rim, soft sheen, interactive pointer tilt, and lake water reflection.
+ */
+export const HeroFloatingCard = React.memo(function HeroFloatingCard({
+  label,
+  className,
+}: {
+  label: string;
+  className?: string;
+}) {
+  const id = `bokmoo-hero3d-${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const { ref, onPointerMove, onPointerReset } = useCardTilt(true);
+  const paint = (name: string) => `url(#${id}-${name})`;
+
+  return (
+    <div
+      className={`bokmoo-hero-hit${className ? ` ${className}` : ''}`}
+      data-purpose="hero-card"
+      onPointerCancel={onPointerReset}
+      onPointerDown={onPointerMove}
+      onPointerEnter={onPointerMove}
+      onPointerLeave={onPointerReset}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerReset}
+      ref={ref}
+    >
+      {/* Subtle golden water reflection column extending down into the lake */}
+      <div aria-hidden="true" className="bokmoo-hero-reflection" />
+      <svg
+        aria-label={label}
+        className="bokmoo-hero-tilt"
+        data-kind="bluetooth"
+        data-purpose="card-art"
+        data-tone="black"
+        role="img"
+        viewBox="0 0 584 820"
+      >
+        <defs>
+          <linearGradient id={`${id}-rim`} x1="0" x2=".23" y1="0" y2="1">
+            <stop offset="0" stopColor="#ffe3ac" />
+            <stop offset="0.24" stopColor="#8d7850" />
+            <stop offset="0.48" stopColor="#1c1c22" />
+            <stop offset="0.74" stopColor="#201c16" />
+            <stop offset="1" stopColor="#f9c982" />
+          </linearGradient>
+          <linearGradient id={`${id}-bevel`} x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0" stopColor="#f6dd9c" />
+            <stop offset="0.4" stopColor="#b89248" />
+            <stop offset="0.75" stopColor="#352a18" />
+            <stop offset="1" stopColor="#f7cf86" />
+          </linearGradient>
+          <linearGradient id={`${id}-glaze`} x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stopColor="#fff3d5" stopOpacity="0.16" />
+            <stop offset="0.33" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="0.67" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="1" stopColor="#fdb568" stopOpacity="0.09" />
+          </linearGradient>
+        </defs>
+        {/* 3D brushed gold card thickness & rim */}
+        <rect fill={paint('bevel')} height="812" rx="34" width="576" x="8" y="4" />
+        <rect fill={paint('rim')} height="810" rx="32" width="570" x="4" y="5" />
+        <g transform="translate(10 12)">
+          <CardFace bluetooth id={id} />
+          <rect fill={paint('glaze')} height={CARD_FACE.height} opacity="0.52" rx="28" width={CARD_FACE.width} />
+        </g>
+      </svg>
+    </div>
+  );
+});
+
+/**
+ * Architectural 3D plinth showcase for the two hardware cards:
+ * cold brushed silver block + blue-silver halo for the direct-write plug-in card,
+ * warm brushed champagne-gold block + amber halo for the flagship Bluetooth Smart eSIM card.
+ */
+export const CardOnPlinth = React.memo(function CardOnPlinth({
+  kind,
+  label,
+  className,
+}: {
+  kind: CardKind;
+  label?: string;
+  className?: string;
+}) {
+  const id = `bokmoo-plinth-${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const isSmart = kind === 'bluetooth';
+  const { ref, onPointerMove, onPointerReset } = useCardTilt(false);
+  const paint = (name: string) => `url(#${id}-${name})`;
+
+  return (
+    <div className={`bokmoo-plinth-stand${className ? ` ${className}` : ''}`} data-kind={kind}>
+      <svg aria-hidden="true" className="bokmoo-plinth-svg" viewBox="0 0 560 614">
+        <defs>
+          {isSmart ? (
+            <>
+              <linearGradient id={`${id}-roof`} x1="0" x2="1" y1="0" y2=".18">
+                <stop offset="0" stopColor="#fff5cd" />
+                <stop offset="0.25" stopColor="#f6c477" />
+                <stop offset="0.5" stopColor="#ae7b44" />
+                <stop offset="0.75" stopColor="#624832" />
+                <stop offset="1" stopColor="#35291f" />
+              </linearGradient>
+              <linearGradient id={`${id}-wall`} x1="0" x2=".97" y1="0" y2=".3">
+                <stop offset="0" stopColor="#fff5cd" />
+                <stop offset="0.2" stopColor="#f6c477" />
+                <stop offset="0.4" stopColor="#ae7b44" />
+                <stop offset="0.6" stopColor="#624832" />
+                <stop offset="0.8" stopColor="#35291f" />
+                <stop offset="1" stopColor="#272423" />
+              </linearGradient>
+              <radialGradient id={`${id}-halo`}>
+                <stop offset="0" stopColor="#ffbd65" stopOpacity="0.6" />
+                <stop offset="0.5" stopColor="#ffbd65" stopOpacity="0.26" />
+                <stop offset="1" stopColor="#ffbd65" stopOpacity="0" />
+              </radialGradient>
+            </>
+          ) : (
+            <>
+              <linearGradient id={`${id}-roof`} x1="0" x2="1" y1="0" y2=".18">
+                <stop offset="0" stopColor="#fffefa" />
+                <stop offset="0.25" stopColor="#d2ccc5" />
+                <stop offset="0.5" stopColor="#979694" />
+                <stop offset="0.75" stopColor="#545451" />
+                <stop offset="1" stopColor="#343434" />
+              </linearGradient>
+              <linearGradient id={`${id}-wall`} x1="0" x2=".97" y1="0" y2=".3">
+                <stop offset="0" stopColor="#fffefa" />
+                <stop offset="0.2" stopColor="#d2ccc5" />
+                <stop offset="0.4" stopColor="#979694" />
+                <stop offset="0.6" stopColor="#545451" />
+                <stop offset="0.8" stopColor="#343434" />
+                <stop offset="1" stopColor="#272423" />
+              </linearGradient>
+              <radialGradient id={`${id}-halo`}>
+                <stop offset="0" stopColor="#bfc6d6" stopOpacity="0.56" />
+                <stop offset="0.5" stopColor="#bfc6d6" stopOpacity="0.24" />
+                <stop offset="1" stopColor="#bfc6d6" stopOpacity="0" />
+              </radialGradient>
+            </>
+          )}
+          <linearGradient id={`${id}-darkness`} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor="#090a0d" stopOpacity="0" />
+            <stop offset="0.55" stopColor="#090a0d" stopOpacity="0.68" />
+            <stop offset="1" stopColor="#090a0d" stopOpacity="1" />
+          </linearGradient>
+          <filter id={`${id}-blur`}>
+            <feGaussianBlur stdDeviation="7" />
+          </filter>
+        </defs>
+        <rect fill={paint('halo')} height="595" opacity="0.72" width="620" x="-32" y="-42" />
+        <path d="M17 455L84 411H546L480 457Z" fill={paint('roof')} />
+        <path d="M17 455L480 457V618H17Z" fill={paint('wall')} />
+        <path d="M480 457L546 411V555L480 618Z" fill="#292422" />
+        <path d="M17 609V455L480 457L546 411" fill="none" opacity="0.72" stroke="#ffeed2" strokeWidth="2" />
+        <ellipse cx="290" cy="436" fill="#000" filter={paint('blur')} rx="175" ry="11" />
+        <rect fill={paint('darkness')} height="165" width="560" x="0" y="455" />
+      </svg>
+      <div
+        className="bokmoo-plinth-hit"
+        onPointerCancel={onPointerReset}
+        onPointerDown={onPointerMove}
+        onPointerEnter={onPointerMove}
+        onPointerLeave={onPointerReset}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerReset}
+        ref={ref}
+      >
+        <svg
+          aria-hidden={label ? undefined : true}
+          aria-label={label}
+          className="bokmoo-plinth-tilt"
+          data-kind={kind}
+          data-purpose="card-art"
+          data-tone={isSmart ? 'black' : 'white'}
+          role={label ? 'img' : undefined}
+          viewBox={`0 0 ${CARD_FACE.width} ${CARD_FACE.height}`}
+        >
+          <CardFace bluetooth={isSmart} id={id} />
+        </svg>
+      </div>
+    </div>
+  );
+});

@@ -87,41 +87,37 @@ export const Footer = React.memo(function Footer({
   ];
 
   return (
-    <footer className="border-t border-neutral-900 bg-[#08080A] py-12 mt-12" data-purpose="site-footer">
-      <div className="mx-auto max-w-6xl px-6 flex flex-col md:flex-row items-center justify-between gap-6">
-        {/* Brand */}
-        <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm">
-          <div className="flex items-center gap-2.5">
+    <footer className="bokmoo-site-footer" data-purpose="site-footer">
+      <div className="bokmoo-footer-inner">
+        {/* Top row: Brand left + 5 clean nav links right */}
+        <div className="bokmoo-footer-top">
+          <div className="bokmoo-footer-brand">
             <BokmooLogoLockup className="h-6 w-auto fill-[#e2c26a] drop-shadow-[0_1px_4px_rgba(212,175,55,0.35)] shrink-0" />
           </div>
-        </div>
-        {/* Footer Navigation Links */}
-        <div className="bokmoo-footer-links flex items-center text-xs sm:text-sm text-neutral-400">
-          <nav className="bokmoo-footer-nav flex items-center">
-            {footerLinks.map((link) => (
-              <a
-                className="hover:text-[#E5C365] transition-colors cursor-pointer"
-                onClick={(event) => {
-                  if (!link.onClick) return;
-                  event.preventDefault();
-                  link.onClick();
-                }}
-                href={link.href}
-                key={link.label}
-              >
-                {link.label}
-              </a>
-            ))}
-          </nav>
-          <div className="bokmoo-footer-payments" data-purpose="footer-payments">
-            {paymentBadges.map((badge) => (
-              <span className="bokmoo-footer-pay-pill" key={badge}>
-                {badge}
-              </span>
-            ))}
+          <div className="bokmoo-footer-links">
+            <nav className="bokmoo-footer-nav">
+              {footerLinks.map((link) => (
+                <a
+                  className="hover:text-[#E5C365] transition-colors cursor-pointer"
+                  onClick={(event) => {
+                    if (!link.onClick) return;
+                    event.preventDefault();
+                    link.onClick();
+                  }}
+                  href={link.href}
+                  key={link.label}
+                >
+                  {link.label}
+                </a>
+              ))}
+            </nav>
           </div>
-          <span className="bokmoo-footer-copy text-neutral-500">
-            © {year} {site.brandName.toUpperCase()}. All rights reserved.
+        </div>
+
+        {/* Bottom row: Copyright left + 4 crisp payment pills right */}
+        <div className="bokmoo-footer-bot">
+          <span className="bokmoo-footer-copy">
+            © {year} {site.brandName.toUpperCase()} · YOUR GLOBAL PARTNER.
             {showPoweredByJiffoo ? (
               <>
                 {' '}·{' '}
@@ -136,6 +132,13 @@ export const Footer = React.memo(function Footer({
               </>
             ) : null}
           </span>
+          <div className="bokmoo-footer-payments" data-purpose="footer-payments">
+            {paymentBadges.map((badge) => (
+              <span className="bokmoo-footer-pay-pill" key={badge}>
+                {badge}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
 

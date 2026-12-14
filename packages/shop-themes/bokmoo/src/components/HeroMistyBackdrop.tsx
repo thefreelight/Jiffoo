@@ -25,7 +25,7 @@ export const HeroMistyBackdrop = React.memo(function HeroMistyBackdrop() {
     <div aria-hidden="true" className="bokmoo-hero-mist" data-purpose="hero-mist-backdrop">
       <svg
         className="bokmoo-hero-mist-svg"
-        preserveAspectRatio="xMidYMid slice"
+        preserveAspectRatio="none"
         viewBox="0 0 1600 1460"
         dangerouslySetInnerHTML={{ __html: svgMarkup }}
       />

@@ -95,11 +95,11 @@ describe('bokmoo homepage polish guards', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('offers hero misty lake backdrop, value copy, compare CTA, direct app links, popular destinations, and product-aligned FAQs', () => {
+  it('matches Stitch Obsidian Aurum layout: misty lake hero with watch-film trigger, app showcase, 4G/5G destination cards, and product-aligned FAQs', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
     expect(container.querySelector('[data-purpose="hero-mist-backdrop"]')).toBeTruthy();
-    expect(container.textContent).toContain('国行 iPhone 也能用 eSIM');
-    expect(screen.getByRole('button', { name: '对比两款硬件' })).toBeTruthy();
+    expect(container.textContent).toContain('一张实体卡，多个 eSIM。');
+    expect(container.querySelector('[data-purpose="watch-film-trigger"]')?.textContent).toContain('观看短片');
 
     const appStore = screen.getByRole('link', { name: 'App Store' });
     const googlePlay = screen.getByRole('link', { name: 'Google Play' });
@@ -107,18 +107,19 @@ describe('bokmoo homepage polish guards', () => {
     expect(appStore.getAttribute('href')).toContain('apps.apple.com');
     expect(googlePlay.getAttribute('href')).toContain('play.google.com');
     expect(directApk.getAttribute('href')).toContain('.apk');
+    expect(screen.getByRole('link', { name: /下载 BOKMOO App/ })).toBeTruthy();
 
     const chips = container.querySelectorAll('[data-purpose="popular-destinations"] a.bokmoo-dest-chip');
     expect(chips.length).toBeGreaterThanOrEqual(6);
     expect(chips[0].getAttribute('href')).toBe('https://esim.bokmoo.com/zh-Hans/search?q=Japan');
+    expect(chips[0].textContent).toContain('4G / 5G');
 
-    expect(container.textContent).toContain('国行 iPhone 可以用吗？买卡包含流量套餐吗？');
-    expect(container.textContent).toContain('支持第三方 eSIM 二维码吗？支持哪些支付方式与发货时效？');
-    expect(container.textContent).toContain('50 秒看懂 BOKMOO');
-    expect(container.textContent).toContain('选择 Bokmoo 实体卡或智能 eSIM 卡。');
+    expect(container.textContent).toContain('我的手机是否兼容 BOKMOO？国行 iPhone 能用吗？');
+    expect(container.textContent).toContain('硬件是一次买断吗？支持第三方 eSIM 二维码吗？');
+    expect(container.textContent).toContain('换配置，不换卡。');
   });
 
-  it('places hardware directly after the hero with conversion proof, payment/shipping facts, and closing CTA', () => {
+  it('places hardware plinths directly after the hero with trust strip, Atelier compare table, and closing CTA', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
 
     const hardware = container.querySelector<HTMLElement>('#hardware');
@@ -126,20 +127,19 @@ describe('bokmoo homepage polish guards', () => {
     expect(hardware?.previousElementSibling?.querySelector('[data-purpose="hero-card"]')).toBeTruthy();
 
     const proof = container.querySelector('[data-purpose="hero-proof"]')?.textContent ?? '';
-    expect(proof).toContain('一次买断无月租');
-    expect(proof).toContain('支持任意标准 eSIM 二维码');
-    expect(proof).toContain('大陆 3 天内送达 · 海外 7–15 天');
-    expect(proof).toContain('支付宝 · 微信 · Apple Pay · Stripe');
+    expect(proof).toContain('支付宝');
+    expect(proof).toContain('Stripe');
 
     const trust = container.querySelector('[data-purpose="hardware-trust"]')?.textContent ?? '';
     expect(trust).toContain('支付宝');
     expect(trust).toContain('微信支付');
     expect(trust).toContain('Apple Pay');
     expect(trust).toContain('Stripe');
-    expect(trust).toContain('大陆 3 天内送达 · 海外 7–15 天');
+    expect(trust).toContain('大陆 3 天内送达，海外 7–15 天');
 
     const closing = container.querySelector('[data-purpose="closing-cta"]');
-    expect(closing?.textContent).toContain('立即选购 BOKMOO 卡片');
+    expect(closing?.textContent).toContain('一张卡，开启无界连接。');
+    expect(closing?.textContent).toContain('立即选卡');
   });
 
   it('explicitly resets .bokmoo-film-heading visibility in both stylesheets', () => {
@@ -149,21 +149,16 @@ describe('bokmoo homepage polish guards', () => {
     }
   });
 
-  it('uses unified Obsidian Aurum dark tonal layering with semantic emerald, sky-blue, and gold accents', () => {
+  it('uses unified Obsidian Aurum dark styling without light bands or redundant legacy sections', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
     expect(container.querySelectorAll('section[data-surface="light"]')).toHaveLength(0);
-    const elevatedSections = [...container.querySelectorAll('section[data-surface="elevated"]')];
-    expect(elevatedSections.map((el) => el.id || el.getAttribute('data-purpose'))).toEqual([
-      'features-summary',
-      'products',
-      'destinations',
-    ]);
+    expect(container.querySelector('[data-purpose="features-summary"]')).toBeNull();
+    expect(container.querySelector('[data-purpose="three-steps"]')).toBeNull();
     for (const file of ['src/tokens.css', 'theme-pack/tokens.css']) {
       const css = read(file);
       expect(css, file).not.toContain('background: #f5f2eb;');
-      expect(css, file).toContain('.bokmoo-band-elevated');
-      expect(css, file).toContain('#34d399');
-      expect(css, file).toContain('#38bdf8');
+      expect(css, file).toContain('.bokmoo-hero-stage');
+      expect(css, file).toContain('.bokmoo-plinth-stand');
     }
   });
 
