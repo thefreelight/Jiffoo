@@ -111,12 +111,12 @@ describe('middleware Store Localization (i18n) plugin locale sync', () => {
 
   it('falls back to same-origin when API_SERVICE_URL is unset and keeps fallback locales on error', async () => {
     vi.stubEnv('API_SERVICE_URL', '');
-    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse({ success: false }, 503)));
+    const fetchMock = vi.fn((_input: string | URL) => Promise.resolve(jsonResponse({ success: false }, 503)));
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await middleware(pageRequest('/', { 'accept-language': 'zh-CN,zh;q=0.9' }));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('https://shop.example.com/zh-Hant');
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://shop.example.com/api/v1/plugins/i18n/store/locales');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://shop.example.com/api/v1/plugins/i18n/store/locales');
   });
 });
