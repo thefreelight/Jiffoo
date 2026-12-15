@@ -1,3 +1,5 @@
+// i18n plugin locale refresh — BCP-47 script tags
+
 import { describe, expect, it } from 'vitest';
 import type { NextRequest } from 'next/server';
 import {

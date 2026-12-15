@@ -1,3 +1,5 @@
+# i18n plugin locale refresh — BCP-47 script tags
+
 name = "navtoai-shop"
 main = ".open-next/worker.js"
 compatibility_date = "2026-07-12"

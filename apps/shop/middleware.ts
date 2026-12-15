@@ -1,3 +1,5 @@
+// i18n plugin locale refresh — BCP-47 script tags
+
 /**
  * Shop Application Middleware
  *
