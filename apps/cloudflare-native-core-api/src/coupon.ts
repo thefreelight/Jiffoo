@@ -316,6 +316,123 @@ async function redeem(request: Request, env: CouponEnv, loadProduct: RedemptionP
   return redeemProductCode(env, user, code, loadProduct);
 }
 
+// ── read-only lookup: what a code is, and what became of it ──────────────────
+
+export const REDEMPTION_LOOKUP_MAX_CODES = 20;
+const LOOKUP_RATE_LIMIT_MAX_REQUESTS = 60;
+const LOOKUP_RATE_LIMIT_WINDOW_MS = 60_000;
+
+// Per isolate: a cheap volume guard against walking through code space, not a security boundary.
+const lookupRateBuckets = new Map<string, { startedAt: number; count: number }>();
+
+export function resetRedemptionLookupRateLimiter(): void {
+  lookupRateBuckets.clear();
+}
+
+function takeLookupBudget(userId: string, now: number): boolean {
+  const bucket = lookupRateBuckets.get(userId);
+  if (!bucket || now - bucket.startedAt >= LOOKUP_RATE_LIMIT_WINDOW_MS) {
+    lookupRateBuckets.set(userId, { startedAt: now, count: 1 });
+    if (lookupRateBuckets.size > 5000) {
+      for (const [key, entry] of lookupRateBuckets) {
+        if (now - entry.startedAt >= LOOKUP_RATE_LIMIT_WINDOW_MS) lookupRateBuckets.delete(key);
+      }
+    }
+    return true;
+  }
+  bucket.count += 1;
+  return bucket.count <= LOOKUP_RATE_LIMIT_MAX_REQUESTS;
+}
+
+export interface RedemptionLookupItem {
+  code: string;
+  /** `unavailable`: the code is sound, but what it grants can no longer be delivered. */
+  status: 'available' | 'redeemed' | 'expired' | 'unavailable' | 'invalid';
+  /** The signed-in shopper is the one who redeemed it. */
+  mine: boolean;
+  productName: string;
+  orderId: string;
+  redeemedAt: string;
+}
+
+const USABLE_CODE = 'active = 1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)';
+const NONE: Pick<RedemptionLookupItem, 'productName' | 'orderId' | 'redeemedAt'> = { productName: '', orderId: '', redeemedAt: '' };
+
+/**
+ * What each code is and what became of it, without touching any of them.
+ * Looking a code up never redeems it, so this is the only request a "check a
+ * code" page needs to send. It answers for one signed-in shopper, and about
+ * another shopper's redemption it says only that the code is redeemed.
+ */
+async function lookup(request: Request, env: CouponEnv, loadProduct: RedemptionProductLoader): Promise<Response> {
+  const user = await authenticateNativeUser(request, env);
+  if (!user) return reply({ code: 'UNAUTHORIZED', message: 'Login required' }, 401);
+  if (!takeLookupBudget(user.id, Date.now())) {
+    return Response.json(
+      { success: false, error: { code: 'RATE_LIMITED', message: 'Too many lookups. Try again later' } },
+      { status: 429, headers: { 'cache-control': 'no-store', 'retry-after': String(LOOKUP_RATE_LIMIT_WINDOW_MS / 1000), 'x-jiffoo-runtime': 'cloudflare-native-coupon' } },
+    );
+  }
+  const body = await request.json<{ codes?: unknown }>().catch(() => null);
+  const rawCodes: unknown[] = Array.isArray(body?.codes) ? body.codes : [];
+  const codes = [...new Set(rawCodes.filter((value): value is string => typeof value === 'string').map((value) => value.trim().toUpperCase()).filter(Boolean))];
+  if (!codes.length || rawCodes.length > REDEMPTION_LOOKUP_MAX_CODES) {
+    return reply({ code: 'VALIDATION_ERROR', message: `Between 1 and ${REDEMPTION_LOOKUP_MAX_CODES} codes are required` }, 400);
+  }
+
+  const items: RedemptionLookupItem[] = [];
+  const products = new Map<string, RedemptionProduct | null>();
+  for (const code of codes) {
+    if (!/^[A-Z0-9_-]{3,64}$/.test(code)) {
+      items.push({ code, status: 'invalid', mine: false, ...NONE });
+      continue;
+    }
+
+    const subscription = await env.DB.prepare(`SELECT id, code, plan_name FROM native_subscription_redemption_codes WHERE code = ?1 AND ${USABLE_CODE}`)
+      .bind(code).first<{ id: string; code: string; plan_name: string }>();
+    if (subscription) {
+      const claim = await env.DB.prepare('SELECT user_id, applied_at FROM native_subscription_redemption_claims WHERE code_id = ?1')
+        .bind(subscription.id).first<{ user_id: string; applied_at: string | null }>();
+      // A claim of the shopper's own whose benefit never applied is not a redemption: submitting again finishes it.
+      if (claim && claim.user_id !== user.id) items.push({ code, status: 'redeemed', mine: false, ...NONE });
+      else if (claim?.applied_at) items.push({ code, status: 'redeemed', mine: true, productName: subscription.plan_name, orderId: '', redeemedAt: claim.applied_at });
+      else items.push({ code, status: 'available', mine: false, productName: subscription.plan_name, orderId: '', redeemedAt: '' });
+      continue;
+    }
+
+    const productCode = await env.DB.prepare(`SELECT id, code, product_id, variant_id, quantity FROM native_product_redemption_codes WHERE code = ?1 AND ${USABLE_CODE}`)
+      .bind(code).first<ProductRedemptionCodeRow>();
+    if (productCode) {
+      const claim = await env.DB.prepare('SELECT code_id, user_id, order_id, applied_at FROM native_product_redemption_claims WHERE code_id = ?1')
+        .bind(productCode.id).first<ProductRedemptionClaimRow>();
+      if (claim && claim.user_id !== user.id) items.push({ code, status: 'redeemed', mine: false, ...NONE });
+      else if (claim?.order_id && claim.applied_at) {
+        if (!products.has(productCode.product_id)) products.set(productCode.product_id, await loadProduct(productCode.product_id));
+        const product = products.get(productCode.product_id);
+        items.push({ code, status: 'redeemed', mine: true, productName: product?.name ?? '', orderId: claim.order_id, redeemedAt: claim.applied_at });
+      } else {
+        if (!products.has(productCode.product_id)) products.set(productCode.product_id, await loadProduct(productCode.product_id));
+        // What a code grants is readable off the catalogue the same way the redemption reads it.
+        const product = products.get(productCode.product_id);
+        const variants = Array.isArray(product?.variants) ? product.variants : [];
+        const variant = productCode.variant_id ? variants.find((candidate) => candidate.id === productCode.variant_id) : variants.find((candidate) => candidate.isActive !== false);
+        if (!product || !variant || typeof variant.salePrice !== 'number' || !Number.isFinite(variant.salePrice)) {
+          items.push({ code, status: 'unavailable', mine: false, productName: product?.name ?? '', orderId: '', redeemedAt: '' });
+        } else {
+          items.push({ code, status: 'available', mine: false, productName: product.name, orderId: '', redeemedAt: '' });
+        }
+      }
+      continue;
+    }
+
+    // Neither table holds it as usable. Whether it once was tells "expired" from "never a code".
+    const retired = await env.DB.prepare('SELECT id FROM native_subscription_redemption_codes WHERE code = ?1 UNION ALL SELECT id FROM native_product_redemption_codes WHERE code = ?2')
+      .bind(code, code).first<{ id: string }>();
+    items.push({ code, status: retired ? 'expired' : 'invalid', mine: false, ...NONE });
+  }
+  return reply({ items });
+}
+
 export async function tryNativeCoupon(request: Request, env: CouponEnv, loadProduct: RedemptionProductLoader): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/api/v1/plugins/coupon/')) return null;
@@ -324,6 +441,7 @@ export async function tryNativeCoupon(request: Request, env: CouponEnv, loadProd
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/admin/product-redemption-codes') return createProductRedemptionCode(request, env);
   if (request.method === 'GET' && url.pathname === '/api/v1/plugins/coupon/admin/product-redemption-codes') return listProductRedemptionCodes(request, env);
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/api/redeem') return redeem(request, env, loadProduct);
+  if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/api/redeem/lookup') return lookup(request, env, loadProduct);
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/admin/codes') {
     if (!(await authenticateNativeAdmin(request, env))) return reply({ code: 'UNAUTHORIZED', message: 'Administrator authentication is required' }, 401);
     const body = await request.json<{ code?: string; discountType?: string; discountValue?: number; usageLimit?: number; expiresAt?: string }>().catch(() => null);
