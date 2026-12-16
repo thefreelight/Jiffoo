@@ -46,6 +46,7 @@ import { processScheduledOdooCatalogSync, tryNativeOdooCatalogSync } from './odo
 import { processScheduledBossCatalogSync } from './boss-upstream';
 import { readSnapshotWithProductCopy, type Snapshot } from './snapshot-read';
 import { tryNativeAdminEsimAssets, tryNativeEsimAssets, tryNativeEsimInstallSession } from './esim-assets';
+import { tryNativeEsimPackages, tryNativeEsimPackageSwitch } from './esim-packages';
 import { catchUpEsimIssuedMails, syncBossOrderStatuses } from './boss-orders';
 import { authenticateNativeAdmin } from './auth';
 import { authenticateJobsUser, processNativeJobsSync, tryNativeJobsAdminProxy, tryNativeJobsProxy, type NativeJobsProxyEnv } from './jobs-proxy';
@@ -373,6 +374,8 @@ export const NATIVE_ROUTE_HANDLERS: readonly NativeRouteHandler<NativeRouteConte
   { name: 'affiliate', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeAffiliate(nativeRequest, env) },
   { name: 'esim-assets', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimAssets(nativeRequest, env) },
   { name: 'esim-install-session', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimInstallSession(nativeRequest, env) },
+  { name: 'esim-packages', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimPackages(nativeRequest, env) },
+  { name: 'esim-package-switch', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimPackageSwitch(nativeRequest, env) },
   { name: 'coupon', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeCoupon(nativeRequest, env, (productId) => loadProduct(productId, env)) },
   { name: 'video-ai', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeVideoAi(nativeRequest, env) },
   { name: 'imager-ai', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeImagerAi(nativeRequest, env) },
