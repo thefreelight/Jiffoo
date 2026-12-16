@@ -74,39 +74,211 @@ async function createRedemptionCode(request: Request, env: CouponEnv): Promise<R
   return reply({ code, planSlug, planName, durationDays, expiresAt: body?.expiresAt ?? null });
 }
 
+const CODE_PATTERN = /^[A-Z0-9_-]{3,64}$/;
+const BATCH_MAX_CODES = 500;
+const RANDOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateRandomRedemptionCode(prefix: string): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  let body = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    body += RANDOM_CODE_ALPHABET[bytes[i] % RANDOM_CODE_ALPHABET.length];
+  }
+  const formatted = `${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`;
+  return prefix ? `${prefix}-${formatted}` : formatted;
+}
+
 async function createProductRedemptionCode(request: Request, env: CouponEnv): Promise<Response> {
   if (!(await authenticateNativeAdmin(request, env))) return reply({ code: 'UNAUTHORIZED', message: 'Administrator authentication is required' }, 401);
-  const body = await request.json<{ code?: string; productId?: string; variantId?: string; quantity?: number; expiresAt?: string }>().catch(() => null);
+  const body = await request.json<{ code?: string; productId?: string; variantId?: string; quantity?: number; expiresAt?: string; deliveryPool?: boolean; batchLabel?: string }>().catch(() => null);
   const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
   const productId = typeof body?.productId === 'string' ? body.productId.trim() : '';
   const variantId = typeof body?.variantId === 'string' && body.variantId.trim() ? body.variantId.trim() : null;
   const rawQuantity = body?.quantity === undefined ? 1 : Number(body.quantity);
-  if (!/^[A-Z0-9_-]{3,64}$/.test(code) || !productId || productId.length > 160) {
+  const deliveryPool = body?.deliveryPool === true ? 1 : 0;
+  const batchLabel = typeof body?.batchLabel === 'string' && body.batchLabel.trim() ? body.batchLabel.trim().slice(0, 80) : null;
+  if (!CODE_PATTERN.test(code) || !productId || productId.length > 160) {
     return reply({ code: 'VALIDATION_ERROR', message: 'Valid code and productId are required' }, 400);
   }
   if (!Number.isInteger(rawQuantity) || rawQuantity < 1 || rawQuantity > 999) {
     return reply({ code: 'VALIDATION_ERROR', message: 'quantity must be an integer between 1 and 999' }, 400);
   }
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
   try {
     await env.DB.prepare(`INSERT INTO native_product_redemption_codes
-      (id, code, product_id, variant_id, quantity, expires_at, created_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
-      .bind(crypto.randomUUID(), code, productId, variantId, rawQuantity, body?.expiresAt ?? null, new Date().toISOString()).run();
+      (id, code, product_id, variant_id, quantity, expires_at, created_at, delivery_pool, batch_label)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
+      .bind(id, code, productId, variantId, rawQuantity, body?.expiresAt ?? null, now, deliveryPool, batchLabel).run();
   } catch (error) {
     if (isUniqueViolation(error)) return reply({ code: 'CODE_ALREADY_EXISTS', message: 'A redemption code with this identifier already exists' }, 409);
     throw error;
   }
-  return reply({ code, productId, variantId, quantity: rawQuantity, expiresAt: body?.expiresAt ?? null }, 201);
+  return reply({ id, code, productId, variantId, quantity: rawQuantity, expiresAt: body?.expiresAt ?? null, deliveryPool: deliveryPool === 1, batchLabel }, 201);
+}
+
+async function createProductRedemptionCodeBatch(request: Request, env: CouponEnv): Promise<Response> {
+  if (!(await authenticateNativeAdmin(request, env))) return reply({ code: 'UNAUTHORIZED', message: 'Administrator authentication is required' }, 401);
+  const body = await request.json<{
+    productId?: string;
+    variantId?: string;
+    quantity?: number;
+    expiresAt?: string;
+    deliveryPool?: boolean;
+    batchLabel?: string;
+    codes?: unknown;
+    count?: number;
+    prefix?: string;
+  }>().catch(() => null);
+  const productId = typeof body?.productId === 'string' ? body.productId.trim() : '';
+  const variantId = typeof body?.variantId === 'string' && body.variantId.trim() ? body.variantId.trim() : null;
+  const rawQuantity = body?.quantity === undefined ? 1 : Number(body.quantity);
+  const deliveryPool = body?.deliveryPool === true ? 1 : 0;
+  const batchLabel = typeof body?.batchLabel === 'string' && body.batchLabel.trim() ? body.batchLabel.trim().slice(0, 80) : null;
+  if (!productId || productId.length > 160) {
+    return reply({ code: 'VALIDATION_ERROR', message: 'productId is required' }, 400);
+  }
+  if (!Number.isInteger(rawQuantity) || rawQuantity < 1 || rawQuantity > 999) {
+    return reply({ code: 'VALIDATION_ERROR', message: 'quantity must be an integer between 1 and 999' }, 400);
+  }
+
+  const hasExplicitCodes = Array.isArray(body?.codes);
+  const hasCount = body?.count !== undefined;
+  if (hasExplicitCodes === hasCount) {
+    return reply({ code: 'VALIDATION_ERROR', message: 'Provide either codes (array) or count (integer), not both' }, 400);
+  }
+
+  const candidateCodes: string[] = [];
+  const skippedDuplicates: string[] = [];
+  const seen = new Set<string>();
+
+  if (hasExplicitCodes) {
+    const rawList = body!.codes as unknown[];
+    if (rawList.length < 1 || rawList.length > BATCH_MAX_CODES) {
+      return reply({ code: 'VALIDATION_ERROR', message: `codes must contain between 1 and ${BATCH_MAX_CODES} entries` }, 400);
+    }
+    for (const raw of rawList) {
+      if (typeof raw !== 'string') {
+        return reply({ code: 'VALIDATION_ERROR', message: 'Every code must be a string' }, 400);
+      }
+      const normalized = raw.trim().toUpperCase();
+      if (!CODE_PATTERN.test(normalized)) {
+        return reply({ code: 'VALIDATION_ERROR', message: `Invalid redemption code format: ${normalized || '(empty)'}` }, 400);
+      }
+      if (seen.has(normalized)) {
+        skippedDuplicates.push(normalized);
+        continue;
+      }
+      seen.add(normalized);
+      candidateCodes.push(normalized);
+    }
+  } else {
+    const count = Number(body?.count);
+    if (!Number.isInteger(count) || count < 1 || count > BATCH_MAX_CODES) {
+      return reply({ code: 'VALIDATION_ERROR', message: `count must be an integer between 1 and ${BATCH_MAX_CODES}` }, 400);
+    }
+    const prefix = typeof body?.prefix === 'string' ? body.prefix.trim().toUpperCase() : '';
+    if (prefix && !/^[A-Z0-9_-]{1,16}$/.test(prefix)) {
+      return reply({ code: 'VALIDATION_ERROR', message: 'prefix must be 1-16 characters matching A-Z, 0-9, _ or -' }, 400);
+    }
+    while (candidateCodes.length < count) {
+      const generated = generateRandomRedemptionCode(prefix);
+      if (!seen.has(generated)) {
+        seen.add(generated);
+        candidateCodes.push(generated);
+      }
+    }
+  }
+
+  const now = new Date().toISOString();
+  const created: Array<{ id: string; code: string }> = [];
+  for (const code of candidateCodes) {
+    const id = crypto.randomUUID();
+    try {
+      await env.DB.prepare(`INSERT INTO native_product_redemption_codes
+        (id, code, product_id, variant_id, quantity, expires_at, created_at, delivery_pool, batch_label)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
+        .bind(id, code, productId, variantId, rawQuantity, body?.expiresAt ?? null, now, deliveryPool, batchLabel).run();
+      created.push({ id, code });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        skippedDuplicates.push(code);
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  return reply({
+    productId,
+    variantId,
+    quantity: rawQuantity,
+    expiresAt: body?.expiresAt ?? null,
+    deliveryPool: deliveryPool === 1,
+    batchLabel,
+    created,
+    skippedDuplicates,
+    totalCreated: created.length,
+  }, 201);
+}
+
+async function deactivateProductRedemptionCode(request: Request, env: CouponEnv, codeId: string): Promise<Response> {
+  if (!(await authenticateNativeAdmin(request, env))) return reply({ code: 'UNAUTHORIZED', message: 'Administrator authentication is required' }, 401);
+  const existing = await env.DB.prepare(
+    `SELECT codes.id, codes.code, codes.active, claims.user_id AS claimed_by
+     FROM native_product_redemption_codes codes
+     LEFT JOIN native_product_redemption_claims claims ON claims.code_id = codes.id
+     WHERE codes.id = ?1`,
+  ).bind(codeId).first<{ id: string; code: string; active: number; claimed_by: string | null }>();
+  if (!existing) return reply({ code: 'NOT_FOUND', message: 'Redemption code not found' }, 404);
+  if (existing.claimed_by) {
+    return reply({ code: 'CODE_ALREADY_CLAIMED', message: 'Cannot deactivate a redemption code that has already been redeemed' }, 409);
+  }
+  await env.DB.prepare('UPDATE native_product_redemption_codes SET active = 0 WHERE id = ?1').bind(codeId).run();
+  return reply({ id: existing.id, code: existing.code, active: false });
 }
 
 async function listProductRedemptionCodes(request: Request, env: CouponEnv): Promise<Response> {
   if (!(await authenticateNativeAdmin(request, env))) return reply({ code: 'UNAUTHORIZED', message: 'Administrator authentication is required' }, 401);
+  const url = new URL(request.url);
+  const productId = url.searchParams.get('productId')?.trim() || null;
+  const batchLabel = url.searchParams.get('batchLabel')?.trim() || null;
+  const deliveryPoolParam = url.searchParams.get('deliveryPool');
+  const availableOnly = url.searchParams.get('availableOnly') === '1' || url.searchParams.get('availableOnly') === 'true';
+  const rawLimit = Number(url.searchParams.get('limit') ?? 200);
+  const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 200;
+
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  if (productId) {
+    binds.push(productId);
+    where.push(`codes.product_id = ?${binds.length}`);
+  }
+  if (batchLabel) {
+    binds.push(batchLabel);
+    where.push(`codes.batch_label = ?${binds.length}`);
+  }
+  if (deliveryPoolParam === '1' || deliveryPoolParam === 'true') {
+    where.push('codes.delivery_pool = 1');
+  } else if (deliveryPoolParam === '0' || deliveryPoolParam === 'false') {
+    where.push('codes.delivery_pool = 0');
+  }
+  if (availableOnly) {
+    where.push('codes.active = 1 AND codes.issued_order_id IS NULL AND claims.code_id IS NULL AND (codes.expires_at IS NULL OR codes.expires_at > CURRENT_TIMESTAMP)');
+  }
+  binds.push(limit);
+  const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
   const rows = await env.DB.prepare(`SELECT codes.id, codes.code, codes.product_id AS productId, codes.variant_id AS variantId,
-      codes.quantity, codes.active, codes.expires_at AS expiresAt, codes.created_at AS createdAt,
+      codes.quantity, codes.active, codes.delivery_pool AS deliveryPool,
+      codes.issued_order_id AS issuedOrderId, codes.issued_order_item_id AS issuedOrderItemId,
+      codes.issued_at AS issuedAt, codes.batch_label AS batchLabel,
+      codes.expires_at AS expiresAt, codes.created_at AS createdAt,
       claims.user_id AS claimedByUserId, claims.claimed_at AS claimedAt, claims.order_id AS orderId
     FROM native_product_redemption_codes codes
     LEFT JOIN native_product_redemption_claims claims ON claims.code_id = codes.id
-    ORDER BY codes.created_at DESC, codes.id DESC LIMIT 200`).all<Record<string, unknown>>();
+    ${whereClause}
+    ORDER BY codes.created_at DESC, codes.id DESC LIMIT ?${binds.length}`).bind(...binds).all<Record<string, unknown>>();
   return reply({ items: rows.results, total: rows.results.length });
 }
 
@@ -155,9 +327,12 @@ async function redeemProductCode(
   code: string,
   loadProduct: RedemptionProductLoader,
 ): Promise<Response> {
+  // A delivery_pool = 1 code is unsold inventory until a paid order issues it;
+  // only manual codes (delivery_pool = 0) or already-issued pool codes may be redeemed.
   const codeRow = await env.DB.prepare(`SELECT id, code, product_id, variant_id, quantity
     FROM native_product_redemption_codes
-    WHERE code = ?1 AND active = 1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`)
+    WHERE code = ?1 AND active = 1 AND (delivery_pool = 0 OR issued_order_id IS NOT NULL)
+      AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`)
     .bind(code).first<ProductRedemptionCodeRow>();
   if (!codeRow) return reply({ code: 'REDEMPTION_CODE_INVALID', message: 'Redemption code is invalid or expired' }, 400);
 
@@ -361,6 +536,7 @@ export interface RedemptionLookupItem {
 }
 
 const USABLE_CODE = 'active = 1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)';
+const USABLE_PRODUCT_CODE = 'active = 1 AND (delivery_pool = 0 OR issued_order_id IS NOT NULL) AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)';
 const NONE: Pick<RedemptionLookupItem, 'productName' | 'orderId' | 'redeemedAt'> = { productName: '', orderId: '', redeemedAt: '' };
 
 /**
@@ -405,7 +581,7 @@ async function lookup(request: Request, env: CouponEnv, loadProduct: RedemptionP
       continue;
     }
 
-    const productCode = await env.DB.prepare(`SELECT id, code, product_id, variant_id, quantity FROM native_product_redemption_codes WHERE code = ?1 AND ${USABLE_CODE}`)
+    const productCode = await env.DB.prepare(`SELECT id, code, product_id, variant_id, quantity FROM native_product_redemption_codes WHERE code = ?1 AND ${USABLE_PRODUCT_CODE}`)
       .bind(code).first<ProductRedemptionCodeRow>();
     if (productCode) {
       const claim = await env.DB.prepare('SELECT code_id, user_id, order_id, applied_at FROM native_product_redemption_claims WHERE code_id = ?1')
@@ -431,7 +607,9 @@ async function lookup(request: Request, env: CouponEnv, loadProduct: RedemptionP
     }
 
     // Neither table holds it as usable. Whether it once was tells "expired" from "never a code".
-    const retired = await env.DB.prepare('SELECT id FROM native_subscription_redemption_codes WHERE code = ?1 UNION ALL SELECT id FROM native_product_redemption_codes WHERE code = ?2')
+    // Unsold pool codes (delivery_pool = 1 AND issued_order_id IS NULL) are treated as invalid so
+    // probing cannot distinguish unsold inventory from nonexistent strings.
+    const retired = await env.DB.prepare('SELECT id FROM native_subscription_redemption_codes WHERE code = ?1 UNION ALL SELECT id FROM native_product_redemption_codes WHERE code = ?2 AND (delivery_pool = 0 OR issued_order_id IS NOT NULL)')
       .bind(code, code).first<{ id: string }>();
     items.push({ code, status: retired ? 'expired' : 'invalid', mine: false, ...NONE });
   }
@@ -444,7 +622,12 @@ export async function tryNativeCoupon(request: Request, env: CouponEnv, loadProd
   if (!(await isNativePluginEnabled(env, 'coupon'))) return reply({ code: 'PLUGIN_NOT_ENABLED', message: 'Coupon plugin is not installed and enabled' }, 404);
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/admin/redemption-codes') return createRedemptionCode(request, env);
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/admin/product-redemption-codes') return createProductRedemptionCode(request, env);
+  if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/admin/product-redemption-codes/batch') return createProductRedemptionCodeBatch(request, env);
   if (request.method === 'GET' && url.pathname === '/api/v1/plugins/coupon/admin/product-redemption-codes') return listProductRedemptionCodes(request, env);
+  const deactivateMatch = url.pathname.match(/^\/api\/v1\/plugins\/coupon\/admin\/product-redemption-codes\/([^/]+?)(?:\/deactivate)?$/);
+  if (deactivateMatch && ((request.method === 'DELETE' && !url.pathname.endsWith('/deactivate')) || (request.method === 'POST' && url.pathname.endsWith('/deactivate')))) {
+    return deactivateProductRedemptionCode(request, env, decodeURIComponent(deactivateMatch[1]));
+  }
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/api/redeem') return redeem(request, env, loadProduct);
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/api/redeem/lookup') return lookup(request, env, loadProduct);
   if (request.method === 'POST' && url.pathname === '/api/v1/plugins/coupon/admin/codes') {

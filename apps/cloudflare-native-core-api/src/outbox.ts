@@ -5,6 +5,7 @@ import { createNativeAffiliateCommission } from './affiliate';
 import { enqueueAffiliateCommissionEmail, enqueueOrganizationCommissionEmail, enqueueOrderPaidEmail, enqueueRefundEmail } from './mail-outbox';
 import { processRemoteRadarPaidOrder } from './remoteradar-entitlements';
 import { processBossPaidOrder } from './boss-orders';
+import { deliverPaidOrderRedemptionCodes, revokeRefundedOrderRedemptionCodes } from './redemption-delivery';
 
 interface OutboxRow {
   id: string;
@@ -178,6 +179,7 @@ async function processEvent(env: OutboxEnv, event: OutboxRow): Promise<void> {
     }
     await grantRemoteRadarPaidOrderEntitlement(env, event);
     await grantBossPaidOrder(env, event);
+    await deliverPaidOrderRedemptionCodes(env, event.aggregate_id, now);
     // a hand-over to Odoo that does not go through is written down and retried by the timer; it never fails this event
     await submitNativeOdooOrders(env, event.aggregate_id);
     // the shopper's receipt goes out last, once the systems that provision what they bought have had their turn
@@ -205,6 +207,7 @@ async function processEvent(env: OutboxEnv, event: OutboxRow): Promise<void> {
         env.DB.prepare("UPDATE native_affiliate_commissions SET status = 'reversed' WHERE order_id = ?1 AND status = 'pending'").bind(event.aggregate_id),
         env.DB.prepare("UPDATE native_affiliate_org_commissions SET status = 'reversed' WHERE order_id = ?1 AND status = 'pending'").bind(event.aggregate_id),
       ]);
+      await revokeRefundedOrderRedemptionCodes(env, event.aggregate_id);
     }
   }
   const snapshot = await env.DB.prepare('SELECT payload FROM native_order_snapshots WHERE id = ?1').bind(event.aggregate_id).first<OrderSnapshotRow>();
