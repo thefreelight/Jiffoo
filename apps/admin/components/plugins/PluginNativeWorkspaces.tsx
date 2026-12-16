@@ -81,6 +81,8 @@ type ShippingProviderAction = {
 const shippingProviderActions: Record<ShippingProvider, ShippingProviderAction[]> = {
   kuaidi100: [
     { value: 'label-order', label: 'Create label order', labelKey: 'shipping.action.createLabelOrder', endpoint: 'kuaidi100/label-orders', needsMerchantReference: true },
+    { value: 'reprint-label', label: 'Reprint cloud label', labelKey: 'shipping.action.reprintLabel', endpoint: 'kuaidi100/reprint' },
+    { value: 'cancel-label', label: 'Cancel label order', labelKey: 'shipping.action.cancelLabelOrder', endpoint: 'kuaidi100/label-orders/cancel' },
     { value: 'pickup-order', label: 'Create pickup order', labelKey: 'shipping.action.createPickupOrder', endpoint: 'kuaidi100/pickup-orders', needsMerchantReference: true },
     { value: 'tracking-query', label: 'Query tracking', labelKey: 'shipping.action.queryTracking', endpoint: 'kuaidi100/tracking/query' },
     { value: 'tracking-subscribe', label: 'Subscribe to tracking', labelKey: 'shipping.action.subscribeTracking', endpoint: 'kuaidi100/tracking/subscribe' },

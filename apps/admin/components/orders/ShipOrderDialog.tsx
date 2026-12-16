@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ScanSearch, Truck, Zap } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, Printer, ScanSearch, Truck, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
     Dialog,
@@ -61,9 +62,44 @@ function resolveCarrierLabel(label: string, carriers: ShipFormCarrier[]): Resolv
     return match ? { code: match.code, name: match.name } : null
 }
 
+function formatRecipientAddress(order: any): { name: string; mobile: string; printAddr: string } {
+    const addr = order?.shippingAddress
+    if (!addr || typeof addr !== 'object') return { name: '', mobile: '', printAddr: '' }
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '')
+    const name = str(addr.recipientName) || str(addr.name) || str(addr.fullName) || [str(addr.firstName), str(addr.lastName)].filter(Boolean).join(' ')
+    const mobile = str(addr.mobile) || str(addr.phone) || str(addr.tel)
+    const parts = [
+        str(addr.state) || str(addr.province),
+        str(addr.city),
+        str(addr.district),
+        str(addr.line1) || str(addr.street) || str(addr.address1),
+        str(addr.line2) || str(addr.address2),
+    ].filter(Boolean)
+    const country = str(addr.country)
+    if (country && !['CN', 'CHINA', '中国'].includes(country.toUpperCase())) parts.unshift(country)
+    const hasCjk = parts.some((part) => /[\u4e00-\u9fff]/.test(part))
+    return { name, mobile, printAddr: parts.join(hasCjk ? '' : ', ') }
+}
+
+function defaultCargoFromOrder(order: any, fallback?: string | null): string {
+    const items = Array.isArray(order?.items) ? order.items : []
+    const summary = items
+        .map((item: any) => {
+            const name = typeof item?.productName === 'string' ? item.productName.trim() : ''
+            const qty = typeof item?.quantity === 'number' && item.quantity > 1 ? `×${item.quantity}` : ''
+            return name ? `${name}${qty}` : ''
+        })
+        .filter(Boolean)
+        .join('、')
+        .slice(0, 64)
+    return summary || fallback || ''
+}
+
 export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOrderDialogProps) {
     const t = useT()
+    const queryClient = useQueryClient()
     const fulfillOrderMutation = useFulfillOrder()
+    const [mode, setMode] = useState<'manual' | 'cloud-print'>('manual')
     const [carrier, setCarrier] = useState('')
     const [trackingNumber, setTrackingNumber] = useState('')
     const [note, setNote] = useState('')
@@ -71,6 +107,14 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     const [pickerOpen, setPickerOpen] = useState(false)
     const [selected, setSelected] = useState<ResolvedCarrier | null>(null)
     const [detected, setDetected] = useState<ResolvedCarrier | null>(null)
+    const [cloudCarrierCode, setCloudCarrierCode] = useState('')
+    const [cloudSiid, setCloudSiid] = useState('')
+    const [cloudRecName, setCloudRecName] = useState('')
+    const [cloudRecMobile, setCloudRecMobile] = useState('')
+    const [cloudRecAddr, setCloudRecAddr] = useState('')
+    const [cloudCargo, setCloudCargo] = useState('')
+    const [cloudCount, setCloudCount] = useState('1')
+    const [cloudPrinting, setCloudPrinting] = useState(false)
     const detectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Once the operator types or picks a carrier deliberately, tracking
     // auto-detection no longer overwrites their choice.
@@ -93,22 +137,43 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
             setDetected(null)
             setSelected(null)
             setNote('')
+            setMode('manual')
+            setCloudPrinting(false)
             carrierTouched.current = false
             return
         }
+        const rec = formatRecipientAddress(order)
+        setCloudRecName(rec.name)
+        setCloudRecMobile(rec.mobile)
+        setCloudRecAddr(rec.printAddr)
+        setCloudCargo(defaultCargoFromOrder(order))
+        setCloudCount('1')
         let active = true
         shipFormApi.getShipForm()
             .then((response) => {
                 const form = (response as any)?.data ?? null
                 if (active && form?.available && Array.isArray(form.carriers) && form.carriers.length > 0) {
-                    setShipForm(form as ShipFormOptions)
+                    const typed = form as ShipFormOptions
+                    setShipForm(typed)
+                    const cp = typed.cloudPrint
+                    if (cp?.enabled) {
+                        const kdCarriers = typed.carriers.filter((c) => Boolean(c.kuaidi100Code))
+                        setCloudCarrierCode(cp.defaultCarrierCode || kdCarriers[0]?.code || 'sf')
+                        setCloudSiid(cp.printerSiid || '')
+                        if (!defaultCargoFromOrder(order) && cp.defaultCargo) {
+                            setCloudCargo(cp.defaultCargo)
+                        }
+                        if (cp.ready && !esim) {
+                            setMode('cloud-print')
+                        }
+                    }
                 }
             })
             .catch(() => undefined)
         return () => {
             active = false
         }
-    }, [open])
+    }, [open, order, esim])
 
     // Auto-detect the carrier whenever the tracking number stabilizes.
     useEffect(() => {
@@ -164,7 +229,60 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         setPickerOpen(false)
     }
 
+    const cloudPrint = shipForm?.cloudPrint ?? null
+    const cloudCarriers = useMemo(
+        () => carrierCatalog.filter((entry) => Boolean(entry.kuaidi100Code)),
+        [carrierCatalog]
+    )
+    const isCloudPrintMode = !esim && Boolean(cloudPrint?.enabled) && mode === 'cloud-print'
+    const submitting = fulfillOrderMutation.isPending || cloudPrinting
+
+    const handleCloudPrintShip = async () => {
+        if (!cloudCarrierCode || !cloudRecName.trim() || !cloudRecMobile.trim() || !cloudRecAddr.trim()) {
+            toast.error(getText('merchant.orders.ship.cloudPrintErrorMissing', 'Please check carrier, recipient name, phone, and address before printing'))
+            return
+        }
+        setCloudPrinting(true)
+        try {
+            const parsedCount = Number.parseInt(cloudCount, 10)
+            const response = await shipFormApi.cloudPrintOrder(order.id, {
+                carrierCode: cloudCarrierCode,
+                ...(cloudSiid.trim() ? { siid: cloudSiid.trim() } : {}),
+                ...(cloudCargo.trim() ? { cargo: cloudCargo.trim() } : {}),
+                count: Number.isInteger(parsedCount) && parsedCount >= 1 ? parsedCount : 1,
+                ...(note.trim() ? { remark: note.trim(), note: note.trim() } : {}),
+                autoShip: true,
+                recMan: {
+                    name: cloudRecName.trim(),
+                    mobile: cloudRecMobile.trim(),
+                    printAddr: cloudRecAddr.trim(),
+                },
+            })
+            const data = (response as any)?.data
+            const tracking = data?.trackingNumber || data?.taskId || ''
+            toast.success(
+                getText('merchant.orders.ship.cloudPrintSuccess', 'Label sent to printer ({tracking})')
+                    .replace('{tracking}', tracking || 'OK')
+            )
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['orders'] }),
+                queryClient.invalidateQueries({ queryKey: ['order', order.id] }),
+            ])
+            onOpenChange(false)
+            if (onSuccess) onSuccess()
+        } catch (error: any) {
+            const msg = error?.response?.data?.error?.message || error?.message || 'Cloud print failed'
+            toast.error(msg)
+        } finally {
+            setCloudPrinting(false)
+        }
+    }
+
     const handleShip = async () => {
+        if (isCloudPrintMode) {
+            await handleCloudPrintShip()
+            return
+        }
         // An eSIM order is issued upstream: a note is all it takes, and the
         // carrier/tracking fields are not shown at all.
         if (!esim && (!carrier || !trackingNumber)) {
@@ -228,7 +346,89 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                         />
                         <p className="text-xs text-gray-400">{getText('merchant.orders.ship.noteHint', 'Kept on the order; administrators only.')}</p>
                     </div>
-                    {!esim ? (
+                    {!esim && cloudPrint?.enabled ? (
+                        <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+                            <button
+                                type="button"
+                                onClick={() => setMode('cloud-print')}
+                                className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'cloud-print' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                            >
+                                <Printer className="h-3.5 w-3.5" />
+                                {getText('merchant.orders.ship.modeCloudPrint', 'Cloud print e-waybill')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMode('manual')}
+                                className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'manual' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                            >
+                                <Truck className="h-3.5 w-3.5" />
+                                {getText('merchant.orders.ship.modeManual', 'Manual tracking')}
+                            </button>
+                        </div>
+                    ) : null}
+                    {isCloudPrintMode ? (
+                        <>
+                            {cloudPrint && !cloudPrint.ready ? (
+                                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 space-y-1">
+                                    <p>
+                                        {getText('merchant.orders.ship.cloudPrintNotReady', 'Cloud printer setup is incomplete. Missing settings in Shipping plugin: {fields}.')
+                                            .replace('{fields}', cloudPrint.missingFields.join(', '))}
+                                    </p>
+                                </div>
+                            ) : null}
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="cloudCarrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
+                                    <select
+                                        id="cloudCarrier"
+                                        value={cloudCarrierCode}
+                                        onChange={(e) => setCloudCarrierCode(e.target.value)}
+                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                    >
+                                        {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => (
+                                            <option key={entry.code} value={entry.code}>
+                                                {carrierDisplayName(entry)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="cloudSiid">{getText('merchant.orders.ship.cloudPrintPrinter', 'Cloud Printer (siid)')}</Label>
+                                    <Input
+                                        id="cloudSiid"
+                                        value={cloudSiid}
+                                        onChange={(e) => setCloudSiid(e.target.value)}
+                                        placeholder="E31G siid"
+                                        autoComplete="off"
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="cloudRecName">{getText('merchant.orders.ship.cloudPrintRecipientName', 'Recipient name')}</Label>
+                                    <Input id="cloudRecName" value={cloudRecName} onChange={(e) => setCloudRecName(e.target.value)} autoComplete="off" />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="cloudRecMobile">{getText('merchant.orders.ship.cloudPrintRecipientMobile', 'Recipient phone')}</Label>
+                                    <Input id="cloudRecMobile" value={cloudRecMobile} onChange={(e) => setCloudRecMobile(e.target.value)} autoComplete="off" />
+                                </div>
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="cloudRecAddr">{getText('merchant.orders.ship.cloudPrintRecipientAddress', 'Recipient address')}</Label>
+                                <Input id="cloudRecAddr" value={cloudRecAddr} onChange={(e) => setCloudRecAddr(e.target.value)} autoComplete="off" />
+                            </div>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div className="col-span-2 grid gap-1.5">
+                                    <Label htmlFor="cloudCargo">{getText('merchant.orders.ship.cloudPrintCargo', 'Cargo description')}</Label>
+                                    <Input id="cloudCargo" value={cloudCargo} onChange={(e) => setCloudCargo(e.target.value)} autoComplete="off" />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="cloudCount">{getText('merchant.orders.ship.cloudPrintCount', 'Parcel count')}</Label>
+                                    <Input id="cloudCount" type="number" min={1} max={99} value={cloudCount} onChange={(e) => setCloudCount(e.target.value)} />
+                                </div>
+                            </div>
+                        </>
+                    ) : !esim ? (
                         <>
                     <div className="grid gap-2">
                         <Label htmlFor="carrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
@@ -306,17 +506,21 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     ) : null}
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={fulfillOrderMutation.isPending}>
+                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
                         {getText('common.actions.cancel', 'Cancel')}
                     </Button>
                     <Button
                         onClick={handleShip}
-                        disabled={fulfillOrderMutation.isPending}
+                        disabled={submitting || (isCloudPrintMode && Boolean(cloudPrint && !cloudPrint.ready))}
                         className={esim ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}
                     >
-                        {fulfillOrderMutation.isPending
+                        {submitting
                             ? getText('common.actions.processing', 'Processing...')
-                            : esim ? getText('merchant.orders.ship.esimConfirm', 'Confirm — issue eSIM') : getText('merchant.orders.ship.confirm', 'Confirm Shipment')}
+                            : esim
+                                ? getText('merchant.orders.ship.esimConfirm', 'Confirm — issue eSIM')
+                                : isCloudPrintMode
+                                    ? getText('merchant.orders.ship.cloudPrintConfirm', 'Print Waybill & Ship')
+                                    : getText('merchant.orders.ship.confirm', 'Confirm Shipment')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

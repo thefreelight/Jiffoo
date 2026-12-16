@@ -14,6 +14,9 @@ import type {
   OrderKind,
   ShipFormOptions,
   CarrierDetectResult,
+  CloudPrintOrderInput,
+  CloudPrintOrderResult,
+  OrderCloudPrintState,
   EsimFulfillment,
 } from '../types';
 import {
@@ -260,6 +263,15 @@ export const shipFormApi = {
 
   detectCarrier: (trackingNumber: string): Promise<ApiResponse<CarrierDetectResult>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/carriers/detect', { trackingNumber }),
+
+  cloudPrintOrder: (orderId: string, data: CloudPrintOrderInput): Promise<ApiResponse<CloudPrintOrderResult>> =>
+    apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`, data),
+
+  getOrderCloudPrint: (orderId: string): Promise<ApiResponse<OrderCloudPrintState>> =>
+    apiClient.get(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`),
+
+  reprintLabel: (data: { taskId: string; siid?: string }): Promise<ApiResponse<Record<string, unknown>>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaidi100/reprint', data),
 };
 
 // An order line that put a plan on an ICCID: a new eSIM, or a plan added to one.
