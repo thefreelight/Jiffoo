@@ -17,6 +17,27 @@ import type { NativeAuthEnv } from './auth';
 
 type BossEnv = NativeAuthEnv & { DB: D1Database; BOSS_API_KEY?: string; BOSS_BASE_URL?: string };
 
+/** What a call to the platform needs on its own: no store database is read or written on the way. */
+type BossCallEnv = NativeAuthEnv & { BOSS_API_KEY?: string; BOSS_BASE_URL?: string };
+
+/**
+ * A refusal from the platform, carrying the code it answered so a caller can
+ * tell "not found" from "try again" from "cannot be read". It is still an
+ * Error: callers that only log the message need no change.
+ */
+export class BossRequestError extends Error {
+  constructor(
+    message: string,
+    /** The platform's own result code (`10404` …); null when it answered no usable body. */
+    readonly resultCode: string | null,
+    /** The HTTP status the platform answered with. */
+    readonly httpStatus: number,
+  ) {
+    super(message);
+    this.name = 'BossRequestError';
+  }
+}
+
 /**
  * Platform base URL. The BOSS platform migrated boss.qwesim.com ->
  * iot.qwesim.com (2026-11-19); override via BOSS_BASE_URL if it moves
@@ -24,7 +45,7 @@ type BossEnv = NativeAuthEnv & { DB: D1Database; BOSS_API_KEY?: string; BOSS_BAS
  */
 const BOSS_DEFAULT_BASE_URL = 'https://iot.qwesim.com';
 
-function bossBaseUrl(env: BossEnv): string {
+function bossBaseUrl(env: BossCallEnv): string {
   const configured = env.BOSS_BASE_URL?.trim();
   return configured || BOSS_DEFAULT_BASE_URL;
 }
@@ -199,7 +220,7 @@ export function bossPackageToShopProduct(pkg: BossPackage): BossShopProduct | nu
   };
 }
 
-async function bossRequest(env: BossEnv, path: string, init?: RequestInit): Promise<unknown> {
+async function bossRequest(env: BossCallEnv, path: string, init?: RequestInit): Promise<unknown> {
   const apiKey = env.BOSS_API_KEY;
   if (!apiKey) throw new Error('BOSS_API_KEY is not configured');
   const response = await fetch(`${bossBaseUrl(env)}${path}`, {
@@ -210,16 +231,25 @@ async function bossRequest(env: BossEnv, path: string, init?: RequestInit): Prom
       ...(init?.headers || {}),
     },
   });
-  if (!response.ok) throw new Error(`BOSS ${path} failed: HTTP ${response.status}`);
+  if (!response.ok) throw new BossRequestError(`BOSS ${path} failed: HTTP ${response.status}`, null, response.status);
   const payload = (await response.json()) as { resultCode?: string; resultMsg?: string; data?: unknown };
   if (payload.resultCode !== '10000') {
-    throw new Error(`BOSS ${path} business error ${payload.resultCode}: ${payload.resultMsg || 'unknown'}`);
+    throw new BossRequestError(
+      `BOSS ${path} business error ${payload.resultCode}: ${payload.resultMsg || 'unknown'}`,
+      typeof payload.resultCode === 'string' ? payload.resultCode : null,
+      response.status,
+    );
   }
   return payload.data;
 }
 
 export interface BossEsimAsset {
+  /** The platform's card number. Every platform call is keyed by it. */
   iccid: string;
+  /** The ICCID written in the eSIM profile — the one a device reads back (89…). Null on cards the platform holds no real ICCID for. */
+  realIccid?: string | null;
+  /** The IMSI the eSIM is using. */
+  imsi?: string | null;
   userId?: string;
   status?: string;
   /** Currently installed package name (v4: single string, not a list). */
@@ -248,6 +278,91 @@ export async function readBossEsimAssets(env: BossEnv, userId: string): Promise<
     return (data as { items: BossEsimAsset[] }).items;
   }
   return [];
+}
+
+/** One plan on an eSIM, as the platform's package list reports it. */
+export interface BossSimPackage {
+  /** What a switch is keyed by. */
+  packageId: string;
+  /** The order the plan came from; a switch may be keyed by it instead. */
+  orderNo?: string;
+  productName?: string;
+  sku?: string;
+  region?: { code?: string; name?: string; coverage?: string; countries?: string[] };
+  quotaMb?: number | null;
+  usedMb?: number | null;
+  remainingMb?: number | null;
+  percent?: number | null;
+  validityDays?: number | null;
+  /** Whether the plan's validity has started to run. A queued plan's has not. */
+  started?: boolean;
+  validityRemainingSeconds?: number | null;
+  expiresAt?: string | null;
+  /** ACTIVE (in use; at most one), PENDING (queued), PAUSED (switched away; its validity keeps running), EXHAUSTED, EXPIRED. */
+  state?: 'ACTIVE' | 'PENDING' | 'PAUSED' | 'EXHAUSTED' | 'EXPIRED';
+  statusText?: string;
+  activated?: boolean;
+  /** 0 for the plan in use, 1, 2, 3 … for the queued and paused ones, null once ended. */
+  queuePosition?: number | null;
+  purchasedAt?: string;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  /** Whether a switch may name this plan. */
+  canSwitch?: boolean;
+  switchHint?: string;
+}
+
+/** Every plan one eSIM carries, and the card as a whole. */
+export interface BossSimPackages {
+  found?: boolean;
+  iccid: string;
+  realIccid?: string | null;
+  imsi?: string | null;
+  userId?: string;
+  card?: Record<string, unknown>;
+  packages?: BossSimPackage[];
+  switch?: { supported?: boolean; takesEffect?: string; needReregister?: boolean; note?: string };
+}
+
+/** The answer to a switch: the same picture as the package list, plus what the switch did. */
+export interface BossSimPackageSwitch extends BossSimPackages {
+  /** OK = switched; NO_CHANGE = the plan was already in use. Both are successes. */
+  code?: string;
+  changed?: boolean;
+  message?: string;
+  fromPackageName?: string | null;
+  toPackageName?: string | null;
+}
+
+/**
+ * Every plan the platform holds for one of a customer's eSIMs, each with its
+ * own quota, validity and state. The platform answers only for cards it
+ * holds under `userId`; another customer's card is answered as not found
+ * (10404). Throws `BossRequestError` when the platform refuses or cannot be read.
+ */
+export async function fetchBossSimPackages(env: BossCallEnv, iccid: string, userId: string): Promise<BossSimPackages> {
+  return (await bossRequest(
+    env,
+    `/bs/openapi/sim/packages?iccid=${encodeURIComponent(iccid)}&userId=${encodeURIComponent(userId)}`,
+  )) as BossSimPackages;
+}
+
+/**
+ * Make another plan on a customer's eSIM the one in use. Safe to repeat: naming
+ * the plan already in use is answered as a success that changed nothing.
+ * Throws `BossRequestError` with the platform's code when it refuses — 10404
+ * (not this customer's card, or no such plan), 20015 (the plan is used up or
+ * expired), 20014 (the platform is settling the card's usage; nothing was
+ * switched, and the same request may be sent again).
+ */
+export async function switchBossSimPackage(
+  env: BossCallEnv,
+  input: { iccid: string; userId: string; packageId?: string; orderNo?: string },
+): Promise<BossSimPackageSwitch> {
+  return (await bossRequest(env, '/bs/openapi/sim/switch-package', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })) as BossSimPackageSwitch;
 }
 
 /**

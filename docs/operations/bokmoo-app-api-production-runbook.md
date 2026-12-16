@@ -296,6 +296,7 @@ Production is ready for the Android MVP only when all of these are true:
 - the fulfillment provider returns real LPA/SM-DP+/activation payloads, or Jiffoo sends those fields in the webhook.
 - `install-session` returns activation payload only for the owning user with a verified BOKMOO card.
 - `install-complete` writes card/profile trace.
+- `GET /api/v1/esims/{iccid}/packages` and `POST /api/v1/esims/{iccid}/packages/switch` answer only for a card the signed-in customer holds on the eSIM platform: another customer's card is `404`, and a switch the platform holds because the card's usage is still being settled is `409 PACKAGE_SWITCH_BUSY`, never a success.
 - support endpoints require explicit support scopes.
 
 ## Rollback Notes
