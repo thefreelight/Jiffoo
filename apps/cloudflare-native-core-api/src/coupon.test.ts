@@ -173,12 +173,47 @@ describe('native product redemption codes', () => {
     const statements = batch.mock.calls[0]![0] as Array<{ sql: string }>;
     const sqls = statements.map((statement) => statement.sql);
     expect(sqls.some((sql) => sql.includes('INSERT INTO native_order_snapshots'))).toBe(true);
-    expect(sqls.some((sql) => sql.includes("'PAID', 'USD', 0"))).toBe(true);
+    // The payment row's currency is a bound value: the product names none, so it is USD.
+    expect(statements.find((statement) => statement.sql.includes('INSERT INTO native_order_metadata'))).toMatchObject({ values: expect.arrayContaining(['USD']) });
     expect(sqls.some((sql) => sql.includes('native_inventory_reservations'))).toBe(true);
     expect(sqls.some((sql) => sql.includes('native_order_items'))).toBe(true);
     const outbox = statements.find((statement) => statement.sql.includes('native_checkout_outbox'));
     expect(outbox).toBeDefined();
     expect(sqls.some((sql) => sql.includes("'payment.succeeded'"))).toBe(true);
+  });
+
+  it('writes the redeemed order in the product\'s own currency, as checkout does a paid one', async () => {
+    // Seen on a live shop on 2026-12-16: a CNY product redeemed, and the shopper's order page showing "$0.01".
+    authenticateNativeUser.mockResolvedValueOnce({ id: 'user-1', email: 'u@example.com' });
+    const { db, batch } = couponDb({
+      rows: {
+        'native_subscription_redemption_codes': null,
+        'native_product_redemption_codes': { id: 'pcode-1', code: 'TOKEN01', product_id: 'token-day', variant_id: 'variant-token', quantity: 1 },
+        'native_product_redemption_claims': null,
+      },
+    });
+    const loadProduct = vi.fn(async () => ({
+      id: 'token-day', name: 'OpenAI 日常 token', productKind: 'service', currency: 'CNY',
+      variants: [{ id: 'variant-token', name: '标准', isActive: true, salePrice: 6.9, baseStock: 0, attributes: null }],
+    }));
+    const response = await tryNativeCoupon(new Request('https://api.example/api/v1/plugins/coupon/api/redeem', {
+      method: 'POST', body: JSON.stringify({ code: 'token01' }),
+    }), { DB: db } as never, loadProduct);
+    expect(response?.status).toBe(201);
+    const statements = batch.mock.calls[0]![0] as Array<{ sql: string; values?: unknown[] }>;
+    const payment = statements.find((statement) => statement.sql.includes('INSERT INTO native_order_metadata'))!;
+    const order = JSON.parse(String(statements.find((statement) => statement.sql.includes('INSERT INTO native_order_snapshots'))!.values![3])) as { currency: string; totalAmount: number; discountAmount: number; items: Array<{ currency: string; unitPrice: number }> };
+    const item = JSON.parse(String(statements.find((statement) => statement.sql.includes('INSERT INTO native_order_items'))!.values![7])) as { currency: string; unitPrice: number };
+    // Read back through what the shopper's order page reads: the order, its item, and the payment row.
+    expect(order.currency).toBe('CNY');
+    expect(order.items[0]!.currency).toBe('CNY');
+    expect(order.items[0]!.unitPrice).toBe(6.9);
+    expect(item.currency).toBe('CNY');
+    expect(item.unitPrice).toBe(6.9);
+    expect(payment.values![3]).toBe('CNY');
+    // Nothing is charged either way.
+    expect(order.totalAmount).toBe(0);
+    expect(order.discountAmount).toBe(6.9);
   });
 
   it('issues a human-readable order number to the redemption order', async () => {
