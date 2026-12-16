@@ -18,6 +18,9 @@ type CheckoutEnv = Pick<Cloudflare.Env,
   EPAY_GATEWAY?: string;
   EPAY_PID?: string;
   EPAY_KEY?: string;
+  // Optional override for the public webhook URL sent to the easy-pay gateway.
+  // When omitted, the webhook URL is derived from the current API request origin.
+  EPAY_NOTIFY_URL?: string;
   // Easy-pay gateways charge in CNY while the storefront prices in USD.
   // The conversion rate is Owner-controlled (wrangler var), never fetched
   // live, so session and notify amounts are computed identically.
@@ -1173,6 +1176,29 @@ function epayConfigured(env: CheckoutEnv): boolean {
   return Boolean(env.EPAY_GATEWAY && env.EPAY_PID && env.EPAY_KEY);
 }
 
+/**
+ * Resolve the public webhook URL sent as `notify_url` to the easy-pay gateway.
+ * Honors an explicit `EPAY_NOTIFY_URL` override when configured (failing closed
+ * if malformed), otherwise uses this API worker's own request origin.
+ */
+export function epayNotifyUrl(request: Request, env: Pick<CheckoutEnv, 'EPAY_NOTIFY_URL'>): string | null {
+  const configured = typeof env.EPAY_NOTIFY_URL === 'string' ? env.EPAY_NOTIFY_URL.trim() : '';
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      const loopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback)) {
+        return parsed.toString();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  const origin = new URL(request.url).origin;
+  return `${origin}/api/v1/payments/webhook/epay`;
+}
+
 const EPAY_DEFAULT_USD_CNY_RATE = 7.2;
 
 /**
@@ -1232,11 +1258,14 @@ async function createEpaySessionInner(request: Request, env: CheckoutEnv, user: 
   if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Order is already paid');
   const order = JSON.parse(row.payload) as Record<string, unknown>;
   const items = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
-  const productName = String(items[0]?.productName ?? `BOKMOO order ${body.orderId}`).slice(0, 120);
+  const productName = String(items[0]?.productName ?? `Order ${body.orderId}`).slice(0, 120);
   const gateway = String(env.EPAY_GATEWAY).replace(/\/+$/, '');
-  // The gateway server calls this URL from outside — it must be the public
-  // API host, not the storefront origin (which is the buyer-facing site).
-  const notifyUrl = 'https://api.bokmoo.com/api/v1/payments/webhook/epay';
+  // The gateway server calls this URL from outside — it must point to this
+  // instance's public API host (or an explicit override), never another store.
+  const notifyUrl = epayNotifyUrl(request, env);
+  if (!notifyUrl) {
+    return failure(503, 'EPAY_NOT_CONFIGURED', 'Easy-pay notify URL is invalid');
+  }
   const orderCurrency = String(row.currency ?? 'USD').toUpperCase();
   const money = epayCnyAmount(Number(row.total_amount ?? 0), orderCurrency, env);
   if (!money) {
