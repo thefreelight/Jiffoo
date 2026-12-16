@@ -44,8 +44,8 @@ type EncryptedValue = { iv: string; ciphertext: string };
 
 const definitions: Record<string, PluginDefinition> = {
   shipping: {
-    slug: 'shipping', name: 'Shipping', version: '1.1.0', category: 'shipping',
-    description: 'Native shipment tracking, Odoo fulfillment, Kuaidi100, and 4PX carrier operations.',
+    slug: 'shipping', name: 'Shipping', version: '1.1.4', category: 'shipping',
+    description: 'Native shipment tracking, Odoo fulfillment, Kuaidi100 cloud waybill printing, and 4PX carrier operations.',
     configSchema: {
       mode: { type: 'string', label: 'Provider environment', enum: ['test', 'live'], description: 'Use test endpoints where the carrier provides them.' },
       kuaidi100Enabled: { type: 'boolean', label: 'Enable Kuaidi100' },
@@ -56,6 +56,19 @@ const definitions: Record<string, PluginDefinition> = {
       kuaidi100ApiBaseUrl: { type: 'string', label: 'Kuaidi100 API Base URL', description: 'Override for https://api.kuaidi100.com (label orders), e.g. a CN-egress relay.' },
       kuaidi100PollBaseUrl: { type: 'string', label: 'Kuaidi100 Poll Base URL', description: 'Override for https://poll.kuaidi100.com (query/subscribe/pickup), e.g. a CN-egress relay.' },
       kuaidi100CallbackUrl: { type: 'string', label: 'Kuaidi100 Callback URL', description: 'Public webhook endpoint that receives Kuaidi100 tracking pushes (e.g. https://api.example.com/api/v1/extensions/plugin/shipping/api/admin/webhooks/kuaidi100).' },
+      kuaidi100PrinterSiid: { type: 'string', label: 'Cloud Printer Device ID (siid)', description: 'Hardware device ID of your Kuaidi100 cloud printer (e.g. KuaiMai E31G).' },
+      kuaidi100DefaultCarrier: { type: 'string', label: 'Default E-Waybill Carrier', enum: ['sf', 'zto', 'yto', 'sto', 'yunda', 'jd', 'jt', 'ems', 'deppon'], description: 'Default domestic carrier used when cloud-printing an electronic waybill.' },
+      kuaidi100PartnerId: { type: 'string', label: 'E-Waybill Partner ID', description: 'Monthly account or branch partner ID from your carrier.' },
+      kuaidi100PartnerKey: { type: 'secret', sensitive: true, label: 'E-Waybill Partner Key', description: 'Optional partner password/key required by some carriers.' },
+      kuaidi100PartnerSecret: { type: 'secret', sensitive: true, label: 'E-Waybill Partner Secret', description: 'Optional extra secret required by some carriers.' },
+      kuaidi100Net: { type: 'string', label: 'Branch Network Code (net)', description: 'Optional carrier branch name or code (e.g. ZTO/STO/YTO).' },
+      kuaidi100TempId: { type: 'string', label: 'Label Template ID (tempId)', description: 'Electronic waybill template ID from the Kuaidi100 console.' },
+      kuaidi100PayType: { type: 'string', label: 'E-Waybill Payment Type', enum: ['SHIPPER', 'CONSIGNEE', 'MONTHLY', 'THIRDPARTY'], description: 'Freight payment mode sent to the carrier.' },
+      kuaidi100ExpType: { type: 'string', label: 'Carrier Service Type (expType)', description: 'Express service name (default: 标准快递).' },
+      kuaidi100SenderName: { type: 'string', label: 'Default Sender Name' },
+      kuaidi100SenderMobile: { type: 'string', label: 'Default Sender Mobile' },
+      kuaidi100SenderAddress: { type: 'string', label: 'Default Sender Address', description: 'Full sender address including province, city, district, and street.' },
+      kuaidi100DefaultCargo: { type: 'string', label: 'Default Cargo Description', description: 'Fallback goods description when an order has no item summary.' },
       fourpxEnabled: { type: 'boolean', label: 'Enable 4PX' },
       fourpxAppKey: { type: 'string', label: '4PX App Key' },
       fourpxAppSecret: { type: 'secret', sensitive: true, label: '4PX App Secret' },

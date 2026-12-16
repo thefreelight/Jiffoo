@@ -185,6 +185,22 @@ export class Kuaidi100NativeProvider {
     return this.signed(`${this.apiBase}/label/order`, 'order', payload);
   }
 
+  reprintLabel(payload: JsonObject): Promise<JsonObject> {
+    const taskId = requiredString(payload.taskId, 'taskId');
+    const siid = stringValue(payload.siid);
+    return this.signed(`${this.pollBase}/printapi/printtask.do`, 'printOld', {
+      ...payload,
+      taskId,
+      ...(siid ? { siid } : {}),
+    });
+  }
+
+  cancelLabel(payload: JsonObject): Promise<JsonObject> {
+    requiredString(payload.kuaidicom, 'kuaidicom');
+    requiredString(payload.kuaidinum, 'kuaidinum');
+    return this.signed(`${this.apiBase}/label/order`, 'cancel', payload);
+  }
+
   createPickup(payload: JsonObject): Promise<JsonObject> {
     for (const field of ['kuaidicom', 'recManName', 'recManPrintAddr', 'sendManName', 'sendManPrintAddr', 'callBackUrl']) requiredString(payload[field], field);
     if (!stringValue(payload.recManMobile) && !stringValue(payload.recManTel)) throw new ShippingProviderError('recManMobile or recManTel is required', 'VALIDATION_ERROR');

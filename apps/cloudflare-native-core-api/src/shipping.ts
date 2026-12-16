@@ -4,7 +4,10 @@ import {
   constantTimeTextEqual, FourPxNativeProvider, Kuaidi100NativeProvider,
   sha256Hex, ShippingProviderError, signKuaidi100Webhook,
 } from './shipping-providers';
-import { detectCarriers, kuaidi100CodeFor, SHIPPING_CARRIERS } from './shipping-carriers';
+import {
+  detectCarriers, getCarrier, kuaidi100CodeFor, matchCarrierByName,
+  SHIPPING_CARRIERS, trackingUrlFor,
+} from './shipping-carriers';
 import { shipmentStatuses, upsertSupplierShipment } from './shipments';
 
 interface NativeShippingEnv extends NativeAuthEnv, PluginSettingsEnv {
@@ -80,14 +83,15 @@ async function providerConfig(env: NativeShippingEnv): Promise<JsonObject> {
 
 async function kuaidi100(env: NativeShippingEnv): Promise<Kuaidi100NativeProvider> {
   const config = await providerConfig(env);
-  const key = string(config.kuaidi100Key);
-  const secret = string(config.kuaidi100Secret);
-  if (config.kuaidi100Enabled !== true || !key || !secret) throw new ShippingProviderError('Kuaidi100 is not configured', 'PROVIDER_NOT_CONFIGURED');
+  const settings = kuaidi100Settings(config);
+  if (!settings.enabled || !settings.key || !settings.secret) throw new ShippingProviderError('Kuaidi100 is not configured', 'PROVIDER_NOT_CONFIGURED');
   return new Kuaidi100NativeProvider({
-    key,
-    secret,
-    customer: string(config.kuaidi100Customer) ?? undefined,
-    environment: config.mode === 'test' ? 'test' : 'live',
+    key: settings.key,
+    secret: settings.secret,
+    customer: settings.customer ?? undefined,
+    environment: settings.environment,
+    ...(settings.apiBaseUrl ? { apiBaseUrl: settings.apiBaseUrl } : {}),
+    ...(settings.pollBaseUrl ? { pollBaseUrl: settings.pollBaseUrl } : {}),
   });
 }
 
@@ -230,6 +234,33 @@ async function adminProviderRequest(request: Request, env: NativeShippingEnv, pa
       if (!string(input.partnerId)) return failure(400, 'PARTNER_ID_REQUIRED', 'input.partnerId is required');
       if (['CLOUD', 'ORDERFIRST'].includes(string(input.printType)?.toUpperCase() ?? '') && !string(input.siid)) return failure(400, 'SIID_REQUIRED', 'input.siid is required for cloud printing');
       return success(await providerCreate(env, 'kuaidi100', reference, 'label.order', orderId, input, async () => (await kuaidi100(env)).createLabel(input)));
+    }
+    if (path === '/admin/providers/kuaidi100/reprint') {
+      const input = object(body.input ?? body);
+      const taskId = string(input.taskId);
+      if (!taskId) return failure(400, 'TASK_ID_REQUIRED', 'taskId is required');
+      const config = await providerConfig(env);
+      const siid = string(input.siid) ?? string(config.kuaidi100PrinterSiid);
+      return success(await (await kuaidi100(env)).reprintLabel({ taskId, ...(siid ? { siid } : {}) }));
+    }
+    if (path === '/admin/providers/kuaidi100/label-orders/cancel') {
+      const input = object(body.input ?? body);
+      const config = await providerConfig(env);
+      const settings = kuaidi100Settings(config);
+      const carrierRaw = string(input.kuaidicom) ?? string(input.carrierCode) ?? settings.defaultCarrier;
+      const kuaidicom = carrierRaw ? (kuaidi100CodeFor(carrierRaw) ?? carrierRaw) : null;
+      const kuaidinum = string(input.kuaidinum) ?? string(input.trackingNumber);
+      if (!kuaidicom || !kuaidinum) return failure(400, 'VALIDATION_ERROR', 'kuaidicom and kuaidinum are required');
+      const payload: JsonObject = {
+        kuaidicom,
+        kuaidinum,
+        ...(string(input.partnerId) ?? settings.partnerId ? { partnerId: string(input.partnerId) ?? settings.partnerId } : {}),
+        ...(string(input.partnerKey) ?? settings.partnerKey ? { partnerKey: string(input.partnerKey) ?? settings.partnerKey } : {}),
+        ...(string(input.partnerSecret) ?? settings.partnerSecret ? { partnerSecret: string(input.partnerSecret) ?? settings.partnerSecret } : {}),
+        ...(string(input.net) ?? settings.net ? { net: string(input.net) ?? settings.net } : {}),
+        ...(string(input.reason) ? { reason: string(input.reason) } : {}),
+      };
+      return success(await (await kuaidi100(env)).cancelLabel(payload));
     }
     if (path === '/admin/providers/kuaidi100/pickup-orders') {
       const reference = string(body.reference);
@@ -429,6 +460,7 @@ async function adminShipForm(request: Request, env: NativeShippingEnv, path: str
       carriers,
       defaultCarrierCode: carriers[0]?.code ?? null,
       kuaidi100: { enabled: kuaidi100.enabled, callbackConfigured: Boolean(kuaidi100.callbackUrl) },
+      cloudPrint: cloudPrintSummary(kuaidi100),
     });
   }
   const body = object(await request.json<unknown>().catch(() => null));
@@ -446,6 +478,13 @@ async function adminShipForm(request: Request, env: NativeShippingEnv, path: str
   });
 }
 
+const VALID_PAY_TYPES = new Set(['SHIPPER', 'CONSIGNEE', 'MONTHLY', 'THIRDPARTY']);
+
+function normalizePayType(value: unknown): string {
+  const normalized = string(value)?.toUpperCase();
+  return normalized && VALID_PAY_TYPES.has(normalized) ? normalized : 'SHIPPER';
+}
+
 interface Kuaidi100RuntimeSettings {
   enabled: boolean;
   key: string | null;
@@ -456,6 +495,19 @@ interface Kuaidi100RuntimeSettings {
   environment: 'test' | 'live';
   apiBaseUrl: string | null;
   pollBaseUrl: string | null;
+  printerSiid: string | null;
+  defaultCarrier: string | null;
+  partnerId: string | null;
+  partnerKey: string | null;
+  partnerSecret: string | null;
+  net: string | null;
+  tempId: string | null;
+  payType: string;
+  expType: string;
+  senderName: string | null;
+  senderMobile: string | null;
+  senderAddress: string | null;
+  defaultCargo: string | null;
 }
 
 function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
@@ -469,7 +521,275 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
     environment: config.mode === 'test' ? 'test' : 'live',
     apiBaseUrl: string(config.kuaidi100ApiBaseUrl),
     pollBaseUrl: string(config.kuaidi100PollBaseUrl),
+    printerSiid: string(config.kuaidi100PrinterSiid),
+    defaultCarrier: string(config.kuaidi100DefaultCarrier)?.toLowerCase() ?? null,
+    partnerId: string(config.kuaidi100PartnerId),
+    partnerKey: string(config.kuaidi100PartnerKey),
+    partnerSecret: string(config.kuaidi100PartnerSecret),
+    net: string(config.kuaidi100Net),
+    tempId: string(config.kuaidi100TempId),
+    payType: normalizePayType(config.kuaidi100PayType),
+    expType: string(config.kuaidi100ExpType) ?? '标准快递',
+    senderName: string(config.kuaidi100SenderName),
+    senderMobile: string(config.kuaidi100SenderMobile),
+    senderAddress: string(config.kuaidi100SenderAddress),
+    defaultCargo: string(config.kuaidi100DefaultCargo),
   };
+}
+
+function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
+  const missingFields: string[] = [];
+  if (!settings.enabled) missingFields.push('kuaidi100Enabled');
+  if (!settings.key) missingFields.push('kuaidi100Key');
+  if (!settings.secret) missingFields.push('kuaidi100Secret');
+  if (!settings.printerSiid) missingFields.push('kuaidi100PrinterSiid');
+  if (!settings.partnerId) missingFields.push('kuaidi100PartnerId');
+  if (!settings.tempId) missingFields.push('kuaidi100TempId');
+  if (!settings.senderName) missingFields.push('kuaidi100SenderName');
+  if (!settings.senderMobile) missingFields.push('kuaidi100SenderMobile');
+  if (!settings.senderAddress) missingFields.push('kuaidi100SenderAddress');
+  return {
+    enabled: settings.enabled,
+    ready: missingFields.length === 0,
+    missingFields,
+    printerSiid: settings.printerSiid,
+    defaultCarrierCode: settings.defaultCarrier,
+    defaultExpType: settings.expType,
+    defaultPayType: settings.payType,
+    defaultCargo: settings.defaultCargo,
+    senderConfigured: Boolean(settings.senderName && settings.senderMobile && settings.senderAddress),
+  };
+}
+
+function formatShippingAddress(raw: unknown): { name: string; mobile: string; printAddr: string } {
+  const addr = object(raw);
+  const fullName = string(addr.recipientName)
+    ?? string(addr.name)
+    ?? string(addr.fullName)
+    ?? [string(addr.firstName), string(addr.lastName)].filter(Boolean).join(' ')
+    ?? '';
+  const mobile = string(addr.mobile) ?? string(addr.phone) ?? string(addr.tel) ?? '';
+  const direct = string(addr.printAddr);
+  if (direct) return { name: fullName, mobile, printAddr: direct };
+  const parts = [
+    string(addr.state) ?? string(addr.province),
+    string(addr.city),
+    string(addr.district),
+    string(addr.line1) ?? string(addr.street) ?? string(addr.address1),
+    string(addr.line2) ?? string(addr.address2),
+  ].filter((part): part is string => Boolean(part));
+  const country = string(addr.country);
+  if (country && !['CN', 'CHINA', '中国'].includes(country.toUpperCase())) parts.unshift(country);
+  const hasCjk = parts.some((part) => /[\u4e00-\u9fff]/.test(part));
+  return { name: fullName, mobile, printAddr: parts.join(hasCjk ? '' : ', ') };
+}
+
+function deriveOrderCargo(order: JsonObject, fallback: string | null): string {
+  const items = Array.isArray(order.items) ? order.items as JsonObject[] : [];
+  const names = items
+    .map((item) => {
+      const name = string(item.productName) ?? string(item.name);
+      const qty = typeof item.quantity === 'number' && item.quantity > 1 ? `×${item.quantity}` : '';
+      return name ? `${name}${qty}` : null;
+    })
+    .filter((entry): entry is string => Boolean(entry));
+  if (names.length > 0) return names.join('、').slice(0, 64);
+  return fallback ?? 'Goods';
+}
+
+async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
+  const match = path.match(/^\/admin\/orders\/([^/]+)\/cloud-print$/);
+  if (!match) return null;
+  if (request.method !== 'GET' && request.method !== 'POST') return null;
+  const administrator = await authenticateNativeAdmin(request, env);
+  if (!administrator) return failure(401, 'UNAUTHORIZED', 'Administrator authentication is required');
+  const stored = await getNativePluginConfig(env, 'shipping');
+  if (!stored?.enabled) return failure(404, 'PLUGIN_DISABLED', 'The shipping plugin is not enabled');
+  const orderId = decodeURIComponent(match[1]!);
+
+  if (request.method === 'GET') {
+    const row = await env.DB.prepare(
+      `SELECT external_order_id, tracking_number, response_json, created_at, updated_at
+       FROM native_shipping_provider_orders
+       WHERE provider_key = 'kuaidi100' AND operation = 'label.order' AND order_id = ?1 AND state = 'COMPLETED'
+       ORDER BY updated_at DESC LIMIT 1`,
+    ).bind(orderId).first<{
+      external_order_id: string | null;
+      tracking_number: string | null;
+      response_json: string | null;
+      created_at: string;
+      updated_at: string;
+    }>();
+    const settings = kuaidi100Settings(stored.config);
+    return success({
+      orderId,
+      printerSiid: settings.printerSiid,
+      lastPrint: row ? {
+        taskId: row.external_order_id,
+        trackingNumber: row.tracking_number,
+        siid: settings.printerSiid,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      } : null,
+    });
+  }
+
+  const orderRow = await env.DB.prepare(
+    'SELECT payload, user_id, status FROM native_order_snapshots WHERE id = ?1',
+  ).bind(orderId).first<{ payload: string; user_id: string; status: string }>();
+  if (!orderRow) return failure(404, 'ORDER_NOT_FOUND', 'Order not found');
+  const order = object(json(orderRow.payload));
+  const fromStatus = string(order.status) ?? orderRow.status;
+  if (fromStatus === 'CANCELLED') {
+    return failure(409, 'ORDER_CANCELLED', 'Cancelled orders cannot be cloud-printed');
+  }
+  const items = Array.isArray(order.items) ? order.items as JsonObject[] : [];
+  if (items.some((item) => typeof item.productId === 'string' && item.productId.startsWith('boss-'))) {
+    return failure(409, 'ESIM_NO_LABEL', 'eSIM orders do not require a physical shipping label');
+  }
+
+  const body = object(await request.json<unknown>().catch(() => null));
+  const settings = kuaidi100Settings(stored.config);
+  const siid = string(body.siid) ?? settings.printerSiid;
+  const partnerId = string(body.partnerId) ?? settings.partnerId;
+  const tempId = string(body.tempId) ?? settings.tempId;
+  const carrierRaw = string(body.carrierCode) ?? settings.defaultCarrier;
+  const matchedCarrier = carrierRaw ? (getCarrier(carrierRaw.toLowerCase()) ?? matchCarrierByName(carrierRaw)) : null;
+  const carrierCode = matchedCarrier?.code ?? carrierRaw?.toLowerCase() ?? null;
+  const kuaidicom = string(body.kuaidicom) ?? (carrierCode ? kuaidi100CodeFor(carrierCode) : null) ?? carrierCode;
+  if (!siid) return failure(400, 'SIID_REQUIRED', 'Cloud printer device ID (siid) is required');
+  if (!partnerId) return failure(400, 'PARTNER_ID_REQUIRED', 'E-waybill partnerId is required');
+  if (!tempId) return failure(400, 'TEMP_ID_REQUIRED', 'Label template ID (tempId) is required');
+  if (!kuaidicom) return failure(400, 'CARRIER_REQUIRED', 'Carrier code is required for cloud printing');
+
+  const derivedRec = formatShippingAddress(order.shippingAddress);
+  const recOverride = object(body.recMan);
+  const recMan: JsonObject = {
+    name: string(recOverride.name) ?? derivedRec.name,
+    printAddr: string(recOverride.printAddr) ?? derivedRec.printAddr,
+    ...(string(recOverride.mobile) ?? derivedRec.mobile ? { mobile: string(recOverride.mobile) ?? derivedRec.mobile } : {}),
+    ...(string(recOverride.tel) ? { tel: string(recOverride.tel) } : {}),
+  };
+  const sendOverride = object(body.sendMan);
+  const sendMan: JsonObject = {
+    name: string(sendOverride.name) ?? settings.senderName ?? '',
+    printAddr: string(sendOverride.printAddr) ?? settings.senderAddress ?? '',
+    ...(string(sendOverride.mobile) ?? settings.senderMobile ? { mobile: string(sendOverride.mobile) ?? settings.senderMobile } : {}),
+    ...(string(sendOverride.tel) ? { tel: string(sendOverride.tel) } : {}),
+  };
+
+  const countRaw = Number(body.count);
+  const count = Number.isInteger(countRaw) && countRaw >= 1 ? countRaw : 1;
+  const cargo = string(body.cargo) ?? deriveOrderCargo(order, settings.defaultCargo);
+  const note = string(body.remark) ?? string(body.note);
+  const reference = string(body.reference) ?? `cloud-label-${orderId}`;
+  const labelInput: JsonObject = {
+    printType: 'CLOUD',
+    siid,
+    kuaidicom,
+    partnerId,
+    tempId,
+    payType: normalizePayType(body.payType ?? settings.payType),
+    expType: string(body.expType) ?? settings.expType,
+    recMan,
+    sendMan,
+    cargo,
+    count,
+    ...(string(body.partnerKey) ?? settings.partnerKey ? { partnerKey: string(body.partnerKey) ?? settings.partnerKey } : {}),
+    ...(string(body.partnerSecret) ?? settings.partnerSecret ? { partnerSecret: string(body.partnerSecret) ?? settings.partnerSecret } : {}),
+    ...(string(body.net) ?? settings.net ? { net: string(body.net) ?? settings.net } : {}),
+    ...(note ? { remark: note } : {}),
+  };
+
+  try {
+    const provider = await kuaidi100(env);
+    const created = await providerCreate(env, 'kuaidi100', reference, 'label.order', orderId, labelInput, async () => {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, 750));
+        try {
+          return await provider.createLabel(labelInput);
+        } catch (error) {
+          if (!(error instanceof ShippingProviderError) || !error.retryable || attempt === 2) throw error;
+        }
+      }
+      throw new ShippingProviderError('Kuaidi100 label creation failed', 'PROVIDER_ERROR');
+    });
+    const identity = extractProviderIdentity(created.response);
+    const trackingNumber = identity.trackingNumber;
+    const taskId = identity.externalOrderId;
+    const finalCarrierCode = carrierCode ?? kuaidicom;
+    const carrierName = matchedCarrier?.name ?? finalCarrierCode;
+    const trackingUrl = trackingNumber ? trackingUrlFor(finalCarrierCode, trackingNumber) : null;
+
+    let shipped = false;
+    let trackingSubscribed = false;
+    if (body.autoShip !== false && trackingNumber) {
+      const shipmentId = await upsertSupplierShipment(env.DB, {
+        orderId,
+        carrierName,
+        carrierCode: finalCarrierCode,
+        trackingNumber,
+        trackingUrl,
+        status: 'SHIPPED',
+      });
+      const now = new Date().toISOString();
+      Object.assign(order, { status: 'SHIPPED', updatedAt: now });
+      if (note) order.adminNote = note;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
+          .bind('SHIPPED', JSON.stringify(order), now, orderId),
+        env.DB.prepare(
+          `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+           VALUES (?1, ?2, ?3, 'order.cloud_print_ship', ?4, 'SHIPPED', ?5, ?6)`,
+        ).bind(
+          crypto.randomUUID(), orderId, administrator.id, fromStatus,
+          JSON.stringify({ carrierCode: finalCarrierCode, carrierName, kuaidicom, trackingNumber, taskId, siid, note, replayed: created.replayed }),
+          now,
+        ),
+        env.DB.prepare(
+          `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
+           VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
+        ).bind(
+          crypto.randomUUID(), orderRow.user_id, 'Order shipped',
+          `Order ${orderId} has shipped via ${carrierName}. Tracking: ${trackingNumber}${trackingUrl ? ` (${trackingUrl})` : ''}`,
+          JSON.stringify({ orderId, trackingNumber, carrier: carrierName, scope: 'domestic', provider: 'kuaidi100', taskId }),
+          now,
+        ),
+      ]);
+      shipped = true;
+      if (shipmentId) {
+        try {
+          const { enqueueShipmentEmail } = await import('./mail-outbox');
+          await enqueueShipmentEmail(env as never, { orderId, shipmentId, status: 'SHIPPED', carrier: carrierName, trackingNumber, trackingUrl });
+        } catch {
+          // Best-effort: never fail label print if email enqueue is unavailable.
+        }
+      }
+      try {
+        const sub = await subscribeKuaidi100Tracking(env, orderId, finalCarrierCode, trackingNumber);
+        trackingSubscribed = sub.subscribed;
+      } catch {
+        // Best-effort: subscription failure never blocks shipping.
+      }
+    }
+
+    return success({
+      orderId,
+      carrierCode: finalCarrierCode,
+      carrierName,
+      kuaidicom,
+      trackingNumber,
+      trackingUrl,
+      taskId,
+      siid,
+      shipped,
+      replayed: created.replayed,
+      trackingSubscribed,
+      providerResponse: created.response,
+    });
+  } catch (error) {
+    return providerFailure(error);
+  }
 }
 
 /**
@@ -561,6 +881,8 @@ export async function tryNativeShipping(request: Request, env: NativeShippingEnv
   const path = providerPath(url.pathname);
   if (path === '/admin/webhooks/kuaidi100' && request.method === 'POST') return kuaidi100Webhook(request, env);
   if (path?.startsWith('/admin/providers/') && request.method === 'POST') return adminProviderRequest(request, env, path);
+  const cloudPrint = path ? await adminOrderCloudPrint(request, env, path) : null;
+  if (cloudPrint) return cloudPrint;
   const shipForm = path ? await adminShipForm(request, env, path) : null;
   if (shipForm) return shipForm;
   if (url.pathname === '/api/v1/shipping/calculate' && request.method === 'POST') {

@@ -550,12 +550,70 @@ export interface ShipFormCarrier {
   nameZh: string
   aliases?: string[]
   trackingUrlTemplate?: string | null
+  kuaidi100Code?: string | null
+}
+
+export interface CloudPrintOptions {
+  enabled: boolean
+  ready: boolean
+  missingFields: string[]
+  printerSiid: string | null
+  defaultCarrierCode: string | null
+  defaultExpType: string
+  defaultPayType: string
+  defaultCargo: string | null
+  senderConfigured: boolean
 }
 
 export interface ShipFormOptions {
   available: boolean
   carriers: ShipFormCarrier[]
   defaultCarrierCode: string | null
+  kuaidi100?: { enabled: boolean; callbackConfigured?: boolean }
+  cloudPrint?: CloudPrintOptions
+}
+
+export interface CloudPrintOrderInput {
+  carrierCode?: string
+  siid?: string
+  cargo?: string
+  count?: number
+  remark?: string
+  note?: string
+  payType?: string
+  expType?: string
+  autoShip?: boolean
+  recMan?: {
+    name?: string
+    mobile?: string
+    printAddr?: string
+  }
+}
+
+export interface CloudPrintOrderResult {
+  orderId: string
+  carrierCode: string
+  carrierName: string
+  kuaidicom: string
+  trackingNumber: string | null
+  trackingUrl: string | null
+  taskId: string | null
+  siid: string
+  shipped: boolean
+  replayed: boolean
+  trackingSubscribed?: boolean
+}
+
+export interface OrderCloudPrintState {
+  orderId: string
+  printerSiid: string | null
+  lastPrint: {
+    taskId: string | null
+    trackingNumber: string | null
+    siid: string | null
+    createdAt: string
+    updatedAt: string
+  } | null
 }
 
 export interface CarrierCandidate {

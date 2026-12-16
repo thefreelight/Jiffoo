@@ -12,7 +12,10 @@ import { Button } from '@/components/ui/button'
 import {  useOrder, useRedeliverEsim } from '@/lib/hooks/use-api'
 import { OrderDetailItem, OrderShipment } from '@/lib/types'
 import { useT } from 'shared/src/i18n/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { shipFormApi } from '@/lib/api'
+import type { OrderCloudPrintState } from '@/lib/types'
 import { RefundDialog } from '@/components/orders/RefundDialog'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
 import { OrderKindBadge } from '@/components/orders/OrderKindBadge'
@@ -59,6 +62,8 @@ export default function OrderDetailPage() {
   const t = useT()
   const [showRefundDialog, setShowRefundDialog] = useState(false)
   const [showShipDialog, setShowShipDialog] = useState(false)
+  const [cloudPrintState, setCloudPrintState] = useState<OrderCloudPrintState | null>(null)
+  const [reprinting, setReprinting] = useState(false)
   // The kind the administrator is about to make this order into; nothing while no dialog is open.
   const [kindTarget, setKindTarget] = useState<OrderKind | null>(null)
 
@@ -72,6 +77,35 @@ export default function OrderDetailPage() {
   const { data: order, isLoading, error, refetch } = useOrder(orderId)
   const redeliverEsim = useRedeliverEsim()
   const isEsimOrder = order?.fulfillmentKind === 'esim'
+  const hasShipments = Boolean(order?.shipments && order.shipments.length > 0)
+
+  useEffect(() => {
+    if (!orderId || isEsimOrder || !hasShipments) {
+      setCloudPrintState(null)
+      return
+    }
+    let active = true
+    shipFormApi.getOrderCloudPrint(orderId)
+      .then((res) => {
+        if (active && res?.data) setCloudPrintState(res.data)
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [orderId, isEsimOrder, hasShipments])
+
+  const handleReprintLabel = async () => {
+    const taskId = cloudPrintState?.lastPrint?.taskId
+    if (!taskId) return
+    setReprinting(true)
+    try {
+      await shipFormApi.reprintLabel({ taskId, ...(cloudPrintState?.printerSiid ? { siid: cloudPrintState.printerSiid } : {}) })
+      toast.success(getText('merchant.orders.ship.reprintSuccess', 'Reprint sent to cloud printer'))
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error?.message || err?.message || 'Reprint failed')
+    } finally {
+      setReprinting(false)
+    }
+  }
   const esimF = order?.esimFulfillment
   const esimLabel = (() => {
     const line = String(esimF?.status || '').toLowerCase()
@@ -228,16 +262,31 @@ export default function OrderDetailPage() {
                           {shipment.shippedAt ? ` · ${new Date(shipment.shippedAt).toLocaleDateString()}` : ''}
                         </p>
                       </div>
-                      {shipment.trackingUrl ? (
-                        <a
-                          href={shipment.trackingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-500 hover:text-blue-600"
-                        >
-                          {getText('merchant.orders.detail.track', 'Track')}
-                        </a>
-                      ) : null}
+                      <div className="flex items-center gap-2">
+                        {cloudPrintState?.lastPrint?.taskId ? (
+                          <button
+                            type="button"
+                            disabled={reprinting}
+                            onClick={handleReprintLabel}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-500 hover:text-blue-600 disabled:opacity-50"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            {reprinting
+                              ? getText('merchant.orders.ship.reprintingLabel', 'Reprinting...')
+                              : getText('merchant.orders.ship.reprintLabel', 'Reprint label')}
+                          </button>
+                        ) : null}
+                        {shipment.trackingUrl ? (
+                          <a
+                            href={shipment.trackingUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-500 hover:text-blue-600"
+                          >
+                            {getText('merchant.orders.detail.track', 'Track')}
+                          </a>
+                        ) : null}
+                      </div>
                     </div>
                   ))}
                 </div>
