@@ -282,6 +282,7 @@ export interface OrderPaidEmailItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  deliveredCodes?: string[];
 }
 
 export interface OrderPaidEmailInput {
@@ -300,13 +301,22 @@ export function orderPaidEmailCopy(locale: MailLocale, input: OrderPaidEmailInpu
   const zh = locale === 'zh-CN';
   const subject = zh ? `${input.siteName} 订单已支付：${input.orderId}` : `${input.siteName} payment confirmed: ${input.orderId}`;
   const totalText = finite(input.total) ? money(input.currency, input.total) : null;
-  const text = zh
+  const deliveredEntries = input.items.flatMap((item) => {
+    const codes = Array.isArray(item.deliveredCodes)
+      ? item.deliveredCodes.map((entry) => entry.trim()).filter(Boolean)
+      : [];
+    return codes.length > 0 ? [{ name: item.name, codes }] : [];
+  });
+  const codeTextSuffix = deliveredEntries.length > 0
+    ? `\n\n${zh ? '已发放兑换码：' : 'Delivered redemption codes:'}\n${deliveredEntries.map((entry) => `${entry.name}: ${entry.codes.join(', ')}`).join('\n')}`
+    : '';
+  const text = (zh
     ? `你的 ${input.siteName} 订单 ${input.orderId} 已支付成功${totalText ? `，合计 ${totalText}` : ''}，我们会尽快处理。`
-    : `Your ${input.siteName} order ${input.orderId} has been paid successfully${totalText ? ` (total ${totalText})` : ''} and is now being processed.`;
+    : `Your ${input.siteName} order ${input.orderId} has been paid successfully${totalText ? ` (total ${totalText})` : ''} and is now being processed.`) + codeTextSuffix;
 
   const labels = zh
-    ? { orderNo: '订单号', orderTime: '下单时间', items: '商品明细', subtotal: '小计', shipping: '运费', discount: '优惠', total: '总计' }
-    : { orderNo: 'Order number', orderTime: 'Order date', items: 'Items', subtotal: 'Subtotal', shipping: 'Shipping', discount: 'Discount', total: 'Total' };
+    ? { orderNo: '订单号', orderTime: '下单时间', items: '商品明细', codes: '已发放兑换码', subtotal: '小计', shipping: '运费', discount: '优惠', total: '总计' }
+    : { orderNo: 'Order number', orderTime: 'Order date', items: 'Items', codes: 'Delivered codes', subtotal: 'Subtotal', shipping: 'Shipping', discount: 'Discount', total: 'Total' };
 
   const infoPairs = [{ label: labels.orderNo, value: input.orderId }];
   const stamp = formatUtcStamp(input.createdAt);
@@ -338,6 +348,16 @@ export function orderPaidEmailCopy(locale: MailLocale, input: OrderPaidEmailInpu
     sections.push(`<div style="margin-top:12px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">${summaryRows.join('')}</table></div>`);
   }
 
+  if (deliveredEntries.length > 0) {
+    const codeRows = deliveredEntries.map((entry) => {
+      const codeLines = entry.codes
+        .map((code) => `<div style="margin-top:6px;padding:8px 12px;border-radius:8px;background:#f4f7fb;border:1px solid #d9e3f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;font-weight:600;color:#101828;letter-spacing:.04em;word-break:break-all;">${escapeHtml(code)}</div>`)
+        .join('');
+      return `<div style="margin-top:12px;"><div style="font-size:13px;font-weight:600;color:#1d2433;">${escapeHtml(entry.name)}</div>${codeLines}</div>`;
+    }).join('');
+    sections.push(`<div style="margin:24px 0 4px;font-size:12px;font-weight:700;color:#8a90a3;letter-spacing:.08em;">${labels.codes}</div>${codeRows}`);
+  }
+
   return {
     subject,
     text,
@@ -365,13 +385,28 @@ export async function enqueueOrderPaidEmail(env: MailEnv, order: Record<string, 
   const items = Array.isArray(order.items)
     ? order.items
       .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-      .map((item) => ({
-        name: typeof item.productName === 'string' && item.productName ? item.productName : 'Item',
-        variant: typeof item.variantName === 'string' && item.variantName ? item.variantName : null,
-        quantity: Number(item.quantity),
-        unitPrice: Number(item.unitPrice),
-        totalPrice: Number(item.totalPrice),
-      }))
+      .map((item) => {
+        const fulfillment = item.fulfillmentData && typeof item.fulfillmentData === 'object'
+          ? item.fulfillmentData as Record<string, unknown>
+          : null;
+        let deliveredCodes: string[] | undefined;
+        if (fulfillment) {
+          if (Array.isArray(fulfillment.codes)) {
+            const list = fulfillment.codes.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0).map((entry) => entry.trim());
+            if (list.length > 0) deliveredCodes = list;
+          } else if (typeof fulfillment.code === 'string' && fulfillment.code.trim()) {
+            deliveredCodes = fulfillment.code.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
+          }
+        }
+        return {
+          name: typeof item.productName === 'string' && item.productName ? item.productName : 'Item',
+          variant: typeof item.variantName === 'string' && item.variantName ? item.variantName : null,
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.unitPrice),
+          totalPrice: Number(item.totalPrice),
+          ...(deliveredCodes ? { deliveredCodes } : {}),
+        };
+      })
     : [];
   const currency = typeof order.currency === 'string' && order.currency ? order.currency : 'USD';
   const { subject, text, html } = orderPaidEmailCopy(locale, {
