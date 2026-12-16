@@ -12,6 +12,8 @@ export interface RedemptionProduct {
   id: string;
   name: string;
   productKind?: string;
+  /** Billing currency (ISO 4217) as the catalogue names it; the order is written in it, as checkout writes a paid one. */
+  currency?: string;
   variants?: Array<{
     id: string;
     name?: string | null;
@@ -179,6 +181,9 @@ async function redeemProductCode(
   const quantity = Number(codeRow.quantity);
   const unitPrice = variant.salePrice;
   const subtotal = Math.round(unitPrice * quantity * 100) / 100;
+  // The product's own currency, as checkout records for a paid order: the item's price is in it,
+  // and an order written in another currency shows the shopper that other currency's sign.
+  const currency = product.currency || 'USD';
   const item = {
     id: crypto.randomUUID(),
     productId: product.id,
@@ -192,7 +197,7 @@ async function redeemProductCode(
     totalPrice: subtotal,
     fulfillmentStatus: 'pending',
     fulfillmentData: { redemptionCode: codeRow.code, sourcePlugin: 'coupon' },
-    currency: 'USD',
+    currency,
   };
   const now = new Date().toISOString();
   const orderId = internalOrderId();
@@ -208,7 +213,7 @@ async function redeemProductCode(
     shippingMethod: null,
     shippingProvider: null,
     appliedDiscounts: [{ kind: 'redemption', id: codeRow.id, code: codeRow.code, amount: subtotal }],
-    currency: 'USD',
+    currency,
     shippingAddress: null,
     customerEmail: user.email,
     locale: 'en',
@@ -266,8 +271,8 @@ async function redeemProductCode(
       env.DB.prepare(
         `INSERT INTO native_order_metadata
          (order_id, user_id, idempotency_key, payment_status, currency, total_amount, affiliate_partner_id, promotion_id)
-         VALUES (?1, ?2, ?3, 'PAID', 'USD', 0, NULL, NULL)`,
-      ).bind(orderId, user.id, idempotencyKey),
+         VALUES (?1, ?2, ?3, 'PAID', ?4, 0, NULL, NULL)`,
+      ).bind(orderId, user.id, idempotencyKey, currency),
       env.DB.prepare(
         `INSERT INTO native_inventory_reservations
          (id, order_id, product_id, variant_id, quantity, active, created_at)
