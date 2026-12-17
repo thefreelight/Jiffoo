@@ -29,6 +29,11 @@ export interface StoreContext {
   supportedLocales: string[];
   checkout?: {
     countriesRequireStatePostal?: string[];
+    /**
+     * True when a visitor without an account may order and pay as a guest. The checkout asks the
+     * core for a guest session only when the store says so; elsewhere it keeps asking for a sign-in.
+     */
+    guestCheckout?: boolean;
   };
 }
 

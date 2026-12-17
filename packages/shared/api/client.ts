@@ -5,6 +5,7 @@
 
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios';
 import { envConfig } from '../config/env';
+import { API_ENDPOINTS } from '../src/utils/constants';
 import { StorageAdapter, StorageAdapterFactory } from './storage-adapters';
 
 // API Response type - Import from shared types for consistency
@@ -117,6 +118,13 @@ export class ApiClient {
   protected storage: StorageAdapter;
   protected tokenKey: string = 'auth_token';
   protected refreshTokenKey: string = 'refresh_token';
+  // A guest shopper's session lives beside an account's tokens and is never taken for one: the
+  // store decides "signed in" from the account token alone. The guest keys are not among those
+  // mirrored into the family cookie, so a guest stays on the host that opened the session.
+  protected guestTokenKey: string = 'guest_token';
+  protected guestRefreshTokenKey: string = 'guest_refresh_token';
+  protected guestInstallIdKey: string = 'guest_install_id';
+  private guestSessionPromise: Promise<boolean> | null = null;
   private refreshPromise: Promise<string | null> | null = null;
   private loginPath: string;
 
@@ -152,7 +160,7 @@ export class ApiClient {
     // Request Interceptor - Add Auth Token
     this.axiosInstance.interceptors.request.use(
       (config) => {
-        const token = this.getToken();
+        const token = this.getToken() ?? this.guestTokenFor(config.url);
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
         }
@@ -202,6 +210,13 @@ export class ApiClient {
 
         if (error.response?.status === 401 && !originalRequest._retry && !isLoginRequest) {
           originalRequest._retry = true;
+
+          // A guest session that ran out is opened again — under the same shopper — and the
+          // request is sent once more. It is not the moment to send anyone to a sign-in page.
+          if (!this.getToken() && this.getGuestToken()) {
+            this.clearGuestSession();
+            return (await this.openGuestSession()) ? this.axiosInstance(originalRequest) : Promise.reject(error);
+          }
 
           try {
             const refreshResult = await this.refreshToken();
@@ -267,6 +282,70 @@ export class ApiClient {
 
   protected removeRefreshToken(): void {
     this.storage.removeItem(this.refreshTokenKey);
+  }
+
+  // Guest shopper session
+  protected getGuestToken(): string | null {
+    return this.storage.getItem(this.guestTokenKey);
+  }
+
+  /** Forget the guest session. An account's tokens are not touched. */
+  public clearGuestSession(): void {
+    this.storage.removeItem(this.guestTokenKey);
+    this.storage.removeItem(this.guestRefreshTokenKey);
+  }
+
+  /**
+   * The guest token for a request, when the client holds no account token. The sign-in routes
+   * are left alone: a guest session has nothing to do there.
+   */
+  private guestTokenFor(url?: string): string | null {
+    if (url && /(^|\/)auth\//.test(url.split('?')[0])) return null;
+    return this.getGuestToken();
+  }
+
+  /** Ask for the guest session and keep it; calls made together share one request. */
+  protected async openGuestSession(): Promise<boolean> {
+    if (!this.guestSessionPromise) {
+      this.guestSessionPromise = this.requestGuestSession().finally(() => {
+        this.guestSessionPromise = null;
+      });
+    }
+    return this.guestSessionPromise;
+  }
+
+  /** False when the store's core does not offer a guest session or could not be reached; nothing is kept then. */
+  private async requestGuestSession(): Promise<boolean> {
+    try {
+      // Asked for directly: through this client the request would carry the stale token it replaces.
+      const response = await axios.post<{ success?: boolean; data?: { access_token?: string; refresh_token?: string } }>(
+        `${this.axiosInstance.defaults.baseURL}${API_ENDPOINTS.AUTH.GUEST}`,
+        { installId: this.guestInstallId() },
+        { withCredentials: true },
+      );
+      const data = response.data?.data;
+      if (!response.data?.success || !data?.access_token) return false;
+      this.storage.setItem(this.guestTokenKey, data.access_token);
+      if (data.refresh_token) this.storage.setItem(this.guestRefreshTokenKey, data.refresh_token);
+      return true;
+    } catch (error) {
+      console.warn('Guest session could not be opened:', error);
+      return false;
+    }
+  }
+
+  /**
+   * A random name kept for this browser, so a shopper coming back is the same guest and sees
+   * the orders placed before.
+   */
+  private guestInstallId(): string {
+    const kept = this.storage.getItem(this.guestInstallIdKey);
+    if (kept) return kept;
+    const made = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    this.storage.setItem(this.guestInstallIdKey, made);
+    return made;
   }
 
   // Auth Status Check

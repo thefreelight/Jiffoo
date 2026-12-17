@@ -25,6 +25,7 @@ import {
   readSelectedCartItemIds,
 } from '@/lib/checkout-selection';
 import { StripeCheckoutModal } from '@/components/stripe-checkout-modal';
+import { guestCheckoutAllowed, paymentFailureText, takesNoPayment, type PaymentAnswer } from '@/lib/checkout-payment';
 
 type PaymentMethodOption = {
   name: string;
@@ -58,6 +59,8 @@ export default function CheckoutPage() {
   const t = useT();
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [availablePaymentMethods, setAvailablePaymentMethods] = React.useState<PaymentMethodOption[]>([]);
+  // True once the store answered which ways it takes payment — as opposed to the list failing to load.
+  const [paymentMethodsAnswered, setPaymentMethodsAnswered] = React.useState(false);
   const [selectedCartItemIds, setSelectedCartItemIds] = React.useState<string[] | null>(null);
 
   // Stripe Elements integration state
@@ -79,10 +82,18 @@ export default function CheckoutPage() {
   const [savedAddressList, setSavedAddressList] = React.useState<SavedAddress[]>([]);
   const fallbackStripePublishableKey = (process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '').trim();
 
-  // Helper function for translations with fallback
+  // Helper function for translations with fallback. A key the catalog does not hold comes back
+  // as the key itself; the shopper is given the fallback's words, never the key's.
   const getText = (key: string, fallback: string): string => {
-    return t ? t(key) : fallback;
+    const text = t ? t(key) : null;
+    return text && text !== key ? text : fallback;
   };
+
+  // What the shopper is told when a payment could not be started (see paymentFailureText).
+  const paymentMessage = (response: PaymentAnswer): string => paymentFailureText(response, {
+    notSetUp: getText('common.errors.paymentNotSetUp', 'This store cannot take payment yet. Please try again later or contact the store.'),
+    general: getText('common.errors.general', 'Something went wrong. Please try again.'),
+  });
 
   React.useEffect(() => {
     setSelectedCartItemIds(readSelectedCartItemIds());
@@ -263,6 +274,7 @@ export default function CheckoutPage() {
               }))
               .filter((method) => method.name.length > 0)
           );
+          setPaymentMethodsAnswered(true);
         }
       } catch (error) {
         console.warn('Failed to load available payment methods:', error);
@@ -286,6 +298,16 @@ export default function CheckoutPage() {
       }
 
       persistSelectedCartItemIds(checkoutItems.map((item) => item.id));
+
+      // Every order stands on a session. A visitor without an account gets the guest one when
+      // the store allows guest checkout; elsewhere the order is refused below and the shopper
+      // is sent to sign in.
+      if (guestCheckoutAllowed(storeContext)) {
+        const hasSession = await apiClient.ensureGuestSession();
+        if (!hasSession) {
+          throw new Error(getText('common.errors.general', 'Something went wrong. Please try again.'));
+        }
+      }
 
       const hasShippingAddress = [
         data.firstName,
@@ -333,8 +355,21 @@ export default function CheckoutPage() {
           : undefined,
       });
 
+      if (orderResponse?.error?.code === 'UNAUTHORIZED') {
+        // Nothing was ordered. The shopper's picks stay in the cart and move to the account on
+        // sign-in, which is where this goes — and back to the checkout afterwards.
+        sessionStorage.setItem('redirectAfterLogin', nav.getHref('/checkout'));
+        toast({
+          title: getText('common.errors.orderFailed', 'Order failed'),
+          description: getText('common.errors.signinRequired', 'Sign in to continue'),
+          variant: 'destructive',
+        });
+        setIsProcessing(false);
+        nav.push('/auth/login');
+        return;
+      }
       if (!orderResponse || !orderResponse.success || !orderResponse.data) {
-        throw new Error(orderResponse?.message || getText('common.errors.general', 'Failed to create order'));
+        throw new Error(orderResponse?.error?.message || orderResponse?.message || getText('common.errors.general', 'Failed to create order'));
       }
 
       const order = orderResponse.data as { id: string };
@@ -355,6 +390,19 @@ export default function CheckoutPage() {
         throw new Error(getText('common.errors.general', 'Selected payment method is not available'));
       }
 
+      // Easy-pay: Alipay / WeChat through the store's own gateway. The core opens the gateway's
+      // casher page on a route of its own; the shopper is sent straight there.
+      if (data.paymentMethod === 'epay') {
+        const easyPay = await apiClient.post<{ payUrl?: string }>('/payments/epay/session', { orderId });
+        const payUrl = easyPay?.data?.payUrl;
+        if (!easyPay?.success || !payUrl) {
+          throw new Error(paymentMessage(easyPay));
+        }
+        setIsProcessing(false);
+        window.location.href = payUrl;
+        return;
+      }
+
       // Check for native Stripe direct-intent flow
       if (data.paymentMethod === 'stripe') {
         const stripeMethod = availablePaymentMethods.find((method) => method.name === 'stripe');
@@ -370,7 +418,7 @@ export default function CheckoutPage() {
           const intentData = intentResponse?.data || readLegacyStripeIntentResponse(intentResponse);
 
           if (!intentResponse || !intentResponse.success || !intentData?.clientSecret) {
-            throw new Error(intentResponse?.message || getText('common.errors.general', 'Failed to create payment intent'));
+            throw new Error(paymentMessage(intentResponse));
           }
 
           setStripePublishableKey(publishableKey);
@@ -414,7 +462,7 @@ export default function CheckoutPage() {
         console.log('Payment response:', JSON.stringify(paymentResponse, null, 2));
 
         if (!paymentResponse || !paymentResponse.success || !paymentResponse.data) {
-          throw new Error(paymentResponse?.message || getText('common.errors.general', 'Failed to create payment session'));
+          throw new Error(paymentMessage(paymentResponse));
         }
         sessionData = paymentResponse.data;
       }
@@ -478,6 +526,19 @@ export default function CheckoutPage() {
       <ErrorState
         title={getText('common.errors.themeUnavailable', 'Theme Component Unavailable')}
         message={getText('common.errors.checkoutUnavailable', 'Unable to load checkout component')}
+        onGoHome={() => nav.push('/')}
+        fullPage
+      />
+    );
+  }
+
+  // The store takes no payment at the moment. Said here, before an order is made that could never
+  // be paid — only once the store has answered which ways it takes payment.
+  if (takesNoPayment(paymentMethodsAnswered, availablePaymentMethods)) {
+    return (
+      <ErrorState
+        title={getText('common.errors.paymentUnavailable', 'Payment unavailable')}
+        message={getText('common.errors.paymentNotSetUp', 'This store cannot take payment yet. Please try again later or contact the store.')}
         onGoHome={() => nav.push('/')}
         fullPage
       />
