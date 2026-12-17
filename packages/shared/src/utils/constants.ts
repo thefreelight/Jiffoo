@@ -10,6 +10,7 @@ export const API_ENDPOINTS = {
     CHANGE_PASSWORD: '/auth/change-password', // Update password endpoint
     FORGOT_PASSWORD: '/auth/forgot-password', // Request a password reset code
     RESET_PASSWORD: '/auth/reset-password', // Complete a password reset with the emailed code
+    GUEST: '/auth/guest', // The restricted shopper identity a visitor without an account orders under
   },
 
   // Account - User account management endpoints

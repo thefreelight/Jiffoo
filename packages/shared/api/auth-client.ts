@@ -281,6 +281,23 @@ export class AuthClient extends ApiClient {
     if (refreshToken) this.setRefreshToken(refreshToken);
   }
 
+  /**
+   * A shopper without an account orders and pays as a guest. True once there is a session to
+   * send: an account's, or the guest session this asks the store for and keeps (calls made
+   * together share one request). False when no guest session could be opened; the caller then
+   * tells the shopper instead of sending an order with no session behind it.
+   */
+  public async ensureGuestSession(): Promise<boolean> {
+    if (this.getToken()) return true;
+    if (this.getGuestToken()) return true;
+    return this.openGuestSession();
+  }
+
+  /** True while the client holds a guest session and no account: the shopper is ordering as a guest. */
+  public isGuestSession(): boolean {
+    return !this.getToken() && Boolean(this.getGuestToken());
+  }
+
   // Get current token
   public getToken(): string | null {
     return this.storage.getItem(this.tokenKey);
