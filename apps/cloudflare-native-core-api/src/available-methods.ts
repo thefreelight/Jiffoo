@@ -1,3 +1,4 @@
+import { epayConfigured } from './checkout';
 import { nativePaymentModules } from './native-plugin-modules/payments';
 import { getNativePluginConfig } from './plugin-settings';
 import { stripeHostedChannelMethods } from './stripe-hosted-channels';
@@ -8,6 +9,10 @@ interface AvailableMethodsEnv {
   STRIPE_WEBHOOK_SECRET?: SecretsStoreSecret | string;
   // Comma-separated Stripe payment method types the store offers as methods of their own.
   STRIPE_HOSTED_CHANNELS?: string;
+  // The store's easy-pay account (see epayConfigured in checkout.ts).
+  EPAY_GATEWAY?: string;
+  EPAY_PID?: string;
+  EPAY_KEY?: string;
 }
 
 interface PluginInstanceRow {
@@ -109,6 +114,21 @@ export async function tryNativeAvailableMethods(
       method = stripeBindingMethod(secretKey, webhookSecret);
     }
     const methods: unknown[] = method ? [method] : [];
+    // The easy-pay gateway — Alipay / WeChat through the store's own gateway account — is a way
+    // to pay as soon as it is configured. The storefront sends it back as paymentMethod 'epay'
+    // and the core opens the gateway's page on /payments/epay/session. Left out here, a store
+    // that takes only this way of paying looked like one that takes none.
+    if (epayConfigured(env)) {
+      // The gateway settles CNY, and USD at the instance's conversion rate (see epayCnyAmount).
+      methods.push({
+        pluginSlug: 'epay',
+        name: 'epay',
+        displayName: 'Alipay / WeChat Pay',
+        icon: 'wallet',
+        supportedCurrencies: ['CNY', 'USD'],
+        isLive: true,
+      });
+    }
     // The Stripe methods that only exist on Stripe's hosted page, each a method of its own.
     methods.push(...stripeHostedChannelMethods(method, env.STRIPE_HOSTED_CHANNELS));
     // Each payment module compiled into the worker adds its method while it is enabled and usable.
