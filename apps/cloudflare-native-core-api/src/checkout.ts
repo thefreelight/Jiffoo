@@ -45,6 +45,9 @@ interface ProductDetail {
   productKind: 'goods' | 'consumable' | 'service';
   /** Billing currency (ISO 4217) — BOSS eSIM plans are CNY. */
   currency?: string;
+  /** False for a product the store delivers without a parcel (a code, a top-up). Absent on
+   *  legacy catalog rows, which keep being treated as goods that are shipped. */
+  requiresShipping?: boolean;
   variants: ProductVariant[];
 }
 
@@ -286,7 +289,12 @@ async function createOrder(
   const shipping = await env.DB.prepare(
     'SELECT shipping_amount, method_name, plugin_slug FROM native_shipping_selections WHERE user_id = ?1',
   ).bind(user.id).first<{ shipping_amount: number; method_name: string; plugin_slug: string }>();
-  const requiresShipping = items.some((item) => item.productKind === 'goods' || item.productKind === 'consumable');
+  // A physical kind is shipped unless the catalog says otherwise. The storefront hides its
+  // address form for a product marked requiresShipping:false, so going by the kind alone
+  // demanded an address the shopper was never shown and no order could ever be placed.
+  const requiresShipping = resolved.some(({ product }) =>
+    (product.productKind === 'goods' || product.productKind === 'consumable')
+    && product.requiresShipping !== false);
   const shippingAmount = requiresShipping ? shipping?.shipping_amount ?? 0 : 0;
   // A single order settles in one currency: multi-currency carts (e.g. a
   // CNY eSIM plan plus a USD physical card) must be checked out separately.
@@ -1406,7 +1414,7 @@ export async function tryNativeCheckout(
   if (url.pathname === '/api/v1/payments/epay/session' && request.method === 'POST') {
     if (String(env.NATIVE_CHECKOUT_ENABLED) !== 'true') return null;
     const user = await authenticateNativeUser(request, env);
-    if (!user) return null;
+    if (!user) return failure(401, 'UNAUTHORIZED', 'Login required');
     return createEpaySession(request, env, user);
   }
   const relevant = (url.pathname === '/api/v1/orders' && request.method === 'POST')
@@ -1421,8 +1429,11 @@ export async function tryNativeCheckout(
     || (/^\/api\/v1\/payments\/verify\/[^/]+$/.test(url.pathname) && request.method === 'GET');
   if (!relevant) return null;
   if (String(env.NATIVE_CHECKOUT_ENABLED) !== 'true') return null;
+  // Signed out is an answer, not "not mine". Declining here handed the request to the fallback
+  // proxy, which on a self-hosted instance sends it back to this worker: the shopper waited a
+  // second for a 522 and the storefront, which acts on 401, could only say "something went wrong".
   const user = await authenticateNativeUser(request, env);
-  if (!user) return null;
+  if (!user) return failure(401, 'UNAUTHORIZED', 'Login required');
   if (url.pathname === '/api/v1/orders' && request.method === 'POST') return createOrder(request, env, user, loadProduct);
   const cancel = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/cancel$/);
   if (cancel) return cancelOrder(request, env, user, cancel[1]);
