@@ -44,7 +44,7 @@ type EncryptedValue = { iv: string; ciphertext: string };
 
 const definitions: Record<string, PluginDefinition> = {
   shipping: {
-    slug: 'shipping', name: 'Shipping', version: '1.1.5', category: 'shipping',
+    slug: 'shipping', name: 'Shipping', version: '1.1.6', category: 'shipping',
     description: 'Native shipment tracking, Odoo fulfillment, Kuaidi100 e-waybill (browser IMAGE print, KuaiMai IoT E31G, Kuaidi100 cloud), and 4PX carrier operations.',
     configSchema: {
       mode: { type: 'string', label: 'Provider environment', enum: ['test', 'live'], description: 'Use test endpoints where the carrier provides them.' },
@@ -70,6 +70,7 @@ const definitions: Record<string, PluginDefinition> = {
       kuaidi100SenderMobile: { type: 'string', label: 'Default Sender Mobile' },
       kuaidi100SenderAddress: { type: 'string', label: 'Default Sender Address', description: 'Full sender address including province, city, district, and street.' },
       kuaidi100DefaultCargo: { type: 'string', label: 'Default Cargo Description', description: 'Fallback goods description when an order has no item summary.' },
+      kuaidi100CarrierAccountsJson: { type: 'secret', sensitive: true, label: 'Multi-Carrier E-Waybill Accounts (JSON)', description: 'Optional JSON map keyed by carrier code (sf, yunda, jd, zto, yto, sto, jt, ems, deppon), e.g. {"sf":{"partnerId":"...","payType":"MONTHLY"},"yunda":{"partnerId":"...","partnerKey":"..."},"jd":{"partnerId":"...","partnerKey":"..."}}. Built-in 76x130mm template IDs are auto-filled when tempId is omitted.' },
       kuaimaiEnabled: { type: 'boolean', label: 'Enable KuaiMai Cloud Printer', description: 'Push Kuaidi100 e-waybill images directly to a KuaiMai 4G/WiFi cloud printer (e.g. E31G).' },
       kuaimaiAppId: { type: 'string', label: 'KuaiMai App ID', description: 'From admin.iot.kuaimai.com → System Integration.' },
       kuaimaiAppSecret: { type: 'secret', sensitive: true, label: 'KuaiMai App Secret', description: 'From admin.iot.kuaimai.com → System Integration.' },

@@ -418,4 +418,39 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     );
     await expect(kmProvider.batchStatus(['SN1'])).rejects.toMatchObject({ code: '4015' });
   });
+
+  it('resolves multi-carrier profiles and built-in 76x130 tempIds for sf, yunda, and jd', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        mode: 'live',
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key',
+        kuaidi100Secret: 'kd-secret',
+        kuaidi100SenderName: 'Bokmoo仓',
+        kuaidi100SenderMobile: '13800138000',
+        kuaidi100SenderAddress: '广东省深圳市南山区科技园 1 号',
+        kuaidi100CarrierAccountsJson: JSON.stringify({
+          sf: { partnerId: 'SF-M-01', payType: 'MONTHLY', expType: '顺丰标快' },
+          yunda: { partnerId: 'YD-P-01', partnerKey: 'YD-KEY-01' },
+          jd: { partnerId: 'JD-P-01', partnerKey: 'JD-KEY-01' },
+        }),
+      },
+    });
+    const formRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/ship-form'), { DB: {} } as never);
+    await expect(formRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        cloudPrint: {
+          browser: { ready: true },
+          carrierProfiles: {
+            sf: { configured: true, tempId: 'fm_76130_standard_SZQHBDWL', payType: 'MONTHLY', expType: '顺丰标快' },
+            yunda: { configured: true, tempId: '60d48922c7cbaa001441d3ab' },
+            jd: { configured: true, tempId: '60acf369f4602900133763fa' },
+          },
+        },
+      },
+    });
+  });
 });

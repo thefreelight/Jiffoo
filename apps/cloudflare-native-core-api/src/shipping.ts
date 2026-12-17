@@ -6,7 +6,7 @@ import {
   sha256Hex, ShippingProviderError, signKuaidi100Webhook,
 } from './shipping-providers';
 import {
-  detectCarriers, getCarrier, kuaidi100CodeFor, matchCarrierByName,
+  defaultKuaidi100TempIdFor, detectCarriers, getCarrier, kuaidi100CodeFor, matchCarrierByName,
   SHIPPING_CARRIERS, trackingUrlFor,
 } from './shipping-carriers';
 import { shipmentStatuses, upsertSupplierShipment } from './shipments';
@@ -566,6 +566,16 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+interface CarrierWaybillAccount {
+  partnerId?: string;
+  partnerKey?: string;
+  partnerSecret?: string;
+  net?: string;
+  tempId?: string;
+  payType?: string;
+  expType?: string;
+}
+
 interface Kuaidi100RuntimeSettings {
   enabled: boolean;
   key: string | null;
@@ -590,6 +600,7 @@ interface Kuaidi100RuntimeSettings {
   senderMobile: string | null;
   senderAddress: string | null;
   defaultCargo: string | null;
+  carrierAccounts: Record<string, CarrierWaybillAccount>;
   kuaimaiEnabled: boolean;
   kuaimaiAppId: string | null;
   kuaimaiAppSecret: string | null;
@@ -598,6 +609,69 @@ interface Kuaidi100RuntimeSettings {
   kuaimaiLabelWidthMm: number;
   kuaimaiLabelHeightMm: number;
   kuaimaiApiBaseUrl: string | null;
+}
+
+function parseCarrierAccountsJson(raw: unknown): Record<string, CarrierWaybillAccount> {
+  let source: unknown = raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try { source = JSON.parse(raw); } catch { return {}; }
+  }
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return {};
+  const result: Record<string, CarrierWaybillAccount> = {};
+  for (const [rawKey, entry] of Object.entries(source as Record<string, unknown>)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const rec = entry as JsonObject;
+    const key = rawKey.trim().toLowerCase();
+    if (!key) continue;
+    const matched = getCarrier(key) ?? SHIPPING_CARRIERS.find((c) => c.kuaidi100Code === key);
+    const canonical = matched?.code ?? key;
+    const partnerId = string(rec.partnerId);
+    const partnerKey = string(rec.partnerKey);
+    const partnerSecret = string(rec.partnerSecret);
+    const net = string(rec.net);
+    const tempId = string(rec.tempId);
+    const payType = string(rec.payType);
+    const expType = string(rec.expType);
+    result[canonical] = {
+      ...(partnerId ? { partnerId } : {}),
+      ...(partnerKey ? { partnerKey } : {}),
+      ...(partnerSecret ? { partnerSecret } : {}),
+      ...(net ? { net } : {}),
+      ...(tempId ? { tempId } : {}),
+      ...(payType ? { payType: normalizePayType(payType) } : {}),
+      ...(expType ? { expType } : {}),
+    };
+  }
+  return result;
+}
+
+function resolveCarrierWaybillAccount(
+  settings: Kuaidi100RuntimeSettings,
+  carrierCode: string | null,
+): {
+  partnerId: string | null;
+  partnerKey: string | null;
+  partnerSecret: string | null;
+  net: string | null;
+  tempId: string | null;
+  payType: string;
+  expType: string;
+} {
+  const normalized = carrierCode?.trim().toLowerCase() ?? null;
+  const profile = normalized ? settings.carrierAccounts[normalized] : undefined;
+  const matchesGlobalCarrier = !normalized || !settings.defaultCarrier || normalized === settings.defaultCarrier;
+  return {
+    partnerId: profile?.partnerId ?? (matchesGlobalCarrier ? settings.partnerId : null) ?? settings.partnerId,
+    partnerKey: profile?.partnerKey ?? (matchesGlobalCarrier ? settings.partnerKey : null),
+    partnerSecret: profile?.partnerSecret ?? (matchesGlobalCarrier ? settings.partnerSecret : null),
+    net: profile?.net ?? (matchesGlobalCarrier ? settings.net : null),
+    tempId: profile?.tempId
+      ?? (matchesGlobalCarrier ? settings.tempId : null)
+      ?? (normalized ? defaultKuaidi100TempIdFor(normalized) : null)
+      ?? settings.tempId,
+    payType: profile?.payType ?? settings.payType,
+    expType: profile?.expType ?? settings.expType,
+  };
 }
 
 function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
@@ -627,6 +701,7 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
     senderMobile: string(config.kuaidi100SenderMobile),
     senderAddress: string(config.kuaidi100SenderAddress),
     defaultCargo: string(config.kuaidi100DefaultCargo),
+    carrierAccounts: parseCarrierAccountsJson(config.kuaidi100CarrierAccountsJson),
     kuaimaiEnabled: config.kuaimaiEnabled === true,
     kuaimaiAppId: string(config.kuaimaiAppId),
     kuaimaiAppSecret: string(config.kuaimaiAppSecret),
@@ -639,12 +714,20 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
 }
 
 function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
+  const configuredCarriers = Object.entries(settings.carrierAccounts)
+    .filter(([, account]) => Boolean(account.partnerId))
+    .map(([code]) => code);
+  const effectiveDefaultCarrier = settings.defaultCarrier ?? configuredCarriers[0] ?? null;
+  const resolvedDefault = resolveCarrierWaybillAccount(settings, effectiveDefaultCarrier);
+  const hasAnyPartnerId = Boolean(settings.partnerId || configuredCarriers.length > 0);
+  const hasAnyTempId = Boolean(settings.tempId || resolvedDefault.tempId);
+
   const baseMissing: string[] = [];
   if (!settings.enabled) baseMissing.push('kuaidi100Enabled');
   if (!settings.key) baseMissing.push('kuaidi100Key');
   if (!settings.secret) baseMissing.push('kuaidi100Secret');
-  if (!settings.partnerId) baseMissing.push('kuaidi100PartnerId');
-  if (!settings.tempId) baseMissing.push('kuaidi100TempId');
+  if (!hasAnyPartnerId) baseMissing.push('kuaidi100PartnerId');
+  if (!hasAnyTempId) baseMissing.push('kuaidi100TempId');
   if (!settings.senderName) baseMissing.push('kuaidi100SenderName');
   if (!settings.senderMobile) baseMissing.push('kuaidi100SenderMobile');
   if (!settings.senderAddress) baseMissing.push('kuaidi100SenderAddress');
@@ -665,6 +748,19 @@ function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
   const defaultMode: WaybillPrintMode = settings.printMode
     ?? (kuaimaiReady ? 'kuaimai' : kuaidi100CloudReady ? 'kuaidi100_cloud' : 'browser');
 
+  const carrierProfiles: Record<string, JsonObject> = {};
+  for (const carrier of SHIPPING_CARRIERS) {
+    if (!carrier.kuaidi100Code) continue;
+    const resolved = resolveCarrierWaybillAccount(settings, carrier.code);
+    carrierProfiles[carrier.code] = {
+      configured: Boolean(resolved.partnerId && resolved.tempId),
+      hasPartnerId: Boolean(resolved.partnerId),
+      tempId: resolved.tempId,
+      payType: resolved.payType,
+      expType: resolved.expType,
+    };
+  }
+
   return {
     enabled: settings.enabled,
     ready: browserReady || kuaimaiReady || kuaidi100CloudReady,
@@ -676,11 +772,12 @@ function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
         ? cloudMissing
         : baseMissing,
     printerSiid: settings.printerSiid,
-    defaultCarrierCode: settings.defaultCarrier,
+    defaultCarrierCode: effectiveDefaultCarrier,
     defaultExpType: settings.expType,
     defaultPayType: settings.payType,
     defaultCargo: settings.defaultCargo,
     senderConfigured: Boolean(settings.senderName && settings.senderMobile && settings.senderAddress),
+    carrierProfiles,
     browser: { ready: browserReady, missingFields: baseMissing },
     kuaimai: {
       enabled: settings.kuaimaiEnabled,
@@ -799,12 +896,16 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
   const printMode = normalizePrintMode(body.printMode) ?? (summary.defaultMode as WaybillPrintMode);
   const siid = string(body.siid) ?? settings.printerSiid;
   const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
-  const partnerId = string(body.partnerId) ?? settings.partnerId;
-  const tempId = string(body.tempId) ?? settings.tempId;
-  const carrierRaw = string(body.carrierCode) ?? settings.defaultCarrier;
+  const carrierRaw = string(body.carrierCode) ?? (summary.defaultCarrierCode as string | null);
   const matchedCarrier = carrierRaw ? (getCarrier(carrierRaw.toLowerCase()) ?? matchCarrierByName(carrierRaw)) : null;
   const carrierCode = matchedCarrier?.code ?? carrierRaw?.toLowerCase() ?? null;
   const kuaidicom = string(body.kuaidicom) ?? (carrierCode ? kuaidi100CodeFor(carrierCode) : null) ?? carrierCode;
+  const resolvedAccount = resolveCarrierWaybillAccount(settings, carrierCode);
+  const partnerId = string(body.partnerId) ?? resolvedAccount.partnerId;
+  const partnerKey = string(body.partnerKey) ?? resolvedAccount.partnerKey;
+  const partnerSecret = string(body.partnerSecret) ?? resolvedAccount.partnerSecret;
+  const net = string(body.net) ?? resolvedAccount.net;
+  const tempId = string(body.tempId) ?? resolvedAccount.tempId ?? (kuaidicom ? defaultKuaidi100TempIdFor(kuaidicom) : null);
   if (printMode === 'kuaidi100_cloud' && !siid) return failure(400, 'SIID_REQUIRED', 'Cloud printer device ID (siid) is required');
   if (printMode === 'kuaimai' && !kuaimaiSn) return failure(400, 'SN_REQUIRED', 'KuaiMai printer serial number (sn) is required');
   if (!partnerId) return failure(400, 'PARTNER_ID_REQUIRED', 'E-waybill partnerId is required');
@@ -838,15 +939,15 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
     kuaidicom,
     partnerId,
     tempId,
-    payType: normalizePayType(body.payType ?? settings.payType),
-    expType: string(body.expType) ?? settings.expType,
+    payType: normalizePayType(body.payType ?? resolvedAccount.payType),
+    expType: string(body.expType) ?? resolvedAccount.expType,
     recMan,
     sendMan,
     cargo,
     count,
-    ...(string(body.partnerKey) ?? settings.partnerKey ? { partnerKey: string(body.partnerKey) ?? settings.partnerKey } : {}),
-    ...(string(body.partnerSecret) ?? settings.partnerSecret ? { partnerSecret: string(body.partnerSecret) ?? settings.partnerSecret } : {}),
-    ...(string(body.net) ?? settings.net ? { net: string(body.net) ?? settings.net } : {}),
+    ...(partnerKey ? { partnerKey } : {}),
+    ...(partnerSecret ? { partnerSecret } : {}),
+    ...(net ? { net } : {}),
     ...(note ? { remark: note } : {}),
   };
 
