@@ -1180,7 +1180,8 @@ async function refreshModulePaymentSession(env: CheckoutEnv, module: NativePayme
 // submit.php with md5-signed params; the gateway calls notify_url (GET) with
 // the same signature scheme and expects a literal "success" body.
 
-function epayConfigured(env: CheckoutEnv): boolean {
+/** True once the store's easy-pay account is named in full: the gateway address, the merchant id and the key. */
+export function epayConfigured(env: { EPAY_GATEWAY?: unknown; EPAY_PID?: unknown; EPAY_KEY?: unknown }): boolean {
   return Boolean(env.EPAY_GATEWAY && env.EPAY_PID && env.EPAY_KEY);
 }
 

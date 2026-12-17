@@ -5,7 +5,11 @@ vi.mock('cloudflare:sockets', () => ({ connect: vi.fn() }));
 
 import { stripeBindingMethod, stripeMethod, tryNativeAvailableMethods } from './available-methods';
 
-function env(rows: Record<string, unknown>, bindings?: { secretKey?: string; webhookSecret?: string }) {
+function env(
+  rows: Record<string, unknown>,
+  bindings?: { secretKey?: string; webhookSecret?: string },
+  easyPay?: Record<string, string>,
+) {
   return {
     DB: {
       prepare: () => ({
@@ -14,8 +18,11 @@ function env(rows: Record<string, unknown>, bindings?: { secretKey?: string; web
     },
     ...(bindings?.secretKey !== undefined ? { STRIPE_SECRET_KEY: bindings.secretKey } : {}),
     ...(bindings?.webhookSecret !== undefined ? { STRIPE_WEBHOOK_SECRET: bindings.webhookSecret } : {}),
+    ...(easyPay ?? {}),
   } as unknown as { DB: D1Database };
 }
+
+const easyPay = { EPAY_GATEWAY: 'https://gateway.test', EPAY_PID: '1001', EPAY_KEY: 'gateway-key' };
 
 describe('native available methods', () => {
   it('publishes Stripe only when the enabled instance is fully configured', () => {
@@ -104,6 +111,44 @@ describe('native available methods', () => {
     expect(await payments?.json()).toMatchObject({
       success: true,
       data: [{ name: 'stripe', isLive: true, clientConfig: { publishableKey: 'pk_live_example' } }],
+    });
+  });
+
+  describe('the easy-pay way', () => {
+    const list = (configured: Record<string, string>) => tryNativeAvailableMethods(
+      new Request('https://example.com/api/v1/payments/available-methods'),
+      env({}, undefined, configured),
+    );
+
+    it('is offered as soon as the gateway account is configured, under the name the storefront sends back', async () => {
+      expect(await (await list(easyPay))?.json()).toEqual({
+        success: true,
+        data: [{
+          pluginSlug: 'epay',
+          name: 'epay',
+          displayName: 'Alipay / WeChat Pay',
+          icon: 'wallet',
+          supportedCurrencies: ['CNY', 'USD'],
+          isLive: true,
+        }],
+      });
+    });
+
+    it('is not offered while any part of the account is missing', async () => {
+      for (const missing of ['EPAY_GATEWAY', 'EPAY_PID', 'EPAY_KEY']) {
+        const partly: Record<string, string> = { ...easyPay };
+        delete partly[missing];
+        expect(await (await list(partly))?.json(), missing).toEqual({ success: true, data: [] });
+      }
+    });
+
+    it('stands beside the other ways the store takes payment', async () => {
+      const payments = await tryNativeAvailableMethods(
+        new Request('https://example.com/api/v1/payments/available-methods'),
+        env({}, { secretKey: 'sk_test_example', webhookSecret: 'whsec_example' }, { ...easyPay, STRIPE_HOSTED_CHANNELS: 'wechat_pay' }),
+      );
+      expect(((await payments?.json()) as { data: Array<{ name: string }> }).data.map((entry) => entry.name))
+        .toEqual(['stripe', 'epay', 'wechat_pay']);
     });
   });
 });
