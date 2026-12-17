@@ -567,6 +567,13 @@ export interface CloudPrintOptions {
   defaultPayType: string
   defaultCargo: string | null
   senderConfigured: boolean
+  carrierProfiles?: Record<string, {
+    configured: boolean
+    hasPartnerId: boolean
+    tempId: string | null
+    payType: string
+    expType: string
+  }>
   browser?: { ready: boolean; missingFields: string[] }
   kuaimai?: {
     enabled: boolean

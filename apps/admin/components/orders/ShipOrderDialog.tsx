@@ -440,11 +440,14 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         onChange={(e) => setCloudCarrierCode(e.target.value)}
                                         className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
-                                        {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => (
-                                            <option key={entry.code} value={entry.code}>
-                                                {carrierDisplayName(entry)}
-                                            </option>
-                                        ))}
+                                        {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => {
+                                            const configured = cloudPrint?.carrierProfiles?.[entry.code]?.configured
+                                            return (
+                                                <option key={entry.code} value={entry.code}>
+                                                    {carrierDisplayName(entry)}{configured ? ' ✓' : ''}
+                                                </option>
+                                            )
+                                        })}
                                     </select>
                                 </div>
                                 {cloudPrintMode === 'kuaimai' ? (

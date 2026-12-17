@@ -297,3 +297,30 @@ export function kuaidi100CodeFor(code: string): string | null {
   const carrier = getCarrier(code);
   return carrier?.kuaidi100Code ?? null;
 }
+
+/**
+ * Kuaidi100 public standard 76x130mm (3-inch single-part) template IDs
+ * suitable for 80mm thermal printers (e.g. KuaiMai E31G).
+ */
+export const DEFAULT_KUAIDI100_76X130_TEMPLATES: Readonly<Record<string, string>> = {
+  sf: 'fm_76130_standard_SZQHBDWL',
+  yunda: '60d48922c7cbaa001441d3ab',
+  jd: '60acf369f4602900133763fa',
+  zto: '60d31f18c7cbaa001441d305',
+  yto: '60d1cbc4c7cbaa001441d1d9',
+  sto: '60d3267f71ec3d00137c8312',
+  jt: '60bed56fc7cbaa001402cc5c',
+  ems: '60d57ed3c7cbaa001441d45a',
+  deppon: '60f57a33374f2b0013cf830b',
+};
+
+/** Resolve the default Kuaidi100 76x130mm template ID for a carrier code or Kuaidi100 com code. */
+export function defaultKuaidi100TempIdFor(code: string): string | null {
+  const normalized = code.trim().toLowerCase();
+  if (!normalized) return null;
+  if (DEFAULT_KUAIDI100_76X130_TEMPLATES[normalized]) {
+    return DEFAULT_KUAIDI100_76X130_TEMPLATES[normalized]!;
+  }
+  const byKuaidi100 = SHIPPING_CARRIERS.find((carrier) => carrier.kuaidi100Code === normalized);
+  return byKuaidi100 ? DEFAULT_KUAIDI100_76X130_TEMPLATES[byKuaidi100.code] ?? null : null;
+}
