@@ -272,6 +272,15 @@ export const shipFormApi = {
 
   reprintLabel: (data: { taskId: string; siid?: string }): Promise<ApiResponse<Record<string, unknown>>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaidi100/reprint', data),
+
+  printKuaiMaiImages: (data: { imagesBase64: string[]; sn?: string; widthMm?: number; heightMm?: number; printTimes?: number }): Promise<ApiResponse<Record<string, unknown>>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaimai/print-images', data),
+
+  bindKuaiMaiDevice: (data?: { sn?: string; deviceKey?: string; bindName?: string }): Promise<ApiResponse<Record<string, unknown>>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaimai/bind', data ?? {}),
+
+  getKuaiMaiStatus: (data?: { sn?: string; sns?: string[] }): Promise<ApiResponse<Record<string, unknown>>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaimai/status', data ?? {}),
 };
 
 // An order line that put a plan on an ICCID: a new eSIM, or a plan added to one.

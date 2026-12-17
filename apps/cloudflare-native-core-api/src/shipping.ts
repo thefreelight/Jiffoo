@@ -1,7 +1,8 @@
 import { authenticateNativeAdmin, authenticateNativeUser, type NativeAuthEnv } from './auth';
 import { getNativePluginConfig, type PluginSettingsEnv } from './plugin-settings';
 import {
-  constantTimeTextEqual, FourPxNativeProvider, Kuaidi100NativeProvider,
+  constantTimeTextEqual, extractKuaidi100LabelMedia, FourPxNativeProvider,
+  Kuaidi100NativeProvider, KuaiMaiNativeProvider,
   sha256Hex, ShippingProviderError, signKuaidi100Webhook,
 } from './shipping-providers';
 import {
@@ -92,6 +93,19 @@ async function kuaidi100(env: NativeShippingEnv): Promise<Kuaidi100NativeProvide
     environment: settings.environment,
     ...(settings.apiBaseUrl ? { apiBaseUrl: settings.apiBaseUrl } : {}),
     ...(settings.pollBaseUrl ? { pollBaseUrl: settings.pollBaseUrl } : {}),
+  });
+}
+
+async function kuaimai(env: NativeShippingEnv): Promise<KuaiMaiNativeProvider> {
+  const config = await providerConfig(env);
+  const settings = kuaidi100Settings(config);
+  if (!settings.kuaimaiAppId || !settings.kuaimaiAppSecret) {
+    throw new ShippingProviderError('KuaiMai cloud printer appId and appSecret are not configured', 'PROVIDER_NOT_CONFIGURED');
+  }
+  return new KuaiMaiNativeProvider({
+    appId: settings.kuaimaiAppId,
+    appSecret: settings.kuaimaiAppSecret,
+    ...(settings.kuaimaiApiBaseUrl ? { apiBaseUrl: settings.kuaimaiApiBaseUrl } : {}),
   });
 }
 
@@ -261,6 +275,55 @@ async function adminProviderRequest(request: Request, env: NativeShippingEnv, pa
         ...(string(input.reason) ? { reason: string(input.reason) } : {}),
       };
       return success(await (await kuaidi100(env)).cancelLabel(payload));
+    }
+    if (path === '/admin/providers/kuaimai/bind') {
+      const input = object(body.input ?? body);
+      const config = await providerConfig(env);
+      const settings = kuaidi100Settings(config);
+      const sn = string(input.sn) ?? settings.kuaimaiDeviceSn;
+      if (!sn) return failure(400, 'SN_REQUIRED', 'KuaiMai printer serial number (sn) is required');
+      const deviceKey = string(input.deviceKey) ?? settings.kuaimaiDeviceKey ?? undefined;
+      return success(await (await kuaimai(env)).bindDevice({
+        sn,
+        ...(deviceKey ? { deviceKey } : {}),
+        ...(string(input.bindName) ? { bindName: string(input.bindName)! } : {}),
+        ...(string(input.noteName) ? { noteName: string(input.noteName)! } : {}),
+      }));
+    }
+    if (path === '/admin/providers/kuaimai/status') {
+      const input = object(body.input ?? body);
+      const config = await providerConfig(env);
+      const settings = kuaidi100Settings(config);
+      const sns = Array.isArray(input.sns)
+        ? input.sns.map(string).filter((v): v is string => Boolean(v))
+        : string(input.sn)
+          ? [string(input.sn)!]
+          : settings.kuaimaiDeviceSn
+            ? [settings.kuaimaiDeviceSn]
+            : [];
+      if (sns.length === 0) return failure(400, 'SN_REQUIRED', 'KuaiMai printer serial number (sn) is required');
+      return success(await (await kuaimai(env)).batchStatus(sns));
+    }
+    if (path === '/admin/providers/kuaimai/print-images') {
+      const input = object(body.input ?? body);
+      const config = await providerConfig(env);
+      const settings = kuaidi100Settings(config);
+      const sn = string(input.sn) ?? settings.kuaimaiDeviceSn;
+      if (!sn) return failure(400, 'SN_REQUIRED', 'KuaiMai printer serial number (sn) is required');
+      const imagesBase64 = Array.isArray(input.imagesBase64)
+        ? input.imagesBase64.map(string).filter((v): v is string => Boolean(v))
+        : [];
+      if (imagesBase64.length === 0) return failure(400, 'IMAGES_REQUIRED', 'imagesBase64 is required');
+      const widthMm = Number(input.widthMm);
+      const heightMm = Number(input.heightMm);
+      const printTimes = Number(input.printTimes);
+      return success(await (await kuaimai(env)).printLabelImages({
+        sn,
+        imagesBase64,
+        widthMm: Number.isFinite(widthMm) && widthMm > 0 ? widthMm : settings.kuaimaiLabelWidthMm,
+        heightMm: Number.isFinite(heightMm) && heightMm > 0 ? heightMm : settings.kuaimaiLabelHeightMm,
+        printTimes: Number.isInteger(printTimes) && printTimes > 0 ? printTimes : 1,
+      }));
     }
     if (path === '/admin/providers/kuaidi100/pickup-orders') {
       const reference = string(body.reference);
@@ -478,11 +541,29 @@ async function adminShipForm(request: Request, env: NativeShippingEnv, path: str
   });
 }
 
+type WaybillPrintMode = 'browser' | 'kuaimai' | 'kuaidi100_cloud';
+
 const VALID_PAY_TYPES = new Set(['SHIPPER', 'CONSIGNEE', 'MONTHLY', 'THIRDPARTY']);
+const VALID_PRINT_MODES = new Set<WaybillPrintMode>(['browser', 'kuaimai', 'kuaidi100_cloud']);
 
 function normalizePayType(value: unknown): string {
   const normalized = string(value)?.toUpperCase();
   return normalized && VALID_PAY_TYPES.has(normalized) ? normalized : 'SHIPPER';
+}
+
+function normalizePrintMode(value: unknown): WaybillPrintMode | null {
+  const normalized = string(value)?.toLowerCase() as WaybillPrintMode | undefined;
+  return normalized && VALID_PRINT_MODES.has(normalized) ? normalized : null;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
 }
 
 interface Kuaidi100RuntimeSettings {
@@ -495,6 +576,7 @@ interface Kuaidi100RuntimeSettings {
   environment: 'test' | 'live';
   apiBaseUrl: string | null;
   pollBaseUrl: string | null;
+  printMode: WaybillPrintMode | null;
   printerSiid: string | null;
   defaultCarrier: string | null;
   partnerId: string | null;
@@ -508,9 +590,19 @@ interface Kuaidi100RuntimeSettings {
   senderMobile: string | null;
   senderAddress: string | null;
   defaultCargo: string | null;
+  kuaimaiEnabled: boolean;
+  kuaimaiAppId: string | null;
+  kuaimaiAppSecret: string | null;
+  kuaimaiDeviceSn: string | null;
+  kuaimaiDeviceKey: string | null;
+  kuaimaiLabelWidthMm: number;
+  kuaimaiLabelHeightMm: number;
+  kuaimaiApiBaseUrl: string | null;
 }
 
 function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
+  const width = Number(config.kuaimaiLabelWidthMm);
+  const height = Number(config.kuaimaiLabelHeightMm);
   return {
     enabled: config.kuaidi100Enabled === true,
     key: string(config.kuaidi100Key),
@@ -521,6 +613,7 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
     environment: config.mode === 'test' ? 'test' : 'live',
     apiBaseUrl: string(config.kuaidi100ApiBaseUrl),
     pollBaseUrl: string(config.kuaidi100PollBaseUrl),
+    printMode: normalizePrintMode(config.kuaidi100PrintMode),
     printerSiid: string(config.kuaidi100PrinterSiid),
     defaultCarrier: string(config.kuaidi100DefaultCarrier)?.toLowerCase() ?? null,
     partnerId: string(config.kuaidi100PartnerId),
@@ -534,30 +627,74 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
     senderMobile: string(config.kuaidi100SenderMobile),
     senderAddress: string(config.kuaidi100SenderAddress),
     defaultCargo: string(config.kuaidi100DefaultCargo),
+    kuaimaiEnabled: config.kuaimaiEnabled === true,
+    kuaimaiAppId: string(config.kuaimaiAppId),
+    kuaimaiAppSecret: string(config.kuaimaiAppSecret),
+    kuaimaiDeviceSn: string(config.kuaimaiDeviceSn),
+    kuaimaiDeviceKey: string(config.kuaimaiDeviceKey),
+    kuaimaiLabelWidthMm: Number.isFinite(width) && width > 0 ? Math.round(width) : 76,
+    kuaimaiLabelHeightMm: Number.isFinite(height) && height > 0 ? Math.round(height) : 130,
+    kuaimaiApiBaseUrl: string(config.kuaimaiApiBaseUrl),
   };
 }
 
 function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
-  const missingFields: string[] = [];
-  if (!settings.enabled) missingFields.push('kuaidi100Enabled');
-  if (!settings.key) missingFields.push('kuaidi100Key');
-  if (!settings.secret) missingFields.push('kuaidi100Secret');
-  if (!settings.printerSiid) missingFields.push('kuaidi100PrinterSiid');
-  if (!settings.partnerId) missingFields.push('kuaidi100PartnerId');
-  if (!settings.tempId) missingFields.push('kuaidi100TempId');
-  if (!settings.senderName) missingFields.push('kuaidi100SenderName');
-  if (!settings.senderMobile) missingFields.push('kuaidi100SenderMobile');
-  if (!settings.senderAddress) missingFields.push('kuaidi100SenderAddress');
+  const baseMissing: string[] = [];
+  if (!settings.enabled) baseMissing.push('kuaidi100Enabled');
+  if (!settings.key) baseMissing.push('kuaidi100Key');
+  if (!settings.secret) baseMissing.push('kuaidi100Secret');
+  if (!settings.partnerId) baseMissing.push('kuaidi100PartnerId');
+  if (!settings.tempId) baseMissing.push('kuaidi100TempId');
+  if (!settings.senderName) baseMissing.push('kuaidi100SenderName');
+  if (!settings.senderMobile) baseMissing.push('kuaidi100SenderMobile');
+  if (!settings.senderAddress) baseMissing.push('kuaidi100SenderAddress');
+
+  const cloudMissing = [...baseMissing, ...(!settings.printerSiid ? ['kuaidi100PrinterSiid'] : [])];
+  const kuaimaiMissing = [
+    ...baseMissing,
+    ...(!settings.kuaimaiEnabled ? ['kuaimaiEnabled'] : []),
+    ...(!settings.kuaimaiAppId ? ['kuaimaiAppId'] : []),
+    ...(!settings.kuaimaiAppSecret ? ['kuaimaiAppSecret'] : []),
+    ...(!settings.kuaimaiDeviceSn ? ['kuaimaiDeviceSn'] : []),
+  ];
+
+  const browserReady = baseMissing.length === 0;
+  const kuaidi100CloudReady = cloudMissing.length === 0;
+  const kuaimaiReady = kuaimaiMissing.length === 0;
+
+  const defaultMode: WaybillPrintMode = settings.printMode
+    ?? (kuaimaiReady ? 'kuaimai' : kuaidi100CloudReady ? 'kuaidi100_cloud' : 'browser');
+
   return {
     enabled: settings.enabled,
-    ready: missingFields.length === 0,
-    missingFields,
+    ready: browserReady || kuaimaiReady || kuaidi100CloudReady,
+    defaultMode,
+    missingFields: cloudMissing,
+    activeMissingFields: defaultMode === 'kuaimai'
+      ? kuaimaiMissing
+      : defaultMode === 'kuaidi100_cloud'
+        ? cloudMissing
+        : baseMissing,
     printerSiid: settings.printerSiid,
     defaultCarrierCode: settings.defaultCarrier,
     defaultExpType: settings.expType,
     defaultPayType: settings.payType,
     defaultCargo: settings.defaultCargo,
     senderConfigured: Boolean(settings.senderName && settings.senderMobile && settings.senderAddress),
+    browser: { ready: browserReady, missingFields: baseMissing },
+    kuaimai: {
+      enabled: settings.kuaimaiEnabled,
+      ready: kuaimaiReady,
+      missingFields: kuaimaiMissing,
+      deviceSn: settings.kuaimaiDeviceSn,
+      labelWidthMm: settings.kuaimaiLabelWidthMm,
+      labelHeightMm: settings.kuaimaiLabelHeightMm,
+    },
+    kuaidi100Cloud: {
+      ready: kuaidi100CloudReady,
+      missingFields: cloudMissing,
+      printerSiid: settings.printerSiid,
+    },
   };
 }
 
@@ -621,13 +758,21 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
       updated_at: string;
     }>();
     const settings = kuaidi100Settings(stored.config);
+    const parsedResp = row ? json(row.response_json) : null;
+    const media = parsedResp ? extractKuaidi100LabelMedia(parsedResp) : { labelImages: [], labelUrl: null };
     return success({
       orderId,
       printerSiid: settings.printerSiid,
+      kuaimaiEnabled: settings.kuaimaiEnabled && Boolean(settings.kuaimaiAppId && settings.kuaimaiAppSecret && settings.kuaimaiDeviceSn),
+      kuaimaiDeviceSn: settings.kuaimaiDeviceSn,
+      labelWidthMm: settings.kuaimaiLabelWidthMm,
+      labelHeightMm: settings.kuaimaiLabelHeightMm,
       lastPrint: row ? {
         taskId: row.external_order_id,
         trackingNumber: row.tracking_number,
         siid: settings.printerSiid,
+        labelImages: media.labelImages,
+        labelUrl: media.labelUrl,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       } : null,
@@ -650,14 +795,18 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
 
   const body = object(await request.json<unknown>().catch(() => null));
   const settings = kuaidi100Settings(stored.config);
+  const summary = cloudPrintSummary(settings);
+  const printMode = normalizePrintMode(body.printMode) ?? (summary.defaultMode as WaybillPrintMode);
   const siid = string(body.siid) ?? settings.printerSiid;
+  const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
   const partnerId = string(body.partnerId) ?? settings.partnerId;
   const tempId = string(body.tempId) ?? settings.tempId;
   const carrierRaw = string(body.carrierCode) ?? settings.defaultCarrier;
   const matchedCarrier = carrierRaw ? (getCarrier(carrierRaw.toLowerCase()) ?? matchCarrierByName(carrierRaw)) : null;
   const carrierCode = matchedCarrier?.code ?? carrierRaw?.toLowerCase() ?? null;
   const kuaidicom = string(body.kuaidicom) ?? (carrierCode ? kuaidi100CodeFor(carrierCode) : null) ?? carrierCode;
-  if (!siid) return failure(400, 'SIID_REQUIRED', 'Cloud printer device ID (siid) is required');
+  if (printMode === 'kuaidi100_cloud' && !siid) return failure(400, 'SIID_REQUIRED', 'Cloud printer device ID (siid) is required');
+  if (printMode === 'kuaimai' && !kuaimaiSn) return failure(400, 'SN_REQUIRED', 'KuaiMai printer serial number (sn) is required');
   if (!partnerId) return failure(400, 'PARTNER_ID_REQUIRED', 'E-waybill partnerId is required');
   if (!tempId) return failure(400, 'TEMP_ID_REQUIRED', 'Label template ID (tempId) is required');
   if (!kuaidicom) return failure(400, 'CARRIER_REQUIRED', 'Carrier code is required for cloud printing');
@@ -684,8 +833,8 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
   const note = string(body.remark) ?? string(body.note);
   const reference = string(body.reference) ?? `cloud-label-${orderId}`;
   const labelInput: JsonObject = {
-    printType: 'CLOUD',
-    siid,
+    printType: printMode === 'kuaidi100_cloud' ? 'CLOUD' : 'IMAGE',
+    ...(printMode === 'kuaidi100_cloud' && siid ? { siid } : {}),
     kuaidicom,
     partnerId,
     tempId,
@@ -717,6 +866,43 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
     const identity = extractProviderIdentity(created.response);
     const trackingNumber = identity.trackingNumber;
     const taskId = identity.externalOrderId;
+    const media = extractKuaidi100LabelMedia(created.response);
+    let labelImages = media.labelImages;
+    const labelUrl = media.labelUrl;
+
+    let kuaimaiDispatched = false;
+    let kuaimaiJobIds: string[] = [];
+    let kuaimaiError: string | null = null;
+    if (printMode === 'kuaimai' && kuaimaiSn) {
+      try {
+        if (labelImages.length === 0 && labelUrl) {
+          const imgRes = await fetch(labelUrl);
+          if (imgRes.ok) {
+            const buf = await imgRes.arrayBuffer();
+            if (buf.byteLength > 0) labelImages = [arrayBufferToBase64(buf)];
+          }
+        }
+        if (labelImages.length === 0) {
+          kuaimaiError = 'Kuaidi100 did not return a printable label image';
+        } else {
+          const kmResp = await (await kuaimai(env)).printLabelImages({
+            sn: kuaimaiSn,
+            imagesBase64: labelImages,
+            widthMm: settings.kuaimaiLabelWidthMm,
+            heightMm: settings.kuaimaiLabelHeightMm,
+            printTimes: 1,
+          });
+          const kmData = object(kmResp.data);
+          kuaimaiJobIds = Array.isArray(kmData.jobIds)
+            ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
+            : [];
+          kuaimaiDispatched = true;
+        }
+      } catch (err) {
+        kuaimaiError = err instanceof Error ? err.message : 'KuaiMai print dispatch failed';
+      }
+    }
+
     const finalCarrierCode = carrierCode ?? kuaidicom;
     const carrierName = matchedCarrier?.name ?? finalCarrierCode;
     const trackingUrl = trackingNumber ? trackingUrlFor(finalCarrierCode, trackingNumber) : null;
@@ -743,7 +929,7 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
            VALUES (?1, ?2, ?3, 'order.cloud_print_ship', ?4, 'SHIPPED', ?5, ?6)`,
         ).bind(
           crypto.randomUUID(), orderId, administrator.id, fromStatus,
-          JSON.stringify({ carrierCode: finalCarrierCode, carrierName, kuaidicom, trackingNumber, taskId, siid, note, replayed: created.replayed }),
+          JSON.stringify({ printMode, carrierCode: finalCarrierCode, carrierName, kuaidicom, trackingNumber, taskId, siid: printMode === 'kuaidi100_cloud' ? siid : null, kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null, kuaimaiJobIds, note, replayed: created.replayed }),
           now,
         ),
         env.DB.prepare(
@@ -752,7 +938,7 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
         ).bind(
           crypto.randomUUID(), orderRow.user_id, 'Order shipped',
           `Order ${orderId} has shipped via ${carrierName}. Tracking: ${trackingNumber}${trackingUrl ? ` (${trackingUrl})` : ''}`,
-          JSON.stringify({ orderId, trackingNumber, carrier: carrierName, scope: 'domestic', provider: 'kuaidi100', taskId }),
+          JSON.stringify({ orderId, trackingNumber, carrier: carrierName, scope: 'domestic', provider: printMode === 'kuaimai' ? 'kuaimai' : 'kuaidi100', taskId }),
           now,
         ),
       ]);
@@ -775,13 +961,22 @@ async function adminOrderCloudPrint(request: Request, env: NativeShippingEnv, pa
 
     return success({
       orderId,
+      printMode,
       carrierCode: finalCarrierCode,
       carrierName,
       kuaidicom,
       trackingNumber,
       trackingUrl,
       taskId,
-      siid,
+      siid: printMode === 'kuaidi100_cloud' ? siid : null,
+      kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
+      kuaimaiDispatched,
+      kuaimaiJobIds,
+      kuaimaiError,
+      labelImages,
+      labelUrl,
+      labelWidthMm: settings.kuaimaiLabelWidthMm,
+      labelHeightMm: settings.kuaimaiLabelHeightMm,
       shipped,
       replayed: created.replayed,
       trackingSubscribed,

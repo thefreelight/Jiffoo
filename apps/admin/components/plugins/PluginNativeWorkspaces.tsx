@@ -67,7 +67,7 @@ type OdooJobPayload = {
   lastError?: string | null;
 };
 
-type ShippingProvider = 'kuaidi100' | 'fourpx';
+type ShippingProvider = 'kuaidi100' | 'kuaimai' | 'fourpx';
 
 type ShippingProviderAction = {
   value: string;
@@ -86,6 +86,11 @@ const shippingProviderActions: Record<ShippingProvider, ShippingProviderAction[]
     { value: 'pickup-order', label: 'Create pickup order', labelKey: 'shipping.action.createPickupOrder', endpoint: 'kuaidi100/pickup-orders', needsMerchantReference: true },
     { value: 'tracking-query', label: 'Query tracking', labelKey: 'shipping.action.queryTracking', endpoint: 'kuaidi100/tracking/query' },
     { value: 'tracking-subscribe', label: 'Subscribe to tracking', labelKey: 'shipping.action.subscribeTracking', endpoint: 'kuaidi100/tracking/subscribe' },
+  ],
+  kuaimai: [
+    { value: 'bind-device', label: 'Bind KuaiMai printer (SN + key)', labelKey: 'shipping.action.kuaimaiBind', endpoint: 'kuaimai/bind' },
+    { value: 'device-status', label: 'Check printer online status', labelKey: 'shipping.action.kuaimaiStatus', endpoint: 'kuaimai/status' },
+    { value: 'print-images', label: 'Print base64 label images', labelKey: 'shipping.action.kuaimaiPrintImages', endpoint: 'kuaimai/print-images' },
   ],
   fourpx: [
     { value: 'create-order', label: 'Create shipment order', labelKey: 'shipping.action.createShipmentOrder', endpoint: 'fourpx/orders', needsMerchantReference: true },
@@ -862,12 +867,13 @@ export function ShippingNativeWorkspace(props: {
       <div className="space-y-6">
         <div className="grid gap-6 md:grid-cols-2">
           <WorkspaceField label={tf('shipping.provider', 'Provider')} htmlFor="shipping-provider">
-            <Select value={provider} onValueChange={(value) => selectProvider(value === 'fourpx' ? 'fourpx' : 'kuaidi100')}>
+            <Select value={provider} onValueChange={(value) => selectProvider(value === 'fourpx' ? 'fourpx' : value === 'kuaimai' ? 'kuaimai' : 'kuaidi100')}>
               <SelectTrigger id="shipping-provider" className={workspaceSelectTriggerClass}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="kuaidi100">Kuaidi100</SelectItem>
+                <SelectItem value="kuaimai">{tf('shipping.providerKuaiMai', 'KuaiMai (E31G)')}</SelectItem>
                 <SelectItem value="fourpx">4PX</SelectItem>
               </SelectContent>
             </Select>

@@ -553,16 +553,34 @@ export interface ShipFormCarrier {
   kuaidi100Code?: string | null
 }
 
+export type WaybillPrintMode = 'browser' | 'kuaimai' | 'kuaidi100_cloud'
+
 export interface CloudPrintOptions {
   enabled: boolean
   ready: boolean
+  defaultMode?: WaybillPrintMode
   missingFields: string[]
+  activeMissingFields?: string[]
   printerSiid: string | null
   defaultCarrierCode: string | null
   defaultExpType: string
   defaultPayType: string
   defaultCargo: string | null
   senderConfigured: boolean
+  browser?: { ready: boolean; missingFields: string[] }
+  kuaimai?: {
+    enabled: boolean
+    ready: boolean
+    missingFields: string[]
+    deviceSn: string | null
+    labelWidthMm: number
+    labelHeightMm: number
+  }
+  kuaidi100Cloud?: {
+    ready: boolean
+    missingFields: string[]
+    printerSiid: string | null
+  }
 }
 
 export interface ShipFormOptions {
@@ -574,8 +592,10 @@ export interface ShipFormOptions {
 }
 
 export interface CloudPrintOrderInput {
+  printMode?: WaybillPrintMode
   carrierCode?: string
   siid?: string
+  kuaimaiSn?: string
   cargo?: string
   count?: number
   remark?: string
@@ -592,13 +612,22 @@ export interface CloudPrintOrderInput {
 
 export interface CloudPrintOrderResult {
   orderId: string
+  printMode?: WaybillPrintMode
   carrierCode: string
   carrierName: string
   kuaidicom: string
   trackingNumber: string | null
   trackingUrl: string | null
   taskId: string | null
-  siid: string
+  siid: string | null
+  kuaimaiSn?: string | null
+  kuaimaiDispatched?: boolean
+  kuaimaiJobIds?: string[]
+  kuaimaiError?: string | null
+  labelImages?: string[]
+  labelUrl?: string | null
+  labelWidthMm?: number
+  labelHeightMm?: number
   shipped: boolean
   replayed: boolean
   trackingSubscribed?: boolean
@@ -607,10 +636,16 @@ export interface CloudPrintOrderResult {
 export interface OrderCloudPrintState {
   orderId: string
   printerSiid: string | null
+  kuaimaiEnabled?: boolean
+  kuaimaiDeviceSn?: string | null
+  labelWidthMm?: number
+  labelHeightMm?: number
   lastPrint: {
     taskId: string | null
     trackingNumber: string | null
     siid: string | null
+    labelImages?: string[]
+    labelUrl?: string | null
     createdAt: string
     updatedAt: string
   } | null

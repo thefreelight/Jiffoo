@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Kuaidi100NativeProvider, signKuaidi100 } from './shipping-providers';
+import { Kuaidi100NativeProvider, KuaiMaiNativeProvider, md5Hex, signKuaidi100, signKuaiMai } from './shipping-providers';
 
 const authenticateNativeAdmin = vi.fn();
 const authenticateNativeUser = vi.fn();
@@ -279,5 +279,143 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     expect(url).toBe('https://kd100.relay.example/poll-base/printapi/printtask.do');
     const sentParam = JSON.parse(new URLSearchParams(String(init.body)).get('param') ?? '{}') as Record<string, unknown>;
     expect(sentParam).toEqual({ taskId: 'TASK-E31G-99', siid: 'E31G-SIID-888' });
+  });
+
+  it('matches KuaiMai official doc MD5 signature and bridges Kuaidi100 IMAGE into KuaiMai E31G', async () => {
+    expect(signKuaiMai({
+      timestamp: '2020-10-10 15:29:29',
+      sn: 'KM118MW',
+      appId: '123456',
+      empty: '',
+      sign: 'ignored',
+    }, 'abc')).toBe(md5Hex('abcappId123456snKM118MWtimestamp2020-10-10 15:29:29abc').toLowerCase());
+
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
+    getNativePluginConfig.mockResolvedValue(fullCloudConfig({
+      kuaidi100PrinterSiid: '',
+      kuaimaiEnabled: true,
+      kuaimaiAppId: 'km-app-1',
+      kuaimaiAppSecret: 'km-secret-1',
+      kuaimaiDeviceSn: 'KME31G-SN-01',
+      kuaimaiDeviceKey: 'KME31G-KEY-01',
+      kuaimaiLabelWidthMm: 76,
+      kuaimaiLabelHeightMm: 130,
+    }));
+
+    const calls: Array<{ url: string; body: string }> = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, body: String(init?.body ?? '') });
+      if (url.includes('/label/order')) {
+        return Response.json({
+          result: true,
+          returnCode: '200',
+          data: {
+            kuaidinum: 'SF8888777766661',
+            taskId: 'TASK-IMG-88',
+            imgBase64: JSON.stringify(['iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB']),
+          },
+        });
+      }
+      if (url.includes('cloud.kuaimai.com/api/cloud/print/tsplXmlWrite')) {
+        return Response.json({ status: true, data: { jobIds: ['KM-JOB-88'] } });
+      }
+      if (url.includes('cloud.kuaimai.com/api/cloud/device/bindDevice')) {
+        return Response.json({ status: true, data: { sn: 'KME31G-SN-01' } });
+      }
+      if (url.includes('cloud.kuaimai.com/api/cloud/device/batchStatus')) {
+        return Response.json({ status: true, data: [{ sn: 'KME31G-SN-01', status: 'ONLINE', deviceStatus: 0 }] });
+      }
+      return Response.json({ result: true, returnCode: '200', message: '提交成功' });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. ship-form selects kuaimai as defaultMode
+    const form = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/ship-form'), { DB: {} } as never);
+    await expect(form?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        cloudPrint: {
+          defaultMode: 'kuaimai',
+          browser: { ready: true },
+          kuaimai: { enabled: true, ready: true, deviceSn: 'KME31G-SN-01' },
+        },
+      },
+    });
+
+    // 2. bindDevice and batchStatus work via native provider routes
+    const bindRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/providers/kuaimai/bind', {
+      method: 'POST', body: JSON.stringify({}),
+    }), { DB: {} } as never);
+    expect(bindRes?.status).toBe(200);
+    const statusRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/providers/kuaimai/status', {
+      method: 'POST', body: JSON.stringify({}),
+    }), { DB: {} } as never);
+    await expect(statusRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: { status: true, data: [{ sn: 'KME31G-SN-01', status: 'ONLINE' }] },
+    });
+
+    // 3. cloud-print calls Kuaidi100 IMAGE then pushes TSPL XML image to KuaiMai E31G
+    const orderPayload = {
+      id: 'ord-km-1',
+      status: 'PAID',
+      items: [{ productId: 'prod-1', productKind: 'goods', productName: 'Bokmoo 卡', quantity: 1 }],
+      shippingAddress: { name: '李四', phone: '13800138001', country: 'CN', state: '广东省', city: '深圳市', line1: '科苑路 1 号' },
+    };
+    let labelRow: { request_hash: string; state: string; response_json: string | null } | null = null;
+    const db = {
+      batch: vi.fn(async (stmts: unknown[]) => stmts.map(() => ({ success: true, meta: { changes: 1 } }))),
+      prepare: vi.fn((sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          first: async () => {
+            if (sql.includes('FROM native_order_snapshots')) return { payload: JSON.stringify(orderPayload), user_id: 'u1', status: 'PAID' };
+            if (sql.includes("operation = 'tracking.subscribe'")) return null;
+            if (sql.includes('FROM native_shipping_provider_orders')) return labelRow;
+            return null;
+          },
+          run: async () => {
+            if (sql.includes('INSERT OR IGNORE INTO native_shipping_provider_orders')) {
+              labelRow = { request_hash: String(args[5]), state: 'PROCESSING', response_json: null };
+            } else if (sql.includes("UPDATE native_shipping_provider_orders SET state = 'COMPLETED'")) {
+              labelRow = { ...labelRow!, state: 'COMPLETED', response_json: String(args[2]) };
+            }
+            return { meta: { changes: 1 } };
+          },
+        }),
+      })),
+    };
+
+    const printRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/orders/ord-km-1/cloud-print', {
+      method: 'POST', body: JSON.stringify({}),
+    }), { DB: db } as never);
+    expect(printRes?.status).toBe(200);
+    await expect(printRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        printMode: 'kuaimai',
+        trackingNumber: 'SF8888777766661',
+        kuaimaiSn: 'KME31G-SN-01',
+        kuaimaiDispatched: true,
+        kuaimaiJobIds: ['KM-JOB-88'],
+        kuaimaiError: null,
+        labelImages: ['iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'],
+        shipped: true,
+      },
+    });
+    const kmCall = calls.find((c) => c.url.includes('tsplXmlWrite'));
+    expect(kmCall).toBeDefined();
+    expect(JSON.parse(kmCall!.body)).toMatchObject({
+      appId: 'km-app-1',
+      sn: 'KME31G-SN-01',
+      xmlStr: "<page><render width='76' height='130' direction='0'><img x='0' y='0'>iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB</img></render></page>",
+    });
+
+    // 4. Direct KuaiMaiNativeProvider error surfaces cleanly
+    const kmProvider = new KuaiMaiNativeProvider(
+      { appId: 'a', appSecret: 'b' },
+      async () => Response.json({ status: false, code: 4015, message: '签名错误' }),
+    );
+    await expect(kmProvider.batchStatus(['SN1'])).rejects.toMatchObject({ code: '4015' });
   });
 });

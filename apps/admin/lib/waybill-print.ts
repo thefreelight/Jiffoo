@@ -1,0 +1,75 @@
+/**
+ * Browser thermal waybill print helper.
+ * Opens a clean print sheet sized to the configured thermal paper dimensions
+ * (default 76x130mm for 3-inch single-part e-waybill printers like KuaiMai E31G)
+ * so any USB/Bluetooth/system printer can print Kuaidi100 IMAGE labels directly.
+ */
+export function openWaybillPrintWindow(
+  imagesBase64: string[],
+  labelUrl: string | null | undefined,
+  options: { widthMm?: number; heightMm?: number; title?: string } = {},
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const widthMm = options.widthMm && options.widthMm > 0 ? Math.round(options.widthMm) : 76;
+  const heightMm = options.heightMm && options.heightMm > 0 ? Math.round(options.heightMm) : 130;
+  const title = (options.title || 'Shipping Waybill').replace(/[<>&"]/g, '');
+
+  const sources: string[] = [];
+  for (const img of imagesBase64) {
+    const trimmed = img.trim();
+    if (!trimmed) continue;
+    sources.push(
+      /^data:image\//i.test(trimmed) || /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `data:image/png;base64,${trimmed.replace(/\s+/g, '')}`,
+    );
+  }
+  if (sources.length === 0 && labelUrl && /^https?:\/\//i.test(labelUrl)) {
+    sources.push(labelUrl);
+  }
+  if (sources.length === 0) return false;
+
+  const popup = window.open('', '_blank', 'width=480,height=720');
+  if (!popup) return false;
+
+  const imgTags = sources
+    .map((src) => `<div class="page"><img src="${src.replace(/"/g, '&quot;')}" alt="Waybill" /></div>`)
+    .join('');
+
+  popup.document.open();
+  popup.document.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${title}</title>
+<style>
+  @page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }
+  html, body { margin: 0; padding: 0; background: #f8fafc; font-family: system-ui, sans-serif; }
+  .toolbar { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 12px; background: #fff; border-bottom: 1px solid #e2e8f0; }
+  .toolbar button { padding: 8px 16px; border-radius: 8px; border: 0; background: #2563eb; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .toolbar span { font-size: 12px; color: #64748b; }
+  .page { width: ${widthMm}mm; height: ${heightMm}mm; margin: 12px auto; background: #fff; box-shadow: 0 2px 10px rgba(15,23,42,.08); page-break-after: always; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .page img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  @media print {
+    html, body { background: #fff; }
+    .toolbar { display: none; }
+    .page { margin: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button onclick="window.print()">打印面单 / Print</button>
+    <span>${widthMm}×${heightMm}mm</span>
+  </div>
+  ${imgTags}
+  <script>
+    window.addEventListener('load', function () {
+      setTimeout(function () { window.print(); }, 250);
+    });
+  </script>
+</body>
+</html>`);
+  popup.document.close();
+  return true;
+}

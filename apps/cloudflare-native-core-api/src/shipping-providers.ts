@@ -293,3 +293,195 @@ export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', utf8(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+function serializeKuaiMaiValue(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value);
+}
+
+/**
+ * KuaiMai Cloud Print Open Platform signature:
+ * exclude `sign`, null, undefined, and empty string `""` (keep `0`, `"0"`, `false`),
+ * sort keys in ASCII ascending order, concatenate `key + value`, wrap with `appSecret`,
+ * and take 32-char lowercase MD5.
+ */
+export function signKuaiMai(params: Record<string, unknown>, appSecret: string): string {
+  const entries: Array<[string, string]> = [];
+  for (const [key, raw] of Object.entries(params)) {
+    if (key === 'sign') continue;
+    const serialized = serializeKuaiMaiValue(raw);
+    if (serialized === null) continue;
+    entries.push([key, serialized]);
+  }
+  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  const body = entries.map(([key, value]) => `${key}${value}`).join('');
+  return md5Hex(`${appSecret}${body}${appSecret}`).toLowerCase();
+}
+
+export function stripBase64ImagePrefix(raw: string): string {
+  return raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').replace(/\s+/g, '');
+}
+
+export function buildKuaiMaiTsplImageXml(
+  base64: string,
+  options: { widthMm?: number; heightMm?: number; direction?: 0 | 180 } = {},
+): string {
+  const width = Number.isFinite(options.widthMm) && (options.widthMm ?? 0) > 0 ? Math.round(options.widthMm!) : 76;
+  const height = Number.isFinite(options.heightMm) && (options.heightMm ?? 0) > 0 ? Math.round(options.heightMm!) : 130;
+  const direction = options.direction === 180 ? 180 : 0;
+  return `<page><render width='${width}' height='${height}' direction='${direction}'><img x='0' y='0'>${stripBase64ImagePrefix(base64)}</img></render></page>`;
+}
+
+export function extractKuaidi100LabelMedia(response: unknown): { labelImages: string[]; labelUrl: string | null } {
+  const root = response && typeof response === 'object' && !Array.isArray(response) ? response as JsonObject : {};
+  const level1 = root.data && typeof root.data === 'object' && !Array.isArray(root.data) ? root.data as JsonObject : root;
+  const level2 = level1.data && typeof level1.data === 'object' && !Array.isArray(level1.data) ? level1.data as JsonObject : level1;
+  const sources = [level2, level1, root];
+
+  let labelUrl: string | null = null;
+  for (const src of sources) {
+    if (typeof src.label === 'string' && /^https?:\/\//i.test(src.label.trim())) {
+      labelUrl = src.label.trim();
+      break;
+    }
+  }
+
+  const images: string[] = [];
+  const pushImage = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) pushImage(item);
+          return;
+        }
+      } catch {
+        // Ignore invalid JSON and try raw string.
+      }
+    }
+    if (/^https?:\/\//i.test(trimmed)) {
+      if (!labelUrl) labelUrl = trimmed;
+      return;
+    }
+    const clean = stripBase64ImagePrefix(trimmed);
+    if (clean.length >= 16) images.push(clean);
+  };
+
+  for (const src of sources) {
+    const rawImg = src.imgBase64;
+    if (Array.isArray(rawImg)) {
+      for (const item of rawImg) pushImage(item);
+    } else if (typeof rawImg === 'string') {
+      pushImage(rawImg);
+    }
+    if (images.length > 0) break;
+  }
+
+  return { labelImages: images, labelUrl };
+}
+
+export interface KuaiMaiConfig {
+  appId: string;
+  appSecret: string;
+  apiBaseUrl?: string;
+  timeoutMs?: number;
+}
+
+export class KuaiMaiNativeProvider {
+  private readonly apiBase: string;
+
+  constructor(
+    private readonly config: KuaiMaiConfig,
+    private readonly fetchImpl: FetchLike = (...args) => fetch(...args),
+    private readonly clock = Date.now,
+  ) {
+    this.apiBase = (config.apiBaseUrl ?? 'https://cloud.kuaimai.com').replace(/\/+$/, '');
+  }
+
+  private async post(path: string, payload: JsonObject, mutation: boolean): Promise<JsonObject> {
+    const params: JsonObject = {
+      appId: requiredString(this.config.appId, 'kuaimai.appId'),
+      timestamp: String(this.clock()),
+      ...payload,
+    };
+    params.sign = signKuaiMai(params, requiredString(this.config.appSecret, 'kuaimai.appSecret'));
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 15_000);
+    try {
+      const response = await this.fetchImpl(`${this.apiBase}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(params),
+        signal: timeout.signal,
+      });
+      const record = await responseJson(response, 'KuaiMai', mutation);
+      if (record.status === false) {
+        const code = record.code !== undefined && record.code !== null ? String(record.code) : 'PROVIDER_ERROR';
+        throw new ShippingProviderError(
+          String(record.message ?? record.exceptionMessage ?? 'KuaiMai request failed'),
+          code,
+          false,
+          false,
+          record,
+        );
+      }
+      return record;
+    } catch (error) {
+      if (error instanceof ShippingProviderError) throw error;
+      throw new ShippingProviderError(
+        timeout.signal.aborted ? 'KuaiMai request timed out' : 'KuaiMai network request failed',
+        timeout.signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR',
+        true,
+        mutation,
+      );
+    } finally { timeout.clear(); }
+  }
+
+  bindDevice(payload: { sn: string; deviceKey?: string; bindName?: string; noteName?: string }): Promise<JsonObject> {
+    const sn = requiredString(payload.sn, 'sn');
+    return this.post('/api/cloud/device/bindDevice', {
+      sn,
+      ...(stringValue(payload.deviceKey) ? { deviceKey: stringValue(payload.deviceKey) } : {}),
+      ...(stringValue(payload.bindName) ? { bindName: stringValue(payload.bindName) } : {}),
+      ...(stringValue(payload.noteName) ? { noteName: stringValue(payload.noteName) } : {}),
+    }, true);
+  }
+
+  batchStatus(sns: string[]): Promise<JsonObject> {
+    const cleaned = sns.map((sn) => sn.trim()).filter(Boolean);
+    if (cleaned.length === 0) throw new ShippingProviderError('sn is required', 'VALIDATION_ERROR');
+    return this.post('/api/cloud/device/batchStatus', { snsStr: JSON.stringify(cleaned) }, false);
+  }
+
+  printLabelImages(input: {
+    sn: string;
+    imagesBase64: string[];
+    widthMm?: number;
+    heightMm?: number;
+    direction?: 0 | 180;
+    printTimes?: number;
+  }): Promise<JsonObject> {
+    const sn = requiredString(input.sn, 'sn');
+    const cleaned = (input.imagesBase64 ?? []).map(stripBase64ImagePrefix).filter((img) => img.length >= 16);
+    if (cleaned.length === 0) throw new ShippingProviderError('At least one base64 label image is required', 'VALIDATION_ERROR');
+    const xmlPages = cleaned.map((img) => buildKuaiMaiTsplImageXml(img, {
+      widthMm: input.widthMm,
+      heightMm: input.heightMm,
+      direction: input.direction,
+    }));
+    const printTimes = input.printTimes && Number.isInteger(input.printTimes) && input.printTimes > 0 ? input.printTimes : 1;
+    return this.post('/api/cloud/print/tsplXmlWrite', xmlPages.length === 1
+      ? { sn, xmlStr: xmlPages[0], printTimes }
+      : { sn, jobs: xmlPages, printTimes }, true);
+  }
+
+  queryPrintResult(sn: string, jobIds: string[]): Promise<JsonObject> {
+    const cleaned = jobIds.map((id) => id.trim()).filter(Boolean);
+    if (cleaned.length === 0) throw new ShippingProviderError('jobIds is required', 'VALIDATION_ERROR');
+    return this.post('/api/cloud/print/result', { sn: requiredString(sn, 'sn'), jobIdStr: JSON.stringify(cleaned) }, false);
+  }
+}
