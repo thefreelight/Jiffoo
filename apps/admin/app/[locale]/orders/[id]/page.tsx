@@ -15,6 +15,7 @@ import { useT } from 'shared/src/i18n/react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { shipFormApi } from '@/lib/api'
+import { openWaybillPrintWindow } from '@/lib/waybill-print'
 import type { OrderCloudPrintState } from '@/lib/types'
 import { RefundDialog } from '@/components/orders/RefundDialog'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
@@ -93,12 +94,36 @@ export default function OrderDetailPage() {
     return () => { active = false }
   }, [orderId, isEsimOrder, hasShipments])
 
+  const handleOpenBrowserWaybill = () => {
+    const lp = cloudPrintState?.lastPrint
+    if (!lp) return
+    const opened = openWaybillPrintWindow(lp.labelImages ?? [], lp.labelUrl, {
+      widthMm: cloudPrintState?.labelWidthMm || 76,
+      heightMm: cloudPrintState?.labelHeightMm || 130,
+      title: `${order?.orderNumber || orderId} - ${lp.trackingNumber || ''}`,
+    })
+    if (!opened) {
+      toast.error(getText('merchant.orders.ship.browserPopupBlocked', 'Waybill created ({tracking}). Allow pop-ups or open Order Detail to print the waybill.').replace('{tracking}', lp.trackingNumber || ''))
+    }
+  }
+
   const handleReprintLabel = async () => {
-    const taskId = cloudPrintState?.lastPrint?.taskId
-    if (!taskId) return
+    const lp = cloudPrintState?.lastPrint
+    if (!lp) return
     setReprinting(true)
     try {
-      await shipFormApi.reprintLabel({ taskId, ...(cloudPrintState?.printerSiid ? { siid: cloudPrintState.printerSiid } : {}) })
+      if (cloudPrintState?.kuaimaiEnabled && lp.labelImages && lp.labelImages.length > 0) {
+        await shipFormApi.printKuaiMaiImages({
+          imagesBase64: lp.labelImages,
+          ...(cloudPrintState.kuaimaiDeviceSn ? { sn: cloudPrintState.kuaimaiDeviceSn } : {}),
+          ...(cloudPrintState.labelWidthMm ? { widthMm: cloudPrintState.labelWidthMm } : {}),
+          ...(cloudPrintState.labelHeightMm ? { heightMm: cloudPrintState.labelHeightMm } : {}),
+        })
+      } else if (lp.taskId) {
+        await shipFormApi.reprintLabel({ taskId: lp.taskId, ...(cloudPrintState?.printerSiid ? { siid: cloudPrintState.printerSiid } : {}) })
+      } else {
+        return
+      }
       toast.success(getText('merchant.orders.ship.reprintSuccess', 'Reprint sent to cloud printer'))
     } catch (err: any) {
       toast.error(err?.response?.data?.error?.message || err?.message || 'Reprint failed')
@@ -262,8 +287,18 @@ export default function OrderDetailPage() {
                           {shipment.shippedAt ? ` · ${new Date(shipment.shippedAt).toLocaleDateString()}` : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {cloudPrintState?.lastPrint?.taskId ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {((cloudPrintState?.lastPrint?.labelImages?.length ?? 0) > 0 || cloudPrintState?.lastPrint?.labelUrl) ? (
+                          <button
+                            type="button"
+                            onClick={handleOpenBrowserWaybill}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-500 hover:text-blue-600"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            {getText('merchant.orders.ship.openWaybillPreview', 'Print waybill')}
+                          </button>
+                        ) : null}
+                        {((cloudPrintState?.kuaimaiEnabled && (cloudPrintState?.lastPrint?.labelImages?.length ?? 0) > 0) || (cloudPrintState?.printerSiid && cloudPrintState?.lastPrint?.taskId)) ? (
                           <button
                             type="button"
                             disabled={reprinting}
@@ -273,7 +308,9 @@ export default function OrderDetailPage() {
                             <Printer className="h-3.5 w-3.5" />
                             {reprinting
                               ? getText('merchant.orders.ship.reprintingLabel', 'Reprinting...')
-                              : getText('merchant.orders.ship.reprintLabel', 'Reprint label')}
+                              : cloudPrintState?.kuaimaiEnabled
+                                ? getText('merchant.orders.ship.kuaimaiReprintLabel', 'Reprint on E31G')
+                                : getText('merchant.orders.ship.reprintLabel', 'Reprint label')}
                           </button>
                         ) : null}
                         {shipment.trackingUrl ? (

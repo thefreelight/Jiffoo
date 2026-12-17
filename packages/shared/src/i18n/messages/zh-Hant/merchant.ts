@@ -531,6 +531,15 @@ export const merchant = {
       reprintLabel: '補印面單',
       reprintingLabel: '正在補印...',
       reprintSuccess: '補印指令已傳送至雲端印表機',
+      printChannelLabel: '列印通道',
+      printChannelBrowser: '瀏覽器預覽直印（不限 USB/藍牙印表機）',
+      printChannelKuaiMai: '快麥雲端列印（E31G 4G/WiFi）',
+      printChannelKuaidi100: '快遞100 雲端印表機（siid）',
+      kuaimaiSnLabel: '快麥印表機序號 (SN)',
+      openWaybillPreview: '列印面單',
+      kuaimaiReprintLabel: '快麥雲補印',
+      kuaimaiFallbackToast: '電子面單已產生（單號：{tracking}），但快麥雲端推送失敗（{error}），已為您開啟瀏覽器列印預覽。',
+      browserPopupBlocked: '電子面單已產生（單號：{tracking}），請允許瀏覽器彈窗或在訂單詳情頁點「列印面單」。',
     },
     // 訂單算什麼：銷售、贈送還是測試。
     kind: {
