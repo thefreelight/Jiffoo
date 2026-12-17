@@ -1087,8 +1087,10 @@ export async function tryNativeShipping(request: Request, env: NativeShippingEnv
   }
 
   if (url.pathname !== '/api/v1/shipping/select' || request.method !== 'POST') return null;
+  // Signed out is an answer, not "not mine": declining sent the request on to the fallback
+  // proxy, which a self-hosted instance only forwards back to itself.
   const user = await authenticateNativeUser(request, env);
-  if (!user) return null;
+  if (!user) return failure(401, 'UNAUTHORIZED', 'Login required');
   const body = await request.json<ShippingRequest & { methodId?: unknown; pluginSlug?: unknown }>().catch(() => null);
   const calculated = body ? calculate(body) : null;
   if (!calculated || body?.methodId !== manualMethod.methodId || body.pluginSlug !== manualMethod.pluginSlug) {

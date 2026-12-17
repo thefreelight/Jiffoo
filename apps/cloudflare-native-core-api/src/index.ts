@@ -143,8 +143,33 @@ function isNativeRead(request: Request, url: URL): boolean {
   return request.method === 'GET' && NATIVE_READ_PATHS.some((pattern) => pattern.test(url.pathname));
 }
 
+/**
+ * True when forwarding would send the request back to this worker: every tracked instance sets
+ * CORE_ORIGIN to its own address, so there is no second service behind that name and the edge
+ * can only answer the loop with a 522 after a second's wait. An origin that cannot be parsed
+ * is not a place a request can be sent to either.
+ */
+function pointsBackAtThisWorker(requestUrl: URL, origin: string): boolean {
+  try {
+    return new URL(origin).host.toLowerCase() === requestUrl.host.toLowerCase();
+  } catch {
+    return true;
+  }
+}
+
+function notRouted(url: URL): Response {
+  const message = `No handler for ${url.pathname} on this instance`;
+  return Response.json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message }, message }, {
+    status: 404,
+    headers: runtimeHeaders('cloudflare-native-unrouted', { 'cache-control': 'no-store' }),
+  });
+}
+
 async function proxy(request: Request, env: WorkerEnv): Promise<Response> {
   const incoming = new URL(request.url);
+  // A request no native handler took is normally passed to the legacy backend. Answering it
+  // as unknown here keeps "not implemented on this instance" from looking like an outage.
+  if (pointsBackAtThisWorker(incoming, env.CORE_ORIGIN)) return notRouted(incoming);
   const target = new URL(incoming.pathname + incoming.search, env.CORE_ORIGIN);
   const upstream = await fetch(target, {
     method: request.method,
