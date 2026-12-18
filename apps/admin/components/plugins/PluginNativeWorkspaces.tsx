@@ -1142,11 +1142,16 @@ export function ShippingNativeWorkspace(props: {
         </div>
       </WorkspaceCard>
 
-      <WorkspaceCard
-        icon={<Truck className="h-6 w-6" />}
-        title={tf('shipping.title', 'Fulfillment operations')}
-        description={tf('shipping.description', 'Run carrier operations through the enabled Shipping instance.')}
-      >
+      <details className="rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5">
+        <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
+          开发者接口调试（高级）
+        </summary>
+        <div className="mt-4">
+          <WorkspaceCard
+            icon={<Truck className="h-6 w-6" />}
+            title={tf('shipping.title', 'Fulfillment operations')}
+            description={tf('shipping.description', 'Run carrier operations through the enabled Shipping instance.')}
+          >
       <div className="space-y-6">
         <div className="grid gap-6 md:grid-cols-2">
           <WorkspaceField label={tf('shipping.provider', 'Provider')} htmlFor="shipping-provider">
@@ -1239,6 +1244,8 @@ export function ShippingNativeWorkspace(props: {
         ) : null}
       </div>
     </WorkspaceCard>
+        </div>
+      </details>
     </div>
   );
 }
