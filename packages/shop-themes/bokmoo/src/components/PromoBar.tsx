@@ -23,7 +23,7 @@ function readDismissed(saleId: string): boolean {
  */
 export const PromoBar = React.memo(function PromoBar({ locale }: { locale?: string }) {
   const sales = useActiveSales(locale);
-  const sale: Sale | null = sales.find((entry) => entry.activeNow && entry.banner) ?? null;
+  const sale: Sale | null = sales.find((entry) => !entry.requiresClaim && entry.activeNow && entry.banner) ?? null;
   const [dismissed, setDismissed] = React.useState<string | null>(null);
   const [now, setNow] = React.useState(() => Date.now());
 
