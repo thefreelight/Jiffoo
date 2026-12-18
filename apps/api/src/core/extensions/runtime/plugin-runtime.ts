@@ -663,10 +663,12 @@ async function ensureInternalRuntime(
   hold = false,
 ): Promise<InternalRuntime> {
   const plugin = await PluginManagementService.getPluginPackage(slug);
-  if (plugin) {
-    const signingError = pluginSigningError(plugin);
-    if (signingError) throw new PluginGatewayError(signingError.message, signingError.code as PluginGatewayErrorCode, 503);
+  // Never use the trust decision for a newer package to admit an older cached runtime.
+  if (!plugin?.zipHash || plugin.zipHash !== ctx.zipHash) {
+    throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, slug);
   }
+  const signingError = pluginSigningError(plugin);
+  if (signingError) throw new PluginGatewayError(signingError.message, signingError.code as PluginGatewayErrorCode, 503);
   const runtimeKey = ctx.installationId;
   const existing = internalRuntimes.get(runtimeKey);
 

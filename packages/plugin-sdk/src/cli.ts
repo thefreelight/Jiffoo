@@ -12,7 +12,7 @@ import { dev } from './dev';
 import { generateServiceClient } from './services';
 import {
   CERT_PATH, SIGNATURE_PATH, extensionMaxFileSize, getPluginFileViolation, isPathWithinExtensionBase, PLUGIN_MAX_ZIP_SIZE, readPluginZipEntries,
-  signPackage, verifyPublisherCertificate, validatePluginZipPaths,
+  signPackage, verifyPluginZip, verifyPublisherCertificate, validatePluginZipPaths,
   type PluginZipEntry,
   validatePluginMigrations,
   buildPluginUiAssetIndex, type PluginManifest, PLUGIN_MAX_DECOMPRESSED_SIZE, PLUGIN_MAX_ZIP_ENTRIES,
@@ -26,6 +26,7 @@ jiffoo-plugin keygen --out <private.pem>
 jiffoo-plugin pack --input <dir> --output <zip>
 jiffoo-plugin migrations --input <dir>
 jiffoo-plugin sign --input <unsigned.zip> --certificate <cert.json> --key <private.pem> --output <signed.zip>
+jiffoo-plugin verify --input <signed.zip> [--sha256 <expected-hex>]
 jiffoo-plugin upload --zip <path> [--enable] [--confirm-migrations]
 jiffoo-plugin dev [--enable] [--confirm-migrations] [--worker]
 upload/dev read JIFFOO_CORE_URL and JIFFOO_ADMIN_TOKEN from the environment only.
@@ -128,6 +129,39 @@ async function writeZip(output: string, entries: Entry[]) {
     throw error;
   }
 }
+async function verifyArchive(file: string, expectedHash?: string) {
+  if (expectedHash !== undefined && !/^[a-fA-F0-9]{64}$/.test(expectedHash)) failure('INVALID_ARGUMENTS');
+  if ((await fs.stat(file)).size > PLUGIN_MAX_ZIP_SIZE) failure('ZIP_TOO_LARGE');
+  const bytes = await fs.readFile(file);
+  const digest = sha256(bytes);
+  if (expectedHash !== undefined && digest !== expectedHash.toLowerCase()) failure('ZIP_SHA256_MISMATCH');
+  const identity = await verifyPluginZip(bytes);
+  if (!identity) failure('UNSIGNED_PACKAGE');
+  assertNoPrivateKey(Buffer.from(identity.publisherName), CERT_PATH);
+  return {
+    sha256: digest,
+    publisherId: identity.publisherId,
+    publisherName: identity.publisherName,
+    publisherCertificateFingerprint: identity.publisherCertificateFingerprint,
+    signingRoot: identity.signingRoot,
+    signingRootFingerprint: identity.signingRootFingerprint,
+  };
+}
+
+async function publishSignedZip(output: string, content: Entry[]) {
+  const staging = await fs.mkdtemp(path.join(path.dirname(output), '.sign-'));
+  try {
+    const file = path.join(staging, 'signed.zip');
+    await writeZip(file, content);
+    const report = await verifyArchive(file);
+    // Expose exactly the verified inode. A pre-existing output fails atomically.
+    await fs.link(file, output);
+    return report;
+  } finally {
+    await fs.rm(staging, { force: true, recursive: true });
+  }
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command || command === '--help' || command === 'help') { console.log(redact(HELP)); return; }
@@ -179,6 +213,9 @@ async function main() {
     checkContent(entries);
     await writeZip(output, entries);
     for (const entry of entries) console.log(redact(entry.path));
+  } else if (command === 'verify') {
+    const flags = options(args, ['--input'], ['--sha256']);
+    console.log(redact(JSON.stringify(await verifyArchive(flags['--input'], flags['--sha256']))));
   } else if (command === 'sign') {
     const flags = options(args, ['--input', '--certificate', '--key', '--output']);
     const entries = readPluginZipEntries(await fs.readFile(flags['--input'])).map(({ path: name, content }) => ({ path: name, content }));
@@ -187,18 +224,20 @@ async function main() {
     const certificate = verifyPublisherCertificate(certificateBytes);
     let privateKey;
     try { privateKey = createPrivateKey(await fs.readFile(flags['--key'], 'utf8')); }
-    catch { failure('INVALID_PRIVATE_KEY', flags['--key']); }
+    catch { failure('INVALID_PRIVATE_KEY'); }
     if (createPublicKey(privateKey).export({ format: 'der', type: 'spki' }).toString('base64url') !== certificate.publicKey) failure('KEY_CERTIFICATE_MISMATCH');
     const content = [...entries, { path: CERT_PATH, content: certificateBytes }]
       .sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
     const listing = content.map((entry) => ({ path: entry.path, sha256: sha256(entry.content) }));
     content.push({ path: SIGNATURE_PATH, content: Buffer.from(JSON.stringify(signPackage(listing, privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()))) });
     content.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
-    await writeZip(path.resolve(flags['--output']), content);
+    console.log(redact(JSON.stringify(await publishSignedZip(path.resolve(flags['--output']), content))));
   } else failure('UNKNOWN_COMMAND');
 }
 main().catch((error: unknown) => {
   if (process.argv[2] === 'dev') console.log(redact(`jiffoo-dev: failed ${error instanceof SdkError ? error.code : 'SDK_OPERATION_FAILED'}`));
-  console.error(error instanceof SdkError ? formatSdkError(error) : redact(error instanceof Error && /^[A-Z_]+(?::|$)/.test(error.message) ? error.message : 'IO_OR_PACKAGE_ERROR'));
+  const message = error instanceof Error && (error.message === 'ZIP_SHA256_MISMATCH' || /^[A-Z_]+(?::|$)/.test(error.message))
+    ? error.message : 'IO_OR_PACKAGE_ERROR';
+  console.error(error instanceof SdkError ? formatSdkError(error) : redact(message));
   process.exitCode = 1;
 });

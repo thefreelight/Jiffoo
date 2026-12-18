@@ -13,6 +13,7 @@ import { prisma } from '@/config/database';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
 import { getDefaultInstance } from '@/core/extensions/registry';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
+import { resolveCurrentPluginPackage } from '@/core/storage/current-plugin-package';
 import { resetPluginState } from '@/core/admin/extension-installer/plugin-state';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { createTestApp } from '../helpers/create-test-app';
@@ -228,7 +229,10 @@ describe('installed plugin signing policy', () => {
     expect(response.statusCode).toBe(200);
     expect((await response.json()).data).toMatchObject({ signingRoot: root, publisherVerified: root === 'official' });
     const row = await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } });
-    expect(row).toMatchObject({ trustLevel: 'signed', signingRoot: root, publisherId: 'signing-publisher' });
+    const signingRootFingerprint = sha(Buffer.from(root === 'official' ? untrustedRoot.publicKey : testRoot.publicKey, 'base64url'));
+    expect(row).toMatchObject({ trustLevel: 'signed', signingRoot: root, signingRootFingerprint, publisherId: 'signing-publisher' });
+    expect(await prisma.adminAuditEvent.findFirstOrThrow({ where: { targetId: slug, action: 'PLUGIN_INSTALLED' } }))
+      .toMatchObject({ summary: { signingRoot: root, signingRootFingerprint, hash: row.zipHash } });
     for (const url of [`/api/v1/extensions/plugin/${slug}`, '/api/v1/extensions/plugin']) {
       const response = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
       expect(response.statusCode).toBe(200);
@@ -286,6 +290,31 @@ describe('installed plugin signing policy', () => {
     expect(result.after.displayName).toBe('Signing fixture');
   });
 
+  it('denies a mismatched official root even when the package and runtime are warm', async () => {
+    const slug = own();
+    await installed(slug, 'official');
+    const describePayment = () => callContract(slug, 'payment', 2, 'describe', { storeCurrency: 'USD' });
+    expect(await describePayment()).toMatchObject({ displayName: 'Signing fixture' });
+    const row = await prisma.pluginInstall.update({
+      where: { slug }, data: { signingRootFingerprint: sha(Buffer.from(testRoot.publicKey, 'base64url')) },
+    });
+    for (const url of [`/api/v1/extensions/plugin/${slug}`, '/api/v1/extensions/plugin']) {
+      const response = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
+      expect(response.statusCode).toBe(200);
+      const data = response.json().data;
+      const plugin = url.endsWith(slug) ? data : data.items.find((item: { slug: string }) => item.slug === slug);
+      expect(plugin).toMatchObject({ signingRoot: 'official', publisherVerified: false });
+      expect(plugin).not.toHaveProperty('signingRootFingerprint');
+    }
+    await expect(resolveCurrentPluginPackage(slug, row.zipHash!)).rejects.toMatchObject({ code: 'PLUGIN_REINSTALL_REQUIRED' });
+    await expect(describePayment()).rejects.toMatchObject({ code: 'PLUGIN_REINSTALL_REQUIRED' });
+    await expect(PluginManagementService.updateInstance((await getDefaultInstance(slug))!.id, { enabled: true }))
+      .rejects.toMatchObject({ code: 'PLUGIN_REINSTALL_CONFLICT' });
+    const response = await app.inject({ url: `/api/v1/extensions/plugin/${slug}/api/health` });
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('PLUGIN_REINSTALL_REQUIRED');
+  });
+
   it('D a legacy signed null-root row requires reinstall on every trust-required path while unsigned and builtin still run', async () => {
     const slug = own();
     const official = own();
@@ -293,7 +322,7 @@ describe('installed plugin signing policy', () => {
     await installed(slug, 'test');
     await installed(official, 'official');
     await installed(unsigned, 'unsigned');
-    await prisma.pluginInstall.update({ where: { slug }, data: { signingRoot: null } });
+    await prisma.pluginInstall.update({ where: { slug }, data: { signingRoot: null, signingRootFingerprint: null } });
     const blocked = await child('off', slug, official);
     expect(blocked.lifecycle).toMatchObject({ statusCode: 409, code: 'PLUGIN_REINSTALL_CONFLICT' });
     for (const field of ['load', 'invoke']) expect(blocked[field].code).toBe('PLUGIN_REINSTALL_REQUIRED');
@@ -311,6 +340,8 @@ describe('installed plugin signing policy', () => {
     const reinstall = await install(slug, 'test');
     expect(reinstall.statusCode).toBe(200);
     expect((await reinstall.json()).data.signingRoot).toBe('test');
-    expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } })).signingRoot).toBe('test');
+    expect(await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } })).toMatchObject({
+      signingRoot: 'test', signingRootFingerprint: sha(Buffer.from(testRoot.publicKey, 'base64url')),
+    });
   });
 });

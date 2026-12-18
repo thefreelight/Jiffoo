@@ -1,3 +1,4 @@
+import { isInstalledPublisherVerified } from '@/core/extensions/runtime/plugin-signing-policy';
 import { PluginPageService } from "@/core/plugin-pages/service";
 /**
  * Plugin File System Installer Service
@@ -241,6 +242,7 @@ export class PluginFsInstaller implements IPluginInstaller {
           await pluginPackageBlobStore.deleteExcept(tx, manifest.slug, zipHash);
           await tx.pluginInstall.update({ where: { slug: manifest.slug }, data: {
             signingRoot: publisher?.signingRoot ?? null,
+            signingRootFingerprint: publisher?.signingRootFingerprint ?? null,
             updatedAt: new Date(Math.max(Date.now(), existingByHash.updatedAt.getTime() + 1)),
             ...(options?.source === 'marketplace' ? { source: 'marketplace' } : {}),
           } });
@@ -269,7 +271,10 @@ export class PluginFsInstaller implements IPluginInstaller {
         trustLevel: existingByHash.trustLevel,
         publisherId: existingByHash.publisherId,
         publisherName: existingByHash.publisherName,
-        publisherVerified: publisher?.signingRoot === 'official',
+        publisherVerified: isInstalledPublisherVerified({
+          trustLevel: existingByHash.trustLevel, zipHash,
+          signingRoot: publisher?.signingRoot ?? null, signingRootFingerprint: publisher?.signingRootFingerprint ?? null,
+        }),
         signingRoot: publisher?.signingRoot ?? null,
         publisherCertificateFingerprint: existingByHash.publisherCertificateFingerprint,
         entryModule: existingByHash.entryModule || undefined,
@@ -374,6 +379,7 @@ export class PluginFsInstaller implements IPluginInstaller {
                 runtimeType: manifest.runtimeType, entryModule: manifest.entryModule, zipHash,
                 manifestJson: manifest, permissions: manifest.permissions ?? null, trustLevel, deletedAt: null, updatedAt: now,
                 signingRoot: publisher?.signingRoot ?? null,
+                signingRootFingerprint: publisher?.signingRootFingerprint ?? null,
                 publisherId: publisher?.publisherId ?? null,
                 publisherName: publisher?.publisherName ?? null,
                 publisherCertificateFingerprint: publisher?.publisherCertificateFingerprint ?? null,
@@ -428,7 +434,7 @@ export class PluginFsInstaller implements IPluginInstaller {
             trustLevel: pluginInstall.trustLevel,
             publisherId: pluginInstall.publisherId,
             publisherName: pluginInstall.publisherName,
-            publisherVerified: pluginInstall.signingRoot === 'official',
+            publisherVerified: isInstalledPublisherVerified(pluginInstall),
             signingRoot: pluginInstall.signingRoot as 'official' | 'test' | null,
             publisherCertificateFingerprint: pluginInstall.publisherCertificateFingerprint,
             entryModule: manifest.entryModule,
@@ -503,6 +509,7 @@ export class PluginFsInstaller implements IPluginInstaller {
                 source: options?.source || 'local-zip',
                 trustLevel,
                 signingRoot: publisher?.signingRoot ?? null,
+                signingRootFingerprint: publisher?.signingRootFingerprint ?? null,
                 publisherId: publisher?.publisherId ?? null,
                 publisherName: publisher?.publisherName ?? null,
                 publisherCertificateFingerprint: publisher?.publisherCertificateFingerprint ?? null,
@@ -573,7 +580,7 @@ export class PluginFsInstaller implements IPluginInstaller {
             trustLevel: pluginInstall.trustLevel,
             publisherId: pluginInstall.publisherId,
             publisherName: pluginInstall.publisherName,
-            publisherVerified: pluginInstall.signingRoot === 'official',
+            publisherVerified: isInstalledPublisherVerified(pluginInstall),
             signingRoot: pluginInstall.signingRoot as 'official' | 'test' | null,
             publisherCertificateFingerprint: pluginInstall.publisherCertificateFingerprint,
             entryModule: manifest.entryModule,
@@ -699,7 +706,7 @@ export class PluginFsInstaller implements IPluginInstaller {
         trustLevel: installed.trustLevel,
         publisherId: installed.publisherId,
         publisherName: installed.publisherName,
-        publisherVerified: installed.signingRoot === 'official',
+        publisherVerified: isInstalledPublisherVerified(installed),
         signingRoot: installed.signingRoot as 'official' | 'test' | null,
         publisherCertificateFingerprint: installed.publisherCertificateFingerprint,
         fsPath: pluginPackage.getEntryPath(''),

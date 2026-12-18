@@ -5,6 +5,7 @@
  * Based on docs/agentra-001-core-v1-product-charter.md
  */
 
+import { isInstalledPublisherVerified } from '@/core/extensions/runtime/plugin-signing-policy';
 import { Readable } from 'stream';
 import {
   IExtensionInstaller,
@@ -143,7 +144,7 @@ export class ExtensionInstaller implements IExtensionInstaller {
           fsPath: plugin.fsPath,
           publisherId: plugin.publisherId ?? null,
           publisherName: plugin.publisherName ?? null,
-          publisherVerified: plugin.signingRoot === 'official',
+          publisherVerified: plugin.publisherVerified ?? false,
           signingRoot: plugin.signingRoot ?? null,
           publisherCertificateFingerprint: plugin.publisherCertificateFingerprint ?? null,
         };
@@ -211,7 +212,7 @@ export class ExtensionInstaller implements IExtensionInstaller {
           trustLevel: pkg.trustLevel,
           publisherId: pkg.publisherId,
           publisherName: pkg.publisherName,
-          publisherVerified: pkg.signingRoot === 'official',
+          publisherVerified: isInstalledPublisherVerified(pkg),
           signingRoot: pkg.signingRoot as 'official' | 'test' | null,
           publisherCertificateFingerprint: pkg.publisherCertificateFingerprint,
           };
@@ -258,7 +259,7 @@ export class ExtensionInstaller implements IExtensionInstaller {
           trustLevel: pkg.trustLevel,
           publisherId: pkg.publisherId,
           publisherName: pkg.publisherName,
-          publisherVerified: pkg.signingRoot === 'official',
+          publisherVerified: isInstalledPublisherVerified(pkg),
           signingRoot: pkg.signingRoot as 'official' | 'test' | null,
           publisherCertificateFingerprint: pkg.publisherCertificateFingerprint,
         };

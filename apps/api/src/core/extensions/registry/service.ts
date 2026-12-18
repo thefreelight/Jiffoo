@@ -53,6 +53,7 @@ export interface InstalledPluginPackageProjection {
   publisherName: string | null;
   publisherCertificateFingerprint: string | null;
   signingRoot: string | null;
+  signingRootFingerprint: string | null;
   zipHash: string | null;
   manifestJson: unknown;
   permissions: unknown;
@@ -103,6 +104,7 @@ export interface PluginPackageInstallProjection {
   manifestJson: unknown;
   trustLevel: PluginTrustLevel;
   signingRoot: string | null;
+  signingRootFingerprint: string | null;
   deletedAt: Date | null;
 }
 
@@ -347,6 +349,7 @@ export async function listInstalledPluginPackages(options?: { includeDeleted?: b
       publisherName: true,
       publisherCertificateFingerprint: true,
       signingRoot: true,
+      signingRootFingerprint: true,
       zipHash: true,
       manifestJson: true,
       permissions: true,
@@ -528,6 +531,7 @@ export async function getInstallationById(installationId: string, zipHash: strin
           manifestJson: true,
           trustLevel: true,
           signingRoot: true,
+          signingRootFingerprint: true,
           deletedAt: true,
         },
       },
@@ -550,6 +554,7 @@ export async function getInstallationById(installationId: string, zipHash: strin
       manifestJson: installation.plugin.manifestJson,
       trustLevel: installation.plugin.trustLevel,
       signingRoot: installation.plugin.signingRoot,
+      signingRootFingerprint: installation.plugin.signingRootFingerprint,
       deletedAt: installation.plugin.deletedAt,
     },
   };

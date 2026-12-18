@@ -6,7 +6,8 @@ export * from './plugin-migrations';
 export * from './plugin-ui-assets';
 export { getPluginManifestIssues, type PluginManifest, type PluginMigrationDeclaration } from './extensions/plugin-contract';
 
-export const OFFICIAL_ROOT_PUBLIC_KEY = 'MCowBQYDK2VwAyEAA_zy6wrHIT-xusqZjtIoRFlK0wwe_08awdPoFnJhs6o';
+const originalRoot = 'MCowBQYDK2VwAyEAA_zy6wrHIT-xusqZjtIoRFlK0wwe_08awdPoFnJhs6o';
+export const OFFICIAL_ROOT_PUBLIC_KEY = originalRoot;
 export const CERT_PATH = 'META-INF/jiffoo/publisher-cert.json';
 export const SIGNATURE_PATH = 'META-INF/jiffoo/package-signature.json';
 const CERT_DOMAIN = 'jiffoo.publisher-certificate.v1\n';
@@ -32,6 +33,7 @@ export type PublisherIdentity = {
   publisherName: string;
   publisherCertificateFingerprint: string;
   signingRoot: 'official' | 'test';
+  signingRootFingerprint: string;
 };
 export class PackageVerificationError extends Error {
   readonly statusCode = 422;
@@ -92,13 +94,96 @@ export function certificatePayload(certificate: Omit<PublisherCertificate, 'root
 export function packagePayload(files: PackageSignature['files']): Buffer {
   return payload(PACKAGE_DOMAIN, { schemaVersion: 1, algorithm: 'Ed25519', files });
 }
+type RootRule =
+  | { key: string; status: 'active' | 'revoked' }
+  | { key: string; status: 'retiring'; zipHashes: readonly string[] };
+type TrustRelease = { version: number; legacyKey: string; roots: readonly RootRule[] };
+type Root = {
+  readonly key: string;
+  readonly kind: PublisherIdentity['signingRoot'];
+  readonly fingerprint: string;
+  readonly status: RootRule['status'];
+  readonly zipHashes: readonly string[];
+};
+type TrustPolicy = { readonly version: number; readonly legacyKey: string; readonly roots: readonly Root[] };
+
+function makeRoot(rule: RootRule, kind: Root['kind']): Root {
+  const der = publicKey(rule.key).export({ format: 'der', type: 'spki' });
+  const zipHashes = rule.status === 'retiring' ? [...rule.zipHashes] : [];
+  return Object.freeze({ key: rule.key, kind, fingerprint: hash(der), status: rule.status, zipHashes: Object.freeze(zipHashes) });
+}
+
+function compileRelease(release: TrustRelease): TrustPolicy {
+  const keys = new Set<string>();
+  const hashes = new Set<string>();
+  const invalid = (): never => { throw new Error('Invalid plugin trust policy'); };
+  if (!Number.isSafeInteger(release.version) || release.version < 1 || !Array.isArray(release.roots)) invalid();
+  const roots = Array.from(release.roots, (rule) => {
+    if (!rule || typeof rule.key !== 'string' || keys.has(rule.key)) invalid();
+    keys.add(rule.key);
+    if (rule.status === 'retiring') {
+      if (!Array.isArray(rule.zipHashes) || !rule.zipHashes.length) invalid();
+      for (const digest of rule.zipHashes) {
+        if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest) || hashes.has(digest)) invalid();
+        hashes.add(digest);
+      }
+    } else if ((rule.status !== 'active' && rule.status !== 'revoked') || 'zipHashes' in rule) invalid();
+    return makeRoot(rule, 'official');
+  });
+  if (!keys.has(release.legacyKey) || !roots.some(root => root.status === 'active')) invalid();
+  return Object.freeze({ version: release.version, legacyKey: release.legacyKey, roots: Object.freeze(roots) });
+}
+
+// Only a reviewed release can change official trust. Keep the original key in the
+// policy even after revocation so legacy rows can never acquire a different root.
+const releasePolicy = compileRelease({
+  version: 1,
+  legacyKey: originalRoot,
+  roots: [{ key: originalRoot, status: 'active' }],
+});
+const isReleaseKey = (key: string) => releasePolicy.roots.some(root => root.key === key);
+
+function eligible(root: Root, zipHash?: string | null): boolean {
+  return root.status === 'active' ||
+    (root.status === 'retiring' && typeof zipHash === 'string' && root.zipHashes.includes(zipHash));
+}
+
+function installedAllowed(policy: TrustPolicy, kind: Root['kind'], fingerprint: string | null | undefined, zipHash: string | null | undefined): boolean {
+  return policy.roots.some(root => root.kind === kind && eligible(root, zipHash) &&
+    (fingerprint == null ? root.key === policy.legacyKey || kind === 'test' : root.fingerprint === fingerprint));
+}
+
+export function isInstalledSigningRootAllowed(
+  kind: Root['kind'], fingerprint: string | null | undefined, zipHash: string | null | undefined,
+): boolean {
+  return installedAllowed(currentPolicy(), kind, fingerprint, zipHash);
+}
+
 export function issuePublisherCertificate(
   publisherId: string, publisherName: string, publisherPublicKey: string, rootPrivateKeyPem: string,
 ): PublisherCertificate {
+  return issueWithPolicy(currentPolicy(), publisherId, publisherName, publisherPublicKey, rootPrivateKeyPem,
+    process.env.NODE_ENV === 'test');
+}
+
+function issueWithPolicy(
+  policy: TrustPolicy,
+  publisherId: string, publisherName: string, publisherPublicKey: string, rootPrivateKeyPem: string,
+  allowNegativeFixture = false,
+): PublisherCertificate {
   if (!/^[a-z][a-z0-9-]{1,63}$/.test(publisherId) || !publisherName.trim() || publisherName !== publisherName.normalize('NFC')) throw new Error('Invalid publisher identity');
   publicKey(publisherPublicKey);
+  const privateKey = createPrivateKey(rootPrivateKeyPem);
+  const key = createPublicKey(privateKey).export({ format: 'der', type: 'spki' }).toString('base64url');
+  const root = policy.roots.find(candidate => candidate.key === key);
+  // Existing negative tests construct certificates from unknown fixture keys.
+  // This does not add those keys to the verifier, even for the test process.
+  const negativeFixture = allowNegativeFixture && !root && !isReleaseKey(key);
+  if (privateKey.asymmetricKeyType !== 'ed25519' || (!negativeFixture && root?.status !== 'active')) {
+    fail('UNTRUSTED_PUBLISHER_CERTIFICATE');
+  }
   const unsigned = { schemaVersion: 1 as const, publisherId, publisherName, algorithm: 'Ed25519' as const, publicKey: publisherPublicKey };
-  return { ...unsigned, rootSignature: sign(null, certificatePayload(unsigned), createPrivateKey(rootPrivateKeyPem)).toString('base64url') };
+  return { ...unsigned, rootSignature: sign(null, certificatePayload(unsigned), privateKey).toString('base64url') };
 }
 export function signPackage(files: PackageSignature['files'], publisherPrivateKeyPem: string): PackageSignature {
   return { schemaVersion: 1, algorithm: 'Ed25519', files, signature: sign(null, packagePayload(files), createPrivateKey(publisherPrivateKeyPem)).toString('base64url') };
@@ -114,28 +199,32 @@ export function assertTestRootEnvironment(
   }
   if (overrideFlag !== undefined && overrideFlag !== 'true') throw new Error('JIFFOO_TEST_OFFICIAL_ROOT_OVERRIDE must be true when set');
   if (overrideFlag === 'true') {
-    if (!overrideKey || overrideKey === testRoot) throw new Error('Official root override requires a distinct substitute public key');
+    if (!overrideKey || overrideKey === testRoot || isReleaseKey(overrideKey)) throw new Error('Official root override requires a distinct substitute public key');
     try { publicKey(overrideKey); } catch { throw new Error('Official root override requires a valid Ed25519 public key'); }
   } else if (overrideKey !== undefined) {
     throw new Error('Official root override key requires JIFFOO_TEST_OFFICIAL_ROOT_OVERRIDE=true');
   }
   if (!mode && testRoot) throw new Error('JIFFOO_TEST_PLUGIN_ROOT_PUBLIC_KEY requires EXTENSION_TEST_SIGNING_MODE=true');
   if (mode) {
-    if (!testRoot || testRoot === OFFICIAL_ROOT_PUBLIC_KEY) throw new Error('EXTENSION_TEST_SIGNING_MODE requires a distinct test root public key');
+    if (!testRoot || isReleaseKey(testRoot)) throw new Error('EXTENSION_TEST_SIGNING_MODE requires a distinct test root public key');
     try { publicKey(testRoot); } catch { throw new Error('EXTENSION_TEST_SIGNING_MODE requires a valid Ed25519 test root public key'); }
   }
 }
-export function trustedRootKeys(): Array<{ key: string; kind: 'official' | 'test' }> {
+function currentPolicy(): TrustPolicy {
   const mode = process.env.EXTENSION_TEST_SIGNING_MODE === 'true';
   const testRoot = process.env.JIFFOO_TEST_PLUGIN_ROOT_PUBLIC_KEY;
   assertTestRootEnvironment(mode, testRoot);
-  const officialKey = process.env.NODE_ENV === 'test' &&
-    process.env.JIFFOO_TEST_OFFICIAL_ROOT_OVERRIDE === 'true'
-    ? process.env.JIFFOO_TEST_OFFICIAL_ROOT_PUBLIC_KEY!
-    : OFFICIAL_ROOT_PUBLIC_KEY;
-  return mode && testRoot
-    ? [{ key: officialKey, kind: 'official' }, { key: testRoot, kind: 'test' }]
-    : [{ key: officialKey, kind: 'official' }];
+  let policy = releasePolicy;
+  if (process.env.NODE_ENV === 'test' && process.env.JIFFOO_TEST_OFFICIAL_ROOT_OVERRIDE === 'true') {
+    const key = process.env.JIFFOO_TEST_OFFICIAL_ROOT_PUBLIC_KEY!;
+    policy = compileRelease({ version: 1, legacyKey: key, roots: [{ key, status: 'active' }] });
+  }
+  if (!mode || !testRoot) return policy;
+  return { ...policy, roots: [...policy.roots, makeRoot({ key: testRoot, status: 'active' }, 'test')] };
+}
+
+export function trustedRootKeys(): Array<{ key: string; kind: 'official' | 'test' }> {
+  return currentPolicy().roots.filter(root => eligible(root)).map(({ key, kind }) => ({ key, kind }));
 }
 
 export type PluginZipEntry = { path: string; content: Buffer; flags: number; mode: number };
@@ -190,6 +279,10 @@ function rawEntries(zip: Buffer): ZipEntry[] {
 }
 
 export async function verifyPluginZip(input: string | Buffer): Promise<PublisherIdentity | null> {
+  return verifyZipWithPolicy(input, currentPolicy);
+}
+
+async function verifyZipWithPolicy(input: string | Buffer, resolvePolicy: () => TrustPolicy): Promise<PublisherIdentity | null> {
   const zip = typeof input === 'string' ? await readFile(input) : input;
   let entries: ZipEntry[];
   try { entries = rawEntries(zip); } catch (error) {
@@ -202,7 +295,7 @@ export async function verifyPluginZip(input: string | Buffer): Promise<Publisher
   if (!cert && !sig) return null;
   if (!cert || !sig) fail('INCOMPLETE_PACKAGE_SIGNATURE');
   validatePluginZipPaths(entries);
-  const { certificate, signingRoot } = verifyPublisherCertificateWithRoot(cert!.content);
+  const { certificate, signingRoot, signingRootFingerprint } = verifyCertificate(cert!.content, resolvePolicy(), hash(zip));
   let signature: PackageSignature;
   try {
     signature = JSON.parse(decoder.decode(sig!.content));
@@ -218,7 +311,7 @@ export async function verifyPluginZip(input: string | Buffer): Promise<Publisher
       file.path !== actual[index].path || file.sha256 !== actual[index].sha256 ||
       Object.keys(file).sort().join(',') !== 'path,sha256')) fail('PACKAGE_CONTENT_MISMATCH');
   if (!verify(null, packagePayload(signature!.files), publicKey(certificate.publicKey), base64url(signature!.signature))) fail('INVALID_PACKAGE_SIGNATURE');
-  return { publisherId: certificate.publisherId, publisherName: certificate.publisherName, publisherCertificateFingerprint: hash(cert!.content), signingRoot };
+  return { publisherId: certificate.publisherId, publisherName: certificate.publisherName, publisherCertificateFingerprint: hash(cert!.content), signingRoot, signingRootFingerprint };
 }
 
 export function validatePluginZipPaths(entries: PluginZipEntry[]): void {
@@ -247,9 +340,13 @@ export function verifyPublisherCertificate(bytes: Buffer): PublisherCertificate 
   return verifyPublisherCertificateWithRoot(bytes).certificate;
 }
 
-export function verifyPublisherCertificateWithRoot(bytes: Buffer): {
-  certificate: PublisherCertificate; signingRoot: 'official' | 'test';
-} {
+type VerifiedCertificate = Pick<PublisherIdentity, 'signingRoot' | 'signingRootFingerprint'> & { certificate: PublisherCertificate };
+
+export function verifyPublisherCertificateWithRoot(bytes: Buffer): VerifiedCertificate {
+  return verifyCertificate(bytes, currentPolicy());
+}
+
+function verifyCertificate(bytes: Buffer, policy: TrustPolicy, zipHash?: string): VerifiedCertificate {
   let certificate: PublisherCertificate;
   try {
     certificate = JSON.parse(decoder.decode(bytes));
@@ -262,9 +359,42 @@ export function verifyPublisherCertificateWithRoot(bytes: Buffer): {
     base64url(certificate.rootSignature);
   } catch { fail('INVALID_PUBLISHER_CERTIFICATE'); }
   const { rootSignature, ...unsigned } = certificate!;
-  const root = trustedRootKeys().find(({ key }) => {
-    try { return verify(null, certificatePayload(unsigned), publicKey(key), base64url(rootSignature)); } catch { return false; }
+  const message = certificatePayload(unsigned);
+  const signature = base64url(rootSignature);
+  const root = policy.roots.find(candidate => {
+    if (!eligible(candidate, zipHash)) return false;
+    try { return verify(null, message, publicKey(candidate.key), signature); } catch { return false; }
   });
   if (!root) fail('UNTRUSTED_PUBLISHER_CERTIFICATE');
-  return { certificate: certificate!, signingRoot: root!.kind };
+  return { certificate: certificate!, signingRoot: root!.kind, signingRootFingerprint: root!.fingerprint };
+}
+
+// A scoped verifier for synthetic release transitions. Never changes process trust.
+export function createPluginTrustForTests(release: TrustRelease) {
+  function guard() {
+    if (process.env.NODE_ENV !== 'test') throw new Error('Synthetic plugin trust requires NODE_ENV=test');
+  }
+  guard();
+  const policy = compileRelease(release);
+  if (policy.roots.some(root => isReleaseKey(root.key) || root.key === process.env.JIFFOO_TEST_PLUGIN_ROOT_PUBLIC_KEY)) {
+    throw new Error('Synthetic roots must be distinct from release and test signing roots');
+  }
+  return {
+    verifyPluginZip(input: string | Buffer) {
+      guard();
+      return verifyZipWithPolicy(input, () => policy);
+    },
+    verifyPublisherCertificateWithRoot(bytes: Buffer) {
+      guard();
+      return verifyCertificate(bytes, policy);
+    },
+    issuePublisherCertificate(...args: Parameters<typeof issuePublisherCertificate>) {
+      guard();
+      return issueWithPolicy(policy, ...args, false);
+    },
+    isInstalledSigningRootAllowed(...args: Parameters<typeof isInstalledSigningRootAllowed>) {
+      guard();
+      return installedAllowed(policy, ...args);
+    },
+  };
 }
