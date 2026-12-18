@@ -15,6 +15,7 @@ import type { PluginMeta, PluginState, PluginConfig, InstalledPluginsResponse } 
 import { validateInstanceConfig, validateInstanceKeyFormat } from '@/core/extensions/shared/utils';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { resolveCurrentPluginPackage, PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
+import { recordPluginFailure } from '@/core/extensions/runtime/failure';
 import { assertPluginSigningAllowed } from '@/core/extensions/runtime/plugin-signing-policy';
 import { pluginPackageBlobStore } from '@/core/storage/plugin-package-blob-store';
 import { acquirePluginOperationLease, fencePluginOperationLease, releasePluginOperationLease } from '@/core/storage/plugin-operation-lease';
@@ -583,7 +584,19 @@ async function planInstanceUpdate(
     // The plugin-facing work. It runs outside every transaction, so the plugin
     // code never holds a pooled connection while it runs.
     prepare: async () => {
-      // Parse manifest for lifecycle hook checks
+      // Installation may have run on another replica. Resolve the exact installed
+      // package before any hook or runtime validation needs its local files.
+      if (isEnabling) {
+        try {
+          if (!pluginPackage.zipHash) throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, existing.pluginSlug);
+          await resolveCurrentPluginPackage(existing.pluginSlug, pluginPackage.zipHash);
+        } catch (error) {
+          const context = hasLifecycleHook(manifest, 'onEnable') ? 'onEnable' : 'candidate';
+          await recordPluginFailure(existing.pluginSlug, error, context, installationId, { config: runtimeConfig, manifest });
+          throw error;
+        }
+      }
+
       // If enabling: execute onEnable lifecycle hook BEFORE the DB update.
       // If onEnable fails, the enable is rejected (hook throws).
       if (isEnabling && hasLifecycleHook(manifest, 'onEnable')) {
