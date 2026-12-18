@@ -193,6 +193,8 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
     jsonErrors: {},
   }));
 
+  const [shippingTab, setShippingTab] = useState<'ship' | 'settings'>('ship');
+
   const getText = (key: string, fallback: string): string => {
     if (!t) return fallback;
     const translated = t(key);
@@ -578,7 +580,42 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
         </>
       ) : null}
 
-      {supportsConfigForm && hasEditableConfig ? (
+      {slug === 'shipping' && isNative ? (
+        <div className="space-y-6">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+            <button
+              type="button"
+              onClick={() => setShippingTab('ship')}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${shippingTab === 'ship' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              寄件与运单
+            </button>
+            <button
+              type="button"
+              onClick={() => setShippingTab('settings')}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${shippingTab === 'settings' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              物流与打印机设置
+            </button>
+          </div>
+          {shippingTab === 'ship' ? (
+            <ShippingNativeWorkspace installationId={installationId} enabled={instanceEnabled} />
+          ) : supportsConfigForm && hasEditableConfig ? (
+            <PluginConfigSection
+              slug={slug}
+              configSchema={editorConfigSchema ?? {}}
+              configDraft={configDraft}
+              configMeta={selectedConfigMeta}
+              jsonFieldDrafts={draftState.jsonDrafts}
+              jsonFieldErrors={translateJsonErrors(draftState.jsonErrors, getText)}
+              onUpdateField={updateConfigField}
+              onUpdateJsonField={updateJsonConfigField}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {!(slug === 'shipping' && isNative) && supportsConfigForm && hasEditableConfig ? (
         <>
           {slug === 'stripe' ? (
             configDraft.mode === 'live' ? (
@@ -607,10 +644,7 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
         </>
       ) : null}
 
-      {/* Settings come first; the carrier console is a tool that runs against them. */}
-      {slug === 'shipping' && isNative ? (
-        <ShippingNativeWorkspace installationId={installationId} enabled={instanceEnabled} />
-      ) : null}
+      {/* Shipping is rendered in the 2-tab workspace above. */}
 
       {isNative && ['smtp-email', 'stripe', 'odoo'].includes(slug) ? (
         <NativeConnectionTest slug={slug} disabled={!instanceEnabled} onEnable={toggleEnabled} />
