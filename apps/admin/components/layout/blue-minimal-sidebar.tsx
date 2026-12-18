@@ -20,6 +20,7 @@ import { useManagedMode } from '@/lib/managed-mode'
 import {
   LayoutDashboard,
   Users,
+  Truck,
   Store,
   Archive,
   ClipboardList,
@@ -168,6 +169,14 @@ export function BlueMinimalSidebar({ isOpen = true, onClose }: BlueMinimalSideba
         fallback: '订单',
         href: '/orders',
         icon: ClipboardList,
+        requiredPermissions: [ADMIN_PERMISSIONS.ORDERS_READ],
+      },
+      {
+        id: 'logistics',
+        nameKey: 'merchant.nav.logistics',
+        fallback: '物流',
+        href: '/plugins/shipping',
+        icon: Truck,
         requiredPermissions: [ADMIN_PERMISSIONS.ORDERS_READ],
       },
       {

@@ -7,10 +7,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Cable, Globe2, Loader2, RefreshCw, Send, ShieldCheck, Truck, Workflow } from 'lucide-react';
+import { Cable, Globe2, Loader2, Package, Printer, RefreshCw, Send, ShieldCheck, Truck, Workflow } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient, unwrapApiResponse } from '@/lib/api';
+import { apiClient, shipFormApi, unwrapApiResponse } from '@/lib/api';
+import { openPickupLabelPrintWindow } from '@/lib/waybill-print';
 import type { PluginInstance } from '@/lib/api';
+import type { PickupLabelData } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -780,6 +782,120 @@ export function ShippingNativeWorkspace(props: {
   const [statusTone, setStatusTone] = useState<StatusTone>('default');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Quick Ship (ad-hoc / samples / KOL) + Shipments list state
+  const [qsCarrier, setQsCarrier] = useState('sf');
+  const [qsPayMode, setQsPayMode] = useState<'online' | 'offline'>('online');
+  const [qsPrintMode, setQsPrintMode] = useState<'kuaimai' | 'browser' | 'none'>('kuaimai');
+  const [qsKuaiMaiSn, setQsKuaiMaiSn] = useState('');
+  const [qsRecName, setQsRecName] = useState('');
+  const [qsRecMobile, setQsRecMobile] = useState('');
+  const [qsRecAddr, setQsRecAddr] = useState('');
+  const [qsCargo, setQsCargo] = useState('');
+  const [qsWeight, setQsWeight] = useState('1');
+  const [qsRemark, setQsRemark] = useState('');
+  const [qsSubmitting, setQsSubmitting] = useState(false);
+  const [shipments, setShipments] = useState<Array<{
+    id: string;
+    orderId: string;
+    source: 'manual' | 'order';
+    state: string;
+    trackingNumber: string | null;
+    bulkpen: string | null;
+    carrierName: string;
+    recipientName: string;
+    recipientMobile: string;
+    cargo: string;
+    remark: string;
+    createdAt: string;
+    pickupLabel: PickupLabelData | null;
+  }>>([]);
+  const [shipmentsLoading, setShipmentsLoading] = useState(false);
+  const [labelDims, setLabelDims] = useState({ widthMm: 76, heightMm: 130 });
+
+  const loadShipments = useCallback(async () => {
+    if (!enabled) return;
+    setShipmentsLoading(true);
+    try {
+      const res = await shipFormApi.listShipments();
+      const data = unwrapApiResponse<any>(res);
+      if (Array.isArray(data?.items)) setShipments(data.items);
+      if (data?.kuaimaiDeviceSn && !qsKuaiMaiSn) setQsKuaiMaiSn(String(data.kuaimaiDeviceSn));
+      if (data?.pickupPayMode === 'online' || data?.pickupPayMode === 'offline') setQsPayMode(data.pickupPayMode);
+      if (data?.labelWidthMm && data?.labelHeightMm) {
+        setLabelDims({ widthMm: Number(data.labelWidthMm), heightMm: Number(data.labelHeightMm) });
+      }
+    } catch {
+      // silent when plugin not yet configured
+    } finally {
+      setShipmentsLoading(false);
+    }
+  }, [enabled, qsKuaiMaiSn]);
+
+  useEffect(() => {
+    void loadShipments();
+  }, [loadShipments]);
+
+  const submitQuickShip = async () => {
+    if (!enabled) {
+      toast.error(tf('shipping.enableFirst', 'Enable the Shipping plugin before running carrier operations.'));
+      return;
+    }
+    if (!qsRecName.trim() || !qsRecMobile.trim() || !qsRecAddr.trim()) {
+      toast.error(tf('shipping.referenceRequired', 'Enter recipient name, phone, and address.'));
+      return;
+    }
+    setQsSubmitting(true);
+    try {
+      const parsedWeight = Number.parseFloat(qsWeight);
+      const res = await shipFormApi.manualPickupPrint({
+        carrierCode: qsCarrier,
+        payMode: qsPayMode,
+        printMode: qsPrintMode,
+        ...(qsPrintMode === 'kuaimai' && qsKuaiMaiSn.trim() ? { kuaimaiSn: qsKuaiMaiSn.trim() } : {}),
+        ...(qsCargo.trim() ? { cargo: qsCargo.trim() } : {}),
+        ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
+        ...(qsRemark.trim() ? { remark: qsRemark.trim() } : {}),
+        recMan: {
+          name: qsRecName.trim(),
+          mobile: qsRecMobile.trim(),
+          printAddr: qsRecAddr.trim(),
+        },
+      });
+      const data = unwrapApiResponse<any>(res);
+      const tracking = data?.trackingNumber || data?.orderId || 'OK';
+      if ((qsPrintMode === 'browser' || data?.kuaimaiError) && data?.pickupLabel) {
+        openPickupLabelPrintWindow(data.pickupLabel, {
+          widthMm: data?.labelWidthMm || labelDims.widthMm,
+          heightMm: data?.labelHeightMm || labelDims.heightMm,
+        });
+      }
+      toast.success(tf('shipping.quickShipSuccess', 'Manual pickup created ({tracking})', { tracking }));
+      setQsRecName('');
+      setQsRecMobile('');
+      setQsRecAddr('');
+      setQsRemark('');
+      await loadShipments();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : tf('shipping.failed', 'Operation failed.');
+      toast.error(message);
+    } finally {
+      setQsSubmitting(false);
+    }
+  };
+
+  const handleReprintE31g = async (label: PickupLabelData) => {
+    try {
+      await shipFormApi.reprintPickupLabel({
+        ...(qsKuaiMaiSn.trim() ? { sn: qsKuaiMaiSn.trim() } : {}),
+        pickupLabel: label,
+      });
+      toast.success(tf('shipping.reprintSuccess', 'Sent to E31G ({tracking})', { tracking: label.trackingNumber }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : tf('shipping.failed', 'Operation failed.');
+      toast.error(message);
+    }
+  };
+
   const availableActions = shippingProviderActions[provider];
   const selectedAction = availableActions.find((item) => item.value === action) || availableActions[0];
 
@@ -859,11 +975,178 @@ export function ShippingNativeWorkspace(props: {
   const inputClass = `${workspaceInputClass} bg-white`;
 
   return (
-    <WorkspaceCard
-      icon={<Truck className="h-6 w-6" />}
-      title={tf('shipping.title', 'Fulfillment operations')}
-      description={tf('shipping.description', 'Run carrier operations through the enabled Shipping instance.')}
-    >
+    <div className="space-y-6">
+      <WorkspaceCard
+        icon={<Package className="h-6 w-6" />}
+        title={tf('shipping.quickShipTitle', 'Quick Ship (Samples / KOL / Manual)')}
+        description={tf('shipping.quickShipDesc', 'Book a Kuaidi100 aggregated pickup and print a 76×130mm E31G label without needing a storefront order.')}
+      >
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-4">
+            <WorkspaceField label={tf('shipping.provider', 'Carrier')} htmlFor="qs-carrier">
+              <select
+                id="qs-carrier"
+                value={qsCarrier}
+                onChange={(e) => setQsCarrier(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              >
+                <option value="sf">顺丰速运 (SF)</option>
+                <option value="jd">京东快递 (JD)</option>
+                <option value="yunda">韵达快递</option>
+                <option value="zto">中通快递 (ZTO)</option>
+                <option value="yto">圆通速递 (YTO)</option>
+                <option value="sto">申通快递 (STO)</option>
+                <option value="jt">极兔速递 (J&amp;T)</option>
+                <option value="deppon">德邦快递</option>
+              </select>
+            </WorkspaceField>
+            <WorkspaceField label="结算方式" htmlFor="qs-pay-mode">
+              <select
+                id="qs-pay-mode"
+                value={qsPayMode}
+                onChange={(e) => setQsPayMode(e.target.value as 'online' | 'offline')}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              >
+                <option value="online">线上支付（快递100余额）</option>
+                <option value="offline">线下支付（快递员现结）</option>
+              </select>
+            </WorkspaceField>
+            <WorkspaceField label="打印方式" htmlFor="qs-print-mode">
+              <select
+                id="qs-print-mode"
+                value={qsPrintMode}
+                onChange={(e) => setQsPrintMode(e.target.value as 'kuaimai' | 'browser' | 'none')}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              >
+                <option value="kuaimai">快麦 E31G 云打印</option>
+                <option value="browser">浏览器打印 (76×130mm)</option>
+                <option value="none">仅下单不打印</option>
+              </select>
+            </WorkspaceField>
+            <WorkspaceField label="快麦 E31G SN" htmlFor="qs-sn">
+              <Input
+                id="qs-sn"
+                value={qsKuaiMaiSn}
+                onChange={(e) => setQsKuaiMaiSn(e.target.value)}
+                placeholder="KME31G..."
+                className={inputClass}
+              />
+            </WorkspaceField>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <WorkspaceField label="收件人姓名" htmlFor="qs-rec-name">
+              <Input id="qs-rec-name" value={qsRecName} onChange={(e) => setQsRecName(e.target.value)} className={inputClass} />
+            </WorkspaceField>
+            <WorkspaceField label="收件人手机" htmlFor="qs-rec-mobile">
+              <Input id="qs-rec-mobile" value={qsRecMobile} onChange={(e) => setQsRecMobile(e.target.value)} className={inputClass} />
+            </WorkspaceField>
+            <WorkspaceField label="重量 (kg)" htmlFor="qs-weight">
+              <Input id="qs-weight" type="number" step="0.1" min={0.1} value={qsWeight} onChange={(e) => setQsWeight(e.target.value)} className={inputClass} />
+            </WorkspaceField>
+          </div>
+          <WorkspaceField label="收件人完整地址" htmlFor="qs-rec-addr">
+            <Input id="qs-rec-addr" value={qsRecAddr} onChange={(e) => setQsRecAddr(e.target.value)} placeholder="省 市 区 详细地址" className={inputClass} />
+          </WorkspaceField>
+          <div className="grid gap-4 md:grid-cols-2">
+            <WorkspaceField label="物品名称" htmlFor="qs-cargo">
+              <Input id="qs-cargo" value={qsCargo} onChange={(e) => setQsCargo(e.target.value)} placeholder="如：测试样品 / 配件" className={inputClass} />
+            </WorkspaceField>
+            <WorkspaceField label="备注（如：送大V / 测评）" htmlFor="qs-remark">
+              <Input id="qs-remark" value={qsRemark} onChange={(e) => setQsRemark(e.target.value)} placeholder="可选" className={inputClass} />
+            </WorkspaceField>
+          </div>
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              onClick={submitQuickShip}
+              disabled={!enabled || qsSubmitting}
+              className={workspacePrimaryButtonClass}
+            >
+              {qsSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+              {qsSubmitting ? tf('shipping.quickShipSubmitting', 'Booking...') : tf('shipping.quickShipSubmit', 'Book Pickup & Print')}
+            </Button>
+          </div>
+        </div>
+      </WorkspaceCard>
+
+      <WorkspaceCard
+        icon={<Truck className="h-6 w-6" />}
+        title={tf('shipping.shipmentsTitle', 'Recent Shipments')}
+        description=""
+      >
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadShipments()} disabled={shipmentsLoading} className={workspaceOutlineButtonClass}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${shipmentsLoading ? 'animate-spin' : ''}`} />
+              {tf('shipping.shipmentsRefresh', 'Refresh')}
+            </Button>
+          </div>
+          {shipments.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-400">{tf('shipping.shipmentsEmpty', 'No shipments yet.')}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-100 text-slate-500">
+                    <th className="py-2 pr-3 font-medium">来源 / 单号</th>
+                    <th className="py-2 pr-3 font-medium">快递 / 运单号</th>
+                    <th className="py-2 pr-3 font-medium">收件人</th>
+                    <th className="py-2 pr-3 font-medium">状态</th>
+                    <th className="py-2 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {shipments.map((item) => (
+                    <tr key={item.id}>
+                      <td className="py-2.5 pr-3">
+                        <Badge variant="outline" className="mr-1.5 text-[10px]">
+                          {item.source === 'manual' ? tf('shipping.sourceManual', 'Manual') : tf('shipping.sourceOrder', 'Order')}
+                        </Badge>
+                        <span className="font-mono text-slate-600">{item.orderId}</span>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <div className="font-medium text-slate-800">{item.carrierName}</div>
+                        <div className="font-mono text-slate-600">{item.trackingNumber || '—'}</div>
+                        {item.bulkpen ? <div className="text-[11px] text-blue-600">{item.bulkpen}</div> : null}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <div className="text-slate-800">{item.recipientName || '—'} {item.recipientMobile}</div>
+                        {item.remark ? <div className="text-slate-400">{item.remark}</div> : null}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <Badge variant="secondary">{item.state}</Badge>
+                      </td>
+                      <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
+                        {item.pickupLabel ? (
+                          <>
+                            <Button type="button" variant="outline" size="sm" onClick={() => void handleReprintE31g(item.pickupLabel!)}>
+                              {tf('shipping.reprintE31g', 'Reprint E31G')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openPickupLabelPrintWindow(item.pickupLabel!, { widthMm: labelDims.widthMm, heightMm: labelDims.heightMm })}
+                            >
+                              {tf('shipping.reprintBrowser', 'Browser Print')}
+                            </Button>
+                          </>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </WorkspaceCard>
+
+      <WorkspaceCard
+        icon={<Truck className="h-6 w-6" />}
+        title={tf('shipping.title', 'Fulfillment operations')}
+        description={tf('shipping.description', 'Run carrier operations through the enabled Shipping instance.')}
+      >
       <div className="space-y-6">
         <div className="grid gap-6 md:grid-cols-2">
           <WorkspaceField label={tf('shipping.provider', 'Provider')} htmlFor="shipping-provider">
@@ -956,5 +1239,6 @@ export function ShippingNativeWorkspace(props: {
         ) : null}
       </div>
     </WorkspaceCard>
+    </div>
   );
 }

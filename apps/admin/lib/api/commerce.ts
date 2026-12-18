@@ -272,6 +272,42 @@ export const shipFormApi = {
   pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/pickup-print`, data),
 
+  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/pickup-print', data),
+
+  listShipments: (): Promise<ApiResponse<{
+    items: Array<{
+      id: string;
+      orderId: string;
+      source: 'manual' | 'order';
+      operation: string;
+      merchantReference: string;
+      state: string;
+      taskId: string | null;
+      trackingNumber: string | null;
+      bulkpen: string | null;
+      carrierCode: string;
+      carrierName: string;
+      recipientName: string;
+      recipientMobile: string;
+      recipientAddress: string;
+      cargo: string;
+      remark: string;
+      payMode: 'online' | 'offline';
+      createdAt: string;
+      updatedAt: string;
+      pickupLabel: import('@/lib/types').PickupLabelData | null;
+    }>;
+    labelWidthMm: number;
+    labelHeightMm: number;
+    kuaimaiDeviceSn: string | null;
+    pickupPayMode: 'online' | 'offline';
+  }>> =>
+    apiClient.get('/extensions/plugin/shipping/api/admin/shipments'),
+
+  reprintPickupLabel: (data: { sn?: string; pickupLabel: import('@/lib/types').PickupLabelData }): Promise<ApiResponse<Record<string, unknown>>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaimai/print-pickup-label', data),
+
   getOrderCloudPrint: (orderId: string): Promise<ApiResponse<OrderCloudPrintState>> =>
     apiClient.get(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`),
 
