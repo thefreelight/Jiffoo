@@ -187,7 +187,7 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
       {!hidden && (
         <div className="bm-noel-bar">
           <button onClick={open}>
-            🔔 {title} · {discount}　{claimed ? '' : view} →
+            🔔 {title} · {discount} {claimed ? '' : view} →
           </button>
           <div className="bm-noel-tools">
             <button

@@ -54,10 +54,10 @@ function setup(end = '2099-12-31T15:59:59.999Z', used = false) {
     })
   );
   Object.assign(HTMLDialogElement.prototype, {
-    showModal() {
+    showModal(this: HTMLDialogElement) {
       this.open = true;
     },
-    close() {
+    close(this: HTMLDialogElement) {
       this.open = false;
     },
   });

@@ -292,14 +292,12 @@ export function scopeAllows(scope: PromoCodeScope, productId: string): boolean {
  */
 export function priceSale(lines: SaleLine[], sales: Sale[] | null | undefined, offer?: PromoCodeOffer | null): SalePricing {
   const scope = scopeOf(offer);
-  let listSubtotal = 0;
   let saleDiscount = 0;
   let reachedList = 0;
   let reachedCovered = 0;
   let reachedCurrent = 0;
   for (const line of lines) {
     const subtotal = line.unitPrice * line.quantity;
-    listSubtotal += subtotal;
     const reached = scopeAllows(scope, line.productId);
     if (reached) reachedList += subtotal;
     const sale = saleFor(sales, line.productId);
