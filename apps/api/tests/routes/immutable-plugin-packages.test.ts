@@ -132,15 +132,17 @@ describe('immutable plugin package deployment', () => {
     phase('upload-settled');
     return { status: response.status, body: await completedPluginUploadBody(response) };
   }
-  async function enabled(id: string) {
+  async function requestEnable(id: string) {
     const instance = await prisma.pluginInstallation.findUniqueOrThrow({
       where: { pluginSlug_instanceKey: { pluginSlug: id, instanceKey: 'default' } },
     });
-    const response = await fetch(`${base}/api/v1/extensions/plugin/${id}/instances/${instance.id}`, {
+    return fetch(`${base}/api/v1/extensions/plugin/${id}/instances/${instance.id}`, {
       method: 'PATCH', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ enabled: true }),
     });
-    expect(response.status).toBe(200);
+  }
+  async function enabled(id: string) {
+    expect((await requestEnable(id)).status).toBe(200);
   }
   const status = (id: string) => fetch(`${base}/api/v1/extensions/plugin/${id}/api/status`);
   async function packagePath(id: string, zipHash: string) {
@@ -253,6 +255,39 @@ describe('immutable plugin package deployment', () => {
     const response = await fetch(`${url}/api/v1/extensions/plugin/${id}/api/status`);
     return { status: response.status, body: await response.json() };
   };
+
+  it('enables the current package on a cold replica before the first runtime request', async () => {
+    const id = own();
+    const oldZip = await archive(id, 'old');
+    const currentZip = await archive(id, 'current', { version: '2.0.0' });
+    expect((await upload(oldZip)).status).toBe(200);
+    expect((await upload(currentZip)).status).toBe(200);
+    await clearTestPluginCache(id);
+    expect(await pluginPackageStore.get(id, hash(currentZip))).toBeNull();
+
+    await enabled(id);
+    expect(await pluginPackageStore.get(id, hash(currentZip))).not.toBeNull();
+    expect(await pluginPackageStore.get(id, hash(oldZip))).toBeNull();
+    expect(await check(base, id)).toMatchObject({ status: 200, body: { tag: 'current' } });
+  });
+
+  it('records a missing package and leaves the instance disabled on a cold replica', async () => {
+    const id = own();
+    const zip = await archive(id, 'missing');
+    expect((await upload(zip)).status).toBe(200);
+    await clearTestPluginCache(id);
+    await prisma.pluginPackageBlob.delete({ where: { pluginSlug_zipHash: { pluginSlug: id, zipHash: hash(zip) } } });
+
+    const response = await requestEnable(id);
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe('PLUGIN_PACKAGE_UNAVAILABLE');
+    const instance = await prisma.pluginInstallation.findUniqueOrThrow({
+      where: { pluginSlug_instanceKey: { pluginSlug: id, instanceKey: 'default' } },
+    });
+    expect(instance.enabled).toBe(false);
+    expect(instance.lastFailureAt).toBeInstanceOf(Date);
+    expect(instance.lastFailureMessage).toContain('PLUGIN_PACKAGE_UNAVAILABLE');
+  });
 
   it('A a separate process with an empty root materializes and runs the DB-current ZIP', async () => {
     const id = own();
