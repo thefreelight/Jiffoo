@@ -851,3 +851,14 @@ export async function getBokmooAffiliateScreenshot(config: BokmooApiConfig): Pro
   const json = await response.json().catch(() => ({}));
   throw new BokmooApiError(response.status, json?.error?.code || 'API_ERROR', json?.error?.message || `Request failed with status ${response.status}`, json?.error?.requestId);
 }
+
+export type PromotionClaimState = 'available' | 'claimed' | 'used';
+
+export async function promotionClaim(id: string, claim = false): Promise<PromotionClaimState> {
+  const result = await request<{state: PromotionClaimState}>(
+    {baseUrl: ''}, '/api/v1/promotions/' + encodeURIComponent(id) + '/claim',
+    claim ? 'POST' : 'GET', claim ? {} : undefined
+  );
+  if (!['available', 'claimed', 'used'].includes(result?.state)) throw new Error('Offer unavailable');
+  return result.state;
+}

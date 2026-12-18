@@ -1,3 +1,4 @@
+import { Christmas } from './Christmas';
 import React from 'react';
 import type { HomePageProps } from 'shared/src/types/theme';
 import { PromoFilmModal } from './PromoFilm';
@@ -75,6 +76,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
 
   return (
     <div className="min-h-screen bg-[#090A0D] text-[var(--bokmoo-ink)]">
+      <Christmas locale={locale} />
       {/* 1. Centered Dramatic Misty Mountain Lake Hero (Stitch Desktop & Mobile parity) */}
       <section className="bokmoo-hero-stage" data-purpose="hero-section">
         <HeroMistyBackdrop />

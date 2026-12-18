@@ -288,8 +288,19 @@ export default function CheckoutPage() {
     };
   }, []);
 
+  const submitting = React.useRef(false);
   // Handle form submit
   const handleSubmit = async (data: CheckoutFormData) => {
+    if (submitting.current) return;
+    if (!data.paymentMethod || !availablePaymentMethods.some(method => method.name === data.paymentMethod)) {
+      toast({
+        title: getText('common.errors.paymentUnavailable', 'Payment method unavailable. Refresh and try again.'),
+        variant: 'destructive',
+      });
+      return;
+    }
+    submitting.current = true;
+    let created = false;
     setIsProcessing(true);
 
     try {
@@ -355,10 +366,10 @@ export default function CheckoutPage() {
           : undefined,
       });
 
-      if (orderResponse?.error?.code === 'UNAUTHORIZED') {
+      if (['UNAUTHORIZED', 'AUTH_REQUIRED', 'TOKEN_EXPIRED'].includes(orderResponse?.error?.code ?? '')) {
         // Nothing was ordered. The shopper's picks stay in the cart and move to the account on
         // sign-in, which is where this goes — and back to the checkout afterwards.
-        sessionStorage.setItem('redirectAfterLogin', nav.getHref('/checkout'));
+        try { sessionStorage.setItem('redirectAfterLogin', nav.getHref('/checkout')); } catch { /* storage disabled */ }
         toast({
           title: getText('common.errors.orderFailed', 'Order failed'),
           description: getText('common.errors.signinRequired', 'Sign in to continue'),
@@ -369,11 +380,21 @@ export default function CheckoutPage() {
         return;
       }
       if (!orderResponse || !orderResponse.success || !orderResponse.data) {
-        throw new Error(orderResponse?.error?.message || orderResponse?.message || getText('common.errors.general', 'Failed to create order'));
+        const failure = orderResponse?.error;
+        const reason = typeof failure === 'object' && failure ? failure : undefined;
+        const code = reason?.code;
+        const detail = code === 'INSUFFICIENT_STOCK'
+          ? getText('common.errors.checkoutStock', 'Insufficient stock. Update your cart.')
+          : code === 'SHIPPING_ADDRESS_REQUIRED'
+            ? getText('common.errors.checkoutAddress', 'Complete your shipping address.')
+            : reason?.message || orderResponse?.message;
+        throw new Error(detail || getText('common.errors.general', 'Failed to create order'));
       }
 
       const order = orderResponse.data as { id: string };
       const orderId = order.id;
+      if (!orderId) throw new Error('Missing order ID');
+      created = true;
       // Attribute a referral click at the moment of checkout: the buyer may
       // never pass through the login action, so this is the last reliable
       // moment to bind the visitor cookie to the account.
@@ -381,13 +402,6 @@ export default function CheckoutPage() {
         await associateAffiliateVisitor();
       } catch {
         // Attribution is best-effort; never block checkout.
-      }
-
-      if (
-        availablePaymentMethods.length > 0 &&
-        !availablePaymentMethods.some((method) => method.name === data.paymentMethod)
-      ) {
-        throw new Error(getText('common.errors.general', 'Selected payment method is not available'));
       }
 
       // Easy-pay: Alipay / WeChat through the store's own gateway. The core opens the gateway's
@@ -409,29 +423,28 @@ export default function CheckoutPage() {
         const publishableKey =
           stripeMethod?.clientConfig?.publishableKey?.trim() ||
           fallbackStripePublishableKey;
-        if (!publishableKey) {
-          throw new Error(getText('common.errors.general', 'Stripe storefront key is not configured'));
-        }
+        // Hosted Stripe checkout does not require a browser publishable key.
+        if (publishableKey) {
+          try {
+            const intentResponse = await paymentApi.createIntent({ orderId });
+            const intentData = intentResponse?.data || readLegacyStripeIntentResponse(intentResponse);
 
-        try {
-          const intentResponse = await paymentApi.createIntent({ orderId });
-          const intentData = intentResponse?.data || readLegacyStripeIntentResponse(intentResponse);
+            if (!intentResponse || !intentResponse.success || !intentData?.clientSecret) {
+              throw new Error(paymentMessage(intentResponse));
+            }
 
-          if (!intentResponse || !intentResponse.success || !intentData?.clientSecret) {
-            throw new Error(paymentMessage(intentResponse));
+            setStripePublishableKey(publishableKey);
+            setStripeClientSecret(intentData.clientSecret);
+            setStripeOrderId(orderId);
+            setIsStripeModalOpen(true);
+            setIsProcessing(false);
+            return; // Modal now assumes control
+          } catch (intentError) {
+            // Native Cloudflare cores do not implement /payments/create-intent.
+            // Fall through to the hosted checkout-session redirect below so
+            // storefront checkout keeps working on native instances.
+            console.warn('Stripe direct-intent flow unavailable, falling back to hosted checkout session:', intentError);
           }
-
-          setStripePublishableKey(publishableKey);
-          setStripeClientSecret(intentData.clientSecret);
-          setStripeOrderId(orderId);
-          setIsStripeModalOpen(true);
-          setIsProcessing(false);
-          return; // Modal now assumes control
-        } catch (intentError) {
-          // Native Cloudflare cores do not implement /payments/create-intent.
-          // Fall through to the hosted checkout-session redirect below so
-          // storefront checkout keeps working on native instances.
-          console.warn('Stripe direct-intent flow unavailable, falling back to hosted checkout session:', intentError);
         }
       }
 
@@ -459,7 +472,6 @@ export default function CheckoutPage() {
       if (!sessionData) {
         const paymentResponse = await paymentApi.createSession(sessionPayload);
 
-        console.log('Payment response:', JSON.stringify(paymentResponse, null, 2));
 
         if (!paymentResponse || !paymentResponse.success || !paymentResponse.data) {
           throw new Error(paymentMessage(paymentResponse));
@@ -471,18 +483,23 @@ export default function CheckoutPage() {
       if (paymentUrl) {
         window.location.href = paymentUrl;
       } else {
-        console.error('session data does not have url:', sessionData);
         throw new Error('Invalid payment session response');
       }
-    } catch (error: any) {
-      console.error('Order failed:', error);
-      const errorMessage = error.response?.data?.message || error.message || getText('common.errors.general', 'Failed to process order. Please try again.');
+    } catch (error: unknown) {
+      const general = getText('common.errors.general', 'Something went wrong. Please try again.');
+      const detail = error instanceof Error ? error.message : '';
       toast({
-        title: getText('common.errors.orderFailed', 'Order Failed'),
-        description: errorMessage,
+        title: created
+          ? getText('common.errors.paymentStartFailed', 'Order created. Payment did not start.')
+          : getText('common.errors.orderFailed', 'Order not confirmed'),
+        description: !created && detail && detail !== general && detail !== 'Missing order ID'
+          ? detail
+          : getText('common.errors.checkOrders', 'Check your orders before trying again.'),
         variant: 'destructive',
       });
       setIsProcessing(false);
+    } finally {
+      submitting.current = false;
     }
   };
 

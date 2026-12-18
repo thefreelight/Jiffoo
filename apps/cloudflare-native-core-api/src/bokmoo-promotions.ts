@@ -1,3 +1,4 @@
+import { claimState, promotionClaim, requiresClaim } from './promotion-claims';
 import { type NativeAuthEnv } from './auth';
 import { failure, success } from './checkout';
 
@@ -67,6 +68,7 @@ export function publicPromotion(row: PromotionRow, locale: string, now = new Dat
     discountValue: row.discount_value,
     productIds,
     perUserLimit: row.per_user_limit,
+    requiresClaim: requiresClaim(row),
     banner: localized,
     bannerTemplate: promotionBannerTemplate(row.banner_template),
     rulesUrl: row.rules_url,
@@ -94,7 +96,9 @@ function promotionCorsHeaders(request: Request): Record<string, string> {
 export async function tryNativeBokmooPromotions(request: Request, env: BokmooPromotionsEnv): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
-  // The active-promotion list is the one route the core answers. Admin routes under
+  const claim = path.match(/^\/api\/v1\/promotions\/([a-zA-Z0-9_-]+)\/claim$/);
+  if (claim) return promotionClaim(request, env, claim[1]);
+  // Admin routes under
   // /api/v1/admin/promotions belong to the promotions plugin; returning null lets the
   // request go on to the plugin modules.
   if (path !== '/api/v1/promotions/active') return null;
@@ -118,7 +122,9 @@ export async function tryNativeBokmooPromotions(request: Request, env: BokmooPro
     `SELECT * FROM native_promotions WHERE status = 'active' AND starts_at <= ?1 AND ends_at >= ?1
      ORDER BY starts_at ASC`,
   ).bind(now).all<PromotionRow>();
-  const response = success({ items: (result.results ?? []).map((row) => publicPromotion(row, locale, now)) });
+  // Older clients treat every returned promotion as unconditional.
+  const includeOffers = url.searchParams.get('includeOffers') === '1';
+  const response = success({ items: (result.results ?? []).filter(row => includeOffers || !requiresClaim(row)).map((row) => publicPromotion(row, locale, now)) });
   if (!Object.keys(cors).length) return response;
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(cors)) headers.set(key, value);
@@ -166,6 +172,7 @@ export async function resolveActivePromotion(
     }
     discount = Math.round(discount * 100) / 100;
     if (discount <= 0) continue;
+    if (requiresClaim(row) && await claimState(env, row.id, userId) !== 'claimed') continue;
     if (row.per_user_limit > 0) {
       const usage = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM native_order_metadata WHERE user_id = ?1 AND promotion_id = ?2',

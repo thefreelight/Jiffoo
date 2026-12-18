@@ -5530,29 +5530,29 @@
   function subtractPoint(a, b) {
     return { x: a.x - b.x, y: a.y - b.y };
   }
-  function getPanInfo({ point }, history) {
+  function getPanInfo({ point }, history2) {
     return {
       point,
-      delta: subtractPoint(point, lastDevicePoint(history)),
-      offset: subtractPoint(point, startDevicePoint(history)),
-      velocity: getVelocity(history, 0.1)
+      delta: subtractPoint(point, lastDevicePoint(history2)),
+      offset: subtractPoint(point, startDevicePoint(history2)),
+      velocity: getVelocity(history2, 0.1)
     };
   }
-  function startDevicePoint(history) {
-    return history[0];
+  function startDevicePoint(history2) {
+    return history2[0];
   }
-  function lastDevicePoint(history) {
-    return history[history.length - 1];
+  function lastDevicePoint(history2) {
+    return history2[history2.length - 1];
   }
-  function getVelocity(history, timeDelta) {
-    if (history.length < 2) {
+  function getVelocity(history2, timeDelta) {
+    if (history2.length < 2) {
       return { x: 0, y: 0 };
     }
-    let i = history.length - 1;
+    let i = history2.length - 1;
     let timestampedPoint = null;
-    const lastPoint = lastDevicePoint(history);
+    const lastPoint = lastDevicePoint(history2);
     while (i >= 0) {
-      timestampedPoint = history[i];
+      timestampedPoint = history2[i];
       if (lastPoint.timestamp - timestampedPoint.timestamp > secondsToMilliseconds(timeDelta)) {
         break;
       }
@@ -13099,6 +13099,16 @@
     const json = await response.json().catch(() => ({}));
     throw new BokmooApiError(response.status, json?.error?.code || "API_ERROR", json?.error?.message || `Request failed with status ${response.status}`, json?.error?.requestId);
   }
+  async function promotionClaim(id3, claim = false) {
+    const result = await request(
+      { baseUrl: "" },
+      "/api/v1/promotions/" + encodeURIComponent(id3) + "/claim",
+      claim ? "POST" : "GET",
+      claim ? {} : void 0
+    );
+    if (!["available", "claimed", "used"].includes(result?.state)) throw new Error("Offer unavailable");
+    return result.state;
+  }
 
   // packages/shop-themes/bokmoo/src/lib/card-copy.ts
   var CARDS = [
@@ -14196,7 +14206,8 @@
       banner: banner && typeof banner.title === "string" && typeof banner.body === "string" ? { title: banner.title, body: banner.body, badge: word("badge"), subject: word("subject"), lead: word("lead"), highlight: word("highlight"), note: word("note"), cta: word("cta") } : null,
       bannerTemplate: row.bannerTemplate === "campaign" ? "campaign" : void 0,
       rulesUrl: typeof row.rulesUrl === "string" && /^https?:\/\//i.test(row.rulesUrl) ? row.rulesUrl : null,
-      activeNow: row.activeNow === true
+      activeNow: row.activeNow === true,
+      requiresClaim: row.requiresClaim === true
     };
   }
   async function fetchSameOrigin(path) {
@@ -14212,7 +14223,7 @@
     const cached = saleCache;
     if (cached && cached.locale === key && Date.now() - cached.at < SALE_CACHE_MS) return Promise.resolve(cached.sales);
     if (saleRequest && saleRequest.locale === key) return saleRequest.promise;
-    const promise = fetchSameOrigin(`/api/v1/promotions/active?locale=${encodeURIComponent(key)}`).then((data) => {
+    const promise = fetchSameOrigin(`/api/v1/promotions/active?locale=${encodeURIComponent(key)}&includeOffers=1`).then((data) => {
       const sales = (Array.isArray(data?.items) ? data.items : []).map(parseSale).filter((sale) => sale !== null);
       saleCache = { locale: key, at: Date.now(), sales };
       return sales;
@@ -14222,19 +14233,41 @@
     saleRequest = { locale: key, promise };
     return promise;
   }
-  function useActiveSales(locale) {
+  function useActiveSales(locale, showOffers = false) {
     const key = saleLocale(locale);
-    const [sales, setSales] = react_default.useState(() => saleCache && saleCache.locale === key ? saleCache.sales : []);
+    const [sales, setSales] = react_default.useState([]);
     react_default.useEffect(() => {
-      let cancelled = false;
-      loadSales(key).then((items) => {
-        if (!cancelled) setSales(items);
-      }).catch(() => {
-      });
-      return () => {
-        cancelled = true;
+      let sequence = 0;
+      let timer;
+      const refresh = async () => {
+        const current = ++sequence;
+        const entries = await loadSales(key).catch(() => []);
+        if (sequence !== current) return;
+        const items = await Promise.all(entries.map(async (sale) => {
+          if (!sale.requiresClaim) return sale;
+          const claimState = await promotionClaim(sale.id).catch(() => void 0);
+          return { ...sale, claimState };
+        }));
+        if (sequence !== current) return;
+        const now2 = Date.now();
+        const visible = items.filter((sale) => !sale.requiresClaim || Date.parse(sale.endsAt) > now2 && (showOffers || sale.claimState === "claimed"));
+        setSales(visible);
+        if (timer !== void 0) window.clearTimeout(timer);
+        const ends = visible.filter((s) => s.requiresClaim).map((s) => Date.parse(s.endsAt));
+        if (ends.length) timer = window.setTimeout(refresh, Math.min(6e4, Math.min(...ends) - now2 + 1));
       };
-    }, [key]);
+      void refresh();
+      window.addEventListener?.("bokmoo:offer", refresh);
+      window.addEventListener?.("focus", refresh);
+      window.addEventListener?.("storage", refresh);
+      return () => {
+        sequence++;
+        if (timer !== void 0) window.clearTimeout(timer);
+        window.removeEventListener?.("bokmoo:offer", refresh);
+        window.removeEventListener?.("focus", refresh);
+        window.removeEventListener?.("storage", refresh);
+      };
+    }, [key, showOffers]);
     return sales;
   }
   var codeCache = /* @__PURE__ */ new Map();
@@ -14275,7 +14308,7 @@
       }, CODE_LOOKUP_DELAY_MS);
       return () => {
         cancelled = true;
-        window.clearTimeout(timer);
+        if (timer !== void 0) window.clearTimeout(timer);
       };
     }, [normalized]);
     if (!normalized) return { state: "empty", offer: null };
@@ -14307,14 +14340,12 @@
   }
   function priceSale(lines, sales, offer) {
     const scope = scopeOf(offer);
-    let listSubtotal = 0;
     let saleDiscount = 0;
     let reachedList = 0;
     let reachedCovered = 0;
     let reachedCurrent = 0;
     for (const line of lines) {
       const subtotal = line.unitPrice * line.quantity;
-      listSubtotal += subtotal;
       const reached = scopeAllows(scope, line.productId);
       if (reached) reachedList += subtotal;
       const sale = saleFor(sales, line.productId);
@@ -17504,7 +17535,7 @@
   }
   var PromoBar = react_default.memo(function PromoBar2({ locale }) {
     const sales = useActiveSales(locale);
-    const sale = sales.find((entry) => entry.activeNow && entry.banner) ?? null;
+    const sale = sales.find((entry) => !entry.requiresClaim && entry.activeNow && entry.banner) ?? null;
     const [dismissed, setDismissed] = react_default.useState(null);
     const [now2, setNow] = react_default.useState(() => Date.now());
     react_default.useEffect(() => {
@@ -18021,6 +18052,333 @@
       )
     ] }) }) });
   });
+
+  // packages/shop-themes/bokmoo/src/components/Christmas.tsx
+  function playBells(ctx) {
+    const base = ctx.currentTime + 0.02;
+    [0, 1, 2, 4, 5, 6, 8, 9, 10, 11, 12].forEach((beat, i) => {
+      const time2 = base + beat * 0.21;
+      const frequency = [659, 659, 659, 659, 659, 659, 659, 784, 523, 587, 659][i];
+      for (const ratio of [1, 2.01]) {
+        const tone = ctx.createOscillator();
+        const volume = ctx.createGain();
+        tone.frequency.value = frequency * ratio;
+        volume.gain.setValueAtTime(0, time2);
+        volume.gain.linearRampToValueAtTime(
+          ratio === 1 ? 0.055 : 0.012,
+          time2 + 8e-3
+        );
+        volume.gain.exponentialRampToValueAtTime(1e-4, time2 + 0.65);
+        tone.connect(volume).connect(ctx.destination);
+        tone.start(time2);
+        tone.stop(time2 + 0.7);
+      }
+    });
+  }
+  function Christmas({ locale }) {
+    const sale = useActiveSales(locale, true).find(
+      (item) => item.activeNow && item.requiresClaim && item.slug.startsWith("claim-christmas-") && item.discountType === "percent" && item.claimState !== "used"
+    );
+    return sale ? /* @__PURE__ */ jsx(ChristmasOffer, { sale, locale }, sale.id) : null;
+  }
+  function ChristmasOffer({ sale, locale }) {
+    const dialog = react_default.useRef(null);
+    const [busy, setBusy] = react_default.useState(false);
+    const [failed, setFailed] = react_default.useState(false);
+    const [saved, setSaved] = react_default.useState(false);
+    const claimed = saved || sale.claimState === "claimed";
+    const zh = locale?.startsWith("zh");
+    const discount = zh ? (100 - sale.discountValue) / 10 + " \u6298" : "\u2212" + sale.discountValue + "%";
+    const expiry = new Intl.DateTimeFormat(locale || "en", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      timeZone: "Asia/Shanghai"
+    }).format(new Date(sale.endsAt));
+    async function redeem() {
+      if (busy) return;
+      if (claimed) {
+        dialog.current?.close();
+        goToHardware();
+        return;
+      }
+      setBusy(true);
+      setFailed(false);
+      try {
+        const state = await promotionClaim(sale.id, true);
+        setSaved(state === "claimed");
+        window.dispatchEvent(new Event("bokmoo:offer"));
+        if (state !== "claimed") setFailed(true);
+      } catch (error) {
+        if (error instanceof BokmooApiError && error.status === 401) {
+          try {
+            sessionStorage.setItem(
+              "redirectAfterLogin",
+              location.pathname + "#christmas"
+            );
+          } catch {
+          }
+          window.location.assign("/" + (locale || "en") + "/auth/login");
+        } else setFailed(true);
+      } finally {
+        setBusy(false);
+      }
+    }
+    const [hidden, setHidden] = react_default.useState(false);
+    const [muted, setMuted] = react_default.useState(false);
+    const audio = react_default.useRef(null);
+    const next = react_default.useRef(0);
+    const stop = react_default.useCallback(() => {
+      const ctx = audio.current;
+      audio.current = null;
+      next.current = 0;
+      if (ctx) void ctx.close().catch(() => {
+      });
+    }, []);
+    react_default.useEffect(() => {
+      if (location.hash === "#christmas") {
+        dialog.current?.showModal();
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+      return stop;
+    }, [stop]);
+    const ring = async () => {
+      if (muted || Date.now() < next.current || !window.AudioContext) return;
+      try {
+        const ctx = audio.current ?? (audio.current = new window.AudioContext());
+        if (ctx.state === "suspended") await ctx.resume();
+        if (ctx !== audio.current || ctx.state !== "running" || Date.now() < next.current)
+          return;
+        next.current = Date.now() + 3500;
+        playBells(ctx);
+      } catch {
+        stop();
+      }
+    };
+    const hover2 = (e) => {
+      if (e.pointerType === "mouse" && (audio.current || navigator.userActivation?.hasBeenActive))
+        void ring();
+    };
+    const title = pickCopy(locale, {
+      en: "Christmas gifts",
+      hans: "\u5723\u8BDE\u793C\u9047",
+      hant: "\u8056\u8A95\u79AE\u9047",
+      ja: "\u30AF\u30EA\u30B9\u30DE\u30B9\u7279\u5178",
+      ko: "\uD06C\uB9AC\uC2A4\uB9C8\uC2A4 \uD61C\uD0DD",
+      fr: "Offres de No\xEBl",
+      de: "Weihnachtsangebote"
+    });
+    const view2 = sale.banner?.cta || pickCopy(locale, { en: "Claim offer", hans: "\u7ACB\u5373\u9886\u5238", hant: "\u7ACB\u5373\u9818\u5238" });
+    const use = pickCopy(locale, {
+      en: "Claimed \xB7 Shop now",
+      hans: "\u5DF2\u9886\u53D6\uFF0C\u7ACB\u5373\u4F7F\u7528",
+      hant: "\u5DF2\u9818\u53D6\uFF0C\u7ACB\u5373\u4F7F\u7528",
+      ja: "\u7372\u5F97\u6E08\u307F\u30FB\u4ECA\u3059\u3050\u4F7F\u3046",
+      ko: "\uBC1B\uAE30 \uC644\uB8CC \xB7 \uC0AC\uC6A9\uD558\uAE30",
+      fr: "Utiliser mon offre",
+      de: "Jetzt einl\xF6sen"
+    });
+    const open = () => {
+      void ring();
+      dialog.current?.showModal();
+    };
+    const sound = pickCopy(locale, {
+      en: "Bell sound",
+      hans: "\u5723\u8BDE\u94C3\u58F0",
+      hant: "\u8056\u8A95\u9234\u8072"
+    });
+    const close = pickCopy(locale, { en: "Close", hans: "\u5173\u95ED", hant: "\u95DC\u9589" });
+    return /* @__PURE__ */ jsxs("div", { className: "bm-noel", children: [
+      /* @__PURE__ */ jsx("style", { children: `
+      .bm-noel{position:relative;z-index:20;color:#ffedc1}
+      .bm-noel button{cursor:pointer;min-width:40px;min-height:40px}
+      .bm-noel-bar{display:flex;align-items:center;justify-content:center;background:linear-gradient(155deg,#330610,#821529 25%,#42040e 47%,#64111e 80%,#380610);border-block:1px solid #bc924c;font-size:14px}
+      .bm-noel-tools{position:absolute;right:1%}
+      .bm-noel-charm{position:absolute;top:100%;font-size:34px;filter:drop-shadow(0 4px 4px #0008);transform-origin:top}
+      .bm-noel-charm:before{display:block;content:"";height:48px;width:1px;margin:auto;background:#d9b45b}
+      .bm-noel-ball:after{content:'\u2744';position:absolute;left:57px;top:18px;font-size:23px;color:#edbf62}
+      .bm-noel-ball{display:block;margin:auto;width:29px;height:29px;border-radius:50%;background:radial-gradient(circle at 32% 25%,#fff,#bf2036 17%,#510316 62%,#b0794a);box-shadow:27px -18px 0 -7px #e2ae48}
+      .bm-noel-gift{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));right:100px;padding:0 14px;background:#610d1c;border:1px solid #d9b45b;border-radius:24px;font-size:14px}
+      @media(prefers-reduced-motion:no-preference){.bm-noel-charm:hover{animation:bm-swing .6s ease-out}@keyframes bm-swing{25%{transform:rotate(12deg)}65%{transform:rotate(-8deg)}}}
+      @media(max-width:680px){.bm-noel-bar{justify-content:flex-start;padding-left:10px;font-size:12px}.bm-noel-charm svg{width:34px;height:32px}.bm-noel-charm{font-size:21px}.bm-noel-charm:before{height:12px}.bm-noel-ball:after{display:none}.bm-noel-ball{width:18px;height:18px;box-shadow:none}.bm-noel-gift{right:16px;bottom:calc(100px + env(safe-area-inset-bottom));padding:0 8px}.bm-noel-gift span{display:none}}
+      .bm-noel-modal{position:fixed;inset:0;margin:auto;max-height:90dvh;width:min(92vw,444px);padding:28px 26px 32px;text-align:center;border:1px solid #edbd6d;border-radius:26px;color:#fff1d2;background:radial-gradient(ellipse at 50% 0%,#a72535,transparent 56%),linear-gradient(140deg,#39020b,#741221 52%,#31040b);box-shadow:0 28px 90px #0009}
+      .bm-noel-modal::backdrop{background:#03060b99;backdrop-filter:blur(4px)}
+      .bm-noel-modal h2{font:700 clamp(28px,6vw,42px)/1.3 Georgia,serif;margin:8px 0 18px;color:inherit}
+      .bm-noel-ticket{display:flex;align-items:center;background:linear-gradient(120deg,#fff8e4,#f6d8a3);color:#610817;border-radius:12px;padding:18px 12px;box-shadow:inset 0 0 0 4px #f8da9f,inset 0 0 0 5px #c88335}
+      .bm-noel-ticket strong{font:700 clamp(34px,9vw,60px)/1.35 Georgia,serif;flex:1.3;border-right:1px dashed #9d601d;white-space:nowrap}
+      .bm-noel-ticket span{flex:1;padding:0 6px;font-size:15px;font-weight:bold}
+      .bm-noel-modal .bm-noel-redeem{margin:16px 0 0;width:100%;background:linear-gradient(#ffe6ad,#e3ae5d);color:#39030b;border-radius:26px;font-size:18px;font-weight:700;min-height:48px}
+      @media(prefers-reduced-motion:no-preference){.bm-noel-modal[open] .bm-noel-present{animation:bm-open .42s ease-out}@keyframes bm-open{from{transform:scale(.5) rotate(-14deg)}to{transform:scale(1)}}}
+      .bm-noel-bar>button{max-width:calc(100% - 90px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    ` }),
+      !hidden && /* @__PURE__ */ jsxs("div", { className: "bm-noel-bar", children: [
+        /* @__PURE__ */ jsxs("button", { onClick: open, children: [
+          "\u{1F514} ",
+          title,
+          " \xB7 ",
+          discount,
+          " ",
+          claimed ? "" : view2,
+          " \u2192"
+        ] }),
+        /* @__PURE__ */ jsxs("div", { className: "bm-noel-tools", children: [
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              "aria-label": sound,
+              "aria-pressed": !muted,
+              onClick: () => {
+                stop();
+                setMuted(!muted);
+              },
+              children: muted ? "\u{1F507}" : "\u{1F50A}"
+            }
+          ),
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              "aria-label": close,
+              onClick: () => {
+                stop();
+                setHidden(true);
+              },
+              children: "\xD7"
+            }
+          )
+        ] })
+      ] }),
+      !hidden && [true, false].map((left) => /* @__PURE__ */ jsx(
+        "button",
+        {
+          "aria-label": sound,
+          className: "bm-noel-charm",
+          style: left ? { left: "3%" } : { right: "3%" },
+          onPointerEnter: hover2,
+          onClick: ring,
+          children: left ? /* @__PURE__ */ jsx("span", { className: "bm-noel-ball" }) : /* @__PURE__ */ jsxs(
+            "svg",
+            {
+              width: "62",
+              height: "55",
+              viewBox: "0 0 64 56",
+              "aria-hidden": "true",
+              children: [
+                /* @__PURE__ */ jsx("defs", { children: /* @__PURE__ */ jsxs("linearGradient", { id: "bmGold", children: [
+                  /* @__PURE__ */ jsx("stop", { stopColor: "#975009" }),
+                  /* @__PURE__ */ jsx("stop", { offset: ".4", stopColor: "#ffe7a0" }),
+                  /* @__PURE__ */ jsx("stop", { offset: ".68", stopColor: "#d69837" }),
+                  /* @__PURE__ */ jsx("stop", { offset: "1", stopColor: "#794006" })
+                ] }) }),
+                [-1, 1].map((dir) => /* @__PURE__ */ jsxs(
+                  "g",
+                  {
+                    transform: `translate(${32 + dir * 10} 23) rotate(${-dir * 26})`,
+                    fill: "url(#bmGold)",
+                    children: [
+                      /* @__PURE__ */ jsx("circle", { cy: "22", r: "4" }),
+                      /* @__PURE__ */ jsx("path", { d: "M-13 20Q-9 15 -9 6C-9 -8 9 -8 9 6Q9 15 13 20Z" }),
+                      /* @__PURE__ */ jsx(
+                        "ellipse",
+                        {
+                          cy: "20",
+                          rx: "13",
+                          ry: "3",
+                          fill: "#652707",
+                          stroke: "#f3c468"
+                        }
+                      )
+                    ]
+                  },
+                  dir
+                )),
+                /* @__PURE__ */ jsx(
+                  "path",
+                  {
+                    d: "M32 12Q7 -9 10 15Q13 22 31 14L17 30L25 27L32 15L42 29L49 31L34 14Q54 24 54 11Q54 -7 32 12Z",
+                    fill: "#ae0b25",
+                    stroke: "#e34940"
+                  }
+                ),
+                /* @__PURE__ */ jsx("circle", { cx: "32", cy: "13", r: "5", fill: "#d1212b" })
+              ]
+            }
+          )
+        },
+        String(left)
+      )),
+      /* @__PURE__ */ jsxs(
+        "button",
+        {
+          className: "bm-noel-gift",
+          "aria-label": title,
+          onPointerEnter: hover2,
+          onClick: open,
+          children: [
+            /* @__PURE__ */ jsxs("span", { children: [
+              title,
+              " "
+            ] }),
+            "\u{1F381}"
+          ]
+        }
+      ),
+      /* @__PURE__ */ jsxs(
+        "dialog",
+        {
+          ref: dialog,
+          className: "bm-noel-modal",
+          "aria-labelledby": "bm-offer-title",
+          children: [
+            /* @__PURE__ */ jsx(
+              "button",
+              {
+                style: { position: "absolute", right: 12, top: 10, fontSize: 24 },
+                "aria-label": close,
+                onClick: () => dialog.current?.close(),
+                children: "\xD7"
+              }
+            ),
+            /* @__PURE__ */ jsx(
+              "div",
+              {
+                className: "bm-noel-present",
+                "aria-hidden": "true",
+                style: { fontSize: 64 },
+                children: "\u{1F381}"
+              }
+            ),
+            /* @__PURE__ */ jsx("small", { style: { letterSpacing: 3, color: "#f8d685" }, children: "BOKMOO \xB7 CHRISTMAS" }),
+            /* @__PURE__ */ jsx("h2", { id: "bm-offer-title", children: title }),
+            /* @__PURE__ */ jsxs("div", { className: "bm-noel-ticket", children: [
+              /* @__PURE__ */ jsx("strong", { children: discount }),
+              /* @__PURE__ */ jsx("span", { children: sale.banner?.subject || "BOKMOO" })
+            ] }),
+            /* @__PURE__ */ jsx("p", { style: { marginTop: 18, fontSize: 14 }, children: sale.banner?.body }),
+            /* @__PURE__ */ jsxs("p", { style: { fontSize: 14 }, children: [
+              pickCopy(locale, {
+                en: "Valid through",
+                hans: "\u6709\u6548\u671F\u81F3",
+                hant: "\u6709\u6548\u671F\u81F3",
+                ja: "\u6709\u52B9\u671F\u9650",
+                ko: "\uC720\uD6A8\uAE30\uAC04",
+                de: "G\xFCltig bis",
+                fr: "Valable jusqu\u2019au"
+              }),
+              " ",
+              expiry,
+              " (UTC+8)"
+            ] }),
+            /* @__PURE__ */ jsx("button", { className: "bm-noel-redeem", onClick: redeem, disabled: busy, children: busy ? "\u2026" : claimed ? use : view2 }),
+            failed && /* @__PURE__ */ jsx("p", { role: "alert", children: pickCopy(locale, {
+              en: "Offer unavailable. Please retry.",
+              hans: "\u6682\u65F6\u65E0\u6CD5\u9886\u53D6\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+              hant: "\u66AB\u6642\u7121\u6CD5\u9818\u53D6\uFF0C\u8ACB\u91CD\u8A66\u3002"
+            }) })
+          ]
+        }
+      )
+    ] });
+  }
 
   // packages/shop-themes/bokmoo/src/components/PromoFilm.tsx
   function attempt(video, refused) {
@@ -19420,6 +19778,7 @@
       de: "Die BOKMOO Bluetooth Smart eSIM-Karte \xFCber einem nebligen Bergsee"
     });
     return /* @__PURE__ */ jsxs("div", { className: "min-h-screen bg-[#090A0D] text-[var(--bokmoo-ink)]", children: [
+      /* @__PURE__ */ jsx(Christmas, { locale }),
       /* @__PURE__ */ jsxs("section", { className: "bokmoo-hero-stage", "data-purpose": "hero-section", children: [
         /* @__PURE__ */ jsx(HeroMistyBackdrop, {}),
         /* @__PURE__ */ jsxs("div", { className: "bokmoo-hero-headline", children: [
@@ -25336,7 +25695,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.98",
+      version: "1.1.99",
       target: "shop"
     }
   };

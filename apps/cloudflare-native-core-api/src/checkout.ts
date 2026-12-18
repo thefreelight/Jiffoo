@@ -1,3 +1,4 @@
+import { requiresClaim } from './promotion-claims';
 import { authenticateNativeUser, type NativeAuthEnv, type NativeSessionUser } from './auth';
 import { resolveActivePromotion } from './bokmoo-promotions';
 import { affiliateScopeAllows, affiliateScopeMode as affiliateScopeModeOf, affiliateScopeOf, priceOrderDiscounts, type AffiliateBuyerDiscount } from './order-discounts';
@@ -367,6 +368,11 @@ async function createOrder(
        VALUES (?1, ?2, ?3, 'PENDING', ?4, ?5, ?6, ?7)`,
     ).bind(orderId, user.id, idempotencyKey, orderCurrency, order.totalAmount, appliedAffiliate?.id ?? null, appliedPromotion?.row.id ?? null),
   ];
+  if (appliedPromotion && requiresClaim(appliedPromotion.row)) {
+    statements.push(env.DB.prepare(
+      'INSERT INTO native_promotion_uses (promotion_id,user_id,order_id) VALUES (?1,?2,?3)'
+    ).bind(appliedPromotion.row.id, user.id, orderId));
+  }
   for (let index = 0; index < resolved.length; index += 1) {
     const { input, product, variant } = resolved[index]!;
     const item = items[index]!;
@@ -395,6 +401,9 @@ async function createOrder(
     if (idempotencyKey) {
       const existing = await existingIdempotentOrder(env, user.id, idempotencyKey);
       if (existing) return success(existing, 201);
+    }
+    if (error instanceof Error && error.message.includes('native_promotion_uses')) {
+      return failure(409, 'PROMOTION_ALREADY_USED', 'This offer was already used. Check your orders.');
     }
     console.error(JSON.stringify({
       message: 'native order transaction failed',

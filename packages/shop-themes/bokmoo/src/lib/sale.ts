@@ -1,3 +1,4 @@
+import { promotionClaim, type PromotionClaimState } from './api';
 import React from 'react';
 import { pickCopy } from '../site';
 
@@ -48,6 +49,8 @@ export interface Sale {
   bannerTemplate?: 'default' | 'campaign';
   rulesUrl: string | null;
   activeNow: boolean;
+  requiresClaim?: boolean;
+  claimState?: PromotionClaimState;
 }
 
 /** What a creator promo code applies to: everything, only the products the store picked, or everything but them. */
@@ -118,6 +121,7 @@ function parseSale(raw: unknown): Sale | null {
     bannerTemplate: row.bannerTemplate === 'campaign' ? 'campaign' : undefined,
     rulesUrl: typeof row.rulesUrl === 'string' && /^https?:\/\//i.test(row.rulesUrl) ? row.rulesUrl : null,
     activeNow: row.activeNow === true,
+    requiresClaim: row.requiresClaim === true,
   };
 }
 
@@ -139,7 +143,7 @@ export function loadSales(locale?: string | null): Promise<Sale[]> {
   const cached = saleCache;
   if (cached && cached.locale === key && Date.now() - cached.at < SALE_CACHE_MS) return Promise.resolve(cached.sales);
   if (saleRequest && saleRequest.locale === key) return saleRequest.promise;
-  const promise = fetchSameOrigin<{ items?: unknown[] }>(`/api/v1/promotions/active?locale=${encodeURIComponent(key)}`)
+  const promise = fetchSameOrigin<{ items?: unknown[] }>(`/api/v1/promotions/active?locale=${encodeURIComponent(key)}&includeOffers=1`)
     .then((data) => {
       const sales = (Array.isArray(data?.items) ? data.items : []).map(parseSale).filter((sale): sale is Sale => sale !== null);
       saleCache = { locale: key, at: Date.now(), sales };
@@ -153,16 +157,42 @@ export function loadSales(locale?: string | null): Promise<Sale[]> {
 }
 
 /** List prices are shown until the promotions answer; a failed request leaves them as they are. */
-export function useActiveSales(locale?: string | null): Sale[] {
+export function useActiveSales(locale?: string | null, showOffers = false): Sale[] {
   const key = saleLocale(locale);
-  const [sales, setSales] = React.useState<Sale[]>(() => (saleCache && saleCache.locale === key ? saleCache.sales : []));
+  const [sales, setSales] = React.useState<Sale[]>([]);
   React.useEffect(() => {
-    let cancelled = false;
-    loadSales(key)
-      .then((items) => { if (!cancelled) setSales(items); })
-      .catch(() => { /* no sale information: keep list prices */ });
-    return () => { cancelled = true; };
-  }, [key]);
+    let sequence = 0;
+    let timer: number | undefined;
+    const refresh = async () => {
+      const current = ++sequence;
+      const entries = await loadSales(key).catch(() => [] as Sale[]);
+      if (sequence !== current) return;
+      const items = await Promise.all(entries.map(async (sale): Promise<Sale> => {
+        if (!sale.requiresClaim) return sale;
+        const claimState = await promotionClaim(sale.id).catch(() => undefined);
+        return { ...sale, claimState };
+      }));
+      if (sequence !== current) return;
+      const now = Date.now();
+      const visible = items.filter(sale => !sale.requiresClaim ||
+        (Date.parse(sale.endsAt) > now && (showOffers || sale.claimState === 'claimed')));
+      setSales(visible);
+      if (timer !== undefined) window.clearTimeout(timer);
+      const ends = visible.filter(s => s.requiresClaim).map(s => Date.parse(s.endsAt));
+      if (ends.length) timer = window.setTimeout(refresh, Math.min(60_000, Math.min(...ends) - now + 1));
+    };
+    void refresh();
+    window.addEventListener?.('bokmoo:offer', refresh);
+    window.addEventListener?.('focus', refresh);
+    window.addEventListener?.('storage', refresh);
+    return () => {
+      sequence++;
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener?.('bokmoo:offer', refresh);
+      window.removeEventListener?.('focus', refresh);
+      window.removeEventListener?.('storage', refresh);
+    };
+  }, [key, showOffers]);
   return sales;
 }
 
@@ -207,7 +237,7 @@ export function usePromoCode(code: string | undefined): { state: PromoCodeState;
     }, CODE_LOOKUP_DELAY_MS);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [normalized]);
   if (!normalized) return { state: 'empty', offer: null };
@@ -262,14 +292,12 @@ export function scopeAllows(scope: PromoCodeScope, productId: string): boolean {
  */
 export function priceSale(lines: SaleLine[], sales: Sale[] | null | undefined, offer?: PromoCodeOffer | null): SalePricing {
   const scope = scopeOf(offer);
-  let listSubtotal = 0;
   let saleDiscount = 0;
   let reachedList = 0;
   let reachedCovered = 0;
   let reachedCurrent = 0;
   for (const line of lines) {
     const subtotal = line.unitPrice * line.quantity;
-    listSubtotal += subtotal;
     const reached = scopeAllows(scope, line.productId);
     if (reached) reachedList += subtotal;
     const sale = saleFor(sales, line.productId);
