@@ -602,6 +602,15 @@ export const merchant = {
       kuaimaiReprintLabel: '快麦云复打',
       kuaimaiFallbackToast: '电子面单已生成（单号：{tracking}），但快麦云推单失败（{error}），已为你打开浏览器打印预览。',
       browserPopupBlocked: '电子面单已生成（单号：{tracking}），请允许浏览器弹窗或在订单详情页点“打印面单”。',
+      modePickup: '聚合寄件（免网点）',
+      pickupNotReady: '聚合寄件尚未配置完整，请在“物流”插件设置中补齐：{fields}。',
+      pickupPayModeLabel: '运费结算',
+      pickupPayOnline: '线上支付（快递100 预充余额）',
+      pickupPayOffline: '线下支付（直接付给上门快递员）',
+      pickupPrintNone: '仅叫快递员上门（不打单）',
+      pickupWeightLabel: '预估重量 (kg)',
+      pickupConfirm: '叫快递并打单发货',
+      pickupSuccess: '已预约快递员上门（运单号：{tracking}）',
     },
     // 订单算什么：销售、赠送还是测试。
     kind: {

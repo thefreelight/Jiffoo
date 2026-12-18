@@ -44,7 +44,7 @@ type EncryptedValue = { iv: string; ciphertext: string };
 
 const definitions: Record<string, PluginDefinition> = {
   shipping: {
-    slug: 'shipping', name: 'Shipping', version: '1.1.6', category: 'shipping',
+    slug: 'shipping', name: 'Shipping', version: '1.1.7', category: 'shipping',
     description: 'Native shipment tracking, Odoo fulfillment, Kuaidi100 e-waybill (browser IMAGE print, KuaiMai IoT E31G, Kuaidi100 cloud), and 4PX carrier operations.',
     configSchema: {
       mode: { type: 'string', label: 'Provider environment', enum: ['test', 'live'], description: 'Use test endpoints where the carrier provides them.' },
@@ -57,6 +57,7 @@ const definitions: Record<string, PluginDefinition> = {
       kuaidi100PollBaseUrl: { type: 'string', label: 'Kuaidi100 Poll Base URL', description: 'Override for https://poll.kuaidi100.com (query/subscribe/pickup), e.g. a CN-egress relay.' },
       kuaidi100CallbackUrl: { type: 'string', label: 'Kuaidi100 Callback URL', description: 'Public webhook endpoint that receives Kuaidi100 tracking pushes (e.g. https://api.example.com/api/v1/extensions/plugin/shipping/api/admin/webhooks/kuaidi100).' },
       kuaidi100PrintMode: { type: 'string', label: 'Default Waybill Print Mode', enum: ['browser', 'kuaimai', 'kuaidi100_cloud'], description: 'Choose browser print preview (works with any USB/Bluetooth printer), KuaiMai IoT cloud printer (e.g. E31G), or Kuaidi100 cloud hardware (siid).' },
+      kuaidi100PickupPayMode: { type: 'string', label: 'Aggregated Pickup Payment Mode', enum: ['online', 'offline'], description: 'Used by Kuaidi100 aggregated pickup (bOrder, no carrier partnerId required): online = prepaid Kuaidi100 freight balance; offline = pay courier on pickup.' },
       kuaidi100PrinterSiid: { type: 'string', label: 'Cloud Printer Device ID (siid)', description: 'Hardware device ID of a Kuaidi100 cloud printer or cloud box (YH100/KX100L).' },
       kuaidi100DefaultCarrier: { type: 'string', label: 'Default E-Waybill Carrier', enum: ['sf', 'zto', 'yto', 'sto', 'yunda', 'jd', 'jt', 'ems', 'deppon'], description: 'Default domestic carrier used when printing an electronic waybill.' },
       kuaidi100PartnerId: { type: 'string', label: 'E-Waybill Partner ID', description: 'Monthly account or branch partner ID from your carrier.' },

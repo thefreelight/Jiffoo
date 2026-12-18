@@ -17,6 +17,8 @@ import type {
   CloudPrintOrderInput,
   CloudPrintOrderResult,
   OrderCloudPrintState,
+  PickupPrintOrderInput,
+  PickupPrintOrderResult,
   EsimFulfillment,
 } from '../types';
 import {
@@ -266,6 +268,9 @@ export const shipFormApi = {
 
   cloudPrintOrder: (orderId: string, data: CloudPrintOrderInput): Promise<ApiResponse<CloudPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`, data),
+
+  pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput): Promise<ApiResponse<PickupPrintOrderResult>> =>
+    apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/pickup-print`, data),
 
   getOrderCloudPrint: (orderId: string): Promise<ApiResponse<OrderCloudPrintState>> =>
     apiClient.get(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`),

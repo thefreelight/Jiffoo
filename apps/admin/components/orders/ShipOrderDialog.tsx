@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Printer, ScanSearch, Truck, Zap } from 'lucide-react'
+import { ChevronDown, Package, Printer, ScanSearch, Truck, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
     Dialog,
@@ -17,7 +17,7 @@ import { Label } from '@/components/ui/label'
 import { useT } from 'shared/src/i18n/react'
 import { shipFormApi } from '@/lib/api'
 import { useFulfillOrder } from '@/lib/hooks/use-api'
-import { openWaybillPrintWindow } from '@/lib/waybill-print'
+import { openPickupLabelPrintWindow, openWaybillPrintWindow } from '@/lib/waybill-print'
 import type { ShipFormCarrier, ShipFormOptions, WaybillPrintMode } from '@/lib/types'
 import { toast } from 'sonner'
 
@@ -100,7 +100,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     const t = useT()
     const queryClient = useQueryClient()
     const fulfillOrderMutation = useFulfillOrder()
-    const [mode, setMode] = useState<'manual' | 'cloud-print'>('manual')
+    const [mode, setMode] = useState<'manual' | 'cloud-print' | 'pickup'>('manual')
     const [carrier, setCarrier] = useState('')
     const [trackingNumber, setTrackingNumber] = useState('')
     const [note, setNote] = useState('')
@@ -117,6 +117,9 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     const [cloudRecAddr, setCloudRecAddr] = useState('')
     const [cloudCargo, setCloudCargo] = useState('')
     const [cloudCount, setCloudCount] = useState('1')
+    const [pickupPayMode, setPickupPayMode] = useState<'online' | 'offline'>('offline')
+    const [pickupPrintMode, setPickupPrintMode] = useState<'kuaimai' | 'browser' | 'none'>('kuaimai')
+    const [pickupWeightKg, setPickupWeightKg] = useState('1')
     const [cloudPrinting, setCloudPrinting] = useState(false)
     const detectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Once the operator types or picks a carrier deliberately, tracking
@@ -151,6 +154,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         setCloudRecAddr(rec.printAddr)
         setCloudCargo(defaultCargoFromOrder(order))
         setCloudCount('1')
+        setPickupWeightKg('1')
         let active = true
         shipFormApi.getShipForm()
             .then((response) => {
@@ -165,11 +169,19 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                         setCloudSiid(cp.printerSiid || '')
                         setCloudKuaiMaiSn(cp.kuaimai?.deviceSn || '')
                         setCloudPrintMode(cp.defaultMode || 'browser')
+                        if (cp.pickup) {
+                            setPickupPayMode(cp.pickup.defaultPayMode || 'offline')
+                            setPickupPrintMode(cp.pickup.kuaimaiReady ? 'kuaimai' : 'browser')
+                        }
                         if (!defaultCargoFromOrder(order) && cp.defaultCargo) {
                             setCloudCargo(cp.defaultCargo)
                         }
-                        if (cp.ready && !esim) {
-                            setMode('cloud-print')
+                        if (!esim) {
+                            if (cp.ready) {
+                                setMode('cloud-print')
+                            } else if (cp.pickup?.ready) {
+                                setMode('pickup')
+                            }
                         }
                     }
                 }
@@ -240,6 +252,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         [carrierCatalog]
     )
     const isCloudPrintMode = !esim && Boolean(cloudPrint?.enabled) && mode === 'cloud-print'
+    const isPickupMode = !esim && Boolean(cloudPrint?.enabled) && mode === 'pickup'
+    const pickupReadiness = useMemo(() => {
+        if (!cloudPrint?.pickup) {
+            return { ready: false, missingFields: cloudPrint?.missingFields ?? [] }
+        }
+        return cloudPrint.pickup
+    }, [cloudPrint])
     const activeChannelReadiness = useMemo(() => {
         if (!cloudPrint) return { ready: false, missingFields: [] as string[] }
         if (cloudPrintMode === 'kuaimai') {
@@ -320,7 +339,77 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         }
     }
 
+    const handlePickupPrintShip = async () => {
+        if (!cloudCarrierCode || !cloudRecName.trim() || !cloudRecMobile.trim() || !cloudRecAddr.trim()) {
+            toast.error(getText('merchant.orders.ship.cloudPrintErrorMissing', 'Please check carrier, recipient name, phone, and address before printing'))
+            return
+        }
+        setCloudPrinting(true)
+        try {
+            const parsedWeight = Number.parseFloat(pickupWeightKg)
+            const response = await shipFormApi.pickupPrintOrder(order.id, {
+                carrierCode: cloudCarrierCode,
+                payMode: pickupPayMode,
+                printMode: pickupPrintMode,
+                ...(pickupPrintMode === 'kuaimai' && cloudKuaiMaiSn.trim() ? { kuaimaiSn: cloudKuaiMaiSn.trim() } : {}),
+                ...(cloudCargo.trim() ? { cargo: cloudCargo.trim() } : {}),
+                ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
+                ...(note.trim() ? { remark: note.trim(), note: note.trim() } : {}),
+                autoShip: true,
+                recMan: {
+                    name: cloudRecName.trim(),
+                    mobile: cloudRecMobile.trim(),
+                    printAddr: cloudRecAddr.trim(),
+                },
+            })
+            const data = (response as any)?.data
+            const tracking = data?.trackingNumber || data?.taskId || 'OK'
+            const printOpts = {
+                widthMm: data?.labelWidthMm || cloudPrint?.kuaimai?.labelWidthMm || 76,
+                heightMm: data?.labelHeightMm || cloudPrint?.kuaimai?.labelHeightMm || 130,
+                title: `${order.orderNumber || order.id} - ${tracking}`,
+            }
+
+            if (pickupPrintMode === 'browser' && data?.pickupLabel) {
+                const opened = openPickupLabelPrintWindow(data.pickupLabel, printOpts)
+                toast.success(
+                    (opened
+                        ? getText('merchant.orders.ship.pickupSuccess', 'Pickup order created ({tracking})')
+                        : getText('merchant.orders.ship.browserPopupBlocked', 'Waybill created ({tracking}). Allow pop-ups or open Order Detail to print the waybill.'))
+                        .replace('{tracking}', tracking)
+                )
+            } else if (pickupPrintMode === 'kuaimai' && data?.kuaimaiError && data?.pickupLabel) {
+                openPickupLabelPrintWindow(data.pickupLabel, printOpts)
+                toast.warning(
+                    getText('merchant.orders.ship.kuaimaiFallbackToast', 'Waybill created ({tracking}), but KuaiMai push failed: {error}. Opened browser print preview.')
+                        .replace('{tracking}', tracking)
+                        .replace('{error}', String(data.kuaimaiError))
+                )
+            } else {
+                toast.success(
+                    getText('merchant.orders.ship.pickupSuccess', 'Pickup order created ({tracking})')
+                        .replace('{tracking}', tracking)
+                )
+            }
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['orders'] }),
+                queryClient.invalidateQueries({ queryKey: ['order', order.id] }),
+            ])
+            onOpenChange(false)
+            if (onSuccess) onSuccess()
+        } catch (error: any) {
+            const msg = error?.response?.data?.error?.message || error?.message || 'Pickup order failed'
+            toast.error(msg)
+        } finally {
+            setCloudPrinting(false)
+        }
+    }
+
     const handleShip = async () => {
+        if (isPickupMode) {
+            await handlePickupPrintShip()
+            return
+        }
         if (isCloudPrintMode) {
             await handleCloudPrintShip()
             return
@@ -389,26 +478,125 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                         <p className="text-xs text-gray-400">{getText('merchant.orders.ship.noteHint', 'Kept on the order; administrators only.')}</p>
                     </div>
                     {!esim && cloudPrint?.enabled ? (
-                        <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+                        <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
+                            <button
+                                type="button"
+                                onClick={() => setMode('pickup')}
+                                className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${mode === 'pickup' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                            >
+                                <Package className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{getText('merchant.orders.ship.modePickup', 'Aggregated pickup')}</span>
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => setMode('cloud-print')}
-                                className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'cloud-print' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                                className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${mode === 'cloud-print' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                             >
-                                <Printer className="h-3.5 w-3.5" />
-                                {getText('merchant.orders.ship.modeCloudPrint', 'Cloud print e-waybill')}
+                                <Printer className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{getText('merchant.orders.ship.modeCloudPrint', 'Cloud print e-waybill')}</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setMode('manual')}
-                                className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'manual' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                                className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${mode === 'manual' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                             >
-                                <Truck className="h-3.5 w-3.5" />
-                                {getText('merchant.orders.ship.modeManual', 'Manual tracking')}
+                                <Truck className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{getText('merchant.orders.ship.modeManual', 'Manual tracking')}</span>
                             </button>
                         </div>
                     ) : null}
-                    {isCloudPrintMode ? (
+                    {isPickupMode ? (
+                        <>
+                            {!pickupReadiness.ready ? (
+                                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 space-y-1">
+                                    <p>
+                                        {getText('merchant.orders.ship.pickupNotReady', 'Aggregated pickup setup is incomplete. Missing settings in Shipping plugin: {fields}.')
+                                            .replace('{fields}', pickupReadiness.missingFields.join(', '))}
+                                    </p>
+                                </div>
+                            ) : null}
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="pickupCarrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
+                                    <select
+                                        id="pickupCarrier"
+                                        value={cloudCarrierCode}
+                                        onChange={(e) => setCloudCarrierCode(e.target.value)}
+                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                    >
+                                        {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => (
+                                            <option key={entry.code} value={entry.code}>
+                                                {carrierDisplayName(entry)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="pickupPayMode">{getText('merchant.orders.ship.pickupPayModeLabel', 'Settlement mode')}</Label>
+                                    <select
+                                        id="pickupPayMode"
+                                        value={pickupPayMode}
+                                        onChange={(e) => setPickupPayMode(e.target.value as 'online' | 'offline')}
+                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                    >
+                                        <option value="offline">{getText('merchant.orders.ship.pickupPayOffline', 'Offline pay (courier collects)')}</option>
+                                        <option value="online">{getText('merchant.orders.ship.pickupPayOnline', 'Online pay (Kuaidi100 balance)')}</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className={pickupPrintMode === 'kuaimai' ? 'grid grid-cols-2 gap-3' : 'grid gap-1.5'}>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="pickupPrintMode">{getText('merchant.orders.ship.printChannelLabel', 'Print channel')}</Label>
+                                    <select
+                                        id="pickupPrintMode"
+                                        value={pickupPrintMode}
+                                        onChange={(e) => setPickupPrintMode(e.target.value as 'kuaimai' | 'browser' | 'none')}
+                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                    >
+                                        <option value="kuaimai">{getText('merchant.orders.ship.printChannelKuaiMai', 'KuaiMai cloud printer (E31G)')}</option>
+                                        <option value="browser">{getText('merchant.orders.ship.printChannelBrowser', 'Browser print (any USB/BT printer)')}</option>
+                                        <option value="none">{getText('merchant.orders.ship.pickupPrintNone', 'No label print (order pickup only)')}</option>
+                                    </select>
+                                </div>
+                                {pickupPrintMode === 'kuaimai' ? (
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="pickupKuaiMaiSn">{getText('merchant.orders.ship.kuaimaiSnLabel', 'KuaiMai Printer SN')}</Label>
+                                        <Input
+                                            id="pickupKuaiMaiSn"
+                                            value={cloudKuaiMaiSn}
+                                            onChange={(e) => setCloudKuaiMaiSn(e.target.value)}
+                                            placeholder="E31G SN"
+                                            autoComplete="off"
+                                        />
+                                    </div>
+                                ) : null}
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="pickupRecName">{getText('merchant.orders.ship.cloudPrintRecipientName', 'Recipient name')}</Label>
+                                    <Input id="pickupRecName" value={cloudRecName} onChange={(e) => setCloudRecName(e.target.value)} autoComplete="off" />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="pickupRecMobile">{getText('merchant.orders.ship.cloudPrintRecipientMobile', 'Recipient phone')}</Label>
+                                    <Input id="pickupRecMobile" value={cloudRecMobile} onChange={(e) => setCloudRecMobile(e.target.value)} autoComplete="off" />
+                                </div>
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="pickupRecAddr">{getText('merchant.orders.ship.cloudPrintRecipientAddress', 'Recipient address')}</Label>
+                                <Input id="pickupRecAddr" value={cloudRecAddr} onChange={(e) => setCloudRecAddr(e.target.value)} autoComplete="off" />
+                            </div>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div className="col-span-2 grid gap-1.5">
+                                    <Label htmlFor="pickupCargo">{getText('merchant.orders.ship.cloudPrintCargo', 'Cargo description')}</Label>
+                                    <Input id="pickupCargo" value={cloudCargo} onChange={(e) => setCloudCargo(e.target.value)} autoComplete="off" />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="pickupWeight">{getText('merchant.orders.ship.pickupWeightLabel', 'Weight (kg)')}</Label>
+                                    <Input id="pickupWeight" type="number" step="0.1" min={0.1} max={100} value={pickupWeightKg} onChange={(e) => setPickupWeightKg(e.target.value)} />
+                                </div>
+                            </div>
+                        </>
+                    ) : isCloudPrintMode ? (
                         <>
                             <div className="grid gap-1.5">
                                 <Label htmlFor="cloudPrintChannel">{getText('merchant.orders.ship.printChannelLabel', 'Print channel')}</Label>
@@ -582,16 +770,18 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     </Button>
                     <Button
                         onClick={handleShip}
-                        disabled={submitting || (isCloudPrintMode && !activeChannelReadiness.ready)}
+                        disabled={submitting || (isCloudPrintMode && !activeChannelReadiness.ready) || (isPickupMode && !pickupReadiness.ready)}
                         className={esim ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}
                     >
                         {submitting
                             ? getText('common.actions.processing', 'Processing...')
                             : esim
                                 ? getText('merchant.orders.ship.esimConfirm', 'Confirm — issue eSIM')
-                                : isCloudPrintMode
-                                    ? getText('merchant.orders.ship.cloudPrintConfirm', 'Print Waybill & Ship')
-                                    : getText('merchant.orders.ship.confirm', 'Confirm Shipment')}
+                                : isPickupMode
+                                    ? getText('merchant.orders.ship.pickupConfirm', 'Book Pickup & Print')
+                                    : isCloudPrintMode
+                                        ? getText('merchant.orders.ship.cloudPrintConfirm', 'Print Waybill & Ship')
+                                        : getText('merchant.orders.ship.confirm', 'Confirm Shipment')}
                     </Button>
                 </DialogFooter>
             </DialogContent>
