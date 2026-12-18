@@ -574,6 +574,14 @@ export interface CloudPrintOptions {
     payType: string
     expType: string
   }>
+  pickup?: {
+    enabled: boolean
+    ready: boolean
+    missingFields: string[]
+    defaultPayMode: 'online' | 'offline'
+    kuaimaiReady: boolean
+    kuaimaiDeviceSn: string | null
+  }
   browser?: { ready: boolean; missingFields: string[] }
   kuaimai?: {
     enabled: boolean
@@ -656,6 +664,64 @@ export interface OrderCloudPrintState {
     createdAt: string
     updatedAt: string
   } | null
+}
+
+export interface PickupLabelData {
+  orderId: string
+  carrierName: string
+  trackingNumber: string
+  bulkpen: string | null
+  destName: string | null
+  pkgName: string | null
+  recipientName: string
+  recipientMobile: string
+  recipientAddress: string
+  senderName: string
+  senderMobile: string
+  senderAddress: string
+  cargo: string
+  remark: string | null
+  payMode: 'online' | 'offline'
+}
+
+export interface PickupPrintOrderInput {
+  carrierCode?: string
+  payMode?: 'online' | 'offline'
+  printMode?: 'kuaimai' | 'browser' | 'none'
+  kuaimaiSn?: string
+  cargo?: string
+  weightKg?: number
+  remark?: string
+  note?: string
+  autoShip?: boolean
+  recMan?: {
+    name?: string
+    mobile?: string
+    printAddr?: string
+  }
+}
+
+export interface PickupPrintOrderResult {
+  orderId: string
+  carrierCode: string
+  carrierName: string
+  kuaidicom: string
+  payMode: 'online' | 'offline'
+  printMode: 'kuaimai' | 'browser' | 'none'
+  trackingNumber: string | null
+  trackingUrl: string | null
+  taskId: string | null
+  bulkpen: string | null
+  kuaimaiSn: string | null
+  kuaimaiDispatched: boolean
+  kuaimaiJobIds: string[]
+  kuaimaiError: string | null
+  pickupLabel: PickupLabelData
+  labelWidthMm: number
+  labelHeightMm: number
+  shipped: boolean
+  replayed: boolean
+  trackingSubscribed?: boolean
 }
 
 export interface CarrierCandidate {

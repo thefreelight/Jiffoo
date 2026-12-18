@@ -540,6 +540,15 @@ export const merchant = {
       kuaimaiReprintLabel: '快麥雲補印',
       kuaimaiFallbackToast: '電子面單已產生（單號：{tracking}），但快麥雲端推送失敗（{error}），已為您開啟瀏覽器列印預覽。',
       browserPopupBlocked: '電子面單已產生（單號：{tracking}），請允許瀏覽器彈窗或在訂單詳情頁點「列印面單」。',
+      modePickup: '聚合寄件（免網點）',
+      pickupNotReady: '聚合寄件尚未設定完整，請在「物流」外掛設定中補齊：{fields}。',
+      pickupPayModeLabel: '運費結算',
+      pickupPayOnline: '線上支付（快遞100 預儲值餘額）',
+      pickupPayOffline: '線下支付（直接付給上門快遞員）',
+      pickupPrintNone: '僅叫快遞員上門（不列印）',
+      pickupWeightLabel: '預估重量 (kg)',
+      pickupConfirm: '叫快遞並列印發貨',
+      pickupSuccess: '已預約快遞員上門（運單號：{tracking}）',
     },
     // 訂單算什麼：銷售、贈送還是測試。
     kind: {

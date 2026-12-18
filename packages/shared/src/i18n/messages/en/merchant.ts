@@ -603,6 +603,15 @@ export const merchant = {
       kuaimaiReprintLabel: 'Reprint on E31G',
       kuaimaiFallbackToast: 'Waybill created ({tracking}), but KuaiMai push failed: {error}. Opened browser print preview.',
       browserPopupBlocked: 'Waybill created ({tracking}). Allow pop-ups or open Order Detail to print the waybill.',
+      modePickup: 'Aggregated pickup',
+      pickupNotReady: 'Aggregated pickup setup is incomplete. Missing settings in Shipping plugin: {fields}.',
+      pickupPayModeLabel: 'Freight payment',
+      pickupPayOnline: 'Online prepaid balance (Kuaidi100)',
+      pickupPayOffline: 'Offline pay courier on pickup',
+      pickupPrintNone: 'Courier brings label (no local print)',
+      pickupWeightLabel: 'Weight (kg)',
+      pickupConfirm: 'Book Courier & Print',
+      pickupSuccess: 'Courier booked ({tracking})',
     },
     // What an order is for the store's figures: a sale, a gift or a test.
     kind: {

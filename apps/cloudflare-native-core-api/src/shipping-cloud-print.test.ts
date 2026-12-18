@@ -453,4 +453,101 @@ describe('Cloudflare-native E31G cloud print routes', () => {
       },
     });
   });
+
+  it('orders Kuaidi100 aggregated pickup (bOrder) without partnerId, prints 76x130 label to KuaiMai E31G, and marks shipped', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        mode: 'live',
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key',
+        kuaidi100Secret: 'kd-secret',
+        kuaidi100PollBaseUrl: 'https://kd100.relay.example/poll-base',
+        kuaidi100CallbackUrl: 'https://api.example/api/v1/extensions/plugin/shipping/api/admin/webhooks/kuaidi100',
+        kuaidi100SenderName: 'Bokmoo仓',
+        kuaidi100SenderMobile: '13800138000',
+        kuaidi100SenderAddress: '广东省深圳市南山区科技园 1 号',
+        kuaimaiEnabled: true,
+        kuaimaiAppId: 'km-app',
+        kuaimaiAppSecret: 'km-sec',
+        kuaimaiDeviceSn: 'KME31G25220050',
+      },
+    });
+
+    const calls: Array<{ url: string; body: string }> = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, body: String(init?.body ?? '') });
+      if (url.includes('borderapi.do')) {
+        return Response.json({
+          result: true,
+          returnCode: '200',
+          data: {
+            taskId: 'BO-1',
+            kuaidinum: 'JDVA99887766554',
+            eOrder: JSON.stringify([{ kuaidinum: 'JDVA99887766554', bulkpen: '上海-浦东-12' }]),
+          },
+        });
+      }
+      if (url.includes('tsplXmlWrite')) {
+        return Response.json({ status: true, data: { jobIds: ['KM-BO-1'] } });
+      }
+      return Response.json({ result: true, returnCode: '200', message: '提交成功' });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const orderPayload = {
+      id: 'ord-bo-1',
+      status: 'PAID',
+      items: [{ productId: 'prod-1', productKind: 'goods', productName: 'Bokmoo 卡', quantity: 1 }],
+      shippingAddress: { name: '王五', phone: '13900139000', country: 'CN', state: '上海市', city: '浦东新区', line1: '张江路 88 号' },
+    };
+    let pickupRow: { request_hash: string; state: string; response_json: string | null } | null = null;
+    const db = {
+      batch: vi.fn(async (stmts: unknown[]) => stmts.map(() => ({ success: true, meta: { changes: 1 } }))),
+      prepare: vi.fn((sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          first: async () => {
+            if (sql.includes('FROM native_order_snapshots')) return { payload: JSON.stringify(orderPayload), user_id: 'u1', status: 'PAID' };
+            if (sql.includes("operation = 'tracking.subscribe'")) return null;
+            if (sql.includes('FROM native_shipping_provider_orders')) return pickupRow;
+            return null;
+          },
+          run: async () => {
+            if (sql.includes('INSERT OR IGNORE INTO native_shipping_provider_orders')) {
+              pickupRow = { request_hash: String(args[5]), state: 'PROCESSING', response_json: null };
+            } else if (sql.includes("UPDATE native_shipping_provider_orders SET state = 'COMPLETED'")) {
+              pickupRow = { ...pickupRow!, state: 'COMPLETED', response_json: String(args[2]) };
+            }
+            return { meta: { changes: 1 } };
+          },
+        }),
+      })),
+    };
+
+    const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/orders/ord-bo-1/pickup-print', {
+      method: 'POST',
+      body: JSON.stringify({ carrierCode: 'jd', payMode: 'offline', weightKg: 0.5 }),
+    }), { DB: db } as never);
+    expect(res?.status).toBe(200);
+    await expect(res?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        carrierCode: 'jd',
+        kuaidicom: 'jd',
+        payMode: 'offline',
+        printMode: 'kuaimai',
+        trackingNumber: 'JDVA99887766554',
+        bulkpen: '上海-浦东-12',
+        kuaimaiDispatched: true,
+        kuaimaiJobIds: ['KM-BO-1'],
+        shipped: true,
+      },
+    });
+    const kmCall = calls.find((c) => c.url.includes('tsplXmlWrite'));
+    expect(kmCall).toBeDefined();
+    expect(JSON.parse(kmCall!.body).xmlStr).toContain('上海-浦东-12');
+    expect(JSON.parse(kmCall!.body).xmlStr).toContain('JDVA99887766554');
+  });
 });

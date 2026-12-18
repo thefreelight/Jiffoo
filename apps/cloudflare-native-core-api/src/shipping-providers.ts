@@ -385,6 +385,141 @@ export function extractKuaidi100LabelMedia(response: unknown): { labelImages: st
   return { labelImages: images, labelUrl };
 }
 
+export interface PickupLabelData {
+  orderId: string;
+  carrierName: string;
+  trackingNumber: string;
+  bulkpen: string | null;
+  destName: string | null;
+  pkgName: string | null;
+  recipientName: string;
+  recipientMobile: string;
+  recipientAddress: string;
+  senderName: string;
+  senderMobile: string;
+  senderAddress: string;
+  cargo: string;
+  remark: string | null;
+  payMode: 'online' | 'offline';
+}
+
+export function extractKuaidi100BorderOrderMeta(response: unknown): {
+  trackingNumber: string | null;
+  taskId: string | null;
+  bulkpen: string | null;
+  destName: string | null;
+  pkgName: string | null;
+  expressName: string | null;
+} {
+  const root = response && typeof response === 'object' && !Array.isArray(response) ? response as JsonObject : {};
+  const level1 = root.data && typeof root.data === 'object' && !Array.isArray(root.data) ? root.data as JsonObject : root;
+  const level2 = level1.data && typeof level1.data === 'object' && !Array.isArray(level1.data) ? level1.data as JsonObject : level1;
+  const sources = [level2, level1, root];
+  const pick = (keys: string[]): string | null => {
+    for (const src of sources) {
+      for (const key of keys) {
+        const val = src[key];
+        if (typeof val === 'string' && val.trim()) return val.trim();
+      }
+    }
+    return null;
+  };
+  let eOrderRecord: JsonObject = {};
+  for (const src of sources) {
+    const raw = src.eOrder;
+    if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed) && parsed[0] && typeof parsed[0] === 'object') {
+          eOrderRecord = parsed[0] as JsonObject;
+          break;
+        }
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          eOrderRecord = parsed as JsonObject;
+          break;
+        }
+      } catch {
+        // Ignore unparseable eOrder.
+      }
+    } else if (Array.isArray(raw) && raw[0] && typeof raw[0] === 'object') {
+      eOrderRecord = raw[0] as JsonObject;
+      break;
+    } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      eOrderRecord = raw as JsonObject;
+      break;
+    }
+  }
+  const pickE = (key: string): string | null => {
+    const val = eOrderRecord[key];
+    return typeof val === 'string' && val.trim() ? val.trim() : null;
+  };
+  return {
+    trackingNumber: pick(['kuaidinum', 'waybillNo']) ?? pickE('kuaidinum'),
+    taskId: pick(['taskId', 'orderId']),
+    bulkpen: pickE('bulkpen') ?? pick(['bulkpen']),
+    destName: pickE('destName'),
+    pkgName: pickE('pkgName'),
+    expressName: pickE('expressName'),
+  };
+}
+
+function escapeXmlText(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  }[ch] ?? ch));
+}
+
+function wrapXmlLines(text: string, maxChars: number, maxLines: number): string[] {
+  const clean = text.trim();
+  if (!clean) return [];
+  const lines: string[] = [];
+  for (let i = 0; i < clean.length && lines.length < maxLines; i += maxChars) {
+    lines.push(clean.slice(i, i + maxChars));
+  }
+  return lines;
+}
+
+export function buildKuaiMaiPickupLabelXml(
+  data: PickupLabelData,
+  options: { widthMm?: number; heightMm?: number } = {},
+): string {
+  const width = Number.isFinite(options.widthMm) && (options.widthMm ?? 0) > 0 ? Math.round(options.widthMm!) : 76;
+  const height = Number.isFinite(options.heightMm) && (options.heightMm ?? 0) > 0 ? Math.round(options.heightMm!) : 130;
+  const innerW = Math.max(40, width - 6);
+  const parts: string[] = [
+    `<page><render width='${width}' height='${height}' direction='0'>`,
+    `<box x='2' y='2' w='${width - 4}' h='${height - 4}' lineWidth='0.4'></box>`,
+    `<t x='4' y='5' size='4' bold='1'>${escapeXmlText(data.carrierName.slice(0, 18))}</t>`,
+    `<t x='48' y='5' size='2.5'>${data.payMode === 'offline' ? '线下付' : '聚合寄件'}</t>`,
+    `<bar x='3' y='13' w='${innerW}' h='0.4'></bar>`,
+  ];
+  const routing = data.bulkpen || data.destName || data.pkgName || data.recipientAddress.slice(0, 14);
+  parts.push(`<t x='4' y='16' size='5' bold='1'>${escapeXmlText(routing.slice(0, 16))}</t>`);
+  parts.push(`<bar x='3' y='26' w='${innerW}' h='0.4'></bar>`);
+  if (data.trackingNumber) {
+    parts.push(`<bc x='6' y='29' h='14' type='128'>${escapeXmlText(data.trackingNumber)}</bc>`);
+    parts.push(`<t x='6' y='45' size='3' bold='1'>${escapeXmlText(data.trackingNumber)}</t>`);
+  }
+  parts.push(`<bar x='3' y='52' w='${innerW}' h='0.4'></bar>`);
+  parts.push(`<t x='4' y='55' size='3' bold='1'>收: ${escapeXmlText(`${data.recipientName} ${data.recipientMobile}`.slice(0, 24))}</t>`);
+  wrapXmlLines(data.recipientAddress, 18, 3).forEach((line, idx) => {
+    parts.push(`<t x='4' y='${61 + idx * 5}' size='2.8'>${escapeXmlText(line)}</t>`);
+  });
+  parts.push(`<bar x='3' y='78' w='${innerW}' h='0.3'></bar>`);
+  parts.push(`<t x='4' y='81' size='2.6'>寄: ${escapeXmlText(`${data.senderName} ${data.senderMobile}`.slice(0, 26))}</t>`);
+  wrapXmlLines(data.senderAddress, 20, 2).forEach((line, idx) => {
+    parts.push(`<t x='4' y='${86 + idx * 4.5}' size='2.4'>${escapeXmlText(line)}</t>`);
+  });
+  parts.push(`<bar x='3' y='97' w='${innerW}' h='0.3'></bar>`);
+  parts.push(`<t x='4' y='100' size='2.6'>品名: ${escapeXmlText(data.cargo.slice(0, 22))}</t>`);
+  parts.push(`<t x='4' y='106' size='2.4'>订单: ${escapeXmlText(data.orderId.slice(0, 26))}</t>`);
+  if (data.remark) {
+    parts.push(`<t x='4' y='112' size='2.4'>备注: ${escapeXmlText(data.remark.slice(0, 24))}</t>`);
+  }
+  parts.push('</render></page>');
+  return parts.join('');
+}
+
 export interface KuaiMaiConfig {
   appId: string;
   appSecret: string;
@@ -455,6 +590,13 @@ export class KuaiMaiNativeProvider {
     const cleaned = sns.map((sn) => sn.trim()).filter(Boolean);
     if (cleaned.length === 0) throw new ShippingProviderError('sn is required', 'VALIDATION_ERROR');
     return this.post('/api/cloud/device/batchStatus', { snsStr: JSON.stringify(cleaned) }, false);
+  }
+
+  printTsplXml(input: { sn: string; xmlStr: string; printTimes?: number }): Promise<JsonObject> {
+    const sn = requiredString(input.sn, 'sn');
+    const xmlStr = requiredString(input.xmlStr, 'xmlStr');
+    const printTimes = input.printTimes && Number.isInteger(input.printTimes) && input.printTimes > 0 ? input.printTimes : 1;
+    return this.post('/api/cloud/print/tsplXmlWrite', { sn, xmlStr, printTimes }, true);
   }
 
   printLabelImages(input: {
