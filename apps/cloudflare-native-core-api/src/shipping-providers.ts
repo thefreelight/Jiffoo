@@ -165,7 +165,7 @@ export class Kuaidi100NativeProvider {
     const rawParam = JSON.stringify(payload);
     const timestamp = String(this.clock());
     const body = new URLSearchParams({ method, key: this.config.key, t: timestamp, param: rawParam, sign: signKuaidi100(rawParam, timestamp, this.config.key, this.config.secret) });
-    const timeout = timeoutSignal(this.config.timeoutMs ?? 15_000);
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 25_000);
     try {
       const response = await this.fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: timeout.signal });
       return assertKuaidi100Success(await responseJson(response, 'Kuaidi100', true), true);
@@ -226,7 +226,7 @@ export class Kuaidi100NativeProvider {
     requiredString(payload.com, 'com');
     const number = requiredString(payload.num, 'num');
     if (number.length < 6 || number.length > 32) throw new ShippingProviderError('num must contain 6 to 32 characters', 'VALIDATION_ERROR');
-    const timeout = timeoutSignal(this.config.timeoutMs ?? 15_000);
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 25_000);
     try {
       return assertKuaidi100Success(await responseJson(await this.fetchImpl(`${this.pollBase}/poll/query.do`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: timeout.signal }), 'Kuaidi100', false), false);
     } catch (error) {
@@ -245,7 +245,7 @@ export class Kuaidi100NativeProvider {
     requiredString(parameters.callbackurl, 'parameters.callbackurl');
     const rawParam = JSON.stringify({ ...payload, key: this.config.key });
     const body = new URLSearchParams({ schema: 'json', param: rawParam });
-    const timeout = timeoutSignal(this.config.timeoutMs ?? 15_000);
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 25_000);
     try {
       return assertKuaidi100Success(await responseJson(await this.fetchImpl(`${this.pollBase}/poll`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: timeout.signal }), 'Kuaidi100', false), false);
     } catch (error) {
@@ -275,7 +275,7 @@ export class FourPxNativeProvider {
     if (this.config.accessToken) query.set('access_token', this.config.accessToken);
     if (this.config.language) query.set('language', this.config.language);
     const endpoint = this.config.environment === 'test' ? 'https://open-test.4px.com/router/api/service' : 'https://open.4px.com/router/api/service';
-    const timeout = timeoutSignal(this.config.timeoutMs ?? 15_000);
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 25_000);
     try {
       const result = await responseJson(await this.fetchImpl(`${endpoint}?${query}`, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body, signal: timeout.signal }), '4PX', operation === 'create' || operation === 'cancel');
       if (result.result !== '1' && result.result !== 1 && result.success !== true) {
@@ -513,12 +513,12 @@ export function buildKuaiMaiPickupLabelXml(
   wrapXmlLines(data.recipientAddress, 18, 3).forEach((line, idx) => {
     parts.push(`<t x='4' y='${61 + idx * 5}' size='2.8'>${escapeXmlText(line)}</t>`);
   });
-  parts.push(`<bar x='3' y='78' w='${innerW}' h='0.3'></bar>`);
+  parts.push(`<bar x='3' y='78' w='${innerW}' h='0.4'></bar>`);
   parts.push(`<t x='4' y='81' size='2.6'>寄: ${escapeXmlText(`${data.senderName} ${data.senderMobile}`.slice(0, 26))}</t>`);
   wrapXmlLines(data.senderAddress, 20, 2).forEach((line, idx) => {
-    parts.push(`<t x='4' y='${86 + idx * 4.5}' size='2.4'>${escapeXmlText(line)}</t>`);
+    parts.push(`<t x='4' y='${86 + idx * 5}' size='2.4'>${escapeXmlText(line)}</t>`);
   });
-  parts.push(`<bar x='3' y='97' w='${innerW}' h='0.3'></bar>`);
+  parts.push(`<bar x='3' y='97' w='${innerW}' h='0.4'></bar>`);
   parts.push(`<t x='4' y='100' size='2.6'>品名: ${escapeXmlText(data.cargo.slice(0, 22))}</t>`);
   parts.push(`<t x='4' y='106' size='2.4'>订单: ${escapeXmlText(data.orderId.slice(0, 26))}</t>`);
   if (data.remark) {
@@ -553,7 +553,7 @@ export class KuaiMaiNativeProvider {
       ...payload,
     };
     params.sign = signKuaiMai(params, requiredString(this.config.appSecret, 'kuaimai.appSecret'));
-    const timeout = timeoutSignal(this.config.timeoutMs ?? 15_000);
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 25_000);
     try {
       const response = await this.fetchImpl(`${this.apiBase}${path}`, {
         method: 'POST',
