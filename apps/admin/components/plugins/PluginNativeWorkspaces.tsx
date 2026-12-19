@@ -1155,10 +1155,11 @@ export function ShippingNativeWorkspace(props: {
 
   const handleReprintE31g = async (label: PickupLabelData) => {
     try {
-      await shipFormApi.reprintPickupLabel({
+      const res = await shipFormApi.reprintPickupLabel({
         ...(qsKuaiMaiSn.trim() ? { sn: qsKuaiMaiSn.trim() } : {}),
         pickupLabel: label,
       });
+      unwrapApiResponse(res);
       toast.success(tf('shipping.reprintSuccess', 'Sent to E31G ({tracking})', { tracking: label.trackingNumber }));
     } catch (error) {
       const message = error instanceof Error ? error.message : tf('shipping.failed', 'Operation failed.');
