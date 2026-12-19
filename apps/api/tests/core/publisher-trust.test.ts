@@ -55,6 +55,33 @@ async function zipEntries(entries: Array<{ path: string; content: Buffer }>) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('release-pinned publisher trust', () => {
+  it('pins both active official roots and excludes them from all test root substitutions', () => {
+    vi.stubEnv('EXTENSION_TEST_SIGNING_MODE', 'false');
+    vi.stubEnv('JIFFOO_TEST_PLUGIN_ROOT_PUBLIC_KEY', undefined);
+    vi.stubEnv('JIFFOO_TEST_OFFICIAL_ROOT_OVERRIDE', undefined);
+    vi.stubEnv('JIFFOO_TEST_OFFICIAL_ROOT_PUBLIC_KEY', undefined);
+    const roots = trustedRootKeys();
+    const fingerprints = roots.map(({ key }) => sha(Buffer.from(key, 'base64url')));
+    expect(fingerprints).toEqual([
+      '0b6205db49d17532cbe0b111e9f3887ffd54399effc8f0a36087188c76772a63',
+      '8d869758ee9f1f452fb9550151da08e763fed76cd4b828701661b3dc346294de',
+    ]);
+    expect(roots[0].key).toBe(OFFICIAL_ROOT_PUBLIC_KEY);
+    expect(isInstalledSigningRootAllowed('official', null, null)).toBe(true);
+    for (const [index, { key, kind }] of roots.entries()) {
+      expect(kind).toBe('official');
+      expect(isInstalledSigningRootAllowed('official', fingerprints[index], null)).toBe(true);
+      expect(isInstalledSigningRootAllowed('test', fingerprints[index], null)).toBe(false);
+      expect(() => createPluginTrustForTests({ ...dual, roots: [legacy, { ...active, key }] })).toThrow('distinct');
+      expect(() => assertTestRootEnvironment(true, key)).toThrow('distinct test root');
+    }
+    vi.stubEnv('JIFFOO_TEST_OFFICIAL_ROOT_OVERRIDE', 'true');
+    for (const { key } of roots) {
+      vi.stubEnv('JIFFOO_TEST_OFFICIAL_ROOT_PUBLIC_KEY', key);
+      expect(() => trustedRootKeys()).toThrow('distinct substitute');
+    }
+  });
+
   it('skips root resolution only for unsigned ZIPs when a test key is inherited with signing disabled', async () => {
     const cert = encode(createPluginTrustForTests(dual).issuePublisherCertificate(...issue(old.pem)));
     const unsigned = await zipEntries([{ path: 'manifest.json', content: encode({ schemaVersion: 1 }) }]);
