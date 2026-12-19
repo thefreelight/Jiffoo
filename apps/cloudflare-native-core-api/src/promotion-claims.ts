@@ -14,13 +14,16 @@ export async function claimState(
   userId: string
 ) {
   const row = await env.DB.prepare(
-    `SELECT u.order_id FROM native_promotion_claims c LEFT JOIN native_promotion_uses u
+    `SELECT u.order_id, h.order_id AS held_order FROM native_promotion_claims c LEFT JOIN native_promotion_uses u
      ON u.promotion_id=c.promotion_id AND u.user_id=c.user_id
+     LEFT JOIN native_promotion_holds h ON h.promotion_id=c.promotion_id AND h.user_id=c.user_id AND h.state='held'
      WHERE c.promotion_id=?1 AND c.user_id=?2`
   )
     .bind(id, userId)
-    .first<{ order_id: string | null }>();
-  return row ? (row.order_id ? 'used' : 'claimed') : 'available';
+    .first<{ order_id: string | null; held_order: string | null }>();
+  if (!row) return 'available';
+  if (row.order_id) return 'used';
+  return row.held_order ? 'locked' : 'claimed';
 }
 
 export async function promotionClaim(

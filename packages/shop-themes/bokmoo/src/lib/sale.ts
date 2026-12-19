@@ -178,7 +178,8 @@ export function useActiveSales(locale?: string | null, showOffers = false): Sale
         (Date.parse(sale.endsAt) > now && (showOffers || sale.claimState === 'claimed')));
       setSales(visible);
       if (timer !== undefined) window.clearTimeout(timer);
-      const ends = visible.filter(s => s.requiresClaim).map(s => Date.parse(s.endsAt));
+      const ends = items.filter(s => s.requiresClaim && (showOffers || s.claimState === 'locked' || s.claimState === 'claimed'))
+        .map(s => Date.parse(s.endsAt)).filter(end => end > now);
       if (ends.length) timer = window.setTimeout(refresh, Math.min(60_000, Math.min(...ends) - now + 1));
     };
     void refresh();

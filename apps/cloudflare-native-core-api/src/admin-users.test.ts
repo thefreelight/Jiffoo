@@ -173,6 +173,8 @@ function seedEveryTable(sqlite: DatabaseSync, userId: string, staffId: string, o
   seedUser(sqlite, userId);
   seedUser(sqlite, staffId);
   seedOrder(sqlite, orderId, userId);
+  // This fixture includes a redemption, which only exists after settlement.
+  sqlite.prepare("UPDATE native_order_metadata SET payment_status = 'PAID' WHERE order_id = ?").run(orderId);
   const schema = schemaOf(sqlite);
   const references = analyzeCustomerSchema(schema).references;
   const columnsOf = (table: string) => sqlite.prepare(`PRAGMA table_info("${table}")`).all() as ColumnInfo[];
@@ -219,6 +221,7 @@ function seedEveryTable(sqlite: DatabaseSync, userId: string, staffId: string, o
       }
       if (column.notnull && column.dflt_value === null) row[column.name] = candidateValues(schema, table, column)[0];
     }
+    if (table === 'native_promotion_holds') row.state = 'redeemed';
     const write = () => {
       const names = Object.keys(row);
       sqlite.prepare(`INSERT INTO "${table}" (${names.map((name) => `"${name}"`).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)
@@ -375,7 +378,7 @@ describe('customer delete — reading the schema', () => {
     expect(plan.statements[plan.accountDelete]).toMatch(/^DELETE FROM native_users/);
     // Only the sweep of what triggers added may run once the account is gone.
     for (const statement of plan.statements.slice(plan.accountDelete + 1)) {
-      expect(statement).toMatch(/^DELETE FROM "remoteradar_audit_events" WHERE "user_id" = \?1 AND NOT EXISTS \(SELECT 1 FROM native_users WHERE id = \?1\)$/);
+      expect(statement).toMatch(/^DELETE FROM "(remoteradar_audit_events|native_promotion_holds|native_promotion_uses)" WHERE "user_id" = \?1 AND NOT EXISTS \(SELECT 1 FROM native_users WHERE id = \?1\)$/);
     }
     // Every other statement waits on the account still being deletable.
     for (const statement of plan.statements.slice(1, plan.accountDelete)) {

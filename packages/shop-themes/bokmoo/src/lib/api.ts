@@ -852,7 +852,7 @@ export async function getBokmooAffiliateScreenshot(config: BokmooApiConfig): Pro
   throw new BokmooApiError(response.status, json?.error?.code || 'API_ERROR', json?.error?.message || `Request failed with status ${response.status}`, json?.error?.requestId);
 }
 
-export type PromotionClaimState = 'available' | 'claimed' | 'used';
+export type PromotionClaimState = 'available' | 'claimed' | 'locked' | 'used';
 
 export async function promotionClaim(id: string, claim = false): Promise<PromotionClaimState> {
   const host = typeof window === 'undefined' ? undefined : (window as Window & {
@@ -868,6 +868,6 @@ export async function promotionClaim(id: string, claim = false): Promise<Promoti
     {baseUrl: ''}, '/api/v1/promotions/' + encodeURIComponent(id) + '/claim',
     claim ? 'POST' : 'GET', claim ? {} : undefined
   );
-  if (!['available', 'claimed', 'used'].includes(result?.state)) throw new Error('Offer unavailable');
+  if (!['available', 'claimed', 'locked', 'used'].includes(result?.state)) throw new Error('Offer unavailable');
   return result.state;
 }

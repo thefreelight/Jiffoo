@@ -24,8 +24,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   resetSaleCachesForTests();
 });
-function setup(end = '2099-12-31T15:59:59.999Z', used = false) {
-  let state = used ? 'used' : 'available';
+function setup(end = '2099-12-31T15:59:59.999Z', used: boolean | 'locked' = false) {
+  let state = used === 'locked' ? 'locked' : used ? 'used' : 'available';
   const posts = vi.fn();
   const offer = {
     id: 'offer',
@@ -140,4 +140,14 @@ it('rings only on interaction, throttles and mutes, expires at Shanghai midnight
   expect(view.getByRole('dialog')).toBeTruthy();
   await act(async () => vi.advanceTimersByTimeAsync(10001));
   expect(view.queryByLabelText('圣诞礼遇')).toBeNull();
+});
+
+it('explains an unpaid reservation and keeps it out of new cart pricing', async () => {
+  const {view,posts}=setup(undefined, 'locked');
+  fireEvent.click(await view.findByRole('button', {name:'圣诞礼遇'}));
+  expect(view.getByRole('dialog').textContent).toContain('待付款订单已锁券');
+  expect(view.getByRole('button', {name:'已锁券，查看订单'})).toBeTruthy();
+  expect(view.queryByText('立即领券')).toBeNull();
+  expect(view.container.querySelector('output')?.textContent).toBe('0');
+  expect(posts).not.toHaveBeenCalled();
 });
