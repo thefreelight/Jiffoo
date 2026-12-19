@@ -550,4 +550,67 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     expect(JSON.parse(kmCall!.body).xmlStr).toContain('上海-浦东-12');
     expect(JSON.parse(kmCall!.body).xmlStr).toContain('JDVA99887766554');
   });
+
+  it('auto-populates SF Express serviceType and 2h CST pickup window for borderapi.do', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key',
+        kuaidi100Secret: 'kd-secret',
+        kuaidi100SenderName: '发件仓',
+        kuaidi100SenderMobile: '13800138000',
+        kuaidi100SenderAddress: '广东省深圳市南山区粤海街道白石路3818号',
+        kuaidi100PickupPayMode: 'online',
+      },
+    });
+    const borderParams: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/order/borderapi.do')) {
+        const form = new URLSearchParams(String(init?.body ?? ''));
+        const method = form.get('method');
+        const param = JSON.parse(form.get('param') ?? '{}');
+        borderParams.push({ method, ...param });
+        if (method === 'price') {
+          return Response.json({ result: true, returnCode: '200', data: { price: '12.00', serviceType: '顺丰标快' } });
+        }
+        return Response.json({ result: true, returnCode: '200', data: { taskId: 'sf-task-1', kuaidinum: 'SF1234567890' } });
+      }
+      return Response.json({ result: true, returnCode: '200' });
+    }));
+
+    const quoteRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/pickup-quotes', {
+      method: 'POST',
+      body: JSON.stringify({ recAddr: '上海市浦东新区张江路88号', carriers: ['sf'] }),
+    }), { DB: {} } as never);
+    expect(quoteRes?.status).toBe(200);
+    expect(borderParams[0]).toMatchObject({ method: 'price', kuaidicom: 'shunfeng', serviceType: '顺丰标快' });
+
+    const db = {
+      prepare: vi.fn(() => ({
+        bind: () => ({
+          first: async () => null,
+          run: async () => ({ meta: { changes: 1 } }),
+        }),
+      })),
+    };
+    const manualRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/pickup-print', {
+      method: 'POST',
+      body: JSON.stringify({
+        carrierCode: 'sf',
+        printMode: 'none',
+        recMan: { name: '张三', mobile: '13900139000', printAddr: '上海市浦东新区张江路88号' },
+      }),
+    }), { DB: db } as never);
+    expect(manualRes?.status).toBe(200);
+    expect(borderParams[1]).toMatchObject({
+      method: 'bOrder',
+      kuaidicom: 'shunfeng',
+      serviceType: '顺丰标快',
+    });
+    expect(String(borderParams[1]!.pickupStartTime)).toMatch(/^\d{4}-\d{2}-\d{2} (09|1\d|20):00$/);
+    expect(String(borderParams[1]!.pickupEndTime)).toMatch(/^\d{4}-\d{2}-\d{2} (1[1-9]|2[0-2]):00$/);
+  });
 });

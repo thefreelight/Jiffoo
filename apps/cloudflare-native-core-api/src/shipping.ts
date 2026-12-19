@@ -883,6 +883,56 @@ function deriveOrderCargo(order: JsonObject, fallback: string | null): string {
   return fallback ?? 'Goods';
 }
 
+function defaultBorderServiceType(kuaidicom: string): string | null {
+  if (kuaidicom === 'shunfeng') return '顺丰标快';
+  if (kuaidicom === 'shunfengkuaiyun') return '顺丰卡航';
+  return null;
+}
+
+/**
+ * Compute a valid China time (UTC+8) 2-hour pickup window within 09:00-22:00
+ * required by Kuaidi100 borderapi.do for SF Express (shunfeng).
+ */
+function defaultSfPickupWindow(now = new Date()): { pickupStartTime: string; pickupEndTime: string } {
+  const cstMs = now.getTime() + 8 * 60 * 60 * 1000;
+  const cst = new Date(cstMs);
+  let year = cst.getUTCFullYear();
+  let month = cst.getUTCMonth();
+  let day = cst.getUTCDate();
+  let startHour = cst.getUTCHours() + (cst.getUTCMinutes() > 0 ? 1 : 0);
+
+  if (startHour < 9) {
+    startHour = 9;
+  } else if (startHour > 20) {
+    const tomorrow = new Date(Date.UTC(year, month, day + 1));
+    year = tomorrow.getUTCFullYear();
+    month = tomorrow.getUTCMonth();
+    day = tomorrow.getUTCDate();
+    startHour = 9;
+  }
+  const endHour = Math.min(startHour + 2, 22);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateStr = `${year}-${pad(month + 1)}-${pad(day)}`;
+  return {
+    pickupStartTime: `${dateStr} ${pad(startHour)}:00`,
+    pickupEndTime: `${dateStr} ${pad(endHour)}:00`,
+  };
+}
+
+function buildBorderExtraFields(kuaidicom: string, body: JsonObject): JsonObject {
+  const serviceType = string(body.serviceType) ?? defaultBorderServiceType(kuaidicom);
+  const explicitStart = string(body.pickupStartTime);
+  const explicitEnd = string(body.pickupEndTime);
+  const sfWindow = kuaidicom === 'shunfeng' && (!explicitStart || !explicitEnd)
+    ? defaultSfPickupWindow()
+    : null;
+  return {
+    ...(serviceType ? { serviceType } : {}),
+    ...(explicitStart ? { pickupStartTime: explicitStart } : sfWindow ? { pickupStartTime: sfWindow.pickupStartTime } : {}),
+    ...(explicitEnd ? { pickupEndTime: explicitEnd } : sfWindow ? { pickupEndTime: sfWindow.pickupEndTime } : {}),
+  };
+}
+
 async function adminPickupQuotes(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
   if (path !== '/admin/pickup-quotes' || request.method !== 'POST') return null;
   const administrator = await authenticateNativeAdmin(request, env);
@@ -910,11 +960,13 @@ async function adminPickupQuotes(request: Request, env: NativeShippingEnv, path:
       const kuaidicom = kuaidi100CodeFor(code) ?? code;
       const carrierName = matched?.nameZh ?? matched?.name ?? code;
       try {
+        const defaultSvc = defaultBorderServiceType(kuaidicom);
         const resp = await provider.queryBorderPrice({
           kuaidicom,
           sendManPrintAddr: sendAddr,
           recManPrintAddr: recAddr,
           weight,
+          ...(defaultSvc ? { serviceType: defaultSvc } : {}),
         });
         const data = object(resp.data);
         const priceNum = Number(data.price ?? data.totalPrice ?? data.firstPrice);
@@ -1019,6 +1071,7 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     cargo,
     weight,
     thirdOrderId: manualRef,
+    ...buildBorderExtraFields(kuaidicom, body),
     ...(payMode === 'offline' ? { payment: 'SHIPPER' } : {}),
     ...(note ? { remark: note } : {}),
   };
@@ -1270,6 +1323,7 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     cargo,
     weight,
     thirdOrderId: reference,
+    ...buildBorderExtraFields(kuaidicom, body),
     ...(payMode === 'offline' ? { payment: 'SHIPPER' } : {}),
     ...(note ? { remark: note } : {}),
   };
