@@ -802,9 +802,23 @@ export function ShippingNativeWorkspace(props: {
     mobile: string;
     address: string;
   }>>([]);
+  const [qsWarehouses, setQsWarehouses] = useState<Array<{
+    id: string;
+    label: string;
+    name: string;
+    mobile: string;
+    address: string;
+  }>>([]);
+  const [qsSelectedWarehouseId, setQsSelectedWarehouseId] = useState<string>('default');
+  const [qsAddingWarehouse, setQsAddingWarehouse] = useState(false);
+  const [qsNewWhLabel, setQsNewWhLabel] = useState('');
+  const [qsNewWhName, setQsNewWhName] = useState('');
+  const [qsNewWhMobile, setQsNewWhMobile] = useState('');
+  const [qsNewWhAddr, setQsNewWhAddr] = useState('');
   const [qsSubmitting, setQsSubmitting] = useState(false);
 
   const CONTACTS_STORAGE_KEY = 'jiffoo_shipping_frequent_contacts_v1';
+  const WAREHOUSES_STORAGE_KEY = 'jiffoo_shipping_warehouses_v1';
 
   useEffect(() => {
     try {
@@ -813,10 +827,54 @@ export function ShippingNativeWorkspace(props: {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) setQsContacts(parsed);
       }
+      const whRaw = window.localStorage.getItem(WAREHOUSES_STORAGE_KEY);
+      if (whRaw) {
+        const parsedWh = JSON.parse(whRaw);
+        if (Array.isArray(parsedWh)) setQsWarehouses(parsedWh);
+      }
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  const persistWarehouses = (next: Array<{ id: string; label: string; name: string; mobile: string; address: string }>) => {
+    setQsWarehouses(next);
+    try {
+      window.localStorage.setItem(WAREHOUSES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const selectedWarehouse = useMemo(
+    () => qsWarehouses.find((w) => w.id === qsSelectedWarehouseId) ?? null,
+    [qsWarehouses, qsSelectedWarehouseId],
+  );
+
+  const addWarehouse = () => {
+    const label = qsNewWhLabel.trim() || qsNewWhName.trim();
+    const name = qsNewWhName.trim();
+    const mobile = qsNewWhMobile.trim();
+    const address = qsNewWhAddr.trim();
+    if (!name || !mobile || !address) {
+      toast.error('请填写仓库寄件人姓名、手机和完整地址');
+      return;
+    }
+    const id = `wh_${Date.now()}`;
+    persistWarehouses([...qsWarehouses, { id, label, name, mobile, address }]);
+    setQsSelectedWarehouseId(id);
+    setQsNewWhLabel('');
+    setQsNewWhName('');
+    setQsNewWhMobile('');
+    setQsNewWhAddr('');
+    setQsAddingWarehouse(false);
+    toast.success(`已新增仓库：${label}`);
+  };
+
+  const removeWarehouse = (id: string) => {
+    persistWarehouses(qsWarehouses.filter((w) => w.id !== id));
+    if (qsSelectedWarehouseId === id) setQsSelectedWarehouseId('default');
+  };
 
   const persistContacts = (next: Array<{ id: string; name: string; mobile: string; address: string }>) => {
     setQsContacts(next);
@@ -857,6 +915,7 @@ export function ShippingNativeWorkspace(props: {
       const parsedWeight = Number.parseFloat(qsWeight);
       const res = await shipFormApi.queryPickupQuotes({
         recAddr: targetAddr,
+        ...(selectedWarehouse ? { sendAddr: selectedWarehouse.address } : {}),
         ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : { weight: 1 }),
       });
       const data = unwrapApiResponse<any>(res);
@@ -869,7 +928,7 @@ export function ShippingNativeWorkspace(props: {
     } finally {
       setQsQuotesLoading(false);
     }
-  }, [enabled, qsRecAddr, qsWeight]);
+  }, [enabled, qsRecAddr, qsWeight, selectedWarehouse]);
 
   const applySmartAddress = (rawText: string) => {
     const parsed = parseChineseAddress(rawText);
@@ -951,6 +1010,13 @@ export function ShippingNativeWorkspace(props: {
           mobile: qsRecMobile.trim(),
           printAddr: qsRecAddr.trim(),
         },
+        ...(selectedWarehouse ? {
+          sendMan: {
+            name: selectedWarehouse.name,
+            mobile: selectedWarehouse.mobile,
+            printAddr: selectedWarehouse.address,
+          },
+        } : {}),
       });
       const data = unwrapApiResponse<any>(res);
       const tracking = data?.trackingNumber || data?.orderId || 'OK';
@@ -1110,9 +1176,61 @@ export function ShippingNativeWorkspace(props: {
               className="resize-none rounded-lg border-blue-200 bg-white text-xs"
             />
           </div>
-          {qsContacts.length > 0 ? (
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-slate-500">常用联系人（点击一键填充）</span>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">发货仓库 / 寄件地址</span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={qsSelectedWarehouseId}
+                  onChange={(e) => setQsSelectedWarehouseId(e.target.value)}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="default">默认仓库（使用物流设置中的发件人）</option>
+                  {qsWarehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.label}（{w.name} · {w.mobile.slice(-4)}）
+                    </option>
+                  ))}
+                </select>
+                {selectedWarehouse ? (
+                  <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-red-500 hover:text-red-600" onClick={() => removeWarehouse(selectedWarehouse.id)}>
+                    删除
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 rounded-lg px-2.5 text-xs"
+                  onClick={() => setQsAddingWarehouse((prev) => !prev)}
+                >
+                  {qsAddingWarehouse ? '取消' : '+ 新增仓库'}
+                </Button>
+              </div>
+            </div>
+            {selectedWarehouse ? (
+              <p className="text-xs text-slate-500">
+                当前寄件：{selectedWarehouse.name} {selectedWarehouse.mobile} · {selectedWarehouse.address}
+              </p>
+            ) : null}
+            {qsAddingWarehouse ? (
+              <div className="grid gap-2 pt-1 md:grid-cols-4">
+                <Input value={qsNewWhLabel} onChange={(e) => setQsNewWhLabel(e.target.value)} placeholder="仓库名称（如：深圳南山仓）" className="h-8 bg-white text-xs" />
+                <Input value={qsNewWhName} onChange={(e) => setQsNewWhName(e.target.value)} placeholder="寄件人姓名" className="h-8 bg-white text-xs" />
+                <Input value={qsNewWhMobile} onChange={(e) => setQsNewWhMobile(e.target.value)} placeholder="寄件人手机" className="h-8 bg-white text-xs" />
+                <div className="flex gap-1.5">
+                  <Input value={qsNewWhAddr} onChange={(e) => setQsNewWhAddr(e.target.value)} placeholder="仓库完整地址" className="h-8 bg-white text-xs" />
+                  <Button type="button" size="sm" className="h-8 shrink-0 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700" onClick={addWarehouse}>
+                    保存
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-slate-500">常用收件人（点击一键填充）</span>
+            {qsContacts.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {qsContacts.map((c) => (
                   <div
@@ -1144,8 +1262,10 @@ export function ShippingNativeWorkspace(props: {
                   </div>
                 ))}
               </div>
-            </div>
-          ) : null}
+            ) : (
+              <p className="text-xs text-slate-400">暂无常用收件人，填好收件人后点下方「仅存为常用」或勾选「下单同时保存」即可出现。</p>
+            )}
+          </div>
           <div className="grid gap-4 md:grid-cols-4">
             <WorkspaceField label={tf('shipping.provider', 'Carrier')} htmlFor="qs-carrier">
               <select
