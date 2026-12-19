@@ -3,7 +3,8 @@ import { getNativePluginConfig, type PluginSettingsEnv } from './plugin-settings
 import {
   buildKuaiMaiPickupLabelXml, constantTimeTextEqual, extractKuaidi100BorderOrderMeta,
   extractKuaidi100LabelMedia, FourPxNativeProvider, Kuaidi100NativeProvider, KuaiMaiNativeProvider,
-  sha256Hex, ShippingProviderError, signKuaidi100Webhook,
+  parseChinaAddressParts, sha256Hex, ShippingProviderError, signKuaidi100Webhook,
+  YUNYANG_CARRIER_TO_SUBTAG, YUNYANG_TAG_TO_CARRIER, YunyangNativeProvider,
 } from './shipping-providers';
 import {
   defaultKuaidi100TempIdFor, detectCarriers, getCarrier, kuaidi100CodeFor, matchCarrierByName,
@@ -121,6 +122,25 @@ async function fourpx(env: NativeShippingEnv): Promise<FourPxNativeProvider> {
   });
 }
 
+async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
+  const config = await providerConfig(env);
+  const appId = string(config.yunyangAppId);
+  const appKey = string(config.yunyangAppKey);
+  if (config.yunyangEnabled !== true || !appId || !appKey) {
+    throw new ShippingProviderError('Yunyang is not configured', 'PROVIDER_NOT_CONFIGURED');
+  }
+  const apiBaseUrl = string(config.yunyangApiBaseUrl);
+  return new YunyangNativeProvider({
+    appId,
+    appKey,
+    ...(apiBaseUrl ? { apiBaseUrl } : {}),
+  });
+}
+
+function isYunyangReady(config: JsonObject): boolean {
+  return config.yunyangEnabled === true && Boolean(string(config.yunyangAppId)) && Boolean(string(config.yunyangAppKey));
+}
+
 function json(value: string | null): unknown {
   if (!value) return null;
   try { return JSON.parse(value); } catch { return null; }
@@ -129,15 +149,16 @@ function json(value: string | null): unknown {
 function extractProviderIdentity(response: unknown): { externalOrderId: string | null; trackingNumber: string | null } {
   const root = object(response);
   const data = object(root.data);
-  const first = (keys: string[]) => keys.map((key) => string(data[key]) ?? string(root[key])).find(Boolean) ?? null;
+  const result = object(root.result);
+  const first = (keys: string[]) => keys.map((key) => string(data[key]) ?? string(result[key]) ?? string(root[key])).find(Boolean) ?? null;
   return {
-    externalOrderId: first(['taskId', 'orderId', 'request_no', '4px_tracking_no']),
-    trackingNumber: first(['kuaidinum', '4px_tracking_no', 'label_barcode']),
+    externalOrderId: first(['taskId', 'orderId', 'shopbill', 'request_no', '4px_tracking_no']),
+    trackingNumber: first(['kuaidinum', 'waybill', '4px_tracking_no', 'label_barcode']),
   };
 }
 
 async function providerCreate(
-  env: NativeShippingEnv, provider: 'kuaidi100' | 'fourpx', reference: string,
+  env: NativeShippingEnv, provider: 'kuaidi100' | 'fourpx' | 'yunyang', reference: string,
   operation: string, orderId: string, payload: JsonObject, invoke: () => Promise<JsonObject>,
 ): Promise<{ replayed: boolean; response: unknown }> {
   const requestHash = await sha256Hex(JSON.stringify(payload));
@@ -953,6 +974,95 @@ async function adminPickupQuotes(request: Request, env: NativeShippingEnv, path:
 
   const weightRaw = Number(body.weightKg ?? body.weight);
   const weight = Number.isFinite(weightRaw) && weightRaw > 0 ? String(weightRaw) : '1';
+  const requestedPlatform = string(body.platform);
+  const yunyangReady = isYunyangReady(stored.config);
+  const platform: 'yunyang' | 'kuaidi100' = requestedPlatform === 'kuaidi100'
+    ? 'kuaidi100'
+    : requestedPlatform === 'yunyang'
+      ? 'yunyang'
+      : (yunyangReady ? 'yunyang' : 'kuaidi100');
+
+  if (platform === 'yunyang') {
+    try {
+      const provider = await yunyang(env);
+      const sendParts = parseChinaAddressParts(sendAddr);
+      const recParts = parseChinaAddressParts(recAddr);
+      const senderName = string(body.sendName) ?? settings.senderName ?? '发件人';
+      const senderMobile = string(body.sendMobile) ?? settings.senderMobile ?? '13800138000';
+      const recName = string(body.recName) ?? '收件人';
+      const recMobile = string(body.recMobile) ?? '13800138001';
+      const resp = await provider.checkChannels({
+        channelTag: '智能',
+        sender: senderName,
+        senderMobile,
+        senderProvince: sendParts.province,
+        senderCity: sendParts.city,
+        senderCounty: sendParts.county,
+        senderLocation: sendParts.location,
+        receiver: recName,
+        receiverMobile: recMobile,
+        receiveProvince: recParts.province,
+        receiveCity: recParts.city,
+        receiveCounty: recParts.county,
+        receiveLocation: recParts.location,
+        weight: Math.max(1, Math.ceil(Number.isFinite(weightRaw) && weightRaw > 0 ? weightRaw : 1)),
+        packageCount: 1,
+      });
+      const channels = Array.isArray(resp.result) ? resp.result as JsonObject[] : [];
+      const bestByCarrier = new Map<string, {
+        carrierCode: string;
+        kuaidicom: string;
+        carrierName: string;
+        available: boolean;
+        price: number | null;
+        originalPrice: number | null;
+        firstPrice: number | null;
+        overPrice: number | null;
+        serviceType: string | null;
+        channelId: string | null;
+        channelName: string | null;
+        platform: 'yunyang';
+        error: string | null;
+      }>();
+
+      for (const ch of channels) {
+        const tagCode = Number(ch.tagCode);
+        const mapped = YUNYANG_TAG_TO_CARRIER[tagCode];
+        const code = mapped?.code ?? `yy_${tagCode}`;
+        const carrierName = mapped?.name ?? string(ch.tagType) ?? string(ch.channel) ?? code;
+        const priceNum = Number(ch.totalFreight ?? ch.freight ?? ch.disPrice ?? ch.priceOne);
+        if (!Number.isFinite(priceNum) || priceNum <= 0) continue;
+        const origNum = Number(ch.originalPrice);
+        const firstNum = Number(ch.discountPriceOne ?? ch.priceOne);
+        const overNum = Number(ch.discountPriceMore ?? ch.priceMore);
+        const existing = bestByCarrier.get(code);
+        if (!existing || (existing.price !== null && priceNum < existing.price)) {
+          bestByCarrier.set(code, {
+            carrierCode: code,
+            kuaidicom: kuaidi100CodeFor(code) ?? code,
+            carrierName,
+            available: true,
+            price: Number(priceNum.toFixed(2)),
+            originalPrice: Number.isFinite(origNum) && origNum > 0 ? Number(origNum.toFixed(2)) : null,
+            firstPrice: Number.isFinite(firstNum) && firstNum > 0 ? Number(firstNum.toFixed(2)) : null,
+            overPrice: Number.isFinite(overNum) && overNum > 0 ? Number(overNum.toFixed(2)) : null,
+            serviceType: string(ch.channel) ?? null,
+            channelId: string(ch.channelId) ?? null,
+            channelName: string(ch.channel) ?? null,
+            platform: 'yunyang',
+            error: null,
+          });
+        }
+      }
+
+      const quotes = Array.from(bestByCarrier.values()).sort((a, b) => (a.price ?? 9999) - (b.price ?? 9999));
+      return success({ quotes, platform: 'yunyang', sendAddr, recAddr, weight });
+    } catch (error) {
+      const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError('Yunyang quote query failed', 'PROVIDER_ERROR');
+      return failure(502, normalized.code, normalized.message);
+    }
+  }
+
   const requestedCarriers = Array.isArray(body.carriers) && body.carriers.length > 0
     ? body.carriers.map((c) => String(c).toLowerCase()).slice(0, 10)
     : ['sf', 'jd', 'yunda', 'zto', 'yto', 'sto', 'jt', 'deppon'];
@@ -1062,6 +1172,139 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     ? printModeRaw
     : (settings.kuaimaiEnabled && settings.kuaimaiDeviceSn ? 'kuaimai' : 'browser');
   const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
+  const requestedPlatform = string(body.platform);
+  const channelId = string(body.channelId);
+  const platform: 'yunyang' | 'kuaidi100' = requestedPlatform === 'kuaidi100'
+    ? 'kuaidi100'
+    : (requestedPlatform === 'yunyang' || Boolean(channelId) || (isYunyangReady(stored.config) && !settings.enabled))
+      ? 'yunyang'
+      : 'kuaidi100';
+
+  if (platform === 'yunyang') {
+    if (!sendName || !sendMobile || !sendAddr) {
+      return failure(400, 'SENDER_REQUIRED', 'Sender name, phone, and address are required');
+    }
+    const sendParts = parseChinaAddressParts(sendAddr);
+    const recParts = parseChinaAddressParts(recAddr);
+    const subTag = YUNYANG_CARRIER_TO_SUBTAG[carrierCode];
+    const addBillContent: JsonObject = {
+      channelTag: '智能',
+      ...(channelId ? { channelId } : {}),
+      ...(!channelId && subTag ? { channelSubTag: subTag } : {}),
+      sender: sendName,
+      senderMobile: sendMobile,
+      senderProvince: sendParts.province,
+      senderCity: sendParts.city,
+      senderCounty: sendParts.county,
+      senderLocation: sendParts.location,
+      receiver: recName,
+      receiverMobile: recMobile,
+      receiveProvince: recParts.province,
+      receiveCity: recParts.city,
+      receiveCounty: recParts.county,
+      receiveLocation: recParts.location,
+      weight: Math.max(1, Math.ceil(Number.isFinite(weightRaw) && weightRaw > 0 ? weightRaw : 1)),
+      packageCount: 1,
+      itemName: cargo,
+      ...(note ? { billRemark: note } : {}),
+      extendField1: manualRef,
+    };
+
+    try {
+      const provider = await yunyang(env);
+      const created = await providerCreate(env, 'yunyang', manualRef, 'pickup.order', manualRef, addBillContent, async () => {
+        const resp = await provider.addBill(addBillContent);
+        return {
+          ...resp,
+          _meta: {
+            platform: 'yunyang',
+            carrierCode,
+            carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : (matchedCarrier?.name ?? carrierCode),
+            recName,
+            recMobile,
+            recAddr,
+            sendName,
+            sendMobile,
+            sendAddr,
+            cargo,
+            remark: note ?? null,
+            payMode: 'online',
+          },
+        };
+      });
+      const respObj = object(created.response);
+      const resData = object(respObj.result);
+      const trackingNumber = string(resData.waybill) ?? string(respObj.message);
+      const bulkpen = string(resData.distributeCode)
+        ?? [string(resData.targetCenterName), string(resData.siteName), string(resData.slideNo)].filter(Boolean).join('-')
+        ?? null;
+      const carrierName = matchedCarrier?.name ?? carrierCode;
+      const trackingUrl = trackingNumber ? trackingUrlFor(carrierCode, trackingNumber) : null;
+      const pickupLabel = {
+        orderId: manualRef,
+        carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${carrierName})` : carrierName,
+        trackingNumber: trackingNumber ?? '',
+        bulkpen: bulkpen || null,
+        destName: string(resData.targetCenterName),
+        pkgName: string(resData.siteName),
+        recipientName: recName,
+        recipientMobile: recMobile,
+        recipientAddress: recAddr,
+        senderName: sendName,
+        senderMobile: sendMobile,
+        senderAddress: sendAddr,
+        cargo,
+        remark: note,
+        payMode: 'online' as const,
+      };
+
+      let kuaimaiDispatched = false;
+      let kuaimaiJobIds: string[] = [];
+      let kuaimaiError: string | null = null;
+      if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
+        try {
+          const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
+            widthMm: settings.kuaimaiLabelWidthMm,
+            heightMm: settings.kuaimaiLabelHeightMm,
+          });
+          const kmRes = await (await kuaimai(env)).printTsplXml({ sn: kuaimaiSn, xmlStr, printTimes: 1 });
+          const kmData = object(kmRes.data);
+          kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
+          kuaimaiDispatched = true;
+        } catch (err) {
+          kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+        }
+      }
+
+      return success({
+        orderId: manualRef,
+        source: 'manual',
+        platform: 'yunyang',
+        carrierCode,
+        carrierName,
+        kuaidicom,
+        payMode: 'online',
+        printMode,
+        trackingNumber,
+        trackingUrl,
+        taskId: string(resData.shopbill),
+        bulkpen: bulkpen || null,
+        freight: Number(resData.freight) || null,
+        kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
+        kuaimaiDispatched,
+        kuaimaiJobIds,
+        kuaimaiError,
+        pickupLabel,
+        labelWidthMm: settings.kuaimaiLabelWidthMm,
+        labelHeightMm: settings.kuaimaiLabelHeightMm,
+        replayed: created.replayed,
+        providerResponse: created.response,
+      });
+    } catch (error) {
+      const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError('Yunyang pickup order failed', 'PROVIDER_ERROR');
+      return failure(502, normalized.code, normalized.message);
+    }
+  }
 
   const borderInput: JsonObject = {
     kuaidicom,
@@ -1180,7 +1423,7 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
   const rows = await env.DB.prepare(
     `SELECT id, merchant_reference, order_id, operation, state, external_order_id, tracking_number, response_json, created_at, updated_at
      FROM native_shipping_provider_orders
-     WHERE provider_key = 'kuaidi100' AND operation IN ('pickup.order', 'label.order')
+     WHERE provider_key IN ('kuaidi100', 'yunyang') AND operation IN ('pickup.order', 'label.order')
      ORDER BY created_at DESC
      LIMIT 50`,
   ).all<{
@@ -1252,6 +1495,7 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     labelHeightMm: settings.kuaimaiLabelHeightMm,
     kuaimaiDeviceSn: settings.kuaimaiDeviceSn,
     pickupPayMode: settings.pickupPayMode,
+    yunyangEnabled: isYunyangReady(stored.config),
   });
 }
 

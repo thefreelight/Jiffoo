@@ -613,4 +613,109 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     expect(String(borderParams[1]!.pickupStartTime)).toMatch(/^\d{4}-\d{2}-\d{2} (09|1\d|20):00$/);
     expect(String(borderParams[1]!.pickupEndTime)).toMatch(/^\d{4}-\d{2}-\d{2} (1[1-9]|2[0-2]):00$/);
   });
+
+  it('queries Yunyang aggregated channels (including SF/JD) and places order + prints to KuaiMai E31G', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        yunyangEnabled: true,
+        yunyangAppId: 'yy-app-id-32chars',
+        yunyangAppKey: 'yy-app-key-36chars',
+        kuaidi100SenderName: '光明仓',
+        kuaidi100SenderMobile: '13800138000',
+        kuaidi100SenderAddress: '广东省深圳市光明区光明街道金融街3B302',
+        kuaimaiEnabled: true,
+        kuaimaiAppId: 'km-app',
+        kuaimaiAppSecret: 'km-sec',
+        kuaimaiDeviceSn: 'KME31G25220050',
+      },
+    });
+    const yyCalls: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.yunyangwl.com/api/wuliu/openService')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        yyCalls.push(body);
+        if (body.serviceCode === 'CHECK_CHANNEL_INTELLECT') {
+          return Response.json({
+            code: '1',
+            message: '成功',
+            result: [
+              { channelId: 'ch-sf-1', channel: '顺丰全国渠道YT（标快）', tagCode: 6, tagType: '顺丰', totalFreight: 10.8, originalPrice: 12 },
+              { channelId: 'ch-jd-1', channel: '京东小件特惠渠道Q', tagCode: 1, tagType: '京东', totalFreight: 6.2, originalPrice: 11 },
+              { channelId: 'ch-yto-1', channel: '圆通YT', tagCode: 3, tagType: '圆通', totalFreight: 4.9, originalPrice: 8 },
+            ],
+          });
+        }
+        if (body.serviceCode === 'ADD_BILL_INTELLECT') {
+          return Response.json({
+            code: '1',
+            message: 'SF998877665544',
+            result: {
+              waybill: 'SF998877665544',
+              shopbill: 'YYSHOP-001',
+              freight: '10.80',
+              distributeCode: '755-NS-08',
+              targetCenterName: '深圳南山',
+              siteName: '招商网点',
+            },
+          });
+        }
+      }
+      if (url.includes('cloud.kuaimai.com/api/cloud/print/tsplXmlWrite')) {
+        return Response.json({ status: true, code: 0, data: { jobIds: ['KM-YY-1'] } });
+      }
+      return Response.json({ code: '1' });
+    }));
+
+    const quoteRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/pickup-quotes', {
+      method: 'POST',
+      body: JSON.stringify({ recAddr: '深圳市南山区招商街道文竹园23栋501', platform: 'yunyang' }),
+    }), { DB: {} } as never);
+    expect(quoteRes?.status).toBe(200);
+    await expect(quoteRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        platform: 'yunyang',
+        quotes: [
+          { carrierCode: 'yto', price: 4.9, channelId: 'ch-yto-1' },
+          { carrierCode: 'jd', price: 6.2, channelId: 'ch-jd-1' },
+          { carrierCode: 'sf', price: 10.8, originalPrice: 12, channelId: 'ch-sf-1' },
+        ],
+      },
+    });
+    expect(yyCalls[0]).toMatchObject({ serviceCode: 'CHECK_CHANNEL_INTELLECT', appid: 'yy-app-id-32chars' });
+
+    const db = {
+      prepare: vi.fn(() => ({
+        bind: () => ({
+          first: async () => null,
+          run: async () => ({ meta: { changes: 1 } }),
+        }),
+      })),
+    };
+    const orderRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/pickup-print', {
+      method: 'POST',
+      body: JSON.stringify({
+        platform: 'yunyang',
+        channelId: 'ch-sf-1',
+        carrierCode: 'sf',
+        printMode: 'kuaimai',
+        recMan: { name: '舒素', mobile: '15013707538', printAddr: '深圳市南山区招商街道文竹园23栋501' },
+      }),
+    }), { DB: db } as never);
+    expect(orderRes?.status).toBe(200);
+    await expect(orderRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        platform: 'yunyang',
+        carrierCode: 'sf',
+        trackingNumber: 'SF998877665544',
+        bulkpen: '755-NS-08',
+        kuaimaiDispatched: true,
+        kuaimaiJobIds: ['KM-YY-1'],
+      },
+    });
+  });
 });

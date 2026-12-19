@@ -785,6 +785,9 @@ export function ShippingNativeWorkspace(props: {
 
   // Quick Ship (ad-hoc / samples / KOL) + Shipments list state
   const [qsCarrier, setQsCarrier] = useState('sf');
+  const [qsPlatform, setQsPlatform] = useState<'yunyang' | 'kuaidi100'>('kuaidi100');
+  const [qsYunyangReady, setQsYunyangReady] = useState(false);
+  const [qsChannelId, setQsChannelId] = useState<string>('');
   const [qsPayMode, setQsPayMode] = useState<'online' | 'offline'>('online');
   const [qsPrintMode, setQsPrintMode] = useState<'kuaimai' | 'browser' | 'none'>('kuaimai');
   const [qsKuaiMaiSn, setQsKuaiMaiSn] = useState('');
@@ -903,6 +906,9 @@ export function ShippingNativeWorkspace(props: {
     carrierName: string;
     available: boolean;
     price: number | null;
+    originalPrice?: number | null;
+    channelId?: string | null;
+    channelName?: string | null;
     error: string | null;
   }>>([]);
   const [qsQuotesLoading, setQsQuotesLoading] = useState(false);
@@ -915,7 +921,10 @@ export function ShippingNativeWorkspace(props: {
       const parsedWeight = Number.parseFloat(qsWeight);
       const res = await shipFormApi.queryPickupQuotes({
         recAddr: targetAddr,
-        ...(selectedWarehouse ? { sendAddr: selectedWarehouse.address } : {}),
+        platform: qsPlatform,
+        ...(qsRecName.trim() ? { recName: qsRecName.trim() } : {}),
+        ...(qsRecMobile.trim() ? { recMobile: qsRecMobile.trim() } : {}),
+        ...(selectedWarehouse ? { sendAddr: selectedWarehouse.address, sendName: selectedWarehouse.name, sendMobile: selectedWarehouse.mobile } : {}),
         ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : { weight: 1 }),
       });
       const data = unwrapApiResponse<any>(res);
@@ -928,7 +937,7 @@ export function ShippingNativeWorkspace(props: {
     } finally {
       setQsQuotesLoading(false);
     }
-  }, [enabled, qsRecAddr, qsWeight, selectedWarehouse]);
+  }, [enabled, qsRecAddr, qsRecName, qsRecMobile, qsWeight, qsPlatform, selectedWarehouse]);
 
   const applySmartAddress = (rawText: string) => {
     const parsed = parseChineseAddress(rawText);
@@ -971,6 +980,10 @@ export function ShippingNativeWorkspace(props: {
       if (Array.isArray(data?.items)) setShipments(data.items);
       if (data?.kuaimaiDeviceSn && !qsKuaiMaiSn) setQsKuaiMaiSn(String(data.kuaimaiDeviceSn));
       if (data?.pickupPayMode === 'online' || data?.pickupPayMode === 'offline') setQsPayMode(data.pickupPayMode);
+      if (data?.yunyangEnabled) {
+        setQsYunyangReady(true);
+        setQsPlatform('yunyang');
+      }
       if (data?.labelWidthMm && data?.labelHeightMm) {
         setLabelDims({ widthMm: Number(data.labelWidthMm), heightMm: Number(data.labelHeightMm) });
       }
@@ -998,6 +1011,8 @@ export function ShippingNativeWorkspace(props: {
     try {
       const parsedWeight = Number.parseFloat(qsWeight);
       const res = await shipFormApi.manualPickupPrint({
+        platform: qsPlatform,
+        ...(qsPlatform === 'yunyang' && qsChannelId ? { channelId: qsChannelId } : {}),
         carrierCode: qsCarrier,
         payMode: qsPayMode,
         printMode: qsPrintMode,
@@ -1340,8 +1355,23 @@ export function ShippingNativeWorkspace(props: {
             </WorkspaceField>
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">各家快递预估运费（点击卡片直接选用）</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-700">各家快递预估运费（点击卡片直接选用）</span>
+                <select
+                  value={qsPlatform}
+                  onChange={(e) => {
+                    const next = e.target.value === 'yunyang' ? 'yunyang' : 'kuaidi100';
+                    setQsPlatform(next);
+                    setQsChannelId('');
+                    setQsQuotes([]);
+                  }}
+                  className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"
+                >
+                  <option value="yunyang">云洋聚合{qsYunyangReady ? '（含顺丰 · 已启用）' : '（需在设置中启用）'}</option>
+                  <option value="kuaidi100">快递100 聚合</option>
+                </select>
+              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -1357,13 +1387,16 @@ export function ShippingNativeWorkspace(props: {
             {qsQuotes.length > 0 ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {qsQuotes.map((q, idx) => {
-                  const selected = qsCarrier === q.carrierCode;
+                  const selected = qsCarrier === q.carrierCode && (!q.channelId || qsChannelId === q.channelId);
                   return (
                     <button
-                      key={q.carrierCode}
+                      key={`${q.carrierCode}-${q.channelId || idx}`}
                       type="button"
                       disabled={!q.available}
-                      onClick={() => setQsCarrier(q.carrierCode)}
+                      onClick={() => {
+                        setQsCarrier(q.carrierCode);
+                        setQsChannelId(q.channelId || '');
+                      }}
                       className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${
                         !q.available
                           ? 'cursor-not-allowed border-slate-100 bg-slate-100/60 opacity-50'
@@ -1378,9 +1411,14 @@ export function ShippingNativeWorkspace(props: {
                           <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">最低</span>
                         ) : null}
                       </div>
-                      <span className={`mt-1 text-sm font-bold ${q.available ? 'text-blue-700' : 'text-slate-400'}`}>
-                        {q.available && q.price !== null ? `¥${q.price.toFixed(2)}` : (q.error || '暂无报价')}
-                      </span>
+                      <div className="mt-1 flex items-baseline gap-1.5">
+                        <span className={`text-sm font-bold ${q.available ? 'text-blue-700' : 'text-slate-400'}`}>
+                          {q.available && q.price !== null ? `¥${q.price.toFixed(2)}` : (q.error || '暂无报价')}
+                        </span>
+                        {q.available && q.originalPrice && q.price !== null && q.originalPrice > q.price ? (
+                          <span className="text-[10px] text-slate-400 line-through">¥{q.originalPrice.toFixed(2)}</span>
+                        ) : null}
+                      </div>
                     </button>
                   );
                 })}
