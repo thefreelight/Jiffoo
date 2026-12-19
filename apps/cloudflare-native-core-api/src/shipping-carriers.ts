@@ -83,7 +83,7 @@ export const SHIPPING_CARRIERS: readonly ShippingCarrier[] = [
     code: 'jt', name: 'J&T Express', nameZh: '极兔速递',
     aliases: ['极兔', 'JT'],
     patterns: [{ source: '^JT\\d{13,15}$', confidence: 'high' }],
-    kuaidi100Code: 'jt', defaultEnabled: true, sortOrder: 70,
+    kuaidi100Code: 'jtexpress', defaultEnabled: true, sortOrder: 70,
   },
   {
     code: 'ems', name: 'EMS / China Post', nameZh: '邮政EMS',
@@ -94,7 +94,7 @@ export const SHIPPING_CARRIERS: readonly ShippingCarrier[] = [
   {
     code: 'deppon', name: 'Deppon Express', nameZh: '德邦快递',
     aliases: ['德邦', 'Deppon'],
-    kuaidi100Code: 'debang', defaultEnabled: false, sortOrder: 90,
+    kuaidi100Code: 'debangkuaidi', defaultEnabled: false, sortOrder: 90,
   },
   // ---- International ----
   {
