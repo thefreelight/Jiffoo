@@ -795,7 +795,51 @@ export function ShippingNativeWorkspace(props: {
   const [qsWeight, setQsWeight] = useState('1');
   const [qsRemark, setQsRemark] = useState('');
   const [qsSmartText, setQsSmartText] = useState('');
+  const [qsSaveContact, setQsSaveContact] = useState(false);
+  const [qsContacts, setQsContacts] = useState<Array<{
+    id: string;
+    name: string;
+    mobile: string;
+    address: string;
+  }>>([]);
   const [qsSubmitting, setQsSubmitting] = useState(false);
+
+  const CONTACTS_STORAGE_KEY = 'jiffoo_shipping_frequent_contacts_v1';
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setQsContacts(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const persistContacts = (next: Array<{ id: string; name: string; mobile: string; address: string }>) => {
+    setQsContacts(next);
+    try {
+      window.localStorage.setItem(CONTACTS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const saveFrequentContact = (name: string, mobile: string, address: string) => {
+    const n = name.trim();
+    const m = mobile.trim();
+    const a = address.trim();
+    if (!n || !m || !a) return;
+    const deduped = qsContacts.filter((c) => !(c.name === n && c.mobile === m));
+    const next = [{ id: `${Date.now()}`, name: n, mobile: m, address: a }, ...deduped].slice(0, 30);
+    persistContacts(next);
+  };
+
+  const removeFrequentContact = (id: string) => {
+    persistContacts(qsContacts.filter((c) => c.id !== id));
+  };
   const [qsQuotes, setQsQuotes] = useState<Array<{
     carrierCode: string;
     carrierName: string;
@@ -917,6 +961,9 @@ export function ShippingNativeWorkspace(props: {
         });
       }
       toast.success(tf('shipping.quickShipSuccess', 'Manual pickup created ({tracking})', { tracking }));
+      if (qsSaveContact) {
+        saveFrequentContact(qsRecName, qsRecMobile, qsRecAddr);
+      }
       setQsRecName('');
       setQsRecMobile('');
       setQsRecAddr('');
@@ -1063,6 +1110,42 @@ export function ShippingNativeWorkspace(props: {
               className="resize-none rounded-lg border-blue-200 bg-white text-xs"
             />
           </div>
+          {qsContacts.length > 0 ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-slate-500">常用联系人（点击一键填充）</span>
+              <div className="flex flex-wrap gap-2">
+                {qsContacts.map((c) => (
+                  <div
+                    key={c.id}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white pl-3 pr-1.5 py-1 text-xs text-slate-700 hover:border-blue-300"
+                  >
+                    <button
+                      type="button"
+                      className="text-left hover:text-blue-700"
+                      onClick={() => {
+                        setQsRecName(c.name);
+                        setQsRecMobile(c.mobile);
+                        setQsRecAddr(c.address);
+                        void fetchPickupQuotes(c.address);
+                        toast.success(`已填入常用联系人：${c.name}`);
+                      }}
+                    >
+                      <span className="font-medium">{c.name}</span>
+                      <span className="ml-1 text-slate-400">{c.mobile.slice(-4)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="删除常用联系人"
+                      className="ml-0.5 rounded-full px-1 text-slate-400 hover:bg-slate-100 hover:text-red-500"
+                      onClick={() => removeFrequentContact(c.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-4">
             <WorkspaceField label={tf('shipping.provider', 'Carrier')} htmlFor="qs-carrier">
               <select
@@ -1186,16 +1269,40 @@ export function ShippingNativeWorkspace(props: {
               <p className="text-xs text-slate-400">粘贴或填写收件地址后，点击「查各家报价」即可对比顺丰/京东/韵达等实时协议价。</p>
             )}
           </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={submitQuickShip}
-              disabled={!enabled || qsSubmitting}
-              className={workspacePrimaryButtonClass}
-            >
-              {qsSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
-              {qsSubmitting ? tf('shipping.quickShipSubmitting', 'Booking...') : tf('shipping.quickShipSubmit', 'Book Pickup & Print')}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={qsSaveContact}
+                onChange={(e) => setQsSaveContact(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>下单同时保存为常用联系人</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={workspaceOutlineButtonClass}
+                disabled={!qsRecName.trim() || !qsRecMobile.trim() || !qsRecAddr.trim()}
+                onClick={() => {
+                  saveFrequentContact(qsRecName, qsRecMobile, qsRecAddr);
+                  toast.success(`已保存常用联系人：${qsRecName.trim()}`);
+                }}
+              >
+                仅存为常用
+              </Button>
+              <Button
+                type="button"
+                onClick={submitQuickShip}
+                disabled={!enabled || qsSubmitting}
+                className={workspacePrimaryButtonClass}
+              >
+                {qsSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                {qsSubmitting ? tf('shipping.quickShipSubmitting', 'Booking...') : tf('shipping.quickShipSubmit', 'Book Pickup & Print')}
+              </Button>
+            </div>
           </div>
         </div>
       </WorkspaceCard>
