@@ -1,10 +1,10 @@
-# Publisher trust and offline issuance
+# Publisher trust and certificate issuance
 
 ## Roles and inputs
 
 Only the owner generates, unlocks and uses the Ed25519 root. Work offline
-by default. The connected exception below covers initial preparation and
-restore verification only. Issuance always stays offline. The publisher holds a
+by default. The owner may explicitly select connected preparation,
+restore verification or certificate issuance under the conditions below. The publisher holds a
 separate Ed25519 package signing key and sends only its base64url SPKI DER
 public key, publisher ID and public display name to the owner. Confirm the
 identity and key fingerprint through a separate trusted channel. Use public
@@ -46,8 +46,13 @@ candidate and its first 1Password restore. Immediately transfer only the
 verified encrypted file to the owner-only vault. In either mode, download
 a fresh copy and verify it against the independently recorded SPKI SHA-256
 before removing temporary copies. Preserve the original on failure.
-Historical key checks and every subsequent issuance session require
-disconnection before unlocking the key.
+Historical checks with `--original` always require offline verification.
+For each separately approved issuance, disconnect before unlocking the
+root unless the owner explicitly chooses the
+[connected issuance procedure](../tools/owner/README.md#connected-issuance-for-1password).
+This option requires a supervised, trusted FileVault Mac, exclusive owner
+access to the vault and a fresh encrypted download. A compromised host
+can capture the passphrase or unlocked key during signing.
 
 The strong, unique root passphrase exists only in the owner's memory. Never
 store it in 1Password, a repository or any other record, or disclose it to
@@ -63,7 +68,7 @@ hard links. Keep one directory for the owner's receipt history. Supply a fresh
 output name for each issuance.
 
 Keep the issuance history separate from temporary private key storage.
-With networking disconnected, use the
+In either mode, use the
 [owner's issuance pipeline](../tools/owner/README.md#issuance-after-separate-approval)
 to pass the decrypted root directly to the issuer through `/dev/stdin`.
 Never create a plaintext key file.
@@ -78,7 +83,7 @@ The adjacent `<publisherCertificateFingerprint>.receipt.json` contains:
 | Field | Meaning |
 | --- | --- |
 | `schemaVersion` | 1 |
-| `issuedAt` | UTC timestamp from the offline host |
+| `issuedAt` | UTC timestamp from the issuing host |
 | `publisherId` | Certified publisher ID |
 | `publisherCertificateFingerprint` | SHA-256 over the exact certificate bytes including the final newline |
 | `publisherPublicKeyFingerprint` | SHA-256 over the publisher's SPKI DER |
