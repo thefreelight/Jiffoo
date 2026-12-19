@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ApiError } from '@/utils/api-errors';
 import { createReadStream, promises as fs } from 'node:fs';
+import { pluginSigningError } from '@/core/extensions/shared/plugin-signing-policy';
 import { prisma } from '@/config/database';
 import { pluginPackageBlobStore } from './plugin-package-blob-store';
 import { pluginPackageStore, type PluginPackage } from './plugin-package-store';
@@ -111,23 +112,31 @@ async function materialize(slug: string, zipHash: string): Promise<void> {
 
 export async function resolveCurrentPluginPackage(slug: string, expectedHash?: string, allowDeleted = false): Promise<PluginPackage> {
   const resolve = async () => {
-    const current = await prisma.pluginInstall.findUnique({ where: { slug }, select: { zipHash: true, source: true, deletedAt: true } });
-    if (!current || (!allowDeleted && current.deletedAt) || !current.zipHash || (expectedHash && current.zipHash !== expectedHash))
-      throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, slug);
-    let pkg = await pluginPackageStore.get(slug, current.zipHash);
+    const readCurrent = async (hash?: string) => {
+      const row = await prisma.pluginInstall.findUnique({
+        where: { slug },
+        select: { zipHash: true, deletedAt: true, trustLevel: true, signingRoot: true, signingRootFingerprint: true },
+      });
+      if (!row || (!allowDeleted && row.deletedAt) || !row.zipHash || (hash && row.zipHash !== hash))
+        throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, slug);
+      const denied = pluginSigningError(row);
+      if (denied) throw new PluginPackageResolutionError(denied.code, denied.statusCode, slug);
+      return row.zipHash;
+    };
+    const zipHash = await readCurrent(expectedHash);
+    let pkg = await pluginPackageStore.get(slug, zipHash);
     if (!pkg) {
       // The package store is a cache of the bytes the database holds, so a
       // process that finds no published copy rebuilds the package from the
       // database blob. A builtin package is no exception: the builtin sync and
       // the builtin installer both store its bytes, so a process with a cold or
       // private store resolves the builtin instead of failing.
-      await materialize(slug, current.zipHash);
-      pkg = await pluginPackageStore.get(slug, current.zipHash);
+      await materialize(slug, zipHash);
+      pkg = await pluginPackageStore.get(slug, zipHash);
     }
     if (!pkg) throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, slug);
-    const latest = await prisma.pluginInstall.findUnique({ where: { slug }, select: { zipHash: true, deletedAt: true } });
-    if (!latest || (!allowDeleted && latest.deletedAt) || latest.zipHash !== current.zipHash)
-      throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, slug);
+    // Trust can change while the package is being materialized, even for the same ZIP.
+    await readCurrent(zipHash);
     return pkg;
   };
   let handle: NodeJS.Timeout;

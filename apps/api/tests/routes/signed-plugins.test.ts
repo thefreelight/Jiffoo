@@ -109,6 +109,7 @@ describe('Signed plugin uploads over HTTP', () => {
     expect(result.body.data).toMatchObject({ publisherId: 'publisher-x', publisherName: 'Publisher X', publisherVerified: false, signingRoot: 'test' });
     const row = await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } });
     expect(row).toMatchObject({ trustLevel: 'signed', signingRoot: 'test', publisherId: 'publisher-x', publisherName: 'Publisher X' });
+    expect(row.signingRootFingerprint).toBe(digest(Buffer.from(testRoot.publicKey, 'base64url')));
     expect(row.publisherCertificateFingerprint).toMatch(/^[a-f0-9]{64}$/);
     for (const url of [`/api/v1/extensions/plugin/${slug}`, '/api/v1/extensions/plugin']) {
       const response = await fetch(`${base}${url}`, { headers: { authorization: `Bearer ${token}` } });
@@ -176,7 +177,12 @@ describe('Signed plugin uploads over HTTP', () => {
   });
   it('K upgrades an unsigned plugin to signed', async () => {
     const slug = own(); expect((await upload(pluginFiles(slug), true)).status).toBe(200);
+    expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } })).signingRootFingerprint).toBeNull();
     expect((await upload(signedEntries(slug, { version: '2.0.0' }))).status).toBe(200);
+    const signingRootFingerprint = digest(Buffer.from(testRoot.publicKey, 'base64url'));
+    expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } })).signingRootFingerprint).toBe(signingRootFingerprint);
+    expect(await prisma.adminAuditEvent.findFirstOrThrow({ where: { targetId: slug, action: 'PLUGIN_UPGRADED' } }))
+      .toMatchObject({ summary: { signingRootFingerprint } });
     expect(await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } })).toMatchObject({ version: '2.0.0', trustLevel: 'signed', publisherId: 'publisher-x' });
   });
   it('L accepts a reissued certificate for the same publisher and updates its fingerprint', async () => {
@@ -187,6 +193,7 @@ describe('Signed plugin uploads over HTTP', () => {
     expect(result.status).toBe(200);
     const row = await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } });
     expect(row.publisherCertificateFingerprint).not.toBe(previous);
+    expect(row.signingRootFingerprint).toBe(digest(Buffer.from(testRoot.publicKey, 'base64url')));
     expect(row.publisherName).toBe('Publisher X Reissued');
   });
   it('M verifies content and publisher identity before the ZIP hash shortcut', async () => {

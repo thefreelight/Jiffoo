@@ -112,7 +112,12 @@ export async function previewPluginUpload(bytes: Buffer, actorId: string) {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return {
     package: { slug: inspection.manifest.slug, name: inspection.manifest.name, version: inspection.manifest.version, hash: inspection.hash,
-      trust: inspection.trust, publisher: inspection.publisher, declaredCapabilities: inspection.manifest.contracts?.map((contract) => contract.name) ?? [],
+      trust: inspection.trust,
+      publisher: inspection.publisher && {
+        publisherId: inspection.publisher.publisherId, publisherName: inspection.publisher.publisherName,
+        publisherCertificateFingerprint: inspection.publisher.publisherCertificateFingerprint, signingRoot: inspection.publisher.signingRoot,
+      },
+      declaredCapabilities: inspection.manifest.contracts?.map((contract) => contract.name) ?? [],
       permissions: inspection.manifest.permissions ?? [],
       servicePermissions: declaredServicePermissions(inspection.manifest) },
     current: { version: current?.version ?? null, hash: current?.zipHash ?? null, state: current ? current.deletedAt ? 'uninstalled' : 'installed' : 'not-installed' },
@@ -148,5 +153,6 @@ export async function assertUploadSnapshot(tx: Transaction, slug: string, snapsh
 export async function writePluginInstallAudit(tx: Transaction, actorId: string, action: string, inspection: UploadInspection, operation: string, previousVersion: string | null, source = 'local-zip') {
   await writePluginAudit(tx, actorId, action, inspection.manifest.slug,
     { slug: inspection.manifest.slug, source, version: inspection.manifest.version, previousVersion, hash: inspection.hash, trust: inspection.trust,
-      publisherId: inspection.publisher?.publisherId ?? null, signingRoot: inspection.publisher?.signingRoot ?? null, operation });
+      publisherId: inspection.publisher?.publisherId ?? null, signingRoot: inspection.publisher?.signingRoot ?? null,
+      signingRootFingerprint: inspection.publisher?.signingRootFingerprint ?? null, operation });
 }

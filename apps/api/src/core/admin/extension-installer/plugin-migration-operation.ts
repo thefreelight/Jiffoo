@@ -1,3 +1,4 @@
+import { isInstalledPublisherVerified } from '@/core/extensions/runtime/plugin-signing-policy';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -149,7 +150,7 @@ async function runPluginInstallOperation(id: string, observe?: PluginMigrationOb
     const { pluginFsInstaller } = await import('./plugin-fs-installer');
     const options = operation.installOptions as unknown as PluginInstallOptions;
     const result = await pluginFsInstaller.install(Readable.from(bytes), { ...options, operationId: id, lease: { slug: operation.slug, token: operation.leaseToken } });
-    finish = { phase: 'SUCCESS', result: json({ ...result, warnings: result.warnings ?? [] }), artifactBytes: null, recoveryState: 'NONE', finishedAt: new Date() };
+    finish = { phase: 'SUCCESS', result: json({ ...result, signingRootFingerprint: inspection.publisher?.signingRootFingerprint ?? null, warnings: result.warnings ?? [] }), artifactBytes: null, recoveryState: 'NONE', finishedAt: new Date() };
   } catch (error) {
     const durable = await prisma.pluginMigrationOperation.findUniqueOrThrow({ where: { id } });
     if (durable.phase === 'PUBLISHED' && durable.result) {
@@ -237,13 +238,19 @@ export async function getPluginInstallOperation(id: string, wait = false, observ
     await recoverPluginOperation(id);
     operation = await prisma.pluginMigrationOperation.findUniqueOrThrow({ where: { id } });
   }
-  const installed = operation.result as unknown as InstalledPlugin | null;
+  // This operation can outlive the installed version. Check the original package's
+  // signing identity and hash, never the current row of a later upgrade.
+  const installed = operation.result as unknown as (InstalledPlugin & { signingRootFingerprint?: string | null }) | null;
   const metadata = (operation.installOptions as unknown as PluginInstallOptions).uploadMetadata;
   if (installed && !metadata) throw new ApiError('PLUGIN_PACKAGE_CORRUPT');
   const result = installed ? {
     kind: 'plugin', name: installed.name, trustLevel: installed.trustLevel, warnings: installed.warnings ?? [], slug: installed.slug, version: installed.version,
     source: installed.source, fsPath: installed.fsPath, publisherId: installed.publisherId ?? null, publisherName: installed.publisherName ?? null,
-    publisherVerified: installed.signingRoot === 'official', signingRoot: installed.signingRoot ?? null, publisherCertificateFingerprint: installed.publisherCertificateFingerprint ?? null,
+    publisherVerified: installed.trustLevel === 'signed' && isInstalledPublisherVerified({
+      trustLevel: installed.trustLevel, signingRoot: installed.signingRoot ?? null,
+      signingRootFingerprint: installed.signingRootFingerprint ?? null, zipHash: operation.packageHash,
+    }),
+    signingRoot: installed.signingRoot ?? null, publisherCertificateFingerprint: installed.publisherCertificateFingerprint ?? null,
     filename: metadata!.filename, originalName: metadata!.filename, size: metadata!.size,
     mimetype: metadata!.mimetype, url: '/api/v1/extensions/plugin/install',
     ...((operation.installOptions as unknown as PluginInstallOptions).source === 'marketplace' ? { installedVersion: installed.version } : {}),
@@ -268,5 +275,5 @@ export async function waitPluginInstallOperation(id: string): Promise<InstalledP
   if (state.phase !== 'SUCCESS') throw new ApiError((state.errorCode ?? 'PLUGIN_MIGRATION_FAILED') as ConstructorParameters<typeof ApiError>[0]);
   const operation = await prisma.pluginMigrationOperation.findUniqueOrThrow({ where: { id } });
   const result = operation.result as unknown as InstalledPlugin;
-  return { ...result, installedAt: new Date(result.installedAt), updatedAt: new Date(result.updatedAt) };
+  return { ...result, publisherVerified: state.result?.publisherVerified ?? false, installedAt: new Date(result.installedAt), updatedAt: new Date(result.updatedAt) };
 }

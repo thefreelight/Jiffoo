@@ -25,6 +25,7 @@ model PluginInstall {
   publisherName                   String?
   publisherCertificateFingerprint String?
   signingRoot                     String?
+  signingRootFingerprint          String?
   installPath                     String?
 
   zipHash      String?

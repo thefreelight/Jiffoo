@@ -1,14 +1,48 @@
 # @jiffoo-core/plugin-sdk
 
-Extension authoring CLI and canonical Core types, version 1.0.0-alpha.7.
+Extension authoring CLI and canonical Core types. This source tree targets version 1.0.0-alpha.11.
 Supported runtime: Node.js >=24.13.1 <25, matching Core's Node 24 CI runtime.
 
-Install the SDK tarball attached to the matching Core release:
+With workspace dependencies installed, build and pack the SDK from the
+repository root. Set `CONSUMER_DIR` to the absolute path of an existing npm
+project outside the checkout.
 
 ```sh
-npm i ./jiffoo-core-plugin-sdk-1.0.0-alpha.7.tgz
+node packages/plugin-sdk/scripts/build.mjs
+npm pack ./packages/plugin-sdk --pack-destination "$CONSUMER_DIR"
+```
+
+Install the locally packed tarball in that project.
+
+```sh
+cd "$CONSUMER_DIR"
+npm i ./jiffoo-core-plugin-sdk-1.0.0-alpha.11.tgz
 npx jiffoo-plugin create --slug my-extension --name "My extension" --output my-extension
 ```
+
+## Sign and verify a package
+
+Generate a publisher key with `npx jiffoo-plugin keygen --out publisher.pem`.
+Keep the private key outside the package tree. Send the printed public key to
+the issuer and save the returned certificate unchanged as `publisher.json`.
+For the final check, set `EXPECTED_ZIP_SHA256` to the trusted release digest.
+
+```sh
+npx jiffoo-plugin pack --input dist/package --output unsigned.zip
+npx jiffoo-plugin sign --input unsigned.zip --certificate publisher.json --key publisher.pem --output signed.zip
+npx jiffoo-plugin verify --input signed.zip
+npx jiffoo-plugin verify --input signed.zip --sha256 "$EXPECTED_ZIP_SHA256"
+```
+
+Signing checks the completed ZIP with the shared verifier before publishing
+it at a fresh path. The output filesystem must support hard links. Both
+`sign` and `verify` print one JSON object containing `sha256`, `publisherId`,
+`publisherName`, `publisherCertificateFingerprint`, `signingRoot` and
+`signingRootFingerprint`. Keep the digest with the release record. Pass it
+to `--sha256` to check the exact bytes of a downloaded archive. Verification
+rejects unsigned archives, invalid signatures and digest mismatches. For
+releases, disable test signing and check the official root fingerprint and
+publisher identity against the approved record.
 
 ## Plugin pages (`create --pages`)
 
