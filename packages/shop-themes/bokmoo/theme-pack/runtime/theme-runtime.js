@@ -400,13 +400,6 @@
   // node_modules/lucide-react/dist/esm/icons/minus.js
   var Minus = createLucideIcon("Minus", [["path", { d: "M5 12h14", key: "1ays0h" }]]);
 
-  // node_modules/lucide-react/dist/esm/icons/package-2.js
-  var Package2 = createLucideIcon("Package2", [
-    ["path", { d: "M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z", key: "1ront0" }],
-    ["path", { d: "m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9", key: "19h2x1" }],
-    ["path", { d: "M12 3v6", key: "1holv5" }]
-  ]);
-
   // node_modules/lucide-react/dist/esm/icons/package-check.js
   var PackageCheck = createLucideIcon("PackageCheck", [
     ["path", { d: "m16 16 2 2 4-4", key: "gfu2re" }],
@@ -590,6 +583,20 @@
     ]
   ]);
 
+  // node_modules/lucide-react/dist/esm/icons/ticket.js
+  var Ticket = createLucideIcon("Ticket", [
+    [
+      "path",
+      {
+        d: "M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z",
+        key: "qn84l0"
+      }
+    ],
+    ["path", { d: "M13 5v2", key: "dyzc3o" }],
+    ["path", { d: "M13 17v2", key: "1ont0d" }],
+    ["path", { d: "M13 11v2", key: "1wjjxi" }]
+  ]);
+
   // node_modules/lucide-react/dist/esm/icons/trash-2.js
   var Trash2 = createLucideIcon("Trash2", [
     ["path", { d: "M3 6h18", key: "d0wm0j" }],
@@ -610,6 +617,21 @@
     ],
     ["path", { d: "M12 9v4", key: "juzpu7" }],
     ["path", { d: "M12 17h.01", key: "p32p05" }]
+  ]);
+
+  // node_modules/lucide-react/dist/esm/icons/truck.js
+  var Truck = createLucideIcon("Truck", [
+    ["path", { d: "M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2", key: "wrbu53" }],
+    ["path", { d: "M15 18H9", key: "1lyqi6" }],
+    [
+      "path",
+      {
+        d: "M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14",
+        key: "lysw3i"
+      }
+    ],
+    ["circle", { cx: "17", cy: "18", r: "2", key: "332jqn" }],
+    ["circle", { cx: "7", cy: "18", r: "2", key: "19iecd" }]
   ]);
 
   // node_modules/lucide-react/dist/esm/icons/unlink.js
@@ -11655,6 +11677,74 @@
     return /^(https?:)?\/\//.test(href);
   }
 
+  // packages/shop-themes/bokmoo/src/components/AccountNav.tsx
+  function AccountNav({
+    locale,
+    active,
+    go,
+    layout: layout2
+  }) {
+    const navItems = [
+      {
+        label: pickCopy(locale, { en: "My Account", hans: "\u6211\u7684\u8D26\u6237", hant: "\u6211\u7684\u5E33\u6236" }),
+        icon: UserRound,
+        active: active === "profile",
+        onClick: () => go("/profile")
+      },
+      {
+        label: pickCopy(locale, { en: "Order History", hans: "\u8BA2\u5355\u8BB0\u5F55", hant: "\u8A02\u55AE\u7D00\u9304" }),
+        icon: ShoppingBag,
+        active: active === "orders",
+        onClick: () => go("/orders")
+      },
+      {
+        label: pickCopy(locale, { en: "My Trips", hans: "\u6211\u7684\u884C\u7A0B", hant: "\u6211\u7684\u884C\u7A0B" }),
+        icon: Plane,
+        onClick: () => go("/orders")
+      },
+      {
+        label: pickCopy(locale, { en: "Travel Credits", hans: "\u65C5\u6E38\u70B9\u6570", hant: "\u65C5\u904A\u9EDE\u6578" }),
+        icon: Mail,
+        onClick: () => go("/affiliate")
+      },
+      {
+        label: pickCopy(locale, { en: "Affiliate Program", hans: "\u63A8\u5E7F\u8BA1\u5212", hant: "\u63A8\u5EE3\u8A08\u5283" }),
+        icon: Users,
+        onClick: () => go("/affiliate")
+      },
+      {
+        label: pickCopy(locale, { en: "Settings", hans: "\u8BBE\u5B9A", hant: "\u8A2D\u5B9A" }),
+        icon: Settings,
+        onClick: () => go("/profile/settings")
+      }
+    ];
+    const renderNavButton = (item, layout3) => {
+      const Icon2 = item.icon;
+      const base = layout3 === "sidebar" ? "flex w-full shrink-0 items-center gap-3 rounded-[0.9rem] px-4 py-3 text-[0.92rem] font-medium transition-colors" : "inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-[0.85rem] font-medium transition-colors";
+      const tone = item.active ? layout3 === "sidebar" ? "bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_13%,transparent)] text-[var(--bokmoo-ink)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--bokmoo-gold)_22%,transparent)]" : "border-[color:color-mix(in_oklab,var(--bokmoo-gold)_36%,transparent)] bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_13%,transparent)] text-[var(--bokmoo-ink)]" : "border-transparent text-[var(--bokmoo-copy-soft)] hover:bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_8%,transparent)] hover:text-[var(--bokmoo-ink)]";
+      return /* @__PURE__ */ jsxs(
+        "button",
+        {
+          "aria-current": item.active ? "page" : void 0,
+          onClick: item.active ? () => window.scrollTo({ top: 0 }) : item.onClick,
+          className: `${base} ${tone}`,
+          type: "button",
+          children: [
+            /* @__PURE__ */ jsx(
+              Icon2,
+              {
+                className: `h-[1.05rem] w-[1.05rem] ${item.active ? "text-[var(--bokmoo-gold)]" : "text-[color:color-mix(in_oklab,var(--bokmoo-copy-soft)_80%,var(--bokmoo-gold))]"}`
+              }
+            ),
+            item.label
+          ]
+        },
+        item.label
+      );
+    };
+    return /* @__PURE__ */ jsx("nav", { className: layout2 === "sidebar" ? "flex flex-col gap-1.5" : "flex w-max gap-2", children: navItems.map((item) => renderNavButton(item, layout2)) });
+  }
+
   // packages/shop-themes/bokmoo/src/components/ProfilePage.tsx
   var SCRIPT_FONT = '"Snell Roundhand", "Savoye LET", "Segoe Script", "Brush Script MT", cursive';
   function svgBackgroundUri(svg) {
@@ -11756,38 +11846,16 @@
     const greeting = firstName ? locale === "zh-Hant" ? `\u4F60\u597D\uFF0C${firstName}\uFF01` : locale === "zh-Hans" ? `\u4F60\u597D\uFF0C${firstName}\uFF01` : `Hi ${firstName}!` : locale === "zh-Hant" ? "\u4F60\u597D\uFF01" : locale === "zh-Hans" ? "\u4F60\u597D\uFF01" : "Hi there!";
     const accountInitial = (displayName || user.email).trim().charAt(0).toUpperCase();
     const memberSince = user.createdAt ? formatDate(user.createdAt, locale) : "\u2014";
-    const navItems = [
-      {
-        label: pickCopy(locale, { en: "My Account", hans: "\u6211\u7684\u8D26\u6237", hant: "\u6211\u7684\u5E33\u6236" }),
-        icon: UserRound,
-        active: true,
-        onClick: () => window.scrollTo({ top: 0, behavior: "smooth" })
-      },
-      { label: pickCopy(locale, { en: "Order History", hans: "\u8BA2\u5355\u7EAA\u5F55", hant: "\u8A02\u55AE\u7D00\u9304" }), icon: ShoppingBag, onClick: onNavigateToOrders },
-      { label: pickCopy(locale, { en: "My Trips", hans: "\u6211\u7684\u884C\u7A0B", hant: "\u6211\u7684\u884C\u7A0B" }), icon: Plane, onClick: onNavigateToOrders },
-      { label: pickCopy(locale, { en: "Travel Credits", hans: "\u65C5\u6E38\u70B9\u6570", hant: "\u65C5\u904A\u9EDE\u6578" }), icon: Mail, onClick: () => go("/affiliate") },
-      { label: pickCopy(locale, { en: "Affiliate Program", hans: "\u63A8\u5E7F\u8BA1\u5212", hant: "\u63A8\u5EE3\u8A08\u5283" }), icon: Users, onClick: () => go("/affiliate") },
-      { label: pickCopy(locale, { en: "Settings", hans: "\u8BBE\u5B9A", hant: "\u8A2D\u5B9A" }), icon: Settings, onClick: onNavigateToSettings }
-    ];
-    const renderNavButton = (item, layout2) => {
-      const Icon2 = item.icon;
-      const base = layout2 === "sidebar" ? "flex w-full shrink-0 items-center gap-3 rounded-[0.9rem] px-4 py-3 text-[0.92rem] font-medium transition-colors" : "inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-[0.85rem] font-medium transition-colors";
-      const tone = item.active ? layout2 === "sidebar" ? "bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_13%,transparent)] text-[var(--bokmoo-ink)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--bokmoo-gold)_22%,transparent)]" : "border-[color:color-mix(in_oklab,var(--bokmoo-gold)_36%,transparent)] bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_13%,transparent)] text-[var(--bokmoo-ink)]" : "border-transparent text-[var(--bokmoo-copy-soft)] hover:bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_8%,transparent)] hover:text-[var(--bokmoo-ink)]";
-      return /* @__PURE__ */ jsxs("button", { onClick: item.onClick, className: `${base} ${tone}`, type: "button", children: [
-        /* @__PURE__ */ jsx(
-          Icon2,
-          {
-            className: `h-[1.05rem] w-[1.05rem] ${item.active ? "text-[var(--bokmoo-gold)]" : "text-[color:color-mix(in_oklab,var(--bokmoo-copy-soft)_80%,var(--bokmoo-gold))]"}`
-          }
-        ),
-        item.label
-      ] }, item.label);
+    const openSection = (path) => {
+      if (path === "/orders") return onNavigateToOrders();
+      if (path === "/profile/settings") return onNavigateToSettings();
+      go(path);
     };
     const infoRowIcon = "h-4 w-4 shrink-0 text-[var(--bokmoo-copy-soft)]";
     const editButtonClass = "inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--bokmoo-line-strong)] bg-[color:color-mix(in_oklab,var(--bokmoo-bg-soft)_60%,transparent)] px-4 text-[0.8rem] font-semibold text-[var(--bokmoo-ink)] transition-colors hover:border-[var(--bokmoo-gold)] hover:text-[var(--bokmoo-gold)]";
     return /* @__PURE__ */ jsxs("div", { className: "min-h-screen bg-[var(--bokmoo-bg)] lg:flex", children: [
       /* @__PURE__ */ jsxs("aside", { className: "hidden w-64 shrink-0 flex-col border-r border-[var(--bokmoo-line)] bg-[color:color-mix(in_oklab,var(--bokmoo-bg)_94%,black)] px-4 pb-10 pt-6 lg:flex", children: [
-        /* @__PURE__ */ jsx("nav", { className: "flex flex-col gap-1.5", children: navItems.map((item) => renderNavButton(item, "sidebar")) }),
+        /* @__PURE__ */ jsx(AccountNav, { active: "profile", layout: "sidebar", locale, go: openSection }),
         /* @__PURE__ */ jsx("div", { className: "mt-auto pt-10", children: /* @__PURE__ */ jsxs(
           "div",
           {
@@ -11809,7 +11877,7 @@
         ) })
       ] }),
       /* @__PURE__ */ jsxs("div", { className: "min-w-0 flex-1 px-4 pb-16 pt-5 sm:px-6 lg:px-8", children: [
-        /* @__PURE__ */ jsx("div", { className: "-mx-4 mb-5 overflow-x-auto px-4 pb-1 lg:hidden", children: /* @__PURE__ */ jsx("div", { className: "flex w-max gap-2", children: navItems.map((item) => renderNavButton(item, "chip")) }) }),
+        /* @__PURE__ */ jsx("div", { className: "-mx-4 mb-5 overflow-x-auto px-4 pb-1 lg:hidden", children: /* @__PURE__ */ jsx(AccountNav, { active: "profile", layout: "chip", locale, go: openSection }) }),
         /* @__PURE__ */ jsxs("div", { className: "mx-auto max-w-[1200px] space-y-6", children: [
           /* @__PURE__ */ jsxs("section", { className: "relative overflow-hidden rounded-[var(--bokmoo-radius-lg)] border border-[var(--bokmoo-line)] bg-[linear-gradient(115deg,color-mix(in_oklab,var(--bokmoo-bg-elevated)_96%,black),color-mix(in_oklab,var(--bokmoo-bg-soft)_70%,var(--bokmoo-bg-elevated)))] p-6 shadow-[var(--bokmoo-shadow)] sm:p-8", children: [
             /* @__PURE__ */ jsx(
@@ -12905,6 +12973,7 @@
   function mapBokmooApiOrderToThemeOrder(order) {
     return {
       id: order.id,
+      orderNumber: order.orderNumber,
       userId: "",
       status: order.status || order.fulfillmentStatus || order.paymentStatus || "PROCESSING",
       paymentStatus: order.paymentStatus || "PAID",
@@ -13000,26 +13069,6 @@
   }
   async function getBokmooOrder(config, orderId2) {
     return request(config, `/api/orders/${orderId2}`);
-  }
-  async function getBokmooOrders(config, params = {}) {
-    const search = new URLSearchParams();
-    search.set("page", String(params.page || 1));
-    search.set("limit", String(params.limit || 10));
-    if (params.status) search.set("status", params.status);
-    const envelope = await requestEnvelope(config, `/api/orders?${search.toString()}`);
-    const meta = envelope.meta || {};
-    const data = envelope.data;
-    const items = Array.isArray(data) ? data : data.items || [];
-    const page = Number(meta.page || (!Array.isArray(data) ? data.page : void 0) || params.page || 1);
-    const limit = Number(meta.limit || (!Array.isArray(data) ? data.limit : void 0) || params.limit || 10);
-    const total = Number(meta.total || (!Array.isArray(data) ? data.total : void 0) || items.length);
-    return {
-      ...Array.isArray(data) ? {} : data,
-      items,
-      page,
-      limit,
-      total
-    };
   }
   async function getBokmooInstallSession(config, orderId2) {
     const session = await request(config, `/api/orders/${orderId2}/install-session`);
@@ -16882,7 +16931,7 @@
     const historyLoaded = react_default.useRef(false);
     const sendingRef = react_default.useRef(false);
     const scrollRef = react_default.useRef(null);
-    const labels = {
+    const labels2 = {
       open: pickCopy(locale, {
         en: "Chat with support",
         hans: "\u8054\u7CFB\u5BA2\u670D",
@@ -17025,33 +17074,33 @@
         } else {
           setMessages((current) => [
             ...current,
-            { id: `error_${Date.now()}`, role: "assistant", content: labels.error }
+            { id: `error_${Date.now()}`, role: "assistant", content: labels2.error }
           ]);
         }
       } catch {
         setMessages((current) => [
           ...current,
-          { id: `error_${Date.now()}`, role: "assistant", content: labels.error }
+          { id: `error_${Date.now()}`, role: "assistant", content: labels2.error }
         ]);
       } finally {
         setSending(false);
         sendingRef.current = false;
       }
-    }, [conversationId, input, labels.error, sending]);
+    }, [conversationId, input, labels2.error, sending]);
     if (!config || !config.enabled) return null;
     const chatEnabled = config.chat?.enabled === true;
     const hasChannels = Array.isArray(config.channels) && config.channels.length > 0;
     if (!chatEnabled && !hasChannels) return null;
     return /* @__PURE__ */ jsxs("div", { className: "bokmoo-support-root", children: [
-      chatEnabled && open && /* @__PURE__ */ jsxs("div", { className: "bokmoo-support-panel", role: "dialog", "aria-label": labels.title, children: [
+      chatEnabled && open && /* @__PURE__ */ jsxs("div", { className: "bokmoo-support-panel", role: "dialog", "aria-label": labels2.title, children: [
         /* @__PURE__ */ jsxs("div", { className: "bokmoo-support-head", children: [
-          /* @__PURE__ */ jsx("span", { className: "bokmoo-support-title", children: labels.title }),
+          /* @__PURE__ */ jsx("span", { className: "bokmoo-support-title", children: labels2.title }),
           /* @__PURE__ */ jsx(
             "button",
             {
               type: "button",
               className: "bokmoo-support-close",
-              "aria-label": labels.close,
+              "aria-label": labels2.close,
               onClick: () => setOpen(false),
               children: /* @__PURE__ */ jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M1 1L13 13M13 1L1 13", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }) })
             }
@@ -17083,7 +17132,7 @@
               `${message.id}_${action.kind}`
             )) })
           ] }, message.id)),
-          sending && /* @__PURE__ */ jsx("div", { className: "bokmoo-support-typing", children: labels.typing })
+          sending && /* @__PURE__ */ jsx("div", { className: "bokmoo-support-typing", children: labels2.typing })
         ] }),
         /* @__PURE__ */ jsxs("div", { className: "bokmoo-support-inputrow", children: [
           /* @__PURE__ */ jsx(
@@ -17095,12 +17144,12 @@
               onKeyDown: (event) => {
                 if (event.key === "Enter") send();
               },
-              placeholder: labels.placeholder,
+              placeholder: labels2.placeholder,
               maxLength: 2e3,
-              "aria-label": labels.placeholder
+              "aria-label": labels2.placeholder
             }
           ),
-          /* @__PURE__ */ jsx("button", { type: "button", className: "bokmoo-support-send", onClick: send, disabled: sending, children: labels.send })
+          /* @__PURE__ */ jsx("button", { type: "button", className: "bokmoo-support-send", onClick: send, disabled: sending, children: labels2.send })
         ] })
       ] }),
       chatEnabled ? /* @__PURE__ */ jsx(
@@ -17108,8 +17157,8 @@
         {
           type: "button",
           className: "bokmoo-support-launcher",
-          "aria-label": open ? labels.close : labels.open,
-          title: open ? labels.close : labels.open,
+          "aria-label": open ? labels2.close : labels2.open,
+          title: open ? labels2.close : labels2.open,
           onClick: () => open ? setOpen(false) : openChat(),
           children: open ? /* @__PURE__ */ jsx("svg", { width: "20", height: "20", viewBox: "0 0 20 20", fill: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M4 4L16 16M16 4L4 16", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round" }) }) : /* @__PURE__ */ jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx(
             "path",
@@ -17469,7 +17518,7 @@
       };
     }, [sale.endsAt]);
     const copy = campaignCopy(sale, locale);
-    const labels = ticks ? campaignTickLabels(ticks, locale) : null;
+    const labels2 = ticks ? campaignTickLabels(ticks, locale) : null;
     const dismissLabel = pickCopy(locale, { en: "Dismiss", hans: "\u5173\u95ED", hant: "\u95DC\u9589", ja: "\u9589\u3058\u308B", ko: "\uB2EB\uAE30", fr: "Fermer", de: "Schlie\xDFen" });
     return /* @__PURE__ */ jsx(
       "div",
@@ -17498,21 +17547,21 @@
                 /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-note", children: copy.note })
               ] }) : null
             ] }),
-            labels ? /* @__PURE__ */ jsxs(
+            labels2 ? /* @__PURE__ */ jsxs(
               "span",
               {
                 className: "bokmoo-campaign-countdown",
                 role: "timer",
-                "aria-label": `${copy.countdownLabel} ${labels[0]} : ${labels[1]} : ${labels[2]} : ${labels[3]}`,
+                "aria-label": `${copy.countdownLabel} ${labels2[0]} : ${labels2[1]} : ${labels2[2]} : ${labels2[3]}`,
                 children: [
                   /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-countdown-label", children: copy.countdownLabel }),
-                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels[0] }),
+                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels2[0] }),
                   /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-colon", "aria-hidden": "true", children: ":" }),
-                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels[1] }),
+                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels2[1] }),
                   /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-colon", "aria-hidden": "true", children: ":" }),
-                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels[2] }),
+                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels2[2] }),
                   /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-colon", "aria-hidden": "true", children: ":" }),
-                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels[3] })
+                  /* @__PURE__ */ jsx("span", { className: "bokmoo-campaign-tick", "aria-hidden": "true", children: labels2[3] })
                 ]
               }
             ) : null
@@ -18691,6 +18740,10 @@
       /* @__PURE__ */ jsx("g", { fill: "#fff", opacity: "0.028", children: arch.map((d) => /* @__PURE__ */ jsx("path", { d }, d.slice(0, 24))) }),
       /* @__PURE__ */ jsx("path", { d: dome, fill: "#fff", opacity: "0.032" })
     ] });
+  }
+  function CardThumbnail({ kind }) {
+    const id3 = "order-card-" + react_default.useId().replace(/[^a-z0-9]/gi, "");
+    return /* @__PURE__ */ jsx("svg", { "aria-hidden": "true", "data-kind": kind, viewBox: `0 0 ${CARD_FACE.width} ${CARD_FACE.height}`, children: /* @__PURE__ */ jsx(CardFace, { id: id3, bluetooth: kind === "bluetooth" }) });
   }
   function CardFace({ id: id3, bluetooth }) {
     const ref = (name) => `url(#${id3}-${name})`;
@@ -19998,7 +20051,12 @@
               target: "_blank",
               children: [
                 /* @__PURE__ */ jsxs("div", { className: "bokmoo-dest-chip-left", children: [
-                  /* @__PURE__ */ jsx("strong", { className: "bokmoo-dest-chip-name", children: t(dest.label) }),
+                  /* @__PURE__ */ jsxs("strong", { className: "bokmoo-dest-chip-name", children: [
+                    (dest.code === "HK" ? ["hk", "mo"] : [dest.code.toLowerCase()]).map((code) => /* @__PURE__ */ jsx("img", { alt: "", width: "20", height: "15", loading: "lazy", src: `/flags/${code}.svg`, onError: (e) => {
+                      e.currentTarget.hidden = true;
+                    } }, code)),
+                    t(dest.label)
+                  ] }),
                   /* @__PURE__ */ jsx("span", { className: "bokmoo-dest-chip-net", children: "4G / 5G" })
                 ] }),
                 /* @__PURE__ */ jsx("span", { className: "bokmoo-dest-chip-from", children: minPrice !== void 0 ? `${formatFromPrice(locale, minPrice)} \u203A` : `${t({ en: "Explore", hans: "\u67E5\u770B\u5957\u9910", hant: "\u67E5\u770B\u65B9\u6848", ja: "\u898B\u308B", ko: "\uBCF4\uAE30", fr: "Voir", de: "Ansehen" })} \u203A` })
@@ -20681,7 +20739,7 @@
               ] }),
               /* @__PURE__ */ jsxs("h1", { className: "mt-5 text-[clamp(2.2rem,4vw,4rem)] font-black tracking-[-0.05em] text-[var(--bokmoo-ink)]", children: [
                 "Order #",
-                effectiveOrder.id.slice(-8).toUpperCase()
+                effectiveOrder.orderNumber || effectiveOrder.id.slice(-8).toUpperCase()
               ] }),
               /* @__PURE__ */ jsxs("p", { className: "mt-3 text-sm leading-6 text-[var(--bokmoo-copy)]", children: [
                 "Created ",
@@ -20906,12 +20964,264 @@
   });
 
   // packages/shop-themes/bokmoo/src/components/OrdersPage.tsx
-  function getStatusTone(status) {
-    const normalized = status.toUpperCase();
-    if (normalized === "DELIVERED" || normalized === "COMPLETED") return "bg-[color:color-mix(in_oklab,var(--bokmoo-success)_18%,white)] text-[var(--bokmoo-ink)]";
-    if (normalized === "PENDING" || normalized === "PAID" || normalized === "PROCESSING") return "bg-[color:color-mix(in_oklab,var(--bokmoo-warning)_18%,white)] text-[var(--bokmoo-ink)]";
-    if (normalized === "CANCELLED" || normalized === "REFUNDED") return "bg-[color:color-mix(in_oklab,var(--bokmoo-danger)_14%,white)] text-[var(--bokmoo-ink)]";
-    return "bg-[var(--bokmoo-primary-soft)] text-[var(--bokmoo-primary-strong)]";
+  var labels = {
+    title: ["\u6211\u7684\u8BA2\u5355", "\u6211\u7684\u8A02\u55AE", "My orders", "\u6CE8\u6587\u5C65\u6B74", "\uB0B4 \uC8FC\uBB38", "Mes commandes", "Meine Bestellungen"],
+    subtitle: [
+      "\u67E5\u770B\u548C\u7BA1\u7406\u4F60\u7684\u8BA2\u5355",
+      "\u67E5\u770B\u548C\u7BA1\u7406\u4F60\u7684\u8A02\u55AE",
+      "View and manage your orders",
+      "\u6CE8\u6587\u306E\u78BA\u8A8D\u3068\u7BA1\u7406",
+      "\uC8FC\uBB38 \uD655\uC778 \uBC0F \uAD00\uB9AC",
+      "Consultez et g\xE9rez vos commandes",
+      "Bestellungen ansehen und verwalten"
+    ],
+    all: ["\u5168\u90E8", "\u5168\u90E8", "All", "\u3059\u3079\u3066", "\uC804\uCCB4", "Toutes", "Alle"],
+    pending: ["\u5F85\u4ED8\u6B3E", "\u5F85\u4ED8\u6B3E", "Unpaid", "\u652F\u6255\u3044\u5F85\u3061", "\uACB0\uC81C \uB300\uAE30", "\xC0 payer", "Offen"],
+    processing: ["\u5F85\u53D1\u8D27", "\u5F85\u51FA\u8CA8", "Processing", "\u767A\u9001\u5F85\u3061", "\uBC30\uC1A1 \uC900\uBE44", "En pr\xE9paration", "In Bearbeitung"],
+    shipped: ["\u5DF2\u53D1\u8D27", "\u5DF2\u51FA\u8CA8", "Shipped", "\u767A\u9001\u6E08\u307F", "\uBC30\uC1A1 \uC911", "Exp\xE9di\xE9es", "Versandt"],
+    completed: ["\u5DF2\u5B8C\u6210", "\u5DF2\u5B8C\u6210", "Completed", "\u5B8C\u4E86", "\uC644\uB8CC", "Termin\xE9es", "Abgeschlossen"],
+    cancelled: ["\u5DF2\u53D6\u6D88", "\u5DF2\u53D6\u6D88", "Cancelled", "\u30AD\u30E3\u30F3\u30BB\u30EB\u6E08\u307F", "\uCDE8\uC18C\uB428", "Annul\xE9es", "Storniert"],
+    refunded: ["\u5DF2\u9000\u6B3E", "\u5DF2\u9000\u6B3E", "Refunded", "\u8FD4\u91D1\u6E08\u307F", "\uD658\uBD88\uB428", "Rembours\xE9e", "Erstattet"],
+    search: [
+      "\u641C\u7D22\u8BA2\u5355\u53F7\u6216\u5546\u54C1",
+      "\u641C\u5C0B\u8A02\u55AE\u7DE8\u865F\u6216\u5546\u54C1",
+      "Search order number or product",
+      "\u6CE8\u6587\u756A\u53F7\u30FB\u5546\u54C1\u3092\u691C\u7D22",
+      "\uC8FC\uBB38 \uBC88\uD638 \uB610\uB294 \uC0C1\uD488 \uAC80\uC0C9",
+      "Num\xE9ro ou produit",
+      "Bestellnummer oder Produkt"
+    ],
+    number: ["\u8BA2\u5355\u53F7", "\u8A02\u55AE\u7DE8\u865F", "Order", "\u6CE8\u6587\u756A\u53F7", "\uC8FC\uBB38\uBC88\uD638", "Commande", "Bestellung"],
+    copy: [
+      "\u590D\u5236\u8BA2\u5355\u53F7",
+      "\u8907\u88FD\u8A02\u55AE\u7DE8\u865F",
+      "Copy order number",
+      "\u6CE8\u6587\u756A\u53F7\u3092\u30B3\u30D4\u30FC",
+      "\uC8FC\uBB38 \uBC88\uD638 \uBCF5\uC0AC",
+      "Copier le num\xE9ro",
+      "Nummer kopieren"
+    ],
+    copied: ["\u5DF2\u590D\u5236", "\u5DF2\u8907\u88FD", "Copied", "\u30B3\u30D4\u30FC\u6E08\u307F", "\uBCF5\uC0AC\uB428", "Copi\xE9", "Kopiert"],
+    pay: ["\u7EE7\u7EED\u4ED8\u6B3E", "\u7E7C\u7E8C\u4ED8\u6B3E", "Continue payment", "\u652F\u6255\u3044\u3078", "\uACB0\uC81C \uACC4\uC18D", "Payer", "Bezahlen"],
+    cancel: ["\u53D6\u6D88\u8BA2\u5355", "\u53D6\u6D88\u8A02\u55AE", "Cancel order", "\u6CE8\u6587\u3092\u30AD\u30E3\u30F3\u30BB\u30EB", "\uC8FC\uBB38 \uCDE8\uC18C", "Annuler", "Stornieren"],
+    track: ["\u67E5\u770B\u7269\u6D41", "\u67E5\u770B\u7269\u6D41", "Track shipment", "\u914D\u9001\u3092\u78BA\u8A8D", "\uBC30\uC1A1 \uC870\uD68C", "Suivre", "Sendung verfolgen"],
+    esim: ["\u67E5\u770B eSIM", "\u67E5\u770B eSIM", "View eSIM", "eSIM \u3092\u8868\u793A", "eSIM \uBCF4\uAE30", "Voir eSIM", "eSIM ansehen"],
+    details: ["\u8BA2\u5355\u8BE6\u60C5", "\u8A02\u55AE\u8A73\u60C5", "Order details", "\u6CE8\u6587\u8A73\u7D30", "\uC8FC\uBB38 \uC0C1\uC138", "D\xE9tails", "Details"],
+    empty: [
+      "\u6682\u65E0\u7B26\u5408\u6761\u4EF6\u7684\u8BA2\u5355",
+      "\u66AB\u7121\u7B26\u5408\u689D\u4EF6\u7684\u8A02\u55AE",
+      "No matching orders",
+      "\u6CE8\u6587\u304C\u3042\u308A\u307E\u305B\u3093",
+      "\uC8FC\uBB38\uC774 \uC5C6\uC2B5\uB2C8\uB2E4",
+      "Aucune commande",
+      "Keine Bestellungen"
+    ],
+    loading: [
+      "\u6B63\u5728\u52A0\u8F7D\u8BA2\u5355\u2026",
+      "\u6B63\u5728\u8F09\u5165\u8A02\u55AE\u2026",
+      "Loading orders\u2026",
+      "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
+      "\uBD88\uB7EC\uC624\uB294 \uC911\u2026",
+      "Chargement\u2026",
+      "Laden\u2026"
+    ],
+    discount: ["\u4F18\u60E0", "\u512A\u60E0", "Discount", "\u5272\u5F15", "\uD560\uC778", "Remise", "Rabatt"],
+    holiday: [
+      "\u5723\u8BDE\u5238",
+      "\u8056\u8A95\u5238",
+      "Christmas coupon",
+      "\u30AF\u30EA\u30B9\u30DE\u30B9\u30AF\u30FC\u30DD\u30F3",
+      "\uD06C\uB9AC\uC2A4\uB9C8\uC2A4 \uCFE0\uD3F0",
+      "Bon de No\xEBl",
+      "Weihnachtsgutschein"
+    ],
+    code: ["\u63A8\u5E7F\u7801", "\u63A8\u5EE3\u78BC", "Referral", "\u7D39\u4ECB\u30B3\u30FC\u30C9", "\uCD94\uCC9C \uCF54\uB4DC", "Parrainage", "Empfehlung"],
+    prev: ["\u4E0A\u4E00\u9875", "\u4E0A\u4E00\u9801", "Previous", "\u524D\u3078", "\uC774\uC804", "Pr\xE9c\xE9dent", "Zur\xFCck"],
+    next: ["\u4E0B\u4E00\u9875", "\u4E0B\u4E00\u9801", "Next", "\u6B21\u3078", "\uB2E4\uC74C", "Suivant", "Weiter"],
+    smart: ["\u84DD\u7259\u7248", "\u85CD\u7259\u7248", "Bluetooth", "Bluetooth", "\uBE14\uB8E8\uD22C\uC2A4", "Bluetooth", "Bluetooth"],
+    direct: ["\u76F4\u5199\u7248", "\u76F4\u5BEB\u7248", "Plug-in", "\u76F4\u63A5\u66F8\u8FBC\u307F", "\uC9C1\uC811 \uC4F0\uAE30", "Direct", "Direkt"]
+  };
+  var tabs = ["all", "pending", "processing", "shipped", "completed", "cancelled"];
+  var groups = {
+    PENDING: "pending",
+    PAID: "processing",
+    PROCESSING: "processing",
+    SHIPPED: "shipped",
+    COMPLETED: "completed",
+    DELIVERED: "completed",
+    CANCELLED: "cancelled",
+    CANCELED: "cancelled",
+    REFUNDED: "refunded"
+  };
+  function destination(item) {
+    const attrs = item.variantAttributes?.esim;
+    if ((attrs?.destinations?.length ?? 0) > 1) return null;
+    const planCode = /^boss-([a-z]{2})-/i.exec(item.productId)?.[1];
+    const code = attrs?.destinations?.length === 1 ? attrs.destinations[0] : attrs?.country || planCode;
+    return typeof code === "string" && /^[a-z]{2}$/i.test(code) ? code.toLowerCase() : null;
+  }
+  function Thumbnail({ item }) {
+    const kind = cardKindOf({ id: item.productId });
+    const code = destination(item);
+    const [failedCode, setFailedCode] = react_default.useState(null);
+    if (!kind && code && code !== failedCode) {
+      return /* @__PURE__ */ jsx(
+        "img",
+        {
+          className: "bo-order-flag",
+          alt: "",
+          src: `/flags/${code}.svg`,
+          onError: () => setFailedCode(code)
+        }
+      );
+    }
+    return /* @__PURE__ */ jsx("span", { className: "bo-thumb", "aria-hidden": "true", children: kind ? /* @__PURE__ */ jsx(CardThumbnail, { kind }) : code || item.variantAttributes?.esim || /esim/i.test(item.productName) ? /* @__PURE__ */ jsx(CreditCard, { size: 29 }) : /* @__PURE__ */ jsx(Package, { size: 27 }) });
+  }
+  function money3(value, currency, locale) {
+    try {
+      return new Intl.NumberFormat(currency === "USD" ? "en-US" : locale, {
+        style: "currency",
+        currency: currency || "USD"
+      }).format(value);
+    } catch {
+      return `${currency} ${value.toFixed(2)}`;
+    }
+  }
+  function formatDate2(value) {
+    const d = new Date(value);
+    if (!Number.isFinite(d.getTime())) return "\u2014";
+    const pad2 = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(
+      d.getMinutes()
+    )}`;
+  }
+  function OrderCard({
+    order,
+    locale,
+    t,
+    open,
+    cancel,
+    pay
+  }) {
+    const [copied, setCopied] = react_default.useState(false);
+    const [expanded, setExpanded] = react_default.useState(false);
+    react_default.useEffect(() => {
+      if (!copied) return;
+      const timer = setTimeout(() => setCopied(false), 1800);
+      return () => clearTimeout(timer);
+    }, [copied]);
+    const number2 = order.orderNumber || order.id.slice(-8).toUpperCase();
+    const group = groups[order.status.toUpperCase()];
+    const pending = group === "pending" && order.paymentStatus === "PENDING";
+    const items = order.items || [];
+    const digital = items.some(
+      (item) => !cardKindOf({ id: item.productId }) && (item.variantAttributes?.esim || /^boss-/i.test(item.productId) || /esim/i.test(item.productName))
+    );
+    const track = group === "shipped" || !!order.shipments?.length;
+    const discounts = order.appliedDiscounts?.filter((row) => row.amount > 0) ?? [];
+    const amount = (n) => money3(n, order.currency, locale);
+    return /* @__PURE__ */ jsxs("article", { className: "bo-card", children: [
+      /* @__PURE__ */ jsxs("header", { className: "bo-meta", children: [
+        /* @__PURE__ */ jsxs("div", { children: [
+          /* @__PURE__ */ jsxs("button", { type: "button", onClick: open, children: [
+            t("number"),
+            " ",
+            number2
+          ] }),
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              type: "button",
+              className: "bo-copy",
+              "aria-label": copied ? t("copied") : t("copy"),
+              onClick: async () => {
+                try {
+                  await navigator.clipboard.writeText(number2);
+                  setCopied(true);
+                } catch {
+                  window.prompt(t("copy"), number2);
+                }
+              },
+              children: copied ? /* @__PURE__ */ jsx(Check, { size: 15 }) : /* @__PURE__ */ jsx(Copy, { size: 15 })
+            }
+          ),
+          /* @__PURE__ */ jsx("time", { dateTime: order.createdAt, children: formatDate2(order.createdAt) })
+        ] }),
+        /* @__PURE__ */ jsxs("button", { type: "button", className: "bo-state", "aria-label": `${t("details")} ${number2} \xB7 ${group ? t(group) : order.status}`, "data-state": group, onClick: open, children: [
+          /* @__PURE__ */ jsx("i", {}),
+          group ? t(group) : order.status,
+          /* @__PURE__ */ jsx(ChevronRight, { size: 14 })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxs("div", { className: "bo-body", children: [
+        /* @__PURE__ */ jsxs("button", { className: "bo-lines", type: "button", onClick: open, children: [
+          items.map((item) => {
+            const kind = cardKindOf({ id: item.productId });
+            const variant = kind ? t(kind === "bluetooth" ? "smart" : "direct") : item.variantName;
+            const name = displayProductTitle(cardLineName(item, locale));
+            return /* @__PURE__ */ jsxs("span", { className: "bo-line", children: [
+              /* @__PURE__ */ jsx(Thumbnail, { item }),
+              /* @__PURE__ */ jsxs("span", { children: [
+                /* @__PURE__ */ jsx("strong", { children: name }),
+                /* @__PURE__ */ jsxs("small", { children: [
+                  variant && variant !== name ? variant + " \xB7 " : "",
+                  "\xD7 ",
+                  item.quantity
+                ] })
+              ] })
+            ] }, item.id);
+          }),
+          !items.length && /* @__PURE__ */ jsx("span", { children: t("details") })
+        ] }),
+        /* @__PURE__ */ jsx("strong", { className: "bo-price", children: amount(Number(order.totalAmount)) })
+      ] }),
+      /* @__PURE__ */ jsxs("footer", { className: "bo-actions", children: [
+        /* @__PURE__ */ jsxs("div", { className: "bo-discounts", children: [
+          discounts.map((row, index) => /* @__PURE__ */ jsxs("span", { children: [
+            /* @__PURE__ */ jsx(Ticket, { size: 16 }),
+            row.kind === "affiliate" ? t("code") : row.slug?.startsWith("claim-christmas-") ? t("holiday") : t("discount"),
+            " ",
+            "\u2212",
+            amount(row.amount)
+          ] }, index)),
+          !discounts.length && Number(order.discountAmount) > 0 && /* @__PURE__ */ jsxs("span", { children: [
+            /* @__PURE__ */ jsx(Ticket, { size: 16 }),
+            t("discount"),
+            " \u2212",
+            amount(Number(order.discountAmount))
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxs("div", { className: "bo-buttons", children: [
+          pending && /* @__PURE__ */ jsx("button", { type: "button", className: "bo-cancel", onClick: cancel, children: t("cancel") }),
+          pending && pay && order.totalAmount > 0 ? /* @__PURE__ */ jsx("button", { type: "button", className: "bo-primary", onClick: () => pay(order.id), children: t("pay") }) : track && order.shipments?.length ? /* @__PURE__ */ jsxs(
+            "button",
+            {
+              type: "button",
+              className: "bo-outline",
+              "aria-expanded": expanded,
+              onClick: () => setExpanded(!expanded),
+              children: [
+                /* @__PURE__ */ jsx(Truck, { size: 16 }),
+                t("track")
+              ]
+            }
+          ) : /* @__PURE__ */ jsx("button", { type: "button", className: "bo-outline", onClick: open, children: track ? t("track") : digital && group === "completed" ? t("esim") : t("details") })
+        ] })
+      ] }),
+      expanded && /* @__PURE__ */ jsx("div", { className: "bo-track", children: order.shipments.map((shipment, index) => /* @__PURE__ */ jsxs("div", { children: [
+        /* @__PURE__ */ jsx(Truck, { size: 16 }),
+        " ",
+        shipment.carrierName || shipment.carrier,
+        " \xB7 ",
+        shipment.trackingNumber,
+        " ",
+        shipment.events?.[0]?.description,
+        /^https:\/\//i.test(shipment.trackingUrl || "") && /* @__PURE__ */ jsxs("a", { href: shipment.trackingUrl, target: "_blank", rel: "noopener noreferrer", children: [
+          t("track"),
+          " \u2197"
+        ] })
+      ] }, shipment.id || index)) })
+    ] });
   }
   var OrdersPage = react_default.memo(function OrdersPage2({
     orders,
@@ -20919,180 +21229,125 @@
     error,
     currentPage,
     totalPages,
-    config,
     onPageChange,
     onOrderClick,
     onCancelOrder,
-    locale
+    onResumePayment,
+    onFilterChange,
+    onNavigate,
+    locale = "en"
   }) {
-    const site = resolveBokmooSiteConfig(config);
-    const t = (copy) => pickCopy(locale, copy);
-    const statusLabels = {
-      PENDING: { en: "Pending", hans: "\u5F85\u652F\u4ED8", hant: "\u5F85\u4ED8\u6B3E" },
-      PAID: { en: "Paid", hans: "\u5DF2\u652F\u4ED8", hant: "\u5DF2\u4ED8\u6B3E" },
-      PROCESSING: { en: "Processing", hans: "\u5904\u7406\u4E2D", hant: "\u8655\u7406\u4E2D" },
-      DELIVERED: { en: "Delivered", hans: "\u5DF2\u4EA4\u4ED8", hant: "\u5DF2\u4EA4\u4ED8" },
-      COMPLETED: { en: "Completed", hans: "\u5DF2\u5B8C\u6210", hant: "\u5DF2\u5B8C\u6210" },
-      CANCELLED: { en: "Cancelled", hans: "\u5DF2\u53D6\u6D88", hant: "\u5DF2\u53D6\u6D88" },
-      REFUNDED: { en: "Refunded", hans: "\u5DF2\u9000\u6B3E", hant: "\u5DF2\u9000\u6B3E" }
+    const index = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de"].indexOf(locale);
+    const t = (key) => labels[key][index] || labels[key][2];
+    const [tab, setTab] = react_default.useState("all");
+    const [query, setQuery] = react_default.useState("");
+    const [searching, setSearching] = react_default.useState(false);
+    const go = onNavigate || ((path) => window.location.assign("/" + locale + path));
+    const visible = onFilterChange ? orders : orders.filter(
+      (order) => (tab === "all" || groups[order.status.toUpperCase()] === tab) && [order.orderNumber, order.id, ...order.items.map((item) => cardLineName(item, locale))].join(" ").toLowerCase().includes(query.trim().toLowerCase())
+    );
+    const search = (value) => {
+      setQuery(value);
+      onFilterChange?.(tab, value);
     };
-    const statusText = (status) => {
-      const key = status.toUpperCase();
-      return statusLabels[key] ? t(statusLabels[key]) : status;
-    };
-    const [remoteOrders, setRemoteOrders] = react_default.useState([]);
-    const [remoteTotalPages, setRemoteTotalPages] = react_default.useState(1);
-    const [remoteLoading, setRemoteLoading] = react_default.useState(false);
-    const [remoteError, setRemoteError] = react_default.useState("");
-    react_default.useEffect(() => {
-      if (orders.length > 0) return;
-      let cancelled = false;
-      setRemoteLoading(true);
-      setRemoteError("");
-      void getBokmooOrders(
-        {
-          baseUrl: site.apiBaseUrl
-        },
-        {
-          page: currentPage || 1,
-          limit: 10
-        }
-      ).then((response) => {
-        if (cancelled) return;
-        setRemoteOrders(response.items.map(mapBokmooApiOrderToThemeOrder));
-        setRemoteTotalPages(Math.max(1, Math.ceil(Number(response.total || response.items.length || 0) / 10)));
-      }).catch((loadError) => {
-        if (cancelled) return;
-        const message = loadError instanceof Error ? loadError.message : "Unable to load orders.";
-        setRemoteError(message);
-        setRemoteOrders([]);
-        setRemoteTotalPages(1);
-      }).finally(() => {
-        if (!cancelled) {
-          setRemoteLoading(false);
-        }
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, [currentPage, orders.length, site.apiBaseUrl]);
-    const effectiveOrders = remoteOrders.length > 0 ? remoteOrders : orders;
-    const displayError = error || remoteError;
-    const displayTotalPages = remoteOrders.length > 0 ? remoteTotalPages : totalPages;
-    if (isLoading || remoteLoading && effectiveOrders.length === 0) {
-      return /* @__PURE__ */ jsx("div", { className: "min-h-screen bg-[var(--bokmoo-bg)]" });
-    }
-    return /* @__PURE__ */ jsx("div", { className: "min-h-screen bg-[var(--bokmoo-bg)] px-4 pb-16 pt-20 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxs("div", { className: "mx-auto max-w-[1280px]", children: [
-      /* @__PURE__ */ jsx("section", { className: "rounded-[var(--bokmoo-radius-lg)] border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] p-6 shadow-[var(--bokmoo-shadow)] sm:p-8", children: /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-4 md:flex-row md:items-end md:justify-between", children: [
-        /* @__PURE__ */ jsxs("div", { children: [
-          /* @__PURE__ */ jsxs("div", { className: "inline-flex items-center gap-2 rounded-full border border-[var(--bokmoo-line)] bg-[var(--bokmoo-bg)] px-4 py-2 text-[11px] font-semibold tracking-[0.18em] text-[var(--bokmoo-copy)]", children: [
-            /* @__PURE__ */ jsx(ShieldCheck, { className: "h-4 w-4 text-[var(--bokmoo-primary)]" }),
-            t({ en: "Order archive", hans: "\u8BA2\u5355\u6863\u6848", hant: "\u8A02\u55AE\u6A94\u6848" })
-          ] }),
-          /* @__PURE__ */ jsx("h1", { className: "mt-5 text-[clamp(2.2rem,5vw,4.2rem)] font-black leading-[0.94] tracking-[-0.05em] text-[var(--bokmoo-ink)]", children: t({ en: "Every purchase stays readable after checkout.", hans: "\u6BCF\u7B14\u8BA2\u5355\u5728\u7ED3\u7B97\u540E\u90FD\u53EF\u968F\u65F6\u56DE\u770B\u3002", hant: "\u6BCF\u7B46\u8A02\u55AE\u5728\u7D50\u5E33\u5F8C\u90FD\u53EF\u96A8\u6642\u56DE\u770B\u3002" }) })
+    return /* @__PURE__ */ jsxs("div", { className: "bo-shell", children: [
+      /* @__PURE__ */ jsx("aside", { children: /* @__PURE__ */ jsx(AccountNav, { active: "orders", locale, go, layout: "sidebar" }) }),
+      /* @__PURE__ */ jsxs("div", { className: "bo-main", children: [
+        /* @__PURE__ */ jsx("div", { className: "bo-mobile", children: /* @__PURE__ */ jsx(AccountNav, { active: "orders", locale, go, layout: "chip" }) }),
+        /* @__PURE__ */ jsxs("section", { className: "bo-hero", children: [
+          /* @__PURE__ */ jsx("span", { children: /* @__PURE__ */ jsx(ShoppingBag, { size: 30, strokeWidth: 1.6 }) }),
+          /* @__PURE__ */ jsxs("div", { children: [
+            /* @__PURE__ */ jsx("h1", { children: t("title") }),
+            /* @__PURE__ */ jsx("p", { children: t("subtitle") })
+          ] })
         ] }),
-        /* @__PURE__ */ jsx("div", { className: "rounded-[var(--bokmoo-radius-md)] border border-[var(--bokmoo-line)] bg-[var(--bokmoo-bg)] px-4 py-3 text-sm text-[var(--bokmoo-copy)]", children: t({ en: "Keep status, delivery details, and activation notes visible after checkout.", hans: "\u7ED3\u7B97\u540E\u4ECD\u53EF\u67E5\u770B\u72B6\u6001\u3001\u914D\u9001\u8BE6\u60C5\u4E0E\u6FC0\u6D3B\u5907\u6CE8\u3002", hant: "\u7D50\u5E33\u5F8C\u4ECD\u53EF\u67E5\u770B\u72C0\u614B\u3001\u914D\u9001\u8A73\u60C5\u8207\u555F\u7528\u5099\u8A3B\u3002" }) })
-      ] }) }),
-      displayError ? /* @__PURE__ */ jsx("div", { className: "mt-6 rounded-[var(--bokmoo-radius-lg)] border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] p-8 text-[var(--bokmoo-copy)] shadow-[var(--bokmoo-shadow)]", children: displayError }) : null,
-      /* @__PURE__ */ jsx("section", { className: "mt-6 grid gap-4", children: effectiveOrders.length === 0 ? /* @__PURE__ */ jsx("div", { className: "rounded-[var(--bokmoo-radius-lg)] border border-dashed border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] p-16 text-center text-[var(--bokmoo-copy)]", children: t({ en: "No travel orders yet.", hans: "\u8FD8\u6CA1\u6709\u65C5\u884C\u8BA2\u5355\u3002", hant: "\u9084\u6C92\u6709\u65C5\u884C\u8A02\u55AE\u3002" }) }) : effectiveOrders.map((order) => {
-        const artifactCount = order.items.reduce(
-          (sum, item) => sum + getDeliveredArtifactCount(item.fulfillmentData),
-          0
-        );
-        const canCancel = Boolean(onCancelOrder) && ["PENDING", "PAID"].includes(order.status.toUpperCase());
-        return /* @__PURE__ */ jsx(
-          "article",
+        /* @__PURE__ */ jsxs("div", { className: "bo-filter", children: [
+          /* @__PURE__ */ jsx("div", { role: "group", "aria-label": t("title"), children: tabs.map((key) => /* @__PURE__ */ jsx(
+            "button",
+            {
+              type: "button",
+              "aria-pressed": tab === key,
+              onClick: () => {
+                setTab(key);
+                onFilterChange?.(key, query);
+              },
+              children: t(key)
+            },
+            key
+          )) }),
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              type: "button",
+              className: "bo-search-toggle",
+              "aria-label": t("search"),
+              "aria-expanded": searching,
+              onClick: () => {
+                if (searching) search("");
+                setSearching(!searching);
+              },
+              children: searching ? /* @__PURE__ */ jsx(X, { size: 19 }) : /* @__PURE__ */ jsx(Search, { size: 19 })
+            }
+          )
+        ] }),
+        searching && /* @__PURE__ */ jsx(
+          "input",
           {
-            className: "rounded-[var(--bokmoo-radius-lg)] border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] p-5 shadow-[var(--bokmoo-shadow)]",
-            children: /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between", children: [
-              /* @__PURE__ */ jsxs("div", { className: "min-w-0", children: [
-                /* @__PURE__ */ jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-                  /* @__PURE__ */ jsx("span", { className: cn2("rounded-full px-3 py-1 text-[11px] font-semibold tracking-[0.16em]", getStatusTone(order.status)), children: statusText(order.status) }),
-                  /* @__PURE__ */ jsxs("span", { className: "rounded-full border border-[var(--bokmoo-line)] px-3 py-1 text-[11px] font-semibold tracking-[0.16em] text-[var(--bokmoo-copy)]", children: [
-                    artifactCount,
-                    " ",
-                    t({ en: artifactCount === 1 ? "delivered item" : "delivered items", hans: "\u4E2A\u5DF2\u4EA4\u4ED8\u9879\u76EE", hant: "\u500B\u5DF2\u4EA4\u4ED8\u9805\u76EE" })
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxs("h2", { className: "mt-4 text-2xl font-black tracking-[-0.04em] text-[var(--bokmoo-ink)]", children: [
-                  t({ en: "Order", hans: "\u8BA2\u5355", hant: "\u8A02\u55AE" }),
-                  " #",
-                  order.id.slice(-8).toUpperCase()
-                ] }),
-                /* @__PURE__ */ jsxs("div", { className: "mt-3 flex flex-wrap gap-4 text-sm text-[var(--bokmoo-copy)]", children: [
-                  /* @__PURE__ */ jsxs("span", { className: "inline-flex items-center gap-2", children: [
-                    /* @__PURE__ */ jsx(Clock3, { className: "h-4 w-4" }),
-                    new Date(order.createdAt).toLocaleString()
-                  ] }),
-                  /* @__PURE__ */ jsxs("span", { className: "inline-flex items-center gap-2", children: [
-                    /* @__PURE__ */ jsx(Package2, { className: "h-4 w-4" }),
-                    order.items.length,
-                    " ",
-                    t({ en: order.items.length === 1 ? "item" : "items", hans: "\u4EF6\u5546\u54C1", hant: "\u4EF6\u5546\u54C1" })
-                  ] })
-                ] })
-              ] }),
-              /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-center", children: [
-                /* @__PURE__ */ jsxs("div", { className: "rounded-[var(--bokmoo-radius-md)] border border-[var(--bokmoo-line)] bg-[var(--bokmoo-bg)] px-4 py-3 text-right", children: [
-                  /* @__PURE__ */ jsx("p", { className: "text-[11px] font-semibold tracking-[0.16em] text-[var(--bokmoo-copy-soft)]", children: t({ en: "Total", hans: "\u603B\u8BA1", hant: "\u7E3D\u8A08" }) }),
-                  /* @__PURE__ */ jsxs("p", { className: "mt-1 text-2xl font-black tracking-[-0.04em] text-[var(--bokmoo-ink)]", children: [
-                    "$",
-                    Number(order.totalAmount || 0).toFixed(2)
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxs(
-                  "button",
-                  {
-                    onClick: () => onOrderClick(order.id),
-                    className: "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--bokmoo-primary)] px-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-white",
-                    children: [
-                      t({ en: "Open order", hans: "\u67E5\u770B\u8BA2\u5355", hant: "\u67E5\u770B\u8A02\u55AE" }),
-                      /* @__PURE__ */ jsx(ArrowRight, { className: "h-4 w-4" })
-                    ]
-                  }
-                ),
-                canCancel ? /* @__PURE__ */ jsx(
-                  "button",
-                  {
-                    onClick: () => onCancelOrder(order.id),
-                    className: "inline-flex min-h-12 items-center justify-center rounded-full border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] px-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--bokmoo-copy)]",
-                    children: t({ en: "Cancel order", hans: "\u53D6\u6D88\u8BA2\u5355", hant: "\u53D6\u6D88\u8A02\u55AE" })
-                  }
-                ) : null
-              ] })
-            ] })
-          },
-          order.id
-        );
-      }) }),
-      displayTotalPages > 1 ? /* @__PURE__ */ jsxs("div", { className: "mt-10 flex items-center justify-center gap-3", children: [
-        /* @__PURE__ */ jsx(
-          "button",
-          {
-            onClick: () => onPageChange(Math.max(1, currentPage - 1)),
-            disabled: currentPage <= 1,
-            className: "rounded-full border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--bokmoo-copy)] disabled:opacity-40",
-            children: t({ en: "Previous", hans: "\u4E0A\u4E00\u9875", hant: "\u4E0A\u4E00\u9801" })
+            className: "bo-search",
+            type: "search",
+            "aria-label": t("search"),
+            autoFocus: true,
+            maxLength: 120,
+            placeholder: t("search"),
+            value: query,
+            onChange: (e) => search(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === "Escape") {
+                search("");
+                setSearching(false);
+              }
+            }
           }
         ),
-        /* @__PURE__ */ jsxs("span", { className: "rounded-full border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] px-5 py-3 text-[11px] font-semibold tracking-[0.18em] text-[var(--bokmoo-copy)]", children: [
-          t({ en: "Page", hans: "\u7B2C", hant: "\u7B2C" }),
-          " ",
+        /* @__PURE__ */ jsx("section", { className: "bo-list", "aria-busy": isLoading, children: isLoading ? /* @__PURE__ */ jsx("p", { role: "status", children: t("loading") }) : error ? /* @__PURE__ */ jsx("p", { role: "alert", children: error }) : !visible.length ? /* @__PURE__ */ jsx("p", { children: t("empty") }) : visible.map((order) => /* @__PURE__ */ jsx(
+          OrderCard,
+          {
+            order,
+            locale,
+            t,
+            open: () => onOrderClick(order.id),
+            cancel: () => onCancelOrder(order.id),
+            pay: onResumePayment
+          },
+          order.id
+        )) }),
+        totalPages > 1 && /* @__PURE__ */ jsxs("nav", { className: "bo-pages", children: [
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              type: "button",
+              "aria-label": t("prev"),
+              disabled: currentPage <= 1 || isLoading,
+              onClick: () => onPageChange(currentPage - 1),
+              children: /* @__PURE__ */ jsx(ChevronLeft, {})
+            }
+          ),
           currentPage,
           " / ",
-          displayTotalPages
-        ] }),
-        /* @__PURE__ */ jsx(
-          "button",
-          {
-            onClick: () => onPageChange(Math.min(displayTotalPages, currentPage + 1)),
-            disabled: currentPage >= displayTotalPages,
-            className: "rounded-full border border-[var(--bokmoo-line)] bg-[var(--bokmoo-surface)] px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--bokmoo-copy)] disabled:opacity-40",
-            children: t({ en: "Next", hans: "\u4E0B\u4E00\u9875", hant: "\u4E0B\u4E00\u9801" })
-          }
-        )
-      ] }) : null
-    ] }) });
+          totalPages,
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              type: "button",
+              "aria-label": t("next"),
+              disabled: currentPage >= totalPages || isLoading,
+              onClick: () => onPageChange(currentPage + 1),
+              children: /* @__PURE__ */ jsx(ChevronRight, {})
+            }
+          )
+        ] })
+      ] })
+    ] });
   });
 
   // packages/shop-themes/bokmoo/src/components/OrderSuccessPage.tsx
@@ -25716,6 +25971,120 @@ body[data-theme='bokmoo'] ::selection {
 /* FAQ native disclosure (design: plus icon rotates into a close cross) */
 details summary::-webkit-details-marker { display: none; }
 details[open] summary .faq-icon { transform: rotate(45deg); }
+
+/* Account \xB7 order history */
+.bokmoo-dest-chip-name { display: inline-flex; align-items: center; gap: 6px; }
+.bokmoo-dest-chip-name img { border-radius: 3px; width: 20px; height: 15px; flex: none; }
+.bo-shell {
+  --accent: #e7c57d;
+  --line: rgba(255,255,255,.115);
+  --muted: #aaa9ac;
+  min-height: 85vh;
+  display:flex;
+  background:var(--bokmoo-bg,#0d0d0d);
+  color:var(--bokmoo-ink,#f2f2f4);
+  font-size:14px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+.bo-shell > aside { flex:0 0 256px; padding:24px 16px; border-right:1px solid var(--line); background:#0a0a0a; }
+.bo-main { flex:1; min-width:0; max-width:1152px; margin:0 auto; padding:24px 36px 110px; }
+.bo-mobile { display:none; }
+.bo-shell button { cursor:pointer; }
+.bo-shell button:disabled { opacity:.35;cursor:default; }
+.bo-shell button:focus-visible,.bo-shell a:focus-visible,.bo-search:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.bo-hero,.bo-card { border:1px solid var(--line); border-radius:20px; background:#101011; }
+.bo-hero { position:relative; isolation:isolate; overflow:hidden; display:flex; gap:18px; align-items:center; padding:26px; background:linear-gradient(110deg,#111112,#100f0d); }
+.bo-hero:before,.bo-hero:after { position:absolute;content:"";z-index:-1;pointer-events:none; }
+.bo-hero:before { inset:0 0 0 42%; background:radial-gradient(#ddba6b55 1px,transparent 1.4px) 0 0/13px 13px; mask-image:radial-gradient(ellipse at 80% 44%,#000,transparent 78%); }
+.bo-hero:after { width:57%;height:285%;right:-15%;top:14%;transform:rotate(-19deg);border:1px solid #dabe7933;border-radius:50%;box-shadow:inset 0 0 0 18px #100f0d22,inset 0 0 0 19px #dabe791a; }
+.bo-hero>span,.bo-thumb { display:grid; place-items:center;flex:none; color:var(--accent);background:rgba(221,174,82,.12);border-radius:15px;width:58px;height:58px; }
+.bo-hero h1 { color:var(--bokmoo-ink,#f2f2f4);font-size:clamp(21px,2vw,26px);line-height:1.35;font-weight:680;margin:0; }
+.bo-hero p { color:var(--muted); margin:4px 0 0; }
+.bo-filter,.bo-meta,.bo-meta>div,.bo-filter>div,.bo-actions,.bo-buttons,.bo-discounts,.bo-discounts span,.bo-body,.bo-line,.bo-pages,.bo-track>div { display:flex;align-items:center; }
+.bo-filter { gap:10px; margin:13px 0 16px;justify-content:space-between; }
+.bo-filter>div,.bo-mobile { overflow:auto;scrollbar-width:none; }
+.bo-filter>div { gap:clamp(18px,3.1vw,38px); }
+.bo-filter button { color:var(--muted);white-space:nowrap;min-height:44px; }
+.bo-filter>div button { padding:0 4px; border-bottom:2px solid transparent; }
+.bo-filter>div button[aria-pressed=true] { border-color:var(--accent);color:var(--accent);font-weight:600; }
+.bo-filter .bo-search-toggle,.bo-pages button { flex:none;display:grid;place-items:center;width:42px;height:38px;min-height:38px;border-radius:20px;border:1px solid var(--line);color:inherit; }
+.bo-search { display:block;background:#161617; border:1px solid var(--line);color:inherit;width:100%;padding:11px 15px;border-radius:12px;margin-bottom:16px; }
+.bo-list { display:grid;gap:14px; }
+.bo-list>p { text-align:center; color:var(--muted);padding:56px 0; }
+.bo-card { padding:0 22px;min-width:0; }
+.bo-meta { justify-content:space-between;gap:10px;min-height:52px;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px; }
+.bo-meta>div { min-width:0;flex-wrap:wrap; }
+.bo-meta button:first-child { overflow-wrap:anywhere;text-align:left; }
+.bo-copy { display:grid;place-items:center;width:34px;height:34px; }
+.bo-meta time { padding-left:16px;border-left:1px solid var(--line);margin-left:6px; }
+.bo-state,.bo-buttons button { display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;gap:7px;flex:none; }
+.bo-state { --tone:#aaa9ac;background:color-mix(in srgb,var(--tone) 10%,transparent);color:var(--tone);padding:6px 11px;border-radius:20px; }
+.bo-state[data-state=pending],.bo-state[data-state=processing] { --tone:#eec375; }
+.bo-state[data-state=shipped] { --tone:#9bcfff; }
+.bo-state[data-state=completed] { --tone:#a0d68b; }
+.bo-state i { background:currentColor;width:7px;height:7px;border-radius:50%; }
+.bo-body { gap:20px;padding:15px 0;justify-content:space-between; }
+.bo-lines { min-width:0;flex:1;text-align:left; }
+.bo-line { gap:16px;overflow-wrap:anywhere; }
+.bo-line+.bo-line { margin-top:13px; }
+.bo-thumb { position:relative;width:86px;height:76px;overflow:hidden;border-radius:12px;background:radial-gradient(ellipse at 40% 90%,#544838,#211f1f 76%); }
+.bo-thumb svg[data-kind] { width:90%;height:86%;transform:rotate(-11deg);filter:drop-shadow(2px 4px 3px #0009); }
+.bo-thumb svg[data-kind="plug-in"] { transform:rotate(9deg); }
+.bo-thumb:has(svg[data-kind="plug-in"]) { background:radial-gradient(ellipse at 25% 10%,#6b6354,#252423); }
+.bo-order-flag { display:block;flex:none;width:86px;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:5px;align-self:center; }
+.bo-line strong { font-size:16px;font-weight:600; }
+.bo-line small { display:block;color:var(--muted);margin-top:5px;font-size:13px; }
+.bo-price { font-weight:650;font-size:19px;white-space:nowrap; }
+.bo-actions { justify-content:space-between;flex-wrap:wrap;gap:9px 16px;padding:10px 0 14px; border-top:1px solid #ffffff0c; }
+.bo-discounts { gap:6px 15px;flex-wrap:wrap;font-size:13px;color:#dad5c9; }
+.bo-discounts span { gap:7px; }
+.bo-discounts svg,.bo-track svg { color:var(--accent); }
+.bo-discounts:empty { display:none; }
+.bo-buttons { gap:18px;margin-left:auto; }
+.bo-buttons button { min-height:36px;font-size:13px; }
+.bo-primary,.bo-outline { padding:6px 20px;border-radius:22px; }
+.bo-primary { background:linear-gradient(125deg,#f6de9d,#cda45a);color:#1a1307;font-weight:650; }
+.bo-outline { border:1px solid #ffffff40; }
+.bo-cancel {color:var(--muted)}
+.bo-track { border-top:1px solid var(--line);padding:14px 0; }
+.bo-track>div { gap:8px;flex-wrap:wrap;overflow-wrap:anywhere; }
+.bo-track a {color:var(--accent);text-decoration:underline}
+.bo-pages {gap:20px;justify-content:center;margin-top:24px;}
+.bo-pages svg {width:16px;}
+@media (hover:hover) {
+  .bo-card:hover {border-color:#d7b56e55}
+  .bo-filter button:hover,.bo-lines:hover strong,.bo-meta button:hover,.bo-outline:hover {color:var(--accent)}
+  .bo-cancel:hover {color:#efa49c}
+  .bo-primary:hover {filter:brightness(1.09)}
+}
+@media (max-width:1023px) {
+  .bo-shell>aside {display:none}
+  .bo-main {padding:14px 18px 108px}
+  .bo-mobile {display:block;margin:0 -4px 16px}
+}
+@media (max-width:620px) {
+  .bo-main {padding:12px 12px 106px}
+  .bo-hero {padding:18px 15px;gap:12px}
+  .bo-hero>span {width:46px;height:46px;border-radius:12px}
+  .bo-hero p {font-size:12px}
+  .bo-meta {padding:9px 0;font-size:12px}
+  .bo-meta time {width:100%;border:0;padding:0;margin:0;font-size:11px}
+  .bo-copy {width:25px;height:27px}
+  .bo-state {padding:5px 8px;gap:5px}
+  .bo-card {padding:0 14px;border-radius:16px}
+  .bo-filter {margin:8px 0 12px;gap:5px;font-size:13px}
+  .bo-filter>div {gap:clamp(6px,2vw,13px)}
+  .bo-filter>div button {padding:0 2px}
+  .bo-body,.bo-line {gap:10px}
+  .bo-thumb {width:55px;height:54px}
+  .bo-order-flag {width:55px;border-radius:3px}
+  .bo-line strong {font-size:14px}
+  .bo-price {font-size:16px;max-width:40%;white-space:normal;overflow-wrap:anywhere}
+  .bo-line small,.bo-discounts {font-size:12px}
+  .bo-primary,.bo-outline {padding:6px 14px}
+  .bo-buttons {gap:12px}
+}
 `;
   var existingMeta = runtime_default && typeof runtime_default === "object" && runtime_default.meta && typeof runtime_default.meta === "object" ? runtime_default.meta : {};
   window.__JIFFOO_THEME_RUNTIME__ = {
@@ -25723,7 +26092,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.101",
+      version: "1.1.102",
       target: "shop"
     }
   };

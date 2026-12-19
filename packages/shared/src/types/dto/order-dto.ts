@@ -30,6 +30,10 @@ export interface OrderItemDTO {
 // ============================================================================
 
 export interface ShopOrderListItemDTO {
+  orderNumber?: string;
+  discountAmount?: number;
+  shippingAmount?: number;
+  appliedDiscounts?: Array<{kind: string; amount: number; slug?: string; id?: string}>;
   id: string;
   userId: string;
   status: string;

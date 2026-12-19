@@ -130,6 +130,13 @@ function WatermarkArch({ radius, x, y, index }: { radius: number; x: number; y: 
   );
 }
 
+export function CardThumbnail({kind}: {kind: CardKind}) {
+  const id = 'order-card-' + React.useId().replace(/[^a-z0-9]/gi, '');
+  return <svg aria-hidden="true" data-kind={kind} viewBox={`0 0 ${CARD_FACE.width} ${CARD_FACE.height}`}>
+    <CardFace id={id} bluetooth={kind === 'bluetooth'} />
+  </svg>;
+}
+
 /** The printed face of the card, in a 560 × 796 box. `id` tells this card's gradients and clips apart from another's. */
 function CardFace({ id, bluetooth }: { id: string; bluetooth: boolean }) {
   const ref = (name: string) => `url(#${id}-${name})`;

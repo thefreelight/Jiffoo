@@ -18895,6 +18895,23 @@
     { code: "KR", days: 4 },
     { code: "SG", days: 8 }
   ];
+  function Flag({ code }) {
+    if (!/^[A-Za-z]{2}$/.test(code)) return null;
+    return /* @__PURE__ */ jsx(
+      "img",
+      {
+        alt: "",
+        loading: "lazy",
+        width: 20,
+        height: 15,
+        src: `/flags/${code.toLowerCase()}.svg`,
+        style: { display: "inline-block", verticalAlign: "middle", marginInlineEnd: 7, borderRadius: 3 },
+        onError: (e) => {
+          e.currentTarget.style.display = "none";
+        }
+      }
+    );
+  }
   function useCopy(locale) {
     return react_default.useCallback((copy) => pickCopy(locale, copy), [locale]);
   }
@@ -18979,6 +18996,7 @@
               className: `flex min-h-[44px] w-full items-center justify-between rounded-xl border px-4 py-2.5 text-left text-sm transition-colors ${selected ? "border-[rgba(212,175,55,0.55)] bg-[rgba(212,175,55,0.12)] text-[var(--esim-ink)]" : "border-[rgba(255,255,255,0.1)] bg-[#1c1c1e] text-[var(--esim-copy)] hover:border-[rgba(212,175,55,0.3)]"}`,
               children: [
                 /* @__PURE__ */ jsxs("span", { children: [
+                  /* @__PURE__ */ jsx(Flag, { code: entry.info.code }),
                   destinationLabel(entry.info.code, locale),
                   /* @__PURE__ */ jsxs("span", { className: "ml-2 text-xs text-[var(--esim-copy-soft)]", children: [
                     entry.planCount,
@@ -18993,13 +19011,17 @@
           );
         }),
         unsellableResults.map((entry) => /* @__PURE__ */ jsxs("div", { className: "flex min-h-[44px] items-center justify-between rounded-xl border border-[rgba(255,255,255,0.06)] bg-[#141414] px-4 py-2.5 text-sm text-[var(--esim-copy-soft)]", children: [
-          /* @__PURE__ */ jsx("span", { children: destinationLabel(entry.info.code, locale) }),
+          /* @__PURE__ */ jsxs("span", { children: [
+            /* @__PURE__ */ jsx(Flag, { code: entry.info.code }),
+            destinationLabel(entry.info.code, locale)
+          ] }),
           /* @__PURE__ */ jsx("span", { className: "text-xs", children: t({ en: "No plans yet", hans: "\u6682\u65E0\u53EF\u552E\u5957\u9910", hant: "\u66AB\u7121\u53EF\u552E\u5957\u9910" }) })
         ] }, entry.info.code)),
         matchedInfos && sellableResults.length === 0 && unsellableResults.length === 0 && /* @__PURE__ */ jsx("p", { className: "py-6 text-center text-sm text-[var(--esim-copy-soft)]", children: t({ en: "No destination found. Clear the search to browse all.", hans: "\u6CA1\u6709\u627E\u5230\u8FD9\u4E2A\u76EE\u7684\u5730\uFF0C\u6E05\u7A7A\u641C\u7D22\u67E5\u770B\u5168\u90E8\u3002", hant: "\u6C92\u6709\u627E\u5230\u9019\u500B\u76EE\u7684\u5730\uFF0C\u6E05\u7A7A\u641C\u5C0B\u67E5\u770B\u5168\u90E8\u3002" }) })
       ] }),
       !singleMode && /* @__PURE__ */ jsxs(Fragment2, { children: [
         staged.length > 0 && /* @__PURE__ */ jsx("div", { className: "mt-4 flex flex-wrap gap-2", children: staged.map((code) => /* @__PURE__ */ jsxs("button", { type: "button", onClick: () => onToggle(code), className: "inline-flex items-center gap-1 rounded-full border border-[rgba(212,175,55,0.45)] bg-[rgba(212,175,55,0.1)] px-3 py-1 text-xs text-[var(--esim-gold-strong)]", children: [
+          /* @__PURE__ */ jsx(Flag, { code }),
           destinationLabel(code, locale),
           /* @__PURE__ */ jsx(X, { className: "h-3 w-3", "aria-hidden": "true" })
         ] }, code)) }),
@@ -19074,14 +19096,17 @@
             }
           )
         ] }),
-        /* @__PURE__ */ jsx(
+        /* @__PURE__ */ jsxs(
           "button",
           {
             type: "button",
             onClick: () => onReplaceStop(stop.id),
             title: t({ en: "Replace destination", hans: "\u66FF\u6362\u76EE\u7684\u5730", hant: "\u66FF\u63DB\u76EE\u7684\u5730" }),
             className: "min-h-[44px] flex-1 px-1 text-left text-sm font-medium text-[var(--esim-ink)] hover:text-[var(--esim-gold-strong)]",
-            children: destinationLabel(stop.code, locale)
+            children: [
+              /* @__PURE__ */ jsx(Flag, { code: stop.code }),
+              destinationLabel(stop.code, locale)
+            ]
           }
         ),
         /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1", role: "group", "aria-label": t({ en: "Days", hans: "\u5929\u6570", hant: "\u5929\u6578" }), children: [
@@ -22951,7 +22976,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "esim",
-      version: "0.0.34",
+      version: "0.0.35",
       target: "shop"
     }
   };

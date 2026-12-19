@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { AccountNav } from './AccountNav';
 import {
   ArrowRight,
   BookOpen,
@@ -22,7 +23,7 @@ import {
   Settings,
   ShoppingBag,
   UserRound,
-  Users, MapPin } from 'lucide-react';
+  MapPin } from 'lucide-react';
 import type { ProfilePageProps } from 'shared/src/types/theme';
 import { pickCopy, resolveBokmooSiteConfig } from '../site';
 
@@ -214,42 +215,10 @@ export const ProfilePage = React.memo(function ProfilePage({
   const accountInitial = (displayName || user.email).trim().charAt(0).toUpperCase();
   const memberSince = user.createdAt ? formatDate(user.createdAt, locale) : '—';
 
-  const navItems = [
-    {
-      label: pickCopy(locale, { en: 'My Account', hans: '我的账户', hant: '我的帳戶' }),
-      icon: UserRound,
-      active: true,
-      onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
-    },
-    { label: pickCopy(locale, { en: 'Order History', hans: '订单纪录', hant: '訂單紀錄' }), icon: ShoppingBag, onClick: onNavigateToOrders },
-    { label: pickCopy(locale, { en: 'My Trips', hans: '我的行程', hant: '我的行程' }), icon: Plane, onClick: onNavigateToOrders },
-    { label: pickCopy(locale, { en: 'Travel Credits', hans: '旅游点数', hant: '旅遊點數' }), icon: Mail, onClick: () => go('/affiliate') },
-    { label: pickCopy(locale, { en: 'Affiliate Program', hans: '推广计划', hant: '推廣計劃' }), icon: Users, onClick: () => go('/affiliate') },
-    { label: pickCopy(locale, { en: 'Settings', hans: '设定', hant: '設定' }), icon: Settings, onClick: onNavigateToSettings },
-  ];
-
-  const renderNavButton = (
-    item: (typeof navItems)[number],
-    layout: 'sidebar' | 'chip'
-  ) => {
-    const Icon = item.icon;
-    const base =
-      layout === 'sidebar'
-        ? 'flex w-full shrink-0 items-center gap-3 rounded-[0.9rem] px-4 py-3 text-[0.92rem] font-medium transition-colors'
-        : 'inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-[0.85rem] font-medium transition-colors';
-    const tone = item.active
-      ? layout === 'sidebar'
-        ? 'bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_13%,transparent)] text-[var(--bokmoo-ink)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--bokmoo-gold)_22%,transparent)]'
-        : 'border-[color:color-mix(in_oklab,var(--bokmoo-gold)_36%,transparent)] bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_13%,transparent)] text-[var(--bokmoo-ink)]'
-      : 'border-transparent text-[var(--bokmoo-copy-soft)] hover:bg-[color:color-mix(in_oklab,var(--bokmoo-gold)_8%,transparent)] hover:text-[var(--bokmoo-ink)]';
-    return (
-      <button key={item.label} onClick={item.onClick} className={`${base} ${tone}`} type="button">
-        <Icon
-          className={`h-[1.05rem] w-[1.05rem] ${item.active ? 'text-[var(--bokmoo-gold)]' : 'text-[color:color-mix(in_oklab,var(--bokmoo-copy-soft)_80%,var(--bokmoo-gold))]'}`}
-        />
-        {item.label}
-      </button>
-    );
+  const openSection = (path: string) => {
+    if (path === '/orders') return onNavigateToOrders();
+    if (path === '/profile/settings') return onNavigateToSettings();
+    go(path);
   };
 
   const infoRowIcon = 'h-4 w-4 shrink-0 text-[var(--bokmoo-copy-soft)]';
@@ -260,9 +229,7 @@ export const ProfilePage = React.memo(function ProfilePage({
     <div className="min-h-screen bg-[var(--bokmoo-bg)] lg:flex">
       {/* Sidebar (desktop) */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-[var(--bokmoo-line)] bg-[color:color-mix(in_oklab,var(--bokmoo-bg)_94%,black)] px-4 pb-10 pt-6 lg:flex">
-        <nav className="flex flex-col gap-1.5">
-          {navItems.map((item) => renderNavButton(item, 'sidebar'))}
-        </nav>
+        <AccountNav active="profile" layout="sidebar" locale={locale} go={openSection} />
 
         <div className="mt-auto pt-10">
           <div
@@ -291,9 +258,7 @@ export const ProfilePage = React.memo(function ProfilePage({
       <div className="min-w-0 flex-1 px-4 pb-16 pt-5 sm:px-6 lg:px-8">
         {/* Mobile nav chips */}
         <div className="-mx-4 mb-5 overflow-x-auto px-4 pb-1 lg:hidden">
-          <div className="flex w-max gap-2">
-            {navItems.map((item) => renderNavButton(item, 'chip'))}
-          </div>
+          <AccountNav active="profile" layout="chip" locale={locale} go={openSection} />
         </div>
 
         <div className="mx-auto max-w-[1200px] space-y-6">
