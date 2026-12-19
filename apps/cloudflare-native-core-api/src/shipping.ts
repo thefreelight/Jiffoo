@@ -883,10 +883,14 @@ function deriveOrderCargo(order: JsonObject, fallback: string | null): string {
   return fallback ?? 'Goods';
 }
 
-function defaultBorderServiceType(kuaidicom: string): string | null {
+function defaultBorderServiceType(kuaidicom: string, weightKg?: number): string | null {
+  if (kuaidicom === 'jd') return '特惠送';
+  if (kuaidicom === 'debangkuaidi' || kuaidicom === 'debangwuliu') {
+    return typeof weightKg === 'number' && weightKg >= 15 ? '大件标快' : '小件标快';
+  }
   if (kuaidicom === 'shunfeng') return '顺丰标快';
   if (kuaidicom === 'shunfengkuaiyun') return '顺丰卡航';
-  return null;
+  return '标准快递';
 }
 
 /**
@@ -919,8 +923,8 @@ function defaultSfPickupWindow(now = new Date()): { pickupStartTime: string; pic
   };
 }
 
-function buildBorderExtraFields(kuaidicom: string, body: JsonObject): JsonObject {
-  const serviceType = string(body.serviceType) ?? defaultBorderServiceType(kuaidicom);
+function buildBorderExtraFields(kuaidicom: string, body: JsonObject, weightKg?: number): JsonObject {
+  const serviceType = string(body.serviceType) ?? defaultBorderServiceType(kuaidicom, weightKg);
   const explicitStart = string(body.pickupStartTime);
   const explicitEnd = string(body.pickupEndTime);
   const sfWindow = kuaidicom === 'shunfeng' && (!explicitStart || !explicitEnd)
@@ -960,7 +964,7 @@ async function adminPickupQuotes(request: Request, env: NativeShippingEnv, path:
       const kuaidicom = kuaidi100CodeFor(code) ?? code;
       const carrierName = matched?.nameZh ?? matched?.name ?? code;
       try {
-        const defaultSvc = defaultBorderServiceType(kuaidicom);
+        const defaultSvc = defaultBorderServiceType(kuaidicom, Number.isFinite(weightRaw) ? weightRaw : 1);
         const resp = await provider.queryBorderPrice({
           kuaidicom,
           sendManPrintAddr: sendAddr,
@@ -1071,7 +1075,7 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     cargo,
     weight,
     thirdOrderId: manualRef,
-    ...buildBorderExtraFields(kuaidicom, body),
+    ...buildBorderExtraFields(kuaidicom, body, Number.isFinite(weightRaw) ? weightRaw : 1),
     ...(payMode === 'offline' ? { payment: 'SHIPPER' } : {}),
     ...(note ? { remark: note } : {}),
   };
@@ -1323,7 +1327,7 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     cargo,
     weight,
     thirdOrderId: reference,
-    ...buildBorderExtraFields(kuaidicom, body),
+    ...buildBorderExtraFields(kuaidicom, body, Number.isFinite(weightRaw) ? weightRaw : 1),
     ...(payMode === 'offline' ? { payment: 'SHIPPER' } : {}),
     ...(note ? { remark: note } : {}),
   };
