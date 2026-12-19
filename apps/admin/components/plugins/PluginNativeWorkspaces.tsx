@@ -1007,6 +1007,9 @@ export function ShippingNativeWorkspace(props: {
       toast.error(tf('shipping.referenceRequired', 'Enter recipient name, phone, and address.'));
       return;
     }
+    if (qsSaveContact) {
+      saveFrequentContact(qsRecName, qsRecMobile, qsRecAddr);
+    }
     setQsSubmitting(true);
     try {
       const parsedWeight = Number.parseFloat(qsWeight);
@@ -1042,9 +1045,6 @@ export function ShippingNativeWorkspace(props: {
         });
       }
       toast.success(tf('shipping.quickShipSuccess', 'Manual pickup created ({tracking})', { tracking }));
-      if (qsSaveContact) {
-        saveFrequentContact(qsRecName, qsRecMobile, qsRecAddr);
-      }
       setQsRecName('');
       setQsRecMobile('');
       setQsRecAddr('');
