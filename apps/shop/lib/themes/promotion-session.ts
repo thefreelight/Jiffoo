@@ -1,6 +1,6 @@
 import { apiClient } from '@/lib/api';
 
-type Claim = { state: 'available' | 'claimed' | 'used' };
+type Claim = { state: 'available' | 'claimed' | 'locked' | 'used' };
 type Answer = { status: number; data?: Claim };
 
 // Expose just the two fixed promotion operations, never a token or an arbitrary

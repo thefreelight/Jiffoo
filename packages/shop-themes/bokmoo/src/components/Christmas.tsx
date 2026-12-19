@@ -49,6 +49,20 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
+  const locked = sale.claimState === 'locked';
+  const lockedLabel = pickCopy(locale, {
+    en: 'Reserved · View orders', hans: '已锁券，查看订单', hant: '已鎖券，查看訂單',
+    ja: '確保中・注文を見る', ko: '예약됨 · 주문 보기', de: 'Reserviert · Bestellungen', fr: 'Réservé · Mes commandes',
+  });
+  const notice = pickCopy(locale, {
+    en: 'Reserved for your unpaid order. Cancel or leave it unpaid for 24 hours to release the coupon. The original expiry applies.',
+    hans: '待付款订单已锁券。取消订单或下单满 24 小时未付款，优惠券自动退回，原有效期不变。',
+    hant: '待付款訂單已鎖券。取消訂單或下單滿 24 小時未付款，優惠券自動退回，原有效期不變。',
+    ja: '未払いの注文で確保中です。キャンセル時または未払いのまま24時間後に戻ります。有効期限は変わりません。',
+    ko: '미결제 주문에 예약되었습니다. 취소하거나 24시간 미결제 시 반환됩니다. 유효기간은 유지됩니다.',
+    de: 'Für eine offene Bestellung reserviert. Bei Stornierung oder nach 24 Stunden ohne Zahlung wieder verfügbar. Das Ablaufdatum bleibt gleich.',
+    fr: 'Réservé pour une commande en attente. Le bon est restitué en cas d’annulation ou après 24 h sans paiement. Sa date de fin reste inchangée.',
+  });
   const claimed = saved || sale.claimState === 'claimed';
   const zh = locale?.startsWith('zh');
   const discount = zh
@@ -62,6 +76,10 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
   }).format(new Date(sale.endsAt));
   async function redeem() {
     if (busy) return;
+    if (locked) {
+      window.location.assign('/' + (locale || 'en') + '/orders');
+      return;
+    }
     if (claimed) {
       dialog.current?.close();
       goToHardware();
@@ -73,7 +91,7 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
       const state = await promotionClaim(sale.id, true);
       setSaved(state === 'claimed');
       window.dispatchEvent(new Event('bokmoo:offer'));
-      if (state !== 'claimed') setFailed(true);
+      if (state !== 'claimed' && state !== 'locked') setFailed(true);
     } catch (error) {
       if (error instanceof BokmooApiError && error.status === 401) {
         try {
@@ -187,7 +205,7 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
       {!hidden && (
         <div className="bm-noel-bar">
           <button onClick={open}>
-            🔔 {title} · {discount} {claimed ? '' : view} →
+            🔔 {title} · {discount} {locked ? lockedLabel : claimed ? '' : view} →
           </button>
           <div className="bm-noel-tools">
             <button
@@ -303,7 +321,7 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
           <strong>{discount}</strong>
           <span>{sale.banner?.subject || 'BOKMOO'}</span>
         </div>
-        <p style={{ marginTop: 18, fontSize: 14 }}>{sale.banner?.body}</p>
+        <p style={{ marginTop: 18, fontSize: 14 }}>{locked ? notice : sale.banner?.body}</p>
         <p style={{ fontSize: 14 }}>
           {pickCopy(locale, {
             en: 'Valid through',
@@ -317,7 +335,7 @@ function ChristmasOffer({ sale, locale }: { sale: Sale; locale?: string }) {
           {expiry} (UTC+8)
         </p>
         <button className="bm-noel-redeem" onClick={redeem} disabled={busy}>
-          {busy ? '…' : claimed ? use : view}
+          {busy ? '…' : locked ? lockedLabel : claimed ? use : view}
         </button>
         {failed && (
           <p role="alert">

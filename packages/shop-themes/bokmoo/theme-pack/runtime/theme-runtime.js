@@ -13111,7 +13111,7 @@
       claim ? "POST" : "GET",
       claim ? {} : void 0
     );
-    if (!["available", "claimed", "used"].includes(result?.state)) throw new Error("Offer unavailable");
+    if (!["available", "claimed", "locked", "used"].includes(result?.state)) throw new Error("Offer unavailable");
     return result.state;
   }
 
@@ -14258,7 +14258,7 @@
         const visible = items.filter((sale) => !sale.requiresClaim || Date.parse(sale.endsAt) > now2 && (showOffers || sale.claimState === "claimed"));
         setSales(visible);
         if (timer !== void 0) window.clearTimeout(timer);
-        const ends = visible.filter((s) => s.requiresClaim).map((s) => Date.parse(s.endsAt));
+        const ends = items.filter((s) => s.requiresClaim && (showOffers || s.claimState === "locked" || s.claimState === "claimed")).map((s) => Date.parse(s.endsAt)).filter((end) => end > now2);
         if (ends.length) timer = window.setTimeout(refresh, Math.min(6e4, Math.min(...ends) - now2 + 1));
       };
       void refresh();
@@ -18091,6 +18091,25 @@
     const [busy, setBusy] = react_default.useState(false);
     const [failed, setFailed] = react_default.useState(false);
     const [saved, setSaved] = react_default.useState(false);
+    const locked = sale.claimState === "locked";
+    const lockedLabel = pickCopy(locale, {
+      en: "Reserved \xB7 View orders",
+      hans: "\u5DF2\u9501\u5238\uFF0C\u67E5\u770B\u8BA2\u5355",
+      hant: "\u5DF2\u9396\u5238\uFF0C\u67E5\u770B\u8A02\u55AE",
+      ja: "\u78BA\u4FDD\u4E2D\u30FB\u6CE8\u6587\u3092\u898B\u308B",
+      ko: "\uC608\uC57D\uB428 \xB7 \uC8FC\uBB38 \uBCF4\uAE30",
+      de: "Reserviert \xB7 Bestellungen",
+      fr: "R\xE9serv\xE9 \xB7 Mes commandes"
+    });
+    const notice = pickCopy(locale, {
+      en: "Reserved for your unpaid order. Cancel or leave it unpaid for 24 hours to release the coupon. The original expiry applies.",
+      hans: "\u5F85\u4ED8\u6B3E\u8BA2\u5355\u5DF2\u9501\u5238\u3002\u53D6\u6D88\u8BA2\u5355\u6216\u4E0B\u5355\u6EE1 24 \u5C0F\u65F6\u672A\u4ED8\u6B3E\uFF0C\u4F18\u60E0\u5238\u81EA\u52A8\u9000\u56DE\uFF0C\u539F\u6709\u6548\u671F\u4E0D\u53D8\u3002",
+      hant: "\u5F85\u4ED8\u6B3E\u8A02\u55AE\u5DF2\u9396\u5238\u3002\u53D6\u6D88\u8A02\u55AE\u6216\u4E0B\u55AE\u6EFF 24 \u5C0F\u6642\u672A\u4ED8\u6B3E\uFF0C\u512A\u60E0\u5238\u81EA\u52D5\u9000\u56DE\uFF0C\u539F\u6709\u6548\u671F\u4E0D\u8B8A\u3002",
+      ja: "\u672A\u6255\u3044\u306E\u6CE8\u6587\u3067\u78BA\u4FDD\u4E2D\u3067\u3059\u3002\u30AD\u30E3\u30F3\u30BB\u30EB\u6642\u307E\u305F\u306F\u672A\u6255\u3044\u306E\u307E\u307E24\u6642\u9593\u5F8C\u306B\u623B\u308A\u307E\u3059\u3002\u6709\u52B9\u671F\u9650\u306F\u5909\u308F\u308A\u307E\u305B\u3093\u3002",
+      ko: "\uBBF8\uACB0\uC81C \uC8FC\uBB38\uC5D0 \uC608\uC57D\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uCDE8\uC18C\uD558\uAC70\uB098 24\uC2DC\uAC04 \uBBF8\uACB0\uC81C \uC2DC \uBC18\uD658\uB429\uB2C8\uB2E4. \uC720\uD6A8\uAE30\uAC04\uC740 \uC720\uC9C0\uB429\uB2C8\uB2E4.",
+      de: "F\xFCr eine offene Bestellung reserviert. Bei Stornierung oder nach 24 Stunden ohne Zahlung wieder verf\xFCgbar. Das Ablaufdatum bleibt gleich.",
+      fr: "R\xE9serv\xE9 pour une commande en attente. Le bon est restitu\xE9 en cas d\u2019annulation ou apr\xE8s 24 h sans paiement. Sa date de fin reste inchang\xE9e."
+    });
     const claimed = saved || sale.claimState === "claimed";
     const zh = locale?.startsWith("zh");
     const discount = zh ? (100 - sale.discountValue) / 10 + " \u6298" : "\u2212" + sale.discountValue + "%";
@@ -18102,6 +18121,10 @@
     }).format(new Date(sale.endsAt));
     async function redeem() {
       if (busy) return;
+      if (locked) {
+        window.location.assign("/" + (locale || "en") + "/orders");
+        return;
+      }
       if (claimed) {
         dialog.current?.close();
         goToHardware();
@@ -18113,7 +18136,7 @@
         const state = await promotionClaim(sale.id, true);
         setSaved(state === "claimed");
         window.dispatchEvent(new Event("bokmoo:offer"));
-        if (state !== "claimed") setFailed(true);
+        if (state !== "claimed" && state !== "locked") setFailed(true);
       } catch (error) {
         if (error instanceof BokmooApiError && error.status === 401) {
           try {
@@ -18223,7 +18246,7 @@
           " \xB7 ",
           discount,
           " ",
-          claimed ? "" : view2,
+          locked ? lockedLabel : claimed ? "" : view2,
           " \u2192"
         ] }),
         /* @__PURE__ */ jsxs("div", { className: "bm-noel-tools", children: [
@@ -18358,7 +18381,7 @@
               /* @__PURE__ */ jsx("strong", { children: discount }),
               /* @__PURE__ */ jsx("span", { children: sale.banner?.subject || "BOKMOO" })
             ] }),
-            /* @__PURE__ */ jsx("p", { style: { marginTop: 18, fontSize: 14 }, children: sale.banner?.body }),
+            /* @__PURE__ */ jsx("p", { style: { marginTop: 18, fontSize: 14 }, children: locked ? notice : sale.banner?.body }),
             /* @__PURE__ */ jsxs("p", { style: { fontSize: 14 }, children: [
               pickCopy(locale, {
                 en: "Valid through",
@@ -18373,7 +18396,7 @@
               expiry,
               " (UTC+8)"
             ] }),
-            /* @__PURE__ */ jsx("button", { className: "bm-noel-redeem", onClick: redeem, disabled: busy, children: busy ? "\u2026" : claimed ? use : view2 }),
+            /* @__PURE__ */ jsx("button", { className: "bm-noel-redeem", onClick: redeem, disabled: busy, children: busy ? "\u2026" : locked ? lockedLabel : claimed ? use : view2 }),
             failed && /* @__PURE__ */ jsx("p", { role: "alert", children: pickCopy(locale, {
               en: "Offer unavailable. Please retry.",
               hans: "\u6682\u65F6\u65E0\u6CD5\u9886\u53D6\uFF0C\u8BF7\u91CD\u8BD5\u3002",
@@ -25700,7 +25723,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.100",
+      version: "1.1.101",
       target: "shop"
     }
   };

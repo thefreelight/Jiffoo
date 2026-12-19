@@ -74,6 +74,7 @@ interface OrderSnapshotRow {
   total_amount: number;
   currency: string;
   payment_status: string;
+  order_status?: string;
 }
 
 interface PaymentSessionRow {
@@ -356,6 +357,7 @@ async function createOrder(
     ).bind(product.id, variant.id, product.productKind === 'goods' ? variant.baseStock : 2147483647, now).run();
   }
 
+  const hold = appliedPromotion && requiresClaim(appliedPromotion.row) ? appliedPromotion.row : null;
   const statements: D1PreparedStatement[] = [
     env.DB.prepare(
       `INSERT INTO native_order_snapshots
@@ -366,12 +368,12 @@ async function createOrder(
       `INSERT INTO native_order_metadata
        (order_id, user_id, idempotency_key, payment_status, currency, total_amount, affiliate_partner_id, promotion_id)
        VALUES (?1, ?2, ?3, 'PENDING', ?4, ?5, ?6, ?7)`,
-    ).bind(orderId, user.id, idempotencyKey, orderCurrency, order.totalAmount, appliedAffiliate?.id ?? null, appliedPromotion?.row.id ?? null),
+    ).bind(orderId, user.id, idempotencyKey, orderCurrency, order.totalAmount, appliedAffiliate?.id ?? null, hold ? null : appliedPromotion?.row.id ?? null),
   ];
-  if (appliedPromotion && requiresClaim(appliedPromotion.row)) {
+  if (hold) {
     statements.push(env.DB.prepare(
-      'INSERT INTO native_promotion_uses (promotion_id,user_id,order_id) VALUES (?1,?2,?3)'
-    ).bind(appliedPromotion.row.id, user.id, orderId));
+      'INSERT INTO native_promotion_holds (promotion_id,user_id,order_id,reserved_at) VALUES (?1,?2,?3,?4)'
+    ).bind(hold.id, user.id, orderId, now));
   }
   for (let index = 0; index < resolved.length; index += 1) {
     const { input, product, variant } = resolved[index]!;
@@ -402,7 +404,10 @@ async function createOrder(
       const existing = await existingIdempotentOrder(env, user.id, idempotencyKey);
       if (existing) return success(existing, 201);
     }
-    if (error instanceof Error && error.message.includes('native_promotion_uses')) {
+    if (error instanceof Error && error.message.includes('native_promotion_holds')) {
+      return failure(409, 'PROMOTION_LOCKED', 'This offer is reserved for another pending order.');
+    }
+    if (error instanceof Error && /native_promotion_uses|promotion_already_redeemed/.test(error.message)) {
       return failure(409, 'PROMOTION_ALREADY_USED', 'This offer was already used. Check your orders.');
     }
     console.error(JSON.stringify({
@@ -426,7 +431,7 @@ async function cancelOrder(request: Request, env: CheckoutEnv, user: NativeSessi
      WHERE snapshots.id = ?1 AND snapshots.user_id = ?2`,
   ).bind(orderId, user.id).first<{ payload: string; payment_status: string }>();
   if (!row) return null;
-  if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Paid orders cannot be cancelled here');
+  if (row.payment_status !== 'PENDING') return failure(409, 'ORDER_ALREADY_PAID', 'Paid orders cannot be cancelled here');
   const body = await request.json<{ cancelReason?: unknown }>().catch(() => null);
   if (!body || typeof body.cancelReason !== 'string' || !body.cancelReason.trim()) {
     return failure(400, 'VALIDATION_ERROR', 'Cancellation reason is required');
@@ -434,19 +439,28 @@ async function cancelOrder(request: Request, env: CheckoutEnv, user: NativeSessi
   const now = new Date().toISOString();
   const order = JSON.parse(row.payload) as Record<string, unknown>;
   Object.assign(order, { status: 'CANCELLED', cancelReason: body.cancelReason.trim(), cancelledAt: now, updatedAt: now });
-  await env.DB.batch([
+  const [cancelled] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE native_order_snapshots SET status = 'CANCELLED', payload = ?1, source_updated_at = ?2 WHERE id = ?3`,
+      `UPDATE native_order_snapshots SET status = 'CANCELLED', payload = ?1, source_updated_at = ?2
+       WHERE id = ?3 AND status <> 'CANCELLED'
+       AND EXISTS (SELECT 1 FROM native_order_metadata WHERE order_id=?3 AND payment_status='PENDING')`
     ).bind(JSON.stringify(order), now, orderId),
     env.DB.prepare(
-      `UPDATE native_order_metadata SET cancelled_at = ?1, cancel_reason = ?2 WHERE order_id = ?3`,
+      `UPDATE native_order_metadata SET cancelled_at = ?1, cancel_reason = ?2
+       WHERE order_id = ?3 AND payment_status='PENDING' AND cancelled_at IS NULL`
     ).bind(now, body.cancelReason.trim(), orderId),
-    env.DB.prepare('UPDATE native_inventory_reservations SET active = 0 WHERE order_id = ?1').bind(orderId),
+    env.DB.prepare(
+      `UPDATE native_inventory_reservations SET active = 0 WHERE order_id = ?1
+       AND EXISTS (SELECT 1 FROM native_order_metadata WHERE order_id=?1 AND payment_status='PENDING')`
+    ).bind(orderId),
     env.DB.prepare(
       `INSERT INTO native_checkout_outbox (id, event_type, aggregate_id, payload, created_at)
-       VALUES (?1, 'order.cancelled', ?2, ?3, ?4)`,
+       SELECT ?1, 'order.cancelled', ?2, ?3, ?4
+       WHERE EXISTS (SELECT 1 FROM native_order_metadata WHERE order_id=?2 AND payment_status='PENDING')
+       AND NOT EXISTS (SELECT 1 FROM native_checkout_outbox WHERE event_type='order.cancelled' AND aggregate_id=?2)`
     ).bind(crypto.randomUUID(), orderId, JSON.stringify({ orderId, userId: user.id }), now),
   ]);
+  if (cancelled?.meta?.changes === 0) return failure(409, 'ORDER_CLOSED', 'Order already closed.');
   return success(order);
 }
 
@@ -591,24 +605,32 @@ const STALE_RESERVATION_AFTER_MS = 24 * 60 * 60 * 1000;
  * paid or cancelled. Every checkout reserves one unit per item; without this,
  * abandoned checkouts silently exhaust stock for goods products and all
  * later orders fail with INSUFFICIENT_STOCK. Runs on the worker cron; if a
- * stale order somehow pays after release, the paid-order handler still
- * settles it (it no longer decrements stock for that unit).
+ * late charge arrives for a released coupon, the gateway handler records
+ * it for reconciliation. Ordinary orders keep the original behavior.
  */
 export async function releaseStaleInventoryReservations(
   env: Pick<CheckoutEnv, 'DB'>,
   now: number = Date.now(),
 ): Promise<{ released: number }> {
   const cutoff = new Date(now - STALE_RESERVATION_AFTER_MS).toISOString();
-  const result = await env.DB.prepare(
+  const [result] = await env.DB.batch([
+    env.DB.prepare(
     `UPDATE native_inventory_reservations SET active = 0
      WHERE active = 1
-       AND created_at < ?1
+       AND created_at <= ?1
        AND order_id IN (
          SELECT r.order_id FROM native_inventory_reservations r
          JOIN native_order_metadata metadata ON metadata.order_id = r.order_id
          WHERE r.active = 1 AND metadata.payment_status = 'PENDING'
        )`,
-  ).bind(cutoff).run();
+    ).bind(cutoff),
+    env.DB.prepare(
+      `UPDATE native_promotion_holds SET state='released'
+       WHERE state='held' AND reserved_at <= ?1
+         AND EXISTS (SELECT 1 FROM native_order_metadata m
+                     WHERE m.order_id=native_promotion_holds.order_id AND m.payment_status='PENDING')`
+    ).bind(cutoff),
+  ]);
   return { released: result.meta.changes ?? 0 };
 }
 
@@ -624,11 +646,12 @@ async function createPaymentSession(request: Request, env: CheckoutEnv, user: Na
   const channel = stripeHostedChannel(env.STRIPE_HOSTED_CHANNELS, body.paymentMethod);
   if (body.paymentMethod !== 'stripe' && !channel) return null;
   const row = await env.DB.prepare(
-    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status
+    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status, snapshots.status AS order_status
      FROM native_order_snapshots snapshots JOIN native_order_metadata metadata ON metadata.order_id = snapshots.id
      WHERE snapshots.id = ?1 AND snapshots.user_id = ?2`,
   ).bind(body.orderId, user.id).first<OrderSnapshotRow>();
   if (!row) return null;
+  if (row.order_status === 'CANCELLED') return failure(409, 'ORDER_CANCELLED', 'This order is closed.');
   if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Order is already paid');
   // Each hosted channel is a session of its own: a shopper who opened the card page and then
   // chose WeChat Pay gets that page, not the one already open.
@@ -694,11 +717,12 @@ async function createPaymentIntent(request: Request, env: CheckoutEnv, user: Nat
     return failure(400, 'VALIDATION_ERROR', 'orderId is required');
   }
   const row = await env.DB.prepare(
-    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status
+    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status, snapshots.status AS order_status
      FROM native_order_snapshots snapshots JOIN native_order_metadata metadata ON metadata.order_id = snapshots.id
      WHERE snapshots.id = ?1 AND snapshots.user_id = ?2`,
   ).bind(body.orderId, user.id).first<OrderSnapshotRow>();
   if (!row) return failure(404, 'NOT_FOUND', 'Order not found');
+  if (row.order_status === 'CANCELLED') return failure(409, 'ORDER_CANCELLED', 'This order is closed.');
   if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Order is already paid');
   // Mainland-China / Chinese-language shoppers used to be gated to hosted
   // Checkout here (WeChat Pay/Alipay are redirect wallets that only render on
@@ -807,6 +831,27 @@ async function verifyStripeSignature(raw: string, header: string, secret: string
   return false;
 }
 
+// A gateway may confirm a charge after the buyer cancelled or the hold
+// expired. The failed payment batch rolled back in full. Keep a durable,
+// idempotent reconciliation record without issuing goods or touching a newer hold.
+async function recordReleasedPayment(
+  env: Pick<CheckoutEnv, 'DB'>, error: unknown, orderId: string, provider: string, eventId: string, now: string,
+): Promise<boolean> {
+  if (!(error instanceof Error) || !error.message.includes('promotion_hold_released')) return false;
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO native_payment_events(provider_event_id,provider,event_type,received_at)
+       VALUES (?1,?2,'payment.review',?3)`
+    ).bind(eventId, provider, now),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO native_order_audit(id,order_id,actor_id,action,payload,created_at)
+       VALUES (?1,?2,'system','payment.review',?3,?4)`
+    ).bind('review:' + eventId, orderId, JSON.stringify({provider, eventId, reason:'promotion_hold_released'}), now),
+  ]);
+  console.error(JSON.stringify({message:'Late payment requires reconciliation', orderId, provider, eventId}));
+  return true;
+}
+
 async function handleStripeWebhook(request: Request, env: CheckoutEnv): Promise<Response | null> {
   const raw = await request.text();
   const signature = request.headers.get('stripe-signature');
@@ -904,7 +949,12 @@ async function handleStripeWebhook(request: Request, env: CheckoutEnv): Promise<
       );
     }
   }
-  await env.DB.batch(statements);
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    if (!await recordReleasedPayment(env, error, orderId, 'stripe', event.id, now)) throw error;
+    return success({ received: true, handled: true, applied: false, duplicate: false, normalizedStatus: 'review' });
+  }
   return success({ received: true, handled: true, applied: paid && Boolean(orderId), duplicate: false, normalizedStatus: paid ? 'succeeded' : 'ignored' });
 }
 
@@ -946,11 +996,12 @@ async function createModulePaymentSession(
   body: ModulePaymentSessionBody,
 ): Promise<Response> {
   const row = await env.DB.prepare(
-    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status
+    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status, snapshots.status AS order_status
      FROM native_order_snapshots snapshots JOIN native_order_metadata metadata ON metadata.order_id = snapshots.id
      WHERE snapshots.id = ?1 AND snapshots.user_id = ?2`,
   ).bind(body.orderId, user.id).first<OrderSnapshotRow>();
   if (!row) return failure(404, 'NOT_FOUND', 'Order not found');
+  if (row.order_status === 'CANCELLED') return failure(409, 'ORDER_CANCELLED', 'This order is closed.');
   if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Order is already paid');
   const plugin = await getNativePluginConfig(env, module.id);
   // The shopper's answer says only that the method is off; which setting is
@@ -1031,7 +1082,7 @@ export type ModulePaymentSettlement = {
 export async function settleModulePayment(
   env: Pick<CheckoutEnv, 'DB'>,
   payment: ModulePaymentSettlement,
-): Promise<'settled' | 'duplicate' | 'unknown-order' | 'amount-mismatch'> {
+): Promise<'settled' | 'duplicate' | 'unknown-order' | 'amount-mismatch' | 'review'> {
   const row = await env.DB.prepare(
     `SELECT snapshots.payload, snapshots.user_id, metadata.total_amount, metadata.currency, metadata.payment_status
      FROM native_order_snapshots snapshots JOIN native_order_metadata metadata ON metadata.order_id = snapshots.id
@@ -1086,7 +1137,7 @@ export async function settleModulePayment(
       ),
     ]);
   } catch (error) {
-    // Only the event claim can conflict, and it conflicts for a payment that was already settled.
+    if (await recordReleasedPayment(env, error, payment.orderId, payment.provider, `${payment.provider}:paid:${payment.orderId}`, now)) return 'review';
     if (error instanceof Error && /UNIQUE constraint failed: .*native_payment_events/.test(error.message)) return 'duplicate';
     throw error;
   }
@@ -1137,10 +1188,10 @@ async function handleModulePaymentWebhook(request: Request, env: CheckoutEnv, mo
     provider, orderId, paymentId: notice.paymentId, amountMinor: notice.amountMinor, currency: notice.currency,
   });
   return received({
-    handled: outcome === 'settled' || outcome === 'duplicate',
+    handled: outcome === 'settled' || outcome === 'duplicate' || outcome === 'review',
     applied: outcome === 'settled',
     duplicate: outcome === 'duplicate',
-    normalizedStatus: outcome === 'amount-mismatch' || outcome === 'unknown-order' ? 'ignored' : 'succeeded',
+    normalizedStatus: outcome === 'review' ? 'review' : outcome === 'amount-mismatch' || outcome === 'unknown-order' ? 'ignored' : 'succeeded',
   });
 }
 
@@ -1268,11 +1319,12 @@ async function createEpaySessionInner(request: Request, env: CheckoutEnv, user: 
     return failure(503, 'EPAY_NOT_CONFIGURED', 'Easy-pay channel is not configured');
   }
   const row = await env.DB.prepare(
-    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status
+    `SELECT snapshots.payload, metadata.total_amount, metadata.currency, metadata.payment_status, snapshots.status AS order_status
      FROM native_order_snapshots snapshots JOIN native_order_metadata metadata ON metadata.order_id = snapshots.id
      WHERE snapshots.id = ?1 AND snapshots.user_id = ?2`,
   ).bind(body.orderId, user.id).first<OrderSnapshotRow>();
   if (!row) return failure(404, 'NOT_FOUND', 'Order not found');
+  if (row.order_status === 'CANCELLED') return failure(409, 'ORDER_CANCELLED', 'This order is closed.');
   if (row.payment_status === 'PAID') return failure(409, 'ORDER_ALREADY_PAID', 'Order is already paid');
   const order = JSON.parse(row.payload) as Record<string, unknown>;
   const items = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
@@ -1380,29 +1432,33 @@ async function handleEpayNotify(request: Request, env: CheckoutEnv): Promise<Res
     return new Response('fail: amount mismatch', { status: 400 });
   }
   Object.assign(order, { status: 'PAID', paymentStatus: 'PAID', updatedAt: now });
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO native_payment_events (provider_event_id, provider, event_type, received_at)
-       VALUES (?1, 'epay', 'trade_success', ?2)`,
-    ).bind(`epay:${tradeNo}:${orderId}`, now),
-    env.DB.prepare("UPDATE native_order_metadata SET payment_status = 'PAID' WHERE order_id = ?1").bind(orderId),
-    env.DB.prepare("UPDATE native_order_snapshots SET status = 'PAID', payload = ?1, source_updated_at = ?2 WHERE id = ?3").bind(JSON.stringify(order), now, orderId),
-    env.DB.prepare(
-      `INSERT INTO native_checkout_outbox (id, event_type, aggregate_id, payload, created_at)
-       VALUES (?1, 'payment.succeeded', ?2, ?3, ?4)`,
-    ).bind(crypto.randomUUID(), orderId, JSON.stringify({ orderId, tradeNo, provider: 'epay' }), now),
-    env.DB.prepare(
-      `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
-       VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
-    ).bind(
-      crypto.randomUUID(),
-      row.user_id,
-      'Payment confirmed',
-      `Order ${orderId} has been paid. We are preparing it for delivery.`,
-      JSON.stringify({ orderId, tradeNo, provider: 'epay' }),
-      now,
-    ),
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO native_payment_events (provider_event_id, provider, event_type, received_at)
+         VALUES (?1, 'epay', 'trade_success', ?2)`,
+      ).bind(`epay:${tradeNo}:${orderId}`, now),
+      env.DB.prepare("UPDATE native_order_metadata SET payment_status = 'PAID' WHERE order_id = ?1").bind(orderId),
+      env.DB.prepare("UPDATE native_order_snapshots SET status = 'PAID', payload = ?1, source_updated_at = ?2 WHERE id = ?3").bind(JSON.stringify(order), now, orderId),
+      env.DB.prepare(
+        `INSERT INTO native_checkout_outbox (id, event_type, aggregate_id, payload, created_at)
+         VALUES (?1, 'payment.succeeded', ?2, ?3, ?4)`,
+      ).bind(crypto.randomUUID(), orderId, JSON.stringify({ orderId, tradeNo, provider: 'epay' }), now),
+      env.DB.prepare(
+        `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
+         VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(),
+        row.user_id,
+        'Payment confirmed',
+        `Order ${orderId} has been paid. We are preparing it for delivery.`,
+        JSON.stringify({ orderId, tradeNo, provider: 'epay' }),
+        now,
+      ),
+    ]);
+  } catch (error) {
+    if (!await recordReleasedPayment(env, error, orderId, 'epay', `epay:${tradeNo}:${orderId}`, now)) throw error;
+  }
   return new Response('success');
 }
 
