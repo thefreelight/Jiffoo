@@ -635,3 +635,173 @@ export class KuaiMaiNativeProvider {
     return this.post('/api/cloud/print/result', { sn: requiredString(sn, 'sn'), jobIdStr: JSON.stringify(cleaned) }, false);
   }
 }
+
+export interface ChinaAddressParts {
+  province: string;
+  city: string;
+  county: string;
+  location: string;
+}
+
+const DIRECT_MUNICIPALITIES = ['北京市', '上海市', '天津市', '重庆市', '北京', '上海', '天津', '重庆'];
+const CITY_TO_PROVINCE: Record<string, string> = {
+  '深圳市': '广东省', '广州市': '广东省', '东莞市': '广东省', '佛山市': '广东省', '珠海市': '广东省', '惠州市': '广东省', '中山市': '广东省',
+  '杭州市': '浙江省', '宁波市': '浙江省', '温州市': '浙江省', '苏州市': '江苏省', '南京市': '江苏省', '无锡市': '江苏省',
+  '成都市': '四川省', '武汉市': '湖北省', '西安市': '陕西省', '长沙市': '湖南省', '郑州市': '河南省', '青岛市': '山东省', '济南市': '山东省',
+  '厦门市': '福建省', '福州市': '福建省', '合肥市': '安徽省', '昆明市': '云南省', '沈阳市': '辽宁省', '大连市': '辽宁省',
+};
+
+/**
+ * Split a full Chinese address string into { province, city, county, location }
+ * required by Yunyang Open Platform (CHECK_CHANNEL_INTELLECT / ADD_BILL_INTELLECT).
+ */
+export function parseChinaAddressParts(rawAddress: string): ChinaAddressParts {
+  let rest = rawAddress.trim().replace(/\s+/g, '');
+  let province = '';
+  let city = '';
+  let county = '';
+
+  for (const muni of DIRECT_MUNICIPALITIES) {
+    if (rest.startsWith(muni)) {
+      const normalized = muni.endsWith('市') ? muni : `${muni}市`;
+      province = normalized;
+      city = normalized;
+      rest = rest.slice(muni.length);
+      if (rest.startsWith(normalized)) rest = rest.slice(normalized.length);
+      break;
+    }
+  }
+
+  if (!province) {
+    const provMatch = rest.match(/^([\u4e00-\u9fff]{2,7}?(?:省|自治区|特别行政区))/);
+    if (provMatch) {
+      province = provMatch[1]!;
+      rest = rest.slice(province.length);
+    }
+  }
+
+  if (!city) {
+    const cityMatch = rest.match(/^([\u4e00-\u9fff]{2,8}?(?:市|自治州|地区|盟))/);
+    if (cityMatch) {
+      city = cityMatch[1]!;
+      rest = rest.slice(city.length);
+      if (!province && CITY_TO_PROVINCE[city]) {
+        province = CITY_TO_PROVINCE[city]!;
+      }
+    }
+  }
+
+  const countyMatch = rest.match(/^([\u4e00-\u9fff]{2,8}?(?:区|县|市|旗))/);
+  if (countyMatch) {
+    county = countyMatch[1]!;
+    rest = rest.slice(county.length);
+  }
+
+  return {
+    province: province || city || '广东省',
+    city: city || province || '深圳市',
+    county: county || '市辖区',
+    location: rest || rawAddress.trim(),
+  };
+}
+
+export const YUNYANG_TAG_TO_CARRIER: Record<number, { code: string; name: string }> = {
+  1: { code: 'jd', name: '京东物流' },
+  2: { code: 'deppon', name: '德邦快递' },
+  3: { code: 'yto', name: '圆通速递' },
+  4: { code: 'sto', name: '申通快递' },
+  5: { code: 'jt', name: '极兔速递' },
+  6: { code: 'sf', name: '顺丰速运' },
+  7: { code: 'zto', name: '中通快递' },
+  8: { code: 'yunda', name: '韵达快递' },
+  9: { code: 'kuayue', name: '跨越速运' },
+  24: { code: 'cainiao', name: '菜鸟裹裹' },
+  25: { code: 'ems', name: 'EMS邮政' },
+};
+
+export const YUNYANG_CARRIER_TO_SUBTAG: Record<string, string> = {
+  sf: '顺丰',
+  jd: '京东',
+  yunda: '韵达',
+  yto: '圆通',
+  zto: '中通',
+  sto: '申通',
+  jt: '极兔',
+  deppon: '德邦',
+  cainiao: '菜鸟',
+  ems: 'EMS',
+};
+
+export function signYunyang(appid: string, requestId: string, timeStamp: string, secretKey: string): string {
+  return md5Hex(`${appid}${requestId}${timeStamp}${secretKey}`);
+}
+
+export interface YunyangConfig {
+  appId: string;
+  appKey: string;
+  apiBaseUrl?: string;
+  timeoutMs?: number;
+}
+
+export class YunyangNativeProvider {
+  private readonly apiBase: string;
+
+  constructor(
+    private readonly config: YunyangConfig,
+    private readonly fetchImpl: FetchLike = (...args) => fetch(...args),
+    private readonly clock = Date.now,
+  ) {
+    this.apiBase = (config.apiBaseUrl ?? 'https://api.yunyangwl.com').replace(/\/+$/, '');
+  }
+
+  private async invoke(serviceCode: string, content: JsonObject, mutation: boolean): Promise<JsonObject> {
+    const appid = requiredString(this.config.appId, 'yunyang.appId');
+    const appKey = requiredString(this.config.appKey, 'yunyang.appKey');
+    const timeStamp = String(this.clock());
+    const requestId = crypto.randomUUID().replace(/-/g, '');
+    const sign = signYunyang(appid, requestId, timeStamp, appKey);
+    const timeout = timeoutSignal(this.config.timeoutMs ?? 20_000);
+    try {
+      const response = await this.fetchImpl(`${this.apiBase}/api/wuliu/openService`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ serviceCode, timeStamp, requestId, appid, sign, content }),
+        signal: timeout.signal,
+      });
+      const parsed = await responseJson(response, 'Yunyang', mutation);
+      const code = String(parsed.code ?? '');
+      if (code !== '1') {
+        throw new ShippingProviderError(
+          stringValue(parsed.message) ?? stringValue(parsed.error) ?? 'Yunyang request rejected',
+          code || 'YUNYANG_ERROR',
+          false,
+          false,
+          parsed,
+        );
+      }
+      return parsed;
+    } catch (error) {
+      if (error instanceof ShippingProviderError) throw error;
+      throw new ShippingProviderError(
+        error instanceof Error ? error.message : 'Yunyang network request failed',
+        'PROVIDER_NETWORK_ERROR',
+        !mutation,
+        mutation,
+      );
+    } finally {
+      timeout.clear();
+    }
+  }
+
+  checkChannels(content: JsonObject): Promise<JsonObject> {
+    return this.invoke('CHECK_CHANNEL_INTELLECT', content, false);
+  }
+
+  addBill(content: JsonObject): Promise<JsonObject> {
+    return this.invoke('ADD_BILL_INTELLECT', content, true);
+  }
+
+  cancelBill(content: JsonObject): Promise<JsonObject> {
+    return this.invoke('CANCEL', content, true);
+  }
+}

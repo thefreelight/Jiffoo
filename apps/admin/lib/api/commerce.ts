@@ -272,21 +272,36 @@ export const shipFormApi = {
   pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/pickup-print`, data),
 
-  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
+  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string; platform?: 'yunyang' | 'kuaidi100'; channelId?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/pickup-print', data),
 
-  queryPickupQuotes: (data: { recAddr: string; sendAddr?: string; weight?: number; carriers?: string[] }): Promise<ApiResponse<{
+  queryPickupQuotes: (data: {
+    recAddr: string;
+    sendAddr?: string;
+    weight?: number;
+    carriers?: string[];
+    platform?: 'yunyang' | 'kuaidi100';
+    recName?: string;
+    recMobile?: string;
+    sendName?: string;
+    sendMobile?: string;
+  }): Promise<ApiResponse<{
     quotes: Array<{
       carrierCode: string;
       kuaidicom: string;
       carrierName: string;
       available: boolean;
       price: number | null;
+      originalPrice?: number | null;
       firstPrice: number | null;
       overPrice: number | null;
       serviceType: string | null;
+      channelId?: string | null;
+      channelName?: string | null;
+      platform?: 'yunyang' | 'kuaidi100';
       error: string | null;
     }>;
+    platform?: 'yunyang' | 'kuaidi100';
     sendAddr: string;
     recAddr: string;
     weight: string;

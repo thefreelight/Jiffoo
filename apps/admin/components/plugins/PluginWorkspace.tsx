@@ -603,6 +603,8 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
           ) : supportsConfigForm && hasEditableConfig ? (() => {
             const rawSchema = editorConfigSchema ?? {};
             const secretKeys = new Set([
+              'yunyangAppId',
+              'yunyangAppKey',
               'kuaidi100Key',
               'kuaidi100Secret',
               'kuaidi100Customer',
@@ -623,9 +625,10 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
               return out;
             };
             const senderKeys = ['kuaidi100SenderName', 'kuaidi100SenderMobile', 'kuaidi100SenderAddress', 'kuaidi100DefaultCargo'];
+            const yunyangKeys = ['yunyangEnabled', 'yunyangAppId', 'yunyangAppKey'];
             const kuaidiKeys = ['kuaidi100Enabled', 'kuaidi100PickupPayMode', 'kuaidi100DefaultCarrier', 'kuaidi100Key', 'kuaidi100Secret', 'kuaidi100Customer'];
             const kuaimaiKeys = ['kuaimaiEnabled', 'kuaimaiDeviceSn', 'kuaimaiDeviceKey', 'kuaimaiAppId', 'kuaimaiAppSecret', 'kuaimaiLabelWidthMm', 'kuaimaiLabelHeightMm'];
-            const primarySet = new Set([...senderKeys, ...kuaidiKeys, ...kuaimaiKeys]);
+            const primarySet = new Set([...senderKeys, ...yunyangKeys, ...kuaidiKeys, ...kuaimaiKeys]);
             const advancedKeys = Object.keys(rawSchema).filter((k) => !primarySet.has(k));
             const commonProps = {
               slug,
@@ -639,8 +642,9 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
             return (
               <div className="space-y-6">
                 <PluginConfigSection {...commonProps} configSchema={maskSchema(senderKeys)} title="1. 默认发件人信息" />
-                <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaidiKeys)} title="2. 快递100 账号与寄件模式" />
-                <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaimaiKeys)} title="3. 快麦 E31G 云打印机" />
+                <PluginConfigSection {...commonProps} configSchema={maskSchema(yunyangKeys)} title="2. 云洋物流聚合（含顺丰 / 京东特惠）" />
+                <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaidiKeys)} title="3. 快递100 账号与寄件模式" />
+                <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaimaiKeys)} title="4. 快麦 E31G 云打印机" />
                 {advancedKeys.length > 0 ? (
                   <details className="rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5">
                     <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
