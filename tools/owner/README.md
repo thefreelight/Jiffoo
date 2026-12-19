@@ -1,8 +1,8 @@
 # Publisher root custody
 
 Only the owner runs these tools. Disconnect the supervised machine by
-default. The explicit connected option below covers new candidate preparation
-and the initial 1Password restore check only. Issuance stays offline.
+default. For owner-only 1Password custody, the owner can explicitly choose
+connected preparation, restore verification or certificate issuance.
 Preparing a key does not activate it, change a trust policy or authorize
 issuance. The tool never searches for keys. It reads only the supplied path.
 
@@ -60,10 +60,10 @@ examples, substitute the verified absolute paths for the selected mode.
    remove only the temporary local candidate and downloaded copies,
    including any transfer copies. Keep the encrypted Document and public
    verification record.
-6. For later use, download only the encrypted Document to fresh private
-   staging. Disconnect before unlocking it. Repeat the fingerprint check
-   before each authorized issuance session. Close the processes and remove
-   the verified temporary key copy before reconnecting.
+6. For each authorized issuance, download only the encrypted Document to
+   fresh private staging. By default, disconnect, run `verify`, compare
+   the root fingerprint and stay offline through signing and cleanup.
+   Alternatively, explicitly select [connected issuance](#connected-issuance-for-1password).
 
 Public publisher certificates may also be kept as separate Documents in
 the owner's vault. Handle those from a separate public workspace outside
@@ -96,6 +96,33 @@ Step 5, after uploading and downloading the Document in step 4:
 The downloaded file must be a single encrypted PKCS#8 PEM produced by
 this tool, owned by the operator with mode 0600, in an owner-only 0700
 directory. Historical checks with `--original` require offline `verify`.
+
+### Connected issuance for 1Password
+
+For each separately approved certificate, the owner may accept the risk of
+remote capture of the key or passphrase during signing on a supervised,
+trusted FileVault Mac. Apply the precautions above and confirm exclusive
+vault access. Keep remote access, recording and tracing disabled.
+
+1. Verify the publisher ID, display name and publisher public SPKI SHA-256
+   over a separate trusted channel. Confirm the expected root fingerprint
+   independently against the approved active policy. Keep all test signing
+   settings and trust overrides unset.
+2. Download the encrypted Document into a new owner-only directory (0700)
+   as a single encrypted PKCS#8 PEM (0600). Use a fresh handoff path
+   outside that directory. Run the following command, type `CONNECTED`
+   and enter the root passphrase directly at the local prompt.
+
+   ```bash
+   /bin/bash tools/owner/prepare-offline-root.sh verify-connected \
+     "$STAGING/private/root.pk8.pem" "$HANDOFF/issuance-root.json"
+   ```
+
+3. Compare the exported public key and fingerprint with the approved root.
+   Stop on any mismatch. Use the same checked file in the
+   [issuance pipeline](#issuance-after-separate-approval) and enter the
+   root passphrase again when prompted. Only the owner handles the root.
+   Send only the encrypted Document through 1Password during this session.
 
 ## Generate a candidate offline
 
@@ -169,26 +196,38 @@ for independent review and policy approval.
 ## Issuance after separate approval
 
 The issuer consumes a plaintext PEM stream. Only after the root is approved
-and active in the reviewed offline shared build, use the following pipeline
+and active in the reviewed shared build, use the following pipeline
 in an interactive Bash session where Node can open a pipe through
 `/dev/stdin`. Verify that capability with harmless dummy data first. Stop
 if it is unavailable. Never work around it by saving decrypted output.
+Set `ROOT_FILE` to the verified encrypted file and `CERTIFICATE_FILE` to a
+fresh output path in the protected issuance history. Pass the plaintext
+only through the anonymous pipe.
 
 ```bash
 set +x
 set -o pipefail
 ulimit -c 0
-openssl pkey -in /Volumes/Vault/candidate-01/root.pk8.pem -outform PEM |
+openssl pkey -in "$ROOT_FILE" -outform PEM |
   node tools/owner/issue-publisher-cert.mjs \
     --publisher-id example-publisher --name "Example Publisher" \
     --public-key "$PUBLISHER_PUBLIC_KEY" --root-private-key /dev/stdin \
-    --output /Volumes/Issuance/example-publisher.json
+    --output "$CERTIFICATE_FILE"
 ```
 
 Run the pipeline as a unit. Never run the decrypting command alone, redirect
 its output to a file or add a logging step. Keep all test overrides unset.
 Supply the publisher's independently verified public key. The issuer
 rechecks the active trust policy and writes the public certificate and
-receipt. Withhold the output on any error. See
+receipt. Verify the certificate signature with the reviewed verifier.
+Require an official root and compare both fingerprints, the publisher
+identity and the exact certificate SHA-256 against the approved inputs
+and receipt before handoff. Withhold the output on any error.
+
+On success, failure or interruption, close key-handling processes and
+remove session-only downloaded key copies. Check for remnants after a
+forced exit. Preserve the vault Document, offline originals, certificate
+and receipt history. Complete cleanup before reconnecting in offline mode.
+See
 [OpenSSL key processing](https://docs.openssl.org/3.0/man1/openssl-pkey/)
 and the [issuance and recovery procedure](../../docs/publisher-trust.md).
