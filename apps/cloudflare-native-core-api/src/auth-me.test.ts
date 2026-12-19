@@ -43,6 +43,33 @@ describe('native shopper auth session status', () => {
       { DB: { prepare: vi.fn() }, JWT_SECRET_VALUE: 'test-secret' } as never,
       vi.fn(),
     );
-    expect(response).toBeNull();
+    expect(response?.status).toBe(401);
   });
+});
+
+it('keeps account requests and refreshes on the explicit account despite an old guest cookie', async () => {
+  const user = { id: 'customer', email: 'user@example.org', username: 'user', role: 'USER', avatar: null, emailVerified: true };
+  const guest = { ...user, id: 'guest', email: 'test@guest.bokmoo.invalid', role: 'GUEST' };
+  const env = {
+    JWT_SECRET_VALUE: 'test-secret',
+    DB: { prepare: () => ({ bind: (id: string) => ({ first: async () =>
+      ({ ...(id === user.id ? user : guest), is_active: 1, email_verified: 1 }) }) }) },
+  } as never;
+  const tokens = async (account: typeof user) => (await createNativeSession(env, account)).body.data as { access_token: string; refresh_token: string };
+  const old = await tokens(guest);
+  const current = await tokens(user);
+  const cookie = `auth_token=${old.access_token}; refresh_token=${old.refresh_token}`;
+  for (const route of ['promotions/test/claim', 'cart', 'orders']) {
+    const request = new Request('https://example.org/api/v1/' + route, { headers: { cookie, authorization: 'Bearer ' + current.access_token } });
+    expect((await authenticateNativeUser(request, env))?.id).toBe(user.id);
+    request.headers.set('authorization', 'Bearer invalid');
+    expect(await authenticateNativeUser(request, env)).toBeNull();
+    request.headers.delete('authorization');
+    expect((await authenticateNativeUser(request, env))?.id).toBe(guest.id);
+  }
+  const refreshed = await tryNativeAuth(new Request('https://example.org/api/v1/auth/refresh', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({refresh_token: current.refresh_token}),
+  }), env, vi.fn());
+  expect((await refreshed!.json()).data.user.id).toBe(user.id);
 });

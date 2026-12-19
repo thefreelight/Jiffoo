@@ -292,10 +292,12 @@ export const useAuthStore = create<AuthState & AuthActions>()(
           if (current.isAuthenticated) set({ user: null, isAuthenticated: false, error: null });
           return;
         }
-        if (current.isAuthenticated || current.isLoading) return;
+        if (current.isLoading) return;
+        const initialToken = apiClient.getToken();
 
         try {
           const profileResponse = await accountApi.getProfile();
+          if (get().isLoading || get().user !== current.user) return;
           if (profileResponse.success && profileResponse.data) {
             set({
               user: profileResponse.data as unknown as UserProfile,
@@ -304,8 +306,11 @@ export const useAuthStore = create<AuthState & AuthActions>()(
             });
             return;
           }
+          if (!['UNAUTHORIZED', '1101', 'TOKEN_EXPIRED', 'AUTH_REQUIRED'].includes(profileResponse.error?.code ?? '')) return;
+          if (initialToken !== apiClient.getToken()) return;
         } catch {
-          // fall through to cleanup
+          // Network failures do not prove that the account signed out.
+          return;
         }
 
         // Token exists but is no longer valid: clear it everywhere so the

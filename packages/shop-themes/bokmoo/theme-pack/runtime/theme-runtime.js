@@ -13100,7 +13100,12 @@
     throw new BokmooApiError(response.status, json?.error?.code || "API_ERROR", json?.error?.message || `Request failed with status ${response.status}`, json?.error?.requestId);
   }
   async function promotionClaim(id3, claim = false) {
-    const result = await request(
+    const host = typeof window === "undefined" ? void 0 : window.__JIFFOO_THEME_HOST__?.shopperPromotion;
+    const answer = host ? await host(id3, claim) : null;
+    if (answer && !answer.data) {
+      throw new BokmooApiError(answer.status, answer.status === 401 ? "UNAUTHORIZED" : "OFFER_UNAVAILABLE", "Offer unavailable");
+    }
+    const result = answer?.data ?? await request(
       { baseUrl: "" },
       "/api/v1/promotions/" + encodeURIComponent(id3) + "/claim",
       claim ? "POST" : "GET",
@@ -25695,7 +25700,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.99",
+      version: "1.1.100",
       target: "shop"
     }
   };

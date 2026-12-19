@@ -60,6 +60,7 @@ export default function CheckoutPage() {
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [availablePaymentMethods, setAvailablePaymentMethods] = React.useState<PaymentMethodOption[]>([]);
   // True once the store answered which ways it takes payment — as opposed to the list failing to load.
+  const paymentDiscovery = React.useRef<Promise<string[] | null> | null>(null);
   const [paymentMethodsAnswered, setPaymentMethodsAnswered] = React.useState(false);
   const [selectedCartItemIds, setSelectedCartItemIds] = React.useState<string[] | null>(null);
 
@@ -262,7 +263,8 @@ export default function CheckoutPage() {
     const loadPaymentMethods = async () => {
       try {
         const response = await paymentApi.getAvailableMethods();
-        if (!mounted) return;
+        if (!mounted) return [];
+        if (response.error?.code === 'ROUTE_NOT_FOUND') return null;
         if (response.success && Array.isArray(response.data)) {
           setAvailablePaymentMethods(
             response.data
@@ -275,13 +277,15 @@ export default function CheckoutPage() {
               .filter((method) => method.name.length > 0)
           );
           setPaymentMethodsAnswered(true);
+          return response.data.map(method => method.name);
         }
       } catch (error) {
         console.warn('Failed to load available payment methods:', error);
       }
+      return [];
     };
 
-    loadPaymentMethods();
+    paymentDiscovery.current = loadPaymentMethods();
 
     return () => {
       mounted = false;
@@ -292,15 +296,19 @@ export default function CheckoutPage() {
   // Handle form submit
   const handleSubmit = async (data: CheckoutFormData) => {
     if (submitting.current) return;
-    if (!data.paymentMethod || !availablePaymentMethods.some(method => method.name === data.paymentMethod)) {
+    // Older stores can provide a theme-selected method without the discovery route.
+    submitting.current = true;
+    const methods = data.paymentMethod && paymentDiscovery.current ? await paymentDiscovery.current : [];
+    if (!data.paymentMethod || (methods && !methods.includes(data.paymentMethod))) {
+      submitting.current = false;
       toast({
         title: getText('common.errors.paymentUnavailable', 'Payment method unavailable. Refresh and try again.'),
         variant: 'destructive',
       });
       return;
     }
-    submitting.current = true;
     let created = false;
+    let orderAttempted = false;
     setIsProcessing(true);
 
     try {
@@ -334,6 +342,7 @@ export default function CheckoutPage() {
       const normalizedEmail = data.email.trim();
 
       // 1. Create order
+      orderAttempted = true;
       const orderResponse = await ordersApi.createOrder({
         items: checkoutItems.map(item => ({
           productId: item.productId,
@@ -472,7 +481,6 @@ export default function CheckoutPage() {
       if (!sessionData) {
         const paymentResponse = await paymentApi.createSession(sessionPayload);
 
-
         if (!paymentResponse || !paymentResponse.success || !paymentResponse.data) {
           throw new Error(paymentMessage(paymentResponse));
         }
@@ -490,9 +498,9 @@ export default function CheckoutPage() {
       const detail = error instanceof Error ? error.message : '';
       toast({
         title: created
-          ? getText('common.errors.paymentStartFailed', 'Order created. Payment did not start.')
+          ? getText('common.errors.paymentStartFailed', getText('common.errors.orderFailed', 'Order created. Payment did not start.'))
           : getText('common.errors.orderFailed', 'Order not confirmed'),
-        description: !created && detail && detail !== general && detail !== 'Missing order ID'
+        description: detail && (!orderAttempted || detail !== general) && detail !== 'Missing order ID' && detail !== 'Invalid payment session response'
           ? detail
           : getText('common.errors.checkOrders', 'Check your orders before trying again.'),
         variant: 'destructive',

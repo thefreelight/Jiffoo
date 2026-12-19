@@ -107,6 +107,7 @@ export interface ApiClientConfig {
   timeout?: number;
   withCredentials?: boolean;
   defaultHeaders?: Record<string, string>;
+  onSessionExpired?: () => void;
   loginPath?: string; // Custom login page path
 }
 
@@ -125,10 +126,13 @@ export class ApiClient {
   protected guestRefreshTokenKey: string = 'guest_refresh_token';
   protected guestInstallIdKey: string = 'guest_install_id';
   private guestSessionPromise: Promise<boolean> | null = null;
+  private lastRotation?: { from: string; to: string };
   private refreshPromise: Promise<string | null> | null = null;
   private loginPath: string;
+  private readonly onSessionExpired?: () => void;
 
   constructor(config: ApiClientConfig = {}, storage?: StorageAdapter) {
+    this.onSessionExpired = config.onSessionExpired;
     this.loginPath = config.loginPath || '/login';
     this.storage = storage || StorageAdapterFactory.create();
 
@@ -208,7 +212,18 @@ export class ApiClient {
           return this.axiosInstance(originalRequest);
         }
 
-        if (error.response?.status === 401 && !originalRequest._retry && !isLoginRequest) {
+        const refreshing = /\/auth\/refresh(?:\?|$)/.test(requestUrl);
+        if (error.response?.status === 401 && !originalRequest._retry && !isLoginRequest && !refreshing) {
+          // A response for a previous session must never replay a write under a new account.
+          const sent = originalRequest.headers?.Authorization;
+          const current = this.getToken() ?? this.guestTokenFor(requestUrl);
+          if (this.onSessionExpired && sent !== (current ? `Bearer ${current}` : undefined)) {
+            // A slower concurrent 401 can arrive after the shared refresh completed.
+            if (this.lastRotation && sent === 'Bearer ' + this.lastRotation.from && current === this.lastRotation.to) {
+              return this.axiosInstance(originalRequest);
+            }
+            return Promise.reject(new Error('Session changed. Please retry.'));
+          }
           originalRequest._retry = true;
 
           // A guest session that ran out is opened again — under the same shopper — and the
@@ -225,6 +240,7 @@ export class ApiClient {
               return this.axiosInstance(originalRequest);
             }
           } catch (refreshError) {
+            if (this.onSessionExpired) return Promise.reject(refreshError);
             // Refresh failed, clear auth and redirect to login
             this.clearAuth();
             if (typeof window !== 'undefined') {
@@ -262,6 +278,7 @@ export class ApiClient {
 
   // Clear all authentication info
   public clearAuth(): void {
+    this.lastRotation = undefined;
     this.removeToken();
     this.removeRefreshToken();
 
@@ -321,7 +338,7 @@ export class ApiClient {
       const response = await axios.post<{ success?: boolean; data?: { access_token?: string; refresh_token?: string } }>(
         `${this.axiosInstance.defaults.baseURL}${API_ENDPOINTS.AUTH.GUEST}`,
         { installId: this.guestInstallId() },
-        { withCredentials: true },
+        { withCredentials: true, headers: { 'X-App-Type': 'shop' } },
       );
       const data = response.data?.data;
       if (!response.data?.success || !data?.access_token) return false;
@@ -373,33 +390,49 @@ export class ApiClient {
   }
 
   private async performTokenRefresh(): Promise<string | null> {
+    const accessToken = this.getToken();
+    const refreshToken = this.getRefreshToken();
+    const expire = () => {
+      if (this.onSessionExpired && accessToken && this.getToken() === accessToken && this.getRefreshToken() === refreshToken) {
+        this.clearAuth();
+        this.onSessionExpired();
+      }
+    };
     try {
-      const refreshToken = this.getRefreshToken();
-
       if (!refreshToken) {
+        expire();
         return null; // Not logged in
       }
 
       const response = await axios.post(
-        `${envConfig.getApiServiceBaseUrl()}/auth/refresh`,
+        `${this.onSessionExpired ? this.axiosInstance.defaults.baseURL : envConfig.getApiServiceBaseUrl()}/auth/refresh`,
         { refresh_token: refreshToken },
-        { withCredentials: true }
+        { withCredentials: true, timeout: this.axiosInstance.defaults.timeout }
       );
 
+      if (this.onSessionExpired && (this.getToken() !== accessToken || this.getRefreshToken() !== refreshToken)) {
+        throw new Error('Session changed. Please retry.');
+      }
       if (response.data.success && response.data.data) {
         const { access_token, refresh_token } = response.data.data;
 
         if (access_token) {
+          if (this.onSessionExpired && accessToken) this.lastRotation = { from: accessToken, to: access_token };
           this.setToken(access_token);
         }
         if (refresh_token) {
           this.setRefreshToken(refresh_token);
         }
 
-        return access_token || 'refreshed';
+        if (access_token) return access_token;
+        if (!this.onSessionExpired) return 'refreshed';
       }
+      if (this.onSessionExpired) throw new Error('No refreshed session');
     } catch (error) {
-      console.debug('Token refresh failed:', error);
+      if (this.onSessionExpired) {
+        if (axios.isAxiosError(error) && error.response?.status === 401) expire();
+        else throw new Error('Session refresh unavailable. Please retry.');
+      }
     }
 
     return null;

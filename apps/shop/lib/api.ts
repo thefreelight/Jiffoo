@@ -48,6 +48,9 @@ const getApiClient = () => {
       mirrorToParentCookie: parentDomainAuthCookieEnabled(),
       customConfig: {
         timeout: 10000,
+        onSessionExpired: () => {
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('shop:session-expired'));
+        },
         loginPath: '/auth/login', // Shop frontend login path
       }
     });

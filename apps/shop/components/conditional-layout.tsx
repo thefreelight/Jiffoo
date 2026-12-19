@@ -35,9 +35,12 @@ export function ConditionalLayout({ children, initialContext, initialActiveTheme
   // Cross-subdomain session sharing: an auth token that arrived via the
   // parent-domain cookie (or was already in localStorage) rehydrates the
   // auth store here, before any page decides whether the visitor is
-  // signed in. Idempotent — the store skips when already authenticated.
+  // signed in. Persisted account details are revalidated at startup.
   React.useEffect(() => {
+    const expired = () => useAuthStore.setState({ user: null, isAuthenticated: false });
+    window.addEventListener('shop:session-expired', expired);
     void bootstrapSession();
+    return () => window.removeEventListener('shop:session-expired', expired);
   }, [bootstrapSession]);
 
   // Read ?theme= param for Theme Pack preview
