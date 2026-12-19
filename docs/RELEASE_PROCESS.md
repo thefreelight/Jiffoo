@@ -53,6 +53,21 @@ Weekly release train: N merged change(s) since <prev tag>. …
 Classification comes from conventional-commit PR titles (`feat:` → Added, `fix:` → Fixed,
 `perf|refactor|chore|docs|test|build|ci:` → Changed, everything else → Other).
 
+## Manual self-hosted checks 自托管手动验收
+
+GitHub discovers manual workflows on the default branch and executes the
+definition from the selected ref. The default-branch entries for
+`update-full.yml` and `release.yml` stop with an error and have no token
+permissions. They cannot build, sign, tag or publish a release.
+
+For an approved self-hosted release window, select `dev` under **Run workflow**
+and enter its exact 40-character commit SHA. Verify that the complete CI run
+for that SHA succeeded, then run **Full update acceptance**. Check the
+`update-full-summary` artifact and the run SHA before considering **Publish
+Core release**. If the branch advances, repeat the checks for the new commit.
+Only a maintainer may start publication after the scheduled review and
+approval. The weekly draft, release cadence and publication checks still apply.
+
 ## Publication truth chain 发布事实链
 
 1. Publish the GitHub release draft (this creates the tag).

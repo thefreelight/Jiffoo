@@ -1,0 +1,22 @@
+name: Publish Core release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA with a successful full CI run
+        required: true
+        type: string
+
+# GitHub requires a default-branch entry for workflow_dispatch. When the
+# operator selects a different ref, GitHub uses the workflow on that ref.
+permissions: {}
+jobs:
+  require-release-ref:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Reject a dispatch without the release implementation
+        run: |
+          echo "::error::Select the approved self-hosted release ref under Run workflow. See docs/RELEASE_PROCESS.md."
+          exit 1
