@@ -798,6 +798,19 @@ export function ShippingNativeWorkspace(props: {
   const [qsWeight, setQsWeight] = useState('1');
   const [qsRemark, setQsRemark] = useState('');
   const [qsSmartText, setQsSmartText] = useState('');
+  const [qsMode, setQsMode] = useState<'single' | 'batch'>('single');
+  const [qsSelectedContactId, setQsSelectedContactId] = useState('');
+  const [qsBatchText, setQsBatchText] = useState('');
+  const [qsBatchRows, setQsBatchRows] = useState<Array<{
+    id: string;
+    name: string;
+    mobile: string;
+    address: string;
+    status: 'pending' | 'sending' | 'ok' | 'error';
+    trackingNumber?: string;
+    error?: string;
+  }>>([]);
+  const [qsBatchRunning, setQsBatchRunning] = useState(false);
   const [qsSaveContact, setQsSaveContact] = useState(false);
   const [qsContacts, setQsContacts] = useState<Array<{
     id: string;
@@ -1058,6 +1071,62 @@ export function ShippingNativeWorkspace(props: {
     }
   };
 
+  const submitBatchShip = async () => {
+    if (!enabled) {
+      toast.error(tf('shipping.enableFirst', 'Enable the Shipping plugin before running carrier operations.'));
+      return;
+    }
+    const runnable = qsBatchRows.filter((r) => r.status !== 'ok' && r.name.trim() && r.mobile.trim() && r.address.trim());
+    if (runnable.length === 0) {
+      toast.error('没有可下单的有效收件人记录');
+      return;
+    }
+    setQsBatchRunning(true);
+    let okCount = 0;
+    const parsedWeight = Number.parseFloat(qsWeight);
+    for (const row of runnable) {
+      setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, status: 'sending', error: undefined } : r)));
+      if (qsSaveContact) {
+        saveFrequentContact(row.name, row.mobile, row.address);
+      }
+      try {
+        const res = await shipFormApi.manualPickupPrint({
+          platform: qsPlatform,
+          ...(qsPlatform === 'yunyang' && qsChannelId ? { channelId: qsChannelId } : {}),
+          carrierCode: qsCarrier,
+          payMode: qsPayMode,
+          printMode: qsPrintMode,
+          ...(qsPrintMode === 'kuaimai' && qsKuaiMaiSn.trim() ? { kuaimaiSn: qsKuaiMaiSn.trim() } : {}),
+          ...(qsCargo.trim() ? { cargo: qsCargo.trim() } : {}),
+          ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
+          ...(qsRemark.trim() ? { remark: qsRemark.trim() } : {}),
+          recMan: {
+            name: row.name.trim(),
+            mobile: row.mobile.trim(),
+            printAddr: row.address.trim(),
+          },
+          ...(selectedWarehouse ? {
+            sendMan: {
+              name: selectedWarehouse.name,
+              mobile: selectedWarehouse.mobile,
+              printAddr: selectedWarehouse.address,
+            },
+          } : {}),
+        });
+        const data = unwrapApiResponse<any>(res);
+        const tracking = data?.trackingNumber || data?.orderId || 'OK';
+        okCount += 1;
+        setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, status: 'ok', trackingNumber: tracking } : r)));
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : '下单失败';
+        setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, status: 'error', error: msg } : r)));
+      }
+    }
+    setQsBatchRunning(false);
+    toast.success(`批量下单完成：成功 ${okCount} / ${runnable.length} 单`);
+    await loadShipments();
+  };
+
   const handleReprintE31g = async (label: PickupLabelData) => {
     try {
       await shipFormApi.reprintPickupLabel({
@@ -1157,6 +1226,25 @@ export function ShippingNativeWorkspace(props: {
         description={tf('shipping.quickShipDesc', 'Book a Kuaidi100 aggregated pickup and print a 76×130mm E31G label without needing a storefront order.')}
       >
         <div className="space-y-4">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+            <button
+              type="button"
+              onClick={() => setQsMode('single')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${qsMode === 'single' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              单个寄件
+            </button>
+            <button
+              type="button"
+              onClick={() => setQsMode('batch')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${qsMode === 'batch' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              批量寄件（批量识别 · 批量下单）
+            </button>
+          </div>
+
+          {qsMode === 'single' ? (
+          <>
           <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-blue-900">地址智能识别（粘贴即自动填充）</span>
@@ -1243,44 +1331,149 @@ export function ShippingNativeWorkspace(props: {
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-slate-500">常用收件人（点击一键填充）</span>
-            {qsContacts.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {qsContacts.map((c) => (
-                  <div
-                    key={c.id}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white pl-3 pr-1.5 py-1 text-xs text-slate-700 hover:border-blue-300"
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">常用收件人</span>
+              <div className="flex flex-1 items-center justify-end gap-2 min-w-[240px]">
+                <select
+                  value={qsSelectedContactId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setQsSelectedContactId(id);
+                    const found = qsContacts.find((c) => c.id === id);
+                    if (found) {
+                      setQsRecName(found.name);
+                      setQsRecMobile(found.mobile);
+                      setQsRecAddr(found.address);
+                      void fetchPickupQuotes(found.address);
+                      toast.success(`已填入常用联系人：${found.name}`);
+                    }
+                  }}
+                  className="h-8 max-w-full flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">
+                    {qsContacts.length > 0 ? `选择常用收件人（共 ${qsContacts.length} 个）` : '暂无常用收件人（点击下方「仅存为常用」即可保存）'}
+                  </option>
+                  {qsContacts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.mobile} · {c.address}
+                    </option>
+                  ))}
+                </select>
+                {qsSelectedContactId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 shrink-0 px-2 text-xs text-red-500 hover:text-red-600"
+                    onClick={() => {
+                      removeFrequentContact(qsSelectedContactId);
+                      setQsSelectedContactId('');
+                      toast.success('已删除常用联系人');
+                    }}
                   >
-                    <button
-                      type="button"
-                      className="text-left hover:text-blue-700"
-                      onClick={() => {
-                        setQsRecName(c.name);
-                        setQsRecMobile(c.mobile);
-                        setQsRecAddr(c.address);
-                        void fetchPickupQuotes(c.address);
-                        toast.success(`已填入常用联系人：${c.name}`);
-                      }}
-                    >
-                      <span className="font-medium">{c.name}</span>
-                      <span className="ml-1 text-slate-400">{c.mobile.slice(-4)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="删除常用联系人"
-                      className="ml-0.5 rounded-full px-1 text-slate-400 hover:bg-slate-100 hover:text-red-500"
-                      onClick={() => removeFrequentContact(c.id)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
+                    删除
+                  </Button>
+                ) : null}
               </div>
-            ) : (
-              <p className="text-xs text-slate-400">暂无常用收件人，填好收件人后点下方「仅存为常用」或勾选「下单同时保存」即可出现。</p>
-            )}
+            </div>
           </div>
+          </>
+          ) : (
+            <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-blue-900">批量粘贴收件地址（每行一条，自动识别姓名 / 手机 / 地址）</span>
+                <div className="flex items-center gap-2">
+                  {qsBatchText ? (
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-slate-500" onClick={() => { setQsBatchText(''); setQsBatchRows([]); }}>
+                      清空
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 rounded-lg bg-blue-600 px-3 text-xs text-white hover:bg-blue-700"
+                    disabled={!qsBatchText.trim()}
+                    onClick={() => {
+                      const lines = qsBatchText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+                      const parsed = lines.map((line, idx) => {
+                        const p = parseChineseAddress(line);
+                        return { id: `b_${Date.now()}_${idx}`, name: p.name, mobile: p.mobile, address: p.address, status: 'pending' as const };
+                      });
+                      setQsBatchRows(parsed);
+                      toast.success(`已批量识别 ${parsed.length} 条收件人`);
+                    }}
+                  >
+                    批量智能识别
+                  </Button>
+                </div>
+              </div>
+              <Textarea
+                value={qsBatchText}
+                onChange={(e) => setQsBatchText(e.target.value)}
+                rows={4}
+                placeholder={'每行粘贴一条收件信息，例如：\n张三 13800138000 广东省深圳市南山区粤海街道白石路3818号\n李四 13900139000 上海市浦东新区张江路88号'}
+                className="rounded-lg border-blue-200 bg-white text-xs"
+              />
+              {qsBatchRows.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                          <th className="px-2.5 py-2 font-medium">姓名</th>
+                          <th className="px-2.5 py-2 font-medium">手机</th>
+                          <th className="px-2.5 py-2 font-medium">完整地址</th>
+                          <th className="px-2.5 py-2 font-medium">状态</th>
+                          <th className="px-2 py-2 text-right font-medium">删</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {qsBatchRows.map((row) => (
+                          <tr key={row.id}>
+                            <td className="px-2 py-1.5">
+                              <Input value={row.name} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))} className="h-7 w-20 text-xs" />
+                            </td>
+                            <td className="px-2 py-1.5">
+                              <Input value={row.mobile} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, mobile: e.target.value } : r)))} className="h-7 w-28 text-xs" />
+                            </td>
+                            <td className="px-2 py-1.5">
+                              <Input value={row.address} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, address: e.target.value } : r)))} className="h-7 text-xs" />
+                            </td>
+                            <td className="px-2 py-1.5 whitespace-nowrap">
+                              {row.status === 'ok' ? (
+                                <span className="font-mono text-emerald-600">✅ {row.trackingNumber}</span>
+                              ) : row.status === 'sending' ? (
+                                <span className="text-blue-600">下单中...</span>
+                              ) : row.status === 'error' ? (
+                                <span className="text-red-500" title={row.error}>❌ {row.error?.slice(0, 14)}</span>
+                              ) : (
+                                <span className="text-slate-400">待下单</span>
+                              )}
+                            </td>
+                            <td className="px-2 py-1.5 text-right">
+                              <button type="button" className="text-slate-400 hover:text-red-500" onClick={() => setQsBatchRows((prev) => prev.filter((r) => r.id !== row.id))}>×</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      disabled={!enabled || qsBatchRunning}
+                      onClick={() => void submitBatchShip()}
+                      className={workspacePrimaryButtonClass}
+                    >
+                      {qsBatchRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                      {qsBatchRunning ? '批量下单中...' : `一键批量下单并打印（${qsBatchRows.filter((r) => r.status !== 'ok').length} 单）`}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
           <div className="grid gap-4 md:grid-cols-4">
             <WorkspaceField label={tf('shipping.provider', 'Carrier')} htmlFor="qs-carrier">
               <select
