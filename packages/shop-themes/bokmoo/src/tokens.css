@@ -3561,7 +3561,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
 .bo-thumb svg[data-kind] { width:90%;height:86%;transform:rotate(-11deg);filter:drop-shadow(2px 4px 3px #0009); }
 .bo-thumb svg[data-kind="plug-in"] { transform:rotate(9deg); }
 .bo-thumb:has(svg[data-kind="plug-in"]) { background:radial-gradient(ellipse at 25% 10%,#6b6354,#252423); }
-.bo-thumb img { width:22px;border-radius:3px;position:absolute;right:6px;top:7px; }
+.bo-order-flag { display:block;flex:none;width:86px;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:5px;align-self:center; }
 .bo-line strong { font-size:16px;font-weight:600; }
 .bo-line small { display:block;color:var(--muted);margin-top:5px;font-size:13px; }
 .bo-price { font-weight:650;font-size:19px;white-space:nowrap; }
@@ -3607,6 +3607,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
   .bo-filter>div button {padding:0 2px}
   .bo-body,.bo-line {gap:10px}
   .bo-thumb {width:55px;height:54px}
+  .bo-order-flag {width:55px;border-radius:3px}
   .bo-line strong {font-size:14px}
   .bo-price {font-size:16px;max-width:40%;white-space:normal;overflow-wrap:anywhere}
   .bo-line small,.bo-discounts {font-size:12px}

@@ -21055,6 +21055,7 @@
   };
   function destination(item) {
     const attrs = item.variantAttributes?.esim;
+    if ((attrs?.destinations?.length ?? 0) > 1) return null;
     const planCode = /^boss-([a-z]{2})-/i.exec(item.productId)?.[1];
     const code = attrs?.destinations?.length === 1 ? attrs.destinations[0] : attrs?.country || planCode;
     return typeof code === "string" && /^[a-z]{2}$/i.test(code) ? code.toLowerCase() : null;
@@ -21062,19 +21063,19 @@
   function Thumbnail({ item }) {
     const kind = cardKindOf({ id: item.productId });
     const code = destination(item);
-    return /* @__PURE__ */ jsx("span", { className: "bo-thumb", "aria-hidden": "true", children: kind ? /* @__PURE__ */ jsx(CardThumbnail, { kind }) : code || item.variantAttributes?.esim || /esim/i.test(item.productName) ? /* @__PURE__ */ jsxs(Fragment2, { children: [
-      /* @__PURE__ */ jsx(CreditCard, { size: 29 }),
-      code && /* @__PURE__ */ jsx(
+    const [failedCode, setFailedCode] = react_default.useState(null);
+    if (!kind && code && code !== failedCode) {
+      return /* @__PURE__ */ jsx(
         "img",
         {
+          className: "bo-order-flag",
           alt: "",
           src: `/flags/${code}.svg`,
-          onError: (e) => {
-            e.currentTarget.hidden = true;
-          }
+          onError: () => setFailedCode(code)
         }
-      )
-    ] }) : /* @__PURE__ */ jsx(Package, { size: 27 }) });
+      );
+    }
+    return /* @__PURE__ */ jsx("span", { className: "bo-thumb", "aria-hidden": "true", children: kind ? /* @__PURE__ */ jsx(CardThumbnail, { kind }) : code || item.variantAttributes?.esim || /esim/i.test(item.productName) ? /* @__PURE__ */ jsx(CreditCard, { size: 29 }) : /* @__PURE__ */ jsx(Package, { size: 27 }) });
   }
   function money3(value, currency, locale) {
     try {
@@ -26031,7 +26032,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
 .bo-thumb svg[data-kind] { width:90%;height:86%;transform:rotate(-11deg);filter:drop-shadow(2px 4px 3px #0009); }
 .bo-thumb svg[data-kind="plug-in"] { transform:rotate(9deg); }
 .bo-thumb:has(svg[data-kind="plug-in"]) { background:radial-gradient(ellipse at 25% 10%,#6b6354,#252423); }
-.bo-thumb img { width:22px;border-radius:3px;position:absolute;right:6px;top:7px; }
+.bo-order-flag { display:block;flex:none;width:86px;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:5px;align-self:center; }
 .bo-line strong { font-size:16px;font-weight:600; }
 .bo-line small { display:block;color:var(--muted);margin-top:5px;font-size:13px; }
 .bo-price { font-weight:650;font-size:19px;white-space:nowrap; }
@@ -26077,6 +26078,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
   .bo-filter>div button {padding:0 2px}
   .bo-body,.bo-line {gap:10px}
   .bo-thumb {width:55px;height:54px}
+  .bo-order-flag {width:55px;border-radius:3px}
   .bo-line strong {font-size:14px}
   .bo-price {font-size:16px;max-width:40%;white-space:normal;overflow-wrap:anywhere}
   .bo-line small,.bo-discounts {font-size:12px}

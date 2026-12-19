@@ -134,3 +134,25 @@ it('keeps paid orders out of cancellation and payment, and shows tracking detail
   expect(screen.getByText(/TEST123/)).toBeTruthy();
   expect(screen.queryByRole('link', { name: /查看物流/ })).toBeNull();
 });
+
+it('renders a standalone destination flag and falls back for unavailable or mixed destinations', () => {
+  const plans = (destinations: string[]) => [{
+    ...order,
+    items: [{
+      ...order.items[0],
+      productId: 'boss-JP-5gb',
+      productName: 'Japan eSIM',
+      variantAttributes: { esim: { destinations } },
+    }],
+  }] as unknown as OrdersPageProps['orders'];
+  const { container, rerender } = render(<OrdersPage {...props} orders={plans(['JP'])} />);
+  const flag = container.querySelector('img.bo-order-flag')!;
+  expect(flag.getAttribute('src')).toBe('/flags/jp.svg');
+  expect(container.querySelector('.bo-thumb')).toBeNull();
+  fireEvent.error(flag);
+  expect(container.querySelector('.bo-thumb svg')).toBeTruthy();
+  rerender(<OrdersPage {...props} orders={plans(['FR'])} />);
+  expect(container.querySelector('img.bo-order-flag')).toBeTruthy();
+  rerender(<OrdersPage {...props} orders={plans(['FR', 'DE'])} />);
+  expect(container.querySelector('img.bo-order-flag')).toBeNull();
+});

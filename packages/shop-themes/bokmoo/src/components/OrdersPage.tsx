@@ -112,6 +112,7 @@ const groups: Record<string, Key> = {
 };
 function destination(item: Line) {
   const attrs = item.variantAttributes?.esim as { destinations?: string[]; country?: string } | undefined;
+  if ((attrs?.destinations?.length ?? 0) > 1) return null;
   const planCode = /^boss-([a-z]{2})-/i.exec(item.productId)?.[1];
   const code = attrs?.destinations?.length === 1 ? attrs.destinations[0] : attrs?.country || planCode;
   return typeof code === 'string' && /^[a-z]{2}$/i.test(code) ? code.toLowerCase() : null;
@@ -119,23 +120,23 @@ function destination(item: Line) {
 function Thumbnail({ item }: { item: Line }) {
   const kind = cardKindOf({ id: item.productId });
   const code = destination(item);
+  const [failedCode, setFailedCode] = React.useState<string | null>(null);
+  if (!kind && code && code !== failedCode) {
+    return (
+      <img
+        className="bo-order-flag"
+        alt=""
+        src={`/flags/${code}.svg`}
+        onError={() => setFailedCode(code)}
+      />
+    );
+  }
   return (
     <span className="bo-thumb" aria-hidden="true">
       {kind ? (
         <CardThumbnail kind={kind} />
       ) : code || item.variantAttributes?.esim || /esim/i.test(item.productName) ? (
-        <>
-          <CreditCard size={29} />
-          {code && (
-            <img
-              alt=""
-              src={`/flags/${code}.svg`}
-              onError={(e) => {
-                e.currentTarget.hidden = true;
-              }}
-            />
-          )}
-        </>
+        <CreditCard size={29} />
       ) : (
         <Package size={27} />
       )}
