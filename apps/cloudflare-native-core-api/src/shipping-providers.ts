@@ -434,7 +434,7 @@ export function extractKuaidi100BorderOrderMeta(response: unknown): {
   };
   let eOrderRecord: JsonObject = {};
   for (const src of sources) {
-    const raw = src.eOrder;
+    const raw = src.eOrder ?? src.eorder;
     if (typeof raw === 'string' && raw.trim()) {
       try {
         const parsed = JSON.parse(raw) as unknown;
@@ -465,7 +465,7 @@ export function extractKuaidi100BorderOrderMeta(response: unknown): {
     trackingNumber: pick(['kuaidinum', 'waybillNo']) ?? pickE('kuaidinum'),
     taskId: pick(['taskId', 'orderId']),
     bulkpen: pickE('bulkpen') ?? pick(['bulkpen']),
-    destName: pickE('destName'),
+    destName: pickE('destName') ?? pickE('endName'),
     pkgName: pickE('pkgName'),
     expressName: pickE('expressName'),
   };
@@ -477,53 +477,123 @@ function escapeXmlText(value: string): string {
   }[ch] ?? ch));
 }
 
-function wrapXmlLines(text: string, maxChars: number, maxLines: number): string[] {
+function displayUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 127 ? 2 : 1;
+  }
+  return units;
+}
+
+function wrapByDisplayUnits(text: string, maxUnits: number, maxLines: number): string[] {
   const clean = text.trim();
   if (!clean) return [];
   const lines: string[] = [];
-  for (let i = 0; i < clean.length && lines.length < maxLines; i += maxChars) {
-    lines.push(clean.slice(i, i + maxChars));
+  let current = '';
+  let units = 0;
+  for (const ch of clean) {
+    const w = ch.charCodeAt(0) > 127 ? 2 : 1;
+    if (units + w > maxUnits && current) {
+      lines.push(current);
+      if (lines.length >= maxLines) return lines;
+      current = ch;
+      units = w;
+    } else {
+      current += ch;
+      units += w;
+    }
   }
+  if (current && lines.length < maxLines) lines.push(current);
   return lines;
+}
+
+function cleanWaybillCarrierTitle(raw: string): string {
+  const stripped = raw.replace(/\s*\([^)]*\)\s*/g, '').trim();
+  return (stripped || raw.trim() || '快递').slice(0, 10);
 }
 
 export function buildKuaiMaiPickupLabelXml(
   data: PickupLabelData,
   options: { widthMm?: number; heightMm?: number } = {},
 ): string {
-  const width = Number.isFinite(options.widthMm) && (options.widthMm ?? 0) > 0 ? Math.round(options.widthMm!) : 76;
-  const height = Number.isFinite(options.heightMm) && (options.heightMm ?? 0) > 0 ? Math.round(options.heightMm!) : 130;
-  const innerW = Math.max(40, width - 6);
+  // KuaiMai tsplXmlWrite spec (open.iot.kuaimai.com):
+  // <render width height> is in mm; all child x/y/width/height/xEnd/yEnd are in dots (8 dots = 1 mm at 203 DPI).
+  const widthMm = Number.isFinite(options.widthMm) && (options.widthMm ?? 0) > 0 ? Math.round(options.widthMm!) : 76;
+  const heightMm = Number.isFinite(options.heightMm) && (options.heightMm ?? 0) > 0 ? Math.round(options.heightMm!) : 130;
+  const wDots = widthMm * 8;
+  const hDots = heightMm * 8;
+  const m = 16;
+  const innerW = Math.max(320, wDots - m * 2);
+  const xEnd = wDots - m;
+  const yEnd = hDots - m;
+  const sx = (v: number) => Math.round((v / 608) * wDots);
+  const sy = (v: number) => Math.round((v / 1040) * hDots);
+
+  const carrierTitle = cleanWaybillCarrierTitle(data.carrierName);
+  const payBadge = data.payMode === 'offline' ? '线下现结' : '标准快递';
+  const routing = (data.bulkpen || data.destName || data.pkgName || data.recipientAddress.slice(0, 12)).trim();
+  const routingUnits = displayUnits(routing);
+  const routingXM = routingUnits <= 22 ? 2 : 1;
+  const routingYM = routingUnits <= 22 ? 3 : 2;
+  const subRouting = [data.pkgName, data.destName].find((v) => v && v.trim() && v.trim() !== routing)?.trim() ?? '';
+
+  const tracking = (data.trackingNumber || '').trim();
+  const isPureDigits = /^\d+$/.test(tracking);
+  const mainNarrow = isPureDigits && tracking.length <= 16 ? 3 : 2;
+  const mainBcX = isPureDigits && tracking.length <= 16 ? sx(56) : sx(44);
+
   const parts: string[] = [
-    `<page><render width='${width}' height='${height}' direction='0'>`,
-    `<box x='2' y='2' w='${width - 4}' h='${height - 4}' lineWidth='0.4'></box>`,
-    `<t x='4' y='5' size='4' bold='1'>${escapeXmlText(data.carrierName.slice(0, 18))}</t>`,
-    `<t x='48' y='5' size='2.5'>${data.payMode === 'offline' ? '线下付' : '聚合寄件'}</t>`,
-    `<bar x='3' y='13' w='${innerW}' h='0.4'></bar>`,
+    `<page><render width='${widthMm}' height='${heightMm}'>`,
+    `<box x='${m}' y='${m}' xEnd='${xEnd}' yEnd='${yEnd}' thickness='3' radius='0' />`,
+    // Row 1: Carrier Header
+    `<t x='${sx(28)}' y='${sy(34)}' font='TSS24.BF2' xMultiple='2' yMultiple='2' bold='1'>${escapeXmlText(carrierTitle)}</t>`,
+    `<t x='${sx(436)}' y='${sy(32)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(payBadge)}</t>`,
+    `<t x='${sx(436)}' y='${sy(66)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>电子面单</t>`,
+    `<bar x='${m}' y='${sy(104)}' width='${innerW}' height='3' />`,
+    // Row 2: Giant 3-Segment Routing Code (大头笔) + Hub (集包地)
+    `<t x='${sx(28)}' y='${sy(routingYM === 3 ? 122 : 132)}' font='TSS24.BF2' xMultiple='${routingXM}' yMultiple='${routingYM}' bold='1'>${escapeXmlText(routing.slice(0, 26))}</t>`,
   ];
-  const routing = data.bulkpen || data.destName || data.pkgName || data.recipientAddress.slice(0, 14);
-  parts.push(`<t x='4' y='16' size='5' bold='1'>${escapeXmlText(routing.slice(0, 16))}</t>`);
-  parts.push(`<bar x='3' y='26' w='${innerW}' h='0.4'></bar>`);
-  if (data.trackingNumber) {
-    parts.push(`<bc x='6' y='29' h='14' type='128'>${escapeXmlText(data.trackingNumber)}</bc>`);
-    parts.push(`<t x='6' y='45' size='3' bold='1'>${escapeXmlText(data.trackingNumber)}</t>`);
+  if (subRouting) {
+    parts.push(`<t x='${sx(28)}' y='${sy(210)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>集包地: ${escapeXmlText(subRouting.slice(0, 20))}</t>`);
   }
-  parts.push(`<bar x='3' y='52' w='${innerW}' h='0.4'></bar>`);
-  parts.push(`<t x='4' y='55' size='3' bold='1'>收: ${escapeXmlText(`${data.recipientName} ${data.recipientMobile}`.slice(0, 24))}</t>`);
-  wrapXmlLines(data.recipientAddress, 18, 3).forEach((line, idx) => {
-    parts.push(`<t x='4' y='${61 + idx * 5}' size='2.8'>${escapeXmlText(line)}</t>`);
-  });
-  parts.push(`<bar x='3' y='78' w='${innerW}' h='0.4'></bar>`);
-  parts.push(`<t x='4' y='81' size='2.6'>寄: ${escapeXmlText(`${data.senderName} ${data.senderMobile}`.slice(0, 26))}</t>`);
-  wrapXmlLines(data.senderAddress, 20, 2).forEach((line, idx) => {
-    parts.push(`<t x='4' y='${86 + idx * 5}' size='2.4'>${escapeXmlText(line)}</t>`);
-  });
-  parts.push(`<bar x='3' y='97' w='${innerW}' h='0.4'></bar>`);
-  parts.push(`<t x='4' y='100' size='2.6'>品名: ${escapeXmlText(data.cargo.slice(0, 22))}</t>`);
-  parts.push(`<t x='4' y='106' size='2.4'>订单: ${escapeXmlText(data.orderId.slice(0, 26))}</t>`);
-  if (data.remark) {
-    parts.push(`<t x='4' y='112' size='2.4'>备注: ${escapeXmlText(data.remark.slice(0, 24))}</t>`);
+  parts.push(`<bar x='${m}' y='${sy(252)}' width='${innerW}' height='3' />`);
+
+  // Row 3: Main Code128 Barcode + Centered Human-Readable Tracking Number
+  if (tracking) {
+    parts.push(`<bc x='${mainBcX}' y='${sy(268)}' codeType='128' height='${sy(112)}' style='2' rotate='0' narrow='${mainNarrow}' wide='${mainNarrow}'>${escapeXmlText(tracking)}</bc>`);
   }
+  parts.push(`<bar x='${m}' y='${sy(424)}' width='${innerW}' height='3' />`);
+
+  // Row 4: Recipient Box (收)
+  const colSplit = sx(84);
+  parts.push(`<bar x='${colSplit}' y='${sy(424)}' width='2' height='${sy(192)}' />`);
+  parts.push(`<t x='${sx(26)}' y='${sy(496)}' font='TSS24.BF2' xMultiple='2' yMultiple='2' bold='1'>收</t>`);
+  parts.push(`<t x='${sx(98)}' y='${sy(440)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(`${data.recipientName}  ${data.recipientMobile}`.trim().slice(0, 28))}</t>`);
+  wrapByDisplayUnits(data.recipientAddress, 38, 4).forEach((line, idx) => {
+    parts.push(`<t x='${sx(98)}' y='${sy(478 + idx * 32)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='0'>${escapeXmlText(line)}</t>`);
+  });
+  parts.push(`<bar x='${m}' y='${sy(616)}' width='${innerW}' height='2' />`);
+
+  // Row 5: Sender Box (寄)
+  parts.push(`<bar x='${colSplit}' y='${sy(616)}' width='2' height='${sy(136)}' />`);
+  parts.push(`<t x='${sx(38)}' y='${sy(672)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>寄</t>`);
+  parts.push(`<t x='${sx(98)}' y='${sy(628)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(`${data.senderName}  ${data.senderMobile}`.trim().slice(0, 28))}</t>`);
+  wrapByDisplayUnits(data.senderAddress, 54, 3).forEach((line, idx) => {
+    parts.push(`<t x='${sx(98)}' y='${sy(662 + idx * 26)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>${escapeXmlText(line)}</t>`);
+  });
+  parts.push(`<bar x='${m}' y='${sy(752)}' width='${innerW}' height='4' />`);
+
+  // Row 6: Bottom Stub (副联 — Secondary Barcode + Cargo / Order / Signature)
+  if (tracking) {
+    parts.push(`<bc x='${sx(56)}' y='${sy(768)}' codeType='128' height='${sy(68)}' style='2' rotate='0' narrow='2' wide='2'>${escapeXmlText(tracking)}</bc>`);
+  }
+  parts.push(`<bar x='${m}' y='${sy(874)}' width='${innerW}' height='2' />`);
+  parts.push(`<t x='${sx(28)}' y='${sy(886)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>品名: ${escapeXmlText((data.cargo || '日用品').slice(0, 22))}</t>`);
+  parts.push(`<t x='${sx(28)}' y='${sy(922)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>订单: ${escapeXmlText(data.orderId.slice(0, 32))}</t>`);
+  const remarkLine = data.remark ? `备注: ${data.remark.slice(0, 28)}` : '已验视  请当面开箱验货签收';
+  parts.push(`<t x='${sx(28)}' y='${sy(950)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>${escapeXmlText(remarkLine)}</t>`);
+  parts.push(`<t x='${sx(28)}' y='${sy(986)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>签收人: ____________    日期: ____/__/__</t>`);
+
   parts.push('</render></page>');
   return parts.join('');
 }

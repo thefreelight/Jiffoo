@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Kuaidi100NativeProvider, KuaiMaiNativeProvider, md5Hex, signKuaidi100, signKuaiMai } from './shipping-providers';
+import { buildKuaiMaiPickupLabelXml, extractKuaidi100BorderOrderMeta, Kuaidi100NativeProvider, KuaiMaiNativeProvider, md5Hex, signKuaidi100, signKuaiMai } from './shipping-providers';
 
 const authenticateNativeAdmin = vi.fn();
 const authenticateNativeUser = vi.fn();
@@ -717,5 +717,47 @@ describe('Cloudflare-native E31G cloud print routes', () => {
         kuaimaiJobIds: ['KM-YY-1'],
       },
     });
+  });
+
+  it('extracts lowercase eorder bulkpen/pkgName and renders full 8-dot/mm KuaiMai standard waybill XML', () => {
+    const meta = extractKuaidi100BorderOrderMeta({
+      result: true,
+      data: {
+        kuaidinum: '313149891659073',
+        taskId: 'TASK-YD-1',
+        eorder: JSON.stringify({
+          pkgName: '深圳-同城-省内件',
+          bulkpen: '672E E071-00 18',
+          endName: '南山招商部',
+        }),
+      },
+    });
+    expect(meta.bulkpen).toBe('672E E071-00 18');
+    expect(meta.pkgName).toBe('深圳-同城-省内件');
+    expect(meta.destName).toBe('南山招商部');
+
+    const xml = buildKuaiMaiPickupLabelXml({
+      orderId: 'ADHOC-TEST',
+      carrierName: '韵达快递 (Yunda Express)',
+      trackingNumber: '313149891659073',
+      bulkpen: meta.bulkpen,
+      destName: meta.destName,
+      pkgName: meta.pkgName,
+      recipientName: '张三',
+      recipientMobile: '13800138000',
+      recipientAddress: '广东省深圳市南山区招商街道示例路1号',
+      senderName: '发件人',
+      senderMobile: '13900139000',
+      senderAddress: '广东省深圳市光明区示例路2号',
+      cargo: '芯片',
+      remark: null,
+      payMode: 'online',
+    });
+    expect(xml).toContain("<render width='76' height='130'>");
+    expect(xml).toContain("xEnd='592' yEnd='1024' thickness='3'");
+    expect(xml).toContain("font='TSS24.BF2' xMultiple='2' yMultiple='3' bold='1'>672E E071-00 18</t>");
+    expect(xml).toContain('集包地: 深圳-同城-省内件');
+    expect(xml).toContain("codeType='128' height='112' style='2'");
+    expect(xml).toContain('>韵达快递</t>');
   });
 });
