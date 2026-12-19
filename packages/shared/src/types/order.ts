@@ -13,6 +13,10 @@ export type { OrderStatus, PaymentStatus } from './dto/order-dto';
  * Order list query filters (used by shop frontend)
  */
 export interface OrderFilters {
+  page?: number;
+  limit?: number;
+  search?: string;
+  statusGroup?: string;
   status?: string;
   paymentStatus?: string;
   startDate?: string;

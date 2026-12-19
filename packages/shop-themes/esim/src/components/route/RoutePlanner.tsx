@@ -45,6 +45,13 @@ export const EXAMPLE_TRIP_STOPS = [
 
 type CatalogState = 'loading' | 'ready' | 'error';
 
+function Flag({ code }: { code: string }) {
+  if (!/^[A-Za-z]{2}$/.test(code)) return null;
+  return <img alt="" loading="lazy" width={20} height={15} src={`/flags/${code.toLowerCase()}.svg`}
+    style={{ display: 'inline-block', verticalAlign: 'middle', marginInlineEnd: 7, borderRadius: 3 }}
+    onError={e => { e.currentTarget.style.display = 'none'; }} />;
+}
+
 // One resolution path for every component: inline zh copy, the theme
 // message catalog for ja/ko/fr/de, English as the last resort.
 function useCopy(locale?: string) {
@@ -179,7 +186,7 @@ function DestinationPicker({
                 }`}
               >
                 <span>
-                  {destinationLabel(entry.info.code, locale)}
+                  <Flag code={entry.info.code} />{destinationLabel(entry.info.code, locale)}
                   <span className="ml-2 text-xs text-[var(--esim-copy-soft)]">
                     {entry.planCount} {t({ en: 'plans', hans: '个套餐', hant: '個套餐' })}
                   </span>
@@ -192,7 +199,7 @@ function DestinationPicker({
           })}
           {unsellableResults.map((entry) => (
             <div key={entry.info.code} className="flex min-h-[44px] items-center justify-between rounded-xl border border-[rgba(255,255,255,0.06)] bg-[#141414] px-4 py-2.5 text-sm text-[var(--esim-copy-soft)]">
-              <span>{destinationLabel(entry.info.code, locale)}</span>
+              <span><Flag code={entry.info.code} />{destinationLabel(entry.info.code, locale)}</span>
               <span className="text-xs">{t({ en: 'No plans yet', hans: '暂无可售套餐', hant: '暫無可售套餐' })}</span>
             </div>
           ))}
@@ -209,7 +216,7 @@ function DestinationPicker({
               <div className="mt-4 flex flex-wrap gap-2">
                 {staged.map((code) => (
                   <button key={code} type="button" onClick={() => onToggle(code)} className="inline-flex items-center gap-1 rounded-full border border-[rgba(212,175,55,0.45)] bg-[rgba(212,175,55,0.1)] px-3 py-1 text-xs text-[var(--esim-gold-strong)]">
-                    {destinationLabel(code, locale)}
+                    <Flag code={code} />{destinationLabel(code, locale)}
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 ))}
@@ -263,7 +270,7 @@ function RouteProgress({ draft, locale, onEditClick }: { draft: RouteDraft; loca
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--esim-gold)]" />
                 </button>
-                <span className="text-sm text-[var(--esim-ink)]">{destinationLabel(stop.code, locale)}</span>
+                <span className="text-sm text-[var(--esim-ink)]"><Flag code={stop.code} />{destinationLabel(stop.code, locale)}</span>
                 <span className="text-xs text-[var(--esim-gold)]">
                   {stop.days} {t({ en: 'day(s)', hans: '天', hant: '天' })}
                 </span>
@@ -359,7 +366,7 @@ function RouteEditor({
                 title={t({ en: 'Replace destination', hans: '替换目的地', hant: '替換目的地' })}
                 className="min-h-[44px] flex-1 px-1 text-left text-sm font-medium text-[var(--esim-ink)] hover:text-[var(--esim-gold-strong)]"
               >
-                {destinationLabel(stop.code, locale)}
+                <Flag code={stop.code} />{destinationLabel(stop.code, locale)}
               </button>
               <div className="flex items-center gap-1" role="group" aria-label={t({ en: 'Days', hans: '天数', hant: '天數' })}>
                 <button

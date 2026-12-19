@@ -7,7 +7,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { OrderActionDialog, type OrderAction } from './order-action';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useShopTheme } from '@/lib/themes/provider';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { ordersApi } from '@/lib/api';
@@ -29,68 +30,66 @@ export default function OrdersPage() {
   const [totalPages, setTotalPages] = useState(1);
 
   // Helper function for translations with fallback
-  const getText = useCallback((key: string, fallback: string): string => {
-    return t ? t(key) : fallback;
-  }, [t]);
+  const getText = useCallback(
+    (key: string, fallback: string): string => {
+      const value = t?.(key);
+      return value && value !== key ? value : fallback;
+    },
+    [t]
+  );
 
+  const [filters, setFilters] = useState({ statusGroup: 'all', search: '' });
+  const sequence = useRef(0);
+  const changeFilter = useCallback((statusGroup: string, search: string) => {
+    sequence.current++;
+    setCurrentPage(1);
+    setFilters({ statusGroup, search });
+  }, []);
   const fetchOrders = useCallback(async () => {
+    const request = ++sequence.current;
     try {
       setLoading(true);
       setError(null);
-      const response = await ordersApi.getOrders({});
+      const response = await ordersApi.getOrders({
+        page: currentPage,
+        limit: 10,
+        statusGroup: filters.statusGroup === 'all' ? undefined : filters.statusGroup,
+        search: filters.search.trim() || undefined,
+      });
+      if (request !== sequence.current) return;
 
       if (response.success && response.data) {
         // Backend now returns PageResult format: { items, page, limit, total, totalPages }
         const responseData = response.data as PageResult<ShopOrderListItemDTO>;
         setOrders(responseData.items);
-        setTotalPages(responseData.totalPages);
+        setTotalPages(Math.max(1, responseData.totalPages || 1));
+        if (currentPage > 1 && !responseData.items.length)
+          setCurrentPage(Math.max(1, responseData.totalPages || 1));
       } else {
         setError(response.error?.message || getText('common.errors.general', 'Failed to fetch orders'));
       }
     } catch (err: unknown) {
-      setError((err as { message?: string }).message || getText('common.errors.general', 'Failed to fetch orders'));
+      if (request !== sequence.current) return;
+      setError(
+        (err as { message?: string }).message || getText('common.errors.general', 'Failed to fetch orders')
+      );
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
-  }, [getText]);
+  }, [getText, currentPage, filters]);
 
   useEffect(() => {
-    fetchOrders();
-  }, [fetchOrders, currentPage]);
+    const timer = window.setTimeout(() => void fetchOrders(), filters.search ? 250 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      sequence.current++;
+    };
+  }, [fetchOrders, filters.search]);
 
-  // Handle cancel order
-  const handleCancelOrder = async (orderId: string) => {
-    if (!confirm(getText('shop.orders.confirmCancel', 'Are you sure you want to cancel this order?'))) {
-      return;
-    }
-
-    try {
-      setLoading(true);
-      // Fixed: ordersApi.cancelOrder is the correct method
-      const response = await ordersApi.cancelOrder(orderId, 'Cancelled by user');
-
-      if (response.success) {
-        toast({
-          title: getText('shop.orders.orderCancelled', 'Order cancelled'),
-          description: getText('shop.orders.cancelSuccess', 'Order cancelled successfully'),
-        });
-        fetchOrders();
-      } else {
-        toast({
-          title: getText('shop.orders.cancelFailed', 'Cancel failed'),
-          description: response.error?.message || (typeof response.error === 'string' ? response.error : undefined) || getText('common.errors.general', 'Failed to cancel order'),
-          variant: 'destructive',
-        });
-      }
-    } catch (error: any) {
-      toast({
-        title: getText('common.errors.error', 'Error'),
-        description: error.message || getText('common.errors.general', 'Failed to cancel order'),
-        variant: 'destructive',
-      });
-    } finally {
-      setLoading(false);
-    }
+  const [action, setAction] = useState<OrderAction | null>(null);
+  const cancelled = () => {
+    toast({ title: getText('shop.orders.orderCancelled', 'Order cancelled') });
+    void fetchOrders();
   };
 
   // Handle order click
@@ -133,8 +132,12 @@ export default function OrdersPage() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
-          <h1 className="text-2xl font-bold text-red-600">{getText('common.errors.themeUnavailable', 'Theme Component Unavailable')}</h1>
-          <p className="mt-2 text-sm text-gray-600">{getText('common.errors.componentUnavailable', 'Unable to load orders page component')}</p>
+          <h1 className="text-2xl font-bold text-red-600">
+            {getText('common.errors.themeUnavailable', 'Theme Component Unavailable')}
+          </h1>
+          <p className="mt-2 text-sm text-gray-600">
+            {getText('common.errors.componentUnavailable', 'Unable to load orders page component')}
+          </p>
         </div>
       </div>
     );
@@ -144,18 +147,30 @@ export default function OrdersPage() {
   const OrdersPageComponent = theme.components.OrdersPage;
 
   return (
-    <OrdersPageComponent
-      orders={orders}
-      isLoading={loading}
-      error={error}
-      currentPage={currentPage}
-      totalPages={totalPages}
-      config={config}
-      locale={nav.locale}
-      t={t}
-      onOrderClick={handleOrderClick}
-      onPageChange={handlePageChange}
-      onCancelOrder={handleCancelOrder}
-    />
+    <>
+      <OrdersPageComponent
+        orders={orders}
+        isLoading={loading}
+        error={error}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        config={config}
+        locale={nav.locale}
+        t={t}
+        onOrderClick={handleOrderClick}
+        onPageChange={handlePageChange}
+        onFilterChange={changeFilter}
+        onNavigate={(path) => nav.push(path)}
+        onResumePayment={(id) => {
+          const order = orders.find((o) => o.id === id && o.status === 'PENDING' && o.paymentStatus === 'PENDING');
+          if (order) setAction({ kind: 'pay', order });
+        }}
+        onCancelOrder={async (id) => {
+          const order = orders.find((o) => o.id === id && o.status === 'PENDING' && o.paymentStatus === 'PENDING');
+          if (order) setAction({ kind: 'cancel', order });
+        }}
+      />
+      {action && <OrderActionDialog action={action} onClose={() => setAction(null)} onCancelled={cancelled} />}
+    </>
   );
 }

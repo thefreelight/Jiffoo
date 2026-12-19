@@ -152,7 +152,7 @@ export const OrderDetailPage = React.memo(function OrderDetailPage({
                     </span>
                   </div>
                   <h1 className="mt-5 text-[clamp(2.2rem,4vw,4rem)] font-black tracking-[-0.05em] text-[var(--bokmoo-ink)]">
-                    Order #{effectiveOrder.id.slice(-8).toUpperCase()}
+                    Order #{effectiveOrder.orderNumber || effectiveOrder.id.slice(-8).toUpperCase()}
                   </h1>
                   <p className="mt-3 text-sm leading-6 text-[var(--bokmoo-copy)]">
                     Created {new Date(effectiveOrder.createdAt).toLocaleString()} · payment {effectiveOrder.paymentStatus}

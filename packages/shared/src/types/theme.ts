@@ -518,6 +518,9 @@ export interface SearchPageProps extends ThemeI18nProps {
  * Orders Page Component Props
  */
 export interface OrdersPageProps extends ThemeI18nProps {
+  onFilterChange?: (statusGroup: string, search: string) => void;
+  onResumePayment?: (orderId: string) => void;
+  onNavigate?: (path: string) => void;
   orders: ShopOrderListItemDTO[];
   isLoading: boolean;
   error?: string | null;

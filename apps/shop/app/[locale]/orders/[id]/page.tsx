@@ -7,6 +7,7 @@
 
 'use client';
 
+import { OrderActionDialog, type OrderAction } from '../order-action';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useShopTheme } from '@/lib/themes/provider';
@@ -29,9 +30,13 @@ export default function OrderDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Helper function for translations with fallback
-  const getText = useCallback((key: string, fallback: string): string => {
-    return t ? t(key) : fallback;
-  }, [t]);
+  const getText = useCallback(
+    (key: string, fallback: string): string => {
+      const value = t?.(key);
+      return value && value !== key ? value : fallback;
+    },
+    [t]
+  );
 
   const fetchOrder = useCallback(async () => {
     try {
@@ -42,10 +47,17 @@ export default function OrderDetailPage() {
       if (response.success && response.data) {
         setOrder(response.data);
       } else {
-        setError(response.error?.message || (typeof response.error === 'string' ? response.error : undefined) || getText('shop.orders.fetchFailed', 'Failed to fetch order details'));
+        setError(
+          response.error?.message ||
+            (typeof response.error === 'string' ? response.error : undefined) ||
+            getText('shop.orders.fetchFailed', 'Failed to fetch order details')
+        );
       }
     } catch (err: unknown) {
-      setError((err as { message?: string }).message || getText('shop.orders.fetchFailed', 'Failed to fetch order details'));
+      setError(
+        (err as { message?: string }).message ||
+          getText('shop.orders.fetchFailed', 'Failed to fetch order details')
+      );
     } finally {
       setLoading(false);
     }
@@ -57,37 +69,10 @@ export default function OrderDetailPage() {
     }
   }, [orderId, fetchOrder]);
 
-  // Handle cancel order
-  const handleCancelOrder = async () => {
-    if (!order) return;
-    if (!confirm(getText('shop.orders.confirmCancel', 'Are you sure you want to cancel this order?'))) return;
-
-    try {
-      setLoading(true);
-      const response = await ordersApi.cancelOrder(order.id, 'Cancelled by user');
-
-      if (response.success) {
-        toast({
-          title: getText('shop.orders.orderCancelled', 'Order cancelled'),
-          description: getText('shop.orders.cancelSuccess', 'Order cancelled successfully'),
-        });
-        fetchOrder();
-      } else {
-        toast({
-          title: getText('shop.orders.cancelFailed', 'Cancel failed'),
-          description: response.error?.message || (typeof response.error === 'string' ? response.error : undefined) || getText('shop.orders.cancelFailed', 'Failed to cancel order'),
-          variant: 'destructive',
-        });
-      }
-    } catch (error: any) {
-      toast({
-        title: getText('common.errors.error', 'Error'),
-        description: error.message || getText('shop.orders.cancelFailed', 'Failed to cancel order'),
-        variant: 'destructive',
-      });
-    } finally {
-      setLoading(false);
-    }
+  const [action, setAction] = useState<OrderAction | null>(null);
+  const cancelled = () => {
+    toast({ title: getText('shop.orders.orderCancelled', 'Order cancelled') });
+    void fetchOrder();
   };
 
   // Theme loading state
@@ -121,8 +106,12 @@ export default function OrderDetailPage() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
-          <h1 className="text-2xl font-bold text-red-600">{getText('common.errors.themeUnavailable', 'Theme Component Unavailable')}</h1>
-          <p className="mt-2 text-sm text-gray-600">{getText('common.errors.componentUnavailable', 'Unable to load order detail page component')}</p>
+          <h1 className="text-2xl font-bold text-red-600">
+            {getText('common.errors.themeUnavailable', 'Theme Component Unavailable')}
+          </h1>
+          <p className="mt-2 text-sm text-gray-600">
+            {getText('common.errors.componentUnavailable', 'Unable to load order detail page component')}
+          </p>
         </div>
       </div>
     );
@@ -158,7 +147,9 @@ export default function OrderDetailPage() {
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-bold text-red-600">{getText('shop.orders.notFound', 'Order Not Found')}</h1>
-          <p className="mt-2 text-sm text-gray-600">{error || getText('shop.orders.notFoundDescription', 'The order you are looking for does not exist.')}</p>
+          <p className="mt-2 text-sm text-gray-600">
+            {error || getText('shop.orders.notFoundDescription', 'The order you are looking for does not exist.')}
+          </p>
         </div>
       </div>
     );
@@ -168,14 +159,21 @@ export default function OrderDetailPage() {
   const OrderDetailPageComponent = theme.components.OrderDetailPage;
 
   return (
-    <OrderDetailPageComponent
-      order={order}
-      isLoading={loading}
-      config={config}
-      locale={nav.locale}
-      t={t}
-      onCancelOrder={handleCancelOrder}
-      onBackToOrders={() => nav.push('/orders')}
-    />
+    <>
+      <OrderDetailPageComponent
+        order={order}
+        isLoading={loading}
+        config={config}
+        locale={nav.locale}
+        t={t}
+        onCancelOrder={
+          order.status === 'PENDING' && order.paymentStatus === 'PENDING'
+            ? async () => setAction({ kind: 'cancel', order })
+            : undefined
+        }
+        onBackToOrders={() => nav.push('/orders')}
+      />
+      {action && <OrderActionDialog action={action} onClose={() => setAction(null)} onCancelled={cancelled} />}
+    </>
   );
 }

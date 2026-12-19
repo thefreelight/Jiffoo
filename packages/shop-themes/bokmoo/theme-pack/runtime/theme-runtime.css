@@ -3304,3 +3304,506 @@ details summary::-webkit-details-marker {
 details[open] summary .faq-icon {
   transform: rotate(45deg);
 }
+.bokmoo-dest-chip-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bokmoo-dest-chip-name img {
+  border-radius: 3px;
+  width: 20px;
+  height: 15px;
+  flex: none;
+}
+.bo-shell {
+  --accent: #e7c57d;
+  --line: rgba(255,255,255,.115);
+  --muted: #aaa9ac;
+  min-height: 85vh;
+  display: flex;
+  background: var(--bokmoo-bg,#0d0d0d);
+  color: var(--bokmoo-ink,#f2f2f4);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.bo-shell > aside {
+  flex: 0 0 256px;
+  padding: 24px 16px;
+  border-right: 1px solid var(--line);
+  background: #0a0a0a;
+}
+.bo-main {
+  flex: 1;
+  min-width: 0;
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 24px 36px 110px;
+}
+.bo-mobile {
+  display: none;
+}
+.bo-shell button {
+  cursor: pointer;
+}
+.bo-shell button:disabled {
+  opacity: .35;
+  cursor: default;
+}
+.bo-shell button:focus-visible,
+.bo-shell a:focus-visible,
+.bo-search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bo-hero,
+.bo-card {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #101011;
+}
+.bo-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding: 26px;
+  background:
+    linear-gradient(
+      110deg,
+      #111112,
+      #100f0d);
+}
+.bo-hero:before,
+.bo-hero:after {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  pointer-events: none;
+}
+.bo-hero:before {
+  inset: 0 0 0 42%;
+  background: radial-gradient(#ddba6b55 1px, transparent 1.4px) 0 0/13px 13px;
+  mask-image:
+    radial-gradient(
+      ellipse at 80% 44%,
+      #000,
+      transparent 78%);
+}
+.bo-hero:after {
+  width: 57%;
+  height: 285%;
+  right: -15%;
+  top: 14%;
+  transform: rotate(-19deg);
+  border: 1px solid #dabe7933;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 18px #100f0d22, inset 0 0 0 19px #dabe791a;
+}
+.bo-hero > span,
+.bo-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent);
+  background: rgba(221, 174, 82, .12);
+  border-radius: 15px;
+  width: 58px;
+  height: 58px;
+}
+.bo-hero h1 {
+  color: var(--bokmoo-ink,#f2f2f4);
+  font-size: clamp(21px, 2vw, 26px);
+  line-height: 1.35;
+  font-weight: 680;
+  margin: 0;
+}
+.bo-hero p {
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+.bo-filter,
+.bo-meta,
+.bo-meta > div,
+.bo-filter > div,
+.bo-actions,
+.bo-buttons,
+.bo-discounts,
+.bo-discounts span,
+.bo-body,
+.bo-line,
+.bo-pages,
+.bo-track > div {
+  display: flex;
+  align-items: center;
+}
+.bo-filter {
+  gap: 10px;
+  margin: 13px 0 16px;
+  justify-content: space-between;
+}
+.bo-filter > div,
+.bo-mobile {
+  overflow: auto;
+  scrollbar-width: none;
+}
+.bo-filter > div {
+  gap: clamp(18px, 3.1vw, 38px);
+}
+.bo-filter button {
+  color: var(--muted);
+  white-space: nowrap;
+  min-height: 44px;
+}
+.bo-filter > div button {
+  padding: 0 4px;
+  border-bottom: 2px solid transparent;
+}
+.bo-filter > div button[aria-pressed=true] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.bo-filter .bo-search-toggle,
+.bo-pages button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 38px;
+  min-height: 38px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  color: inherit;
+}
+.bo-search {
+  display: block;
+  background: #161617;
+  border: 1px solid var(--line);
+  color: inherit;
+  width: 100%;
+  padding: 11px 15px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.bo-list {
+  display: grid;
+  gap: 14px;
+}
+.bo-list > p {
+  text-align: center;
+  color: var(--muted);
+  padding: 56px 0;
+}
+.bo-card {
+  padding: 0 22px;
+  min-width: 0;
+}
+.bo-meta {
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.bo-meta > div {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.bo-meta button:first-child {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.bo-copy {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.bo-meta time {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+  margin-left: 6px;
+}
+.bo-state,
+.bo-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  gap: 7px;
+  flex: none;
+}
+.bo-state {
+  --tone:#aaa9ac;
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  color: var(--tone);
+  padding: 6px 11px;
+  border-radius: 20px;
+}
+.bo-state[data-state=pending],
+.bo-state[data-state=processing] {
+  --tone:#eec375;
+}
+.bo-state[data-state=shipped] {
+  --tone:#9bcfff;
+}
+.bo-state[data-state=completed] {
+  --tone:#a0d68b;
+}
+.bo-state i {
+  background: currentColor;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.bo-body {
+  gap: 20px;
+  padding: 15px 0;
+  justify-content: space-between;
+}
+.bo-lines {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.bo-line {
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.bo-line + .bo-line {
+  margin-top: 13px;
+}
+.bo-thumb {
+  position: relative;
+  width: 86px;
+  height: 76px;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    radial-gradient(
+      ellipse at 40% 90%,
+      #544838,
+      #211f1f 76%);
+}
+.bo-thumb svg[data-kind] {
+  width: 90%;
+  height: 86%;
+  transform: rotate(-11deg);
+  filter: drop-shadow(2px 4px 3px #0009);
+}
+.bo-thumb svg[data-kind=plug-in] {
+  transform: rotate(9deg);
+}
+.bo-thumb:has(svg[data-kind=plug-in]) {
+  background:
+    radial-gradient(
+      ellipse at 25% 10%,
+      #6b6354,
+      #252423);
+}
+.bo-thumb img {
+  width: 22px;
+  border-radius: 3px;
+  position: absolute;
+  right: 6px;
+  top: 7px;
+}
+.bo-line strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.bo-line small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  font-size: 13px;
+}
+.bo-price {
+  font-weight: 650;
+  font-size: 19px;
+  white-space: nowrap;
+}
+.bo-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 9px 16px;
+  padding: 10px 0 14px;
+  border-top: 1px solid #ffffff0c;
+}
+.bo-discounts {
+  gap: 6px 15px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #dad5c9;
+}
+.bo-discounts span {
+  gap: 7px;
+}
+.bo-discounts svg,
+.bo-track svg {
+  color: var(--accent);
+}
+.bo-discounts:empty {
+  display: none;
+}
+.bo-buttons {
+  gap: 18px;
+  margin-left: auto;
+}
+.bo-buttons button {
+  min-height: 36px;
+  font-size: 13px;
+}
+.bo-primary,
+.bo-outline {
+  padding: 6px 20px;
+  border-radius: 22px;
+}
+.bo-primary {
+  background:
+    linear-gradient(
+      125deg,
+      #f6de9d,
+      #cda45a);
+  color: #1a1307;
+  font-weight: 650;
+}
+.bo-outline {
+  border: 1px solid #ffffff40;
+}
+.bo-cancel {
+  color: var(--muted);
+}
+.bo-track {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.bo-track > div {
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.bo-track a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.bo-pages {
+  gap: 20px;
+  justify-content: center;
+  margin-top: 24px;
+}
+.bo-pages svg {
+  width: 16px;
+}
+@media (hover: hover) {
+  .bo-card:hover {
+    border-color: #d7b56e55;
+  }
+  .bo-filter button:hover,
+  .bo-lines:hover strong,
+  .bo-meta button:hover,
+  .bo-outline:hover {
+    color: var(--accent);
+  }
+  .bo-cancel:hover {
+    color: #efa49c;
+  }
+  .bo-primary:hover {
+    filter: brightness(1.09);
+  }
+}
+@media (max-width: 1023px) {
+  .bo-shell > aside {
+    display: none;
+  }
+  .bo-main {
+    padding: 14px 18px 108px;
+  }
+  .bo-mobile {
+    display: block;
+    margin: 0 -4px 16px;
+  }
+}
+@media (max-width: 620px) {
+  .bo-main {
+    padding: 12px 12px 106px;
+  }
+  .bo-hero {
+    padding: 18px 15px;
+    gap: 12px;
+  }
+  .bo-hero > span {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+  }
+  .bo-hero p {
+    font-size: 12px;
+  }
+  .bo-meta {
+    padding: 9px 0;
+    font-size: 12px;
+  }
+  .bo-meta time {
+    width: 100%;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    font-size: 11px;
+  }
+  .bo-copy {
+    width: 25px;
+    height: 27px;
+  }
+  .bo-state {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+  .bo-card {
+    padding: 0 14px;
+    border-radius: 16px;
+  }
+  .bo-filter {
+    margin: 8px 0 12px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .bo-filter > div {
+    gap: clamp(6px, 2vw, 13px);
+  }
+  .bo-filter > div button {
+    padding: 0 2px;
+  }
+  .bo-body,
+  .bo-line {
+    gap: 10px;
+  }
+  .bo-thumb {
+    width: 55px;
+    height: 54px;
+  }
+  .bo-line strong {
+    font-size: 14px;
+  }
+  .bo-price {
+    font-size: 16px;
+    max-width: 40%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .bo-line small,
+  .bo-discounts {
+    font-size: 12px;
+  }
+  .bo-primary,
+  .bo-outline {
+    padding: 6px 14px;
+  }
+  .bo-buttons {
+    gap: 12px;
+  }
+}

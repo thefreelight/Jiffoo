@@ -1,0 +1,2 @@
+flag-icons 7.9.0 | https://github.com/lipis/flag-icons | MIT (LICENSE.txt)
+Unmodified 4:3 SVG assets for ISO 3166-1 destinations, EU and XK.

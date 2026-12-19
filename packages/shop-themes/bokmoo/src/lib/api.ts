@@ -565,6 +565,7 @@ export function mapBokmooApiProductToThemeProduct(product: BokmooApiProduct): Th
 export function mapBokmooApiOrderToThemeOrder(order: BokmooApiOrder) {
   return {
     id: order.id,
+    orderNumber: order.orderNumber,
     userId: '',
     status: order.status || order.fulfillmentStatus || order.paymentStatus || 'PROCESSING',
     paymentStatus: order.paymentStatus || 'PAID',

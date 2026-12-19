@@ -67,9 +67,20 @@ export async function tryNativeOrderRead(
     bindings.push(status);
     clauses.push(`status = ?${bindings.length}`);
   }
+  // Group related fulfillment states for storefront tabs, preserving exact status queries.
+  const groups = new Map([
+    ['pending', ['PENDING']], ['processing', ['PAID', 'PROCESSING']],
+    ['shipped', ['SHIPPED']], ['completed', ['DELIVERED', 'COMPLETED']],
+    ['cancelled', ['CANCELLED', 'CANCELED']], ['refunded', ['REFUNDED']],
+  ]);
+  const group = groups.get(url.searchParams.get('statusGroup') || '');
+  if (group) {
+    clauses.push('status IN (' + group.map(value => '?' + bindings.push(value)).join(',') + ')');
+  }
   if (search) {
-    bindings.push(`%${search}%`);
-    clauses.push(`searchable_text LIKE ?${bindings.length}`);
+    bindings.push(search.slice(0, 120).replace(/^#/, ''));
+    const term = '?' + bindings.length;
+    clauses.push(`(instr(lower(searchable_text), ${term}) > 0 OR instr(lower(order_number), ${term}) > 0 OR instr(lower(id), ${term}) > 0)`);
   }
   const where = clauses.join(' AND ');
   const totalRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM native_order_snapshots WHERE ${where}`)

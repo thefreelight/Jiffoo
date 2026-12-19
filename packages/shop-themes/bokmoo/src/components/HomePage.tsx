@@ -302,7 +302,12 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
                   target="_blank"
                 >
                   <div className="bokmoo-dest-chip-left">
-                    <strong className="bokmoo-dest-chip-name">{t(dest.label)}</strong>
+                    <strong className="bokmoo-dest-chip-name">
+                      {(dest.code === 'HK' ? ['hk', 'mo'] : [dest.code.toLowerCase()]).map(code => (
+                        <img alt="" key={code} width="20" height="15" loading="lazy" src={`/flags/${code}.svg`} onError={e => { e.currentTarget.hidden = true; }} />
+                      ))}
+                      {t(dest.label)}
+                    </strong>
                     <span className="bokmoo-dest-chip-net">4G / 5G</span>
                   </div>
                   <span className="bokmoo-dest-chip-from">
