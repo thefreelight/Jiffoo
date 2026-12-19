@@ -798,9 +798,7 @@ export function ShippingNativeWorkspace(props: {
   const [qsWeight, setQsWeight] = useState('1');
   const [qsRemark, setQsRemark] = useState('');
   const [qsSmartText, setQsSmartText] = useState('');
-  const [qsMode, setQsMode] = useState<'single' | 'batch'>('single');
   const [qsSelectedContactId, setQsSelectedContactId] = useState('');
-  const [qsBatchText, setQsBatchText] = useState('');
   const [qsBatchRows, setQsBatchRows] = useState<Array<{
     id: string;
     name: string;
@@ -953,7 +951,35 @@ export function ShippingNativeWorkspace(props: {
   }, [enabled, qsRecAddr, qsRecName, qsRecMobile, qsWeight, qsPlatform, selectedWarehouse]);
 
   const applySmartAddress = (rawText: string) => {
-    const parsed = parseChineseAddress(rawText);
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      toast.error('请先粘贴收件人信息');
+      return;
+    }
+    if (lines.length > 1) {
+      const parsed = lines.map((line, idx) => {
+        const p = parseChineseAddress(line);
+        return {
+          id: `b_${Date.now()}_${idx}`,
+          name: p.name,
+          mobile: p.mobile,
+          address: p.address,
+          status: 'pending' as const,
+        };
+      });
+      setQsBatchRows(parsed);
+      const firstAddr = parsed.find((r) => r.address)?.address;
+      if (firstAddr) {
+        void fetchPickupQuotes(firstAddr);
+      }
+      toast.success(`已自动识别为批量寄件（共 ${parsed.length} 条）`);
+      return;
+    }
+    setQsBatchRows([]);
+    const parsed = parseChineseAddress(lines[0]);
     if (!parsed.name && !parsed.mobile && !parsed.address) {
       toast.error('未能识别出收件人、手机号或地址，请检查粘贴内容');
       return;
@@ -1226,31 +1252,21 @@ export function ShippingNativeWorkspace(props: {
         description={tf('shipping.quickShipDesc', 'Book a Kuaidi100 aggregated pickup and print a 76×130mm E31G label without needing a storefront order.')}
       >
         <div className="space-y-4">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
-            <button
-              type="button"
-              onClick={() => setQsMode('single')}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${qsMode === 'single' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              单个寄件
-            </button>
-            <button
-              type="button"
-              onClick={() => setQsMode('batch')}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${qsMode === 'batch' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              批量寄件（批量识别 · 批量下单）
-            </button>
-          </div>
-
-          {qsMode === 'single' ? (
-          <>
           <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-blue-900">地址智能识别（粘贴即自动填充）</span>
+              <span className="text-xs font-semibold text-blue-900">地址智能识别（单条直接填表，多行自动批量下单）</span>
               <div className="flex items-center gap-2">
-                {qsSmartText ? (
-                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-slate-500" onClick={() => setQsSmartText('')}>
+                {qsSmartText || qsBatchRows.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs text-slate-500"
+                    onClick={() => {
+                      setQsSmartText('');
+                      setQsBatchRows([]);
+                    }}
+                  >
                     清空
                   </Button>
                 ) : null}
@@ -1274,10 +1290,68 @@ export function ShippingNativeWorkspace(props: {
                   setTimeout(() => applySmartAddress(pasted), 0);
                 }
               }}
-              rows={2}
-              placeholder="直接粘贴微信或短信里的收件信息，例如：张三 13800138000 广东省深圳市南山区粤海街道白石路3818号"
-              className="resize-none rounded-lg border-blue-200 bg-white text-xs"
+              rows={3}
+              placeholder={'粘贴收件信息：只填一行即为单个寄件，多行（每行一条）自动识别为批量寄件。\n例如：\n张三 13800138000 广东省深圳市南山区粤海街道白石路3818号\n李四 13900139000 上海市浦东新区张江路88号'}
+              className="resize-y rounded-lg border-blue-200 bg-white text-xs"
             />
+            {qsBatchRows.length > 0 ? (
+              <div className="space-y-2 pt-1">
+                <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                        <th className="px-2.5 py-2 font-medium">姓名</th>
+                        <th className="px-2.5 py-2 font-medium">手机</th>
+                        <th className="px-2.5 py-2 font-medium">完整地址</th>
+                        <th className="px-2.5 py-2 font-medium">状态</th>
+                        <th className="px-2 py-2 text-right font-medium">删</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {qsBatchRows.map((row) => (
+                        <tr key={row.id}>
+                          <td className="px-2 py-1.5">
+                            <Input value={row.name} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))} className="h-7 w-20 text-xs" />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <Input value={row.mobile} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, mobile: e.target.value } : r)))} className="h-7 w-28 text-xs" />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <Input value={row.address} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, address: e.target.value } : r)))} className="h-7 text-xs" />
+                          </td>
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            {row.status === 'ok' ? (
+                              <span className="font-mono text-emerald-600">✅ {row.trackingNumber}</span>
+                            ) : row.status === 'sending' ? (
+                              <span className="text-blue-600">下单中...</span>
+                            ) : row.status === 'error' ? (
+                              <span className="text-red-500" title={row.error}>❌ {row.error?.slice(0, 14)}</span>
+                            ) : (
+                              <span className="text-slate-400">待下单</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-right">
+                            <button type="button" className="text-slate-400 hover:text-red-500" onClick={() => setQsBatchRows((prev) => prev.filter((r) => r.id !== row.id))}>×</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-500">已识别 {qsBatchRows.length} 条，将使用下方选定的承运商和发货仓库批量下单</span>
+                  <Button
+                    type="button"
+                    disabled={!enabled || qsBatchRunning}
+                    onClick={() => void submitBatchShip()}
+                    className={workspacePrimaryButtonClass}
+                  >
+                    {qsBatchRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                    {qsBatchRunning ? '批量下单中...' : `一键批量下单并打印（${qsBatchRows.filter((r) => r.status !== 'ok').length} 单）`}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1342,6 +1416,7 @@ export function ShippingNativeWorkspace(props: {
                     setQsSelectedContactId(id);
                     const found = qsContacts.find((c) => c.id === id);
                     if (found) {
+                      setQsBatchRows([]);
                       setQsRecName(found.name);
                       setQsRecMobile(found.mobile);
                       setQsRecAddr(found.address);
@@ -1378,102 +1453,6 @@ export function ShippingNativeWorkspace(props: {
               </div>
             </div>
           </div>
-          </>
-          ) : (
-            <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-blue-900">批量粘贴收件地址（每行一条，自动识别姓名 / 手机 / 地址）</span>
-                <div className="flex items-center gap-2">
-                  {qsBatchText ? (
-                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-slate-500" onClick={() => { setQsBatchText(''); setQsBatchRows([]); }}>
-                      清空
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-7 rounded-lg bg-blue-600 px-3 text-xs text-white hover:bg-blue-700"
-                    disabled={!qsBatchText.trim()}
-                    onClick={() => {
-                      const lines = qsBatchText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-                      const parsed = lines.map((line, idx) => {
-                        const p = parseChineseAddress(line);
-                        return { id: `b_${Date.now()}_${idx}`, name: p.name, mobile: p.mobile, address: p.address, status: 'pending' as const };
-                      });
-                      setQsBatchRows(parsed);
-                      toast.success(`已批量识别 ${parsed.length} 条收件人`);
-                    }}
-                  >
-                    批量智能识别
-                  </Button>
-                </div>
-              </div>
-              <Textarea
-                value={qsBatchText}
-                onChange={(e) => setQsBatchText(e.target.value)}
-                rows={4}
-                placeholder={'每行粘贴一条收件信息，例如：\n张三 13800138000 广东省深圳市南山区粤海街道白石路3818号\n李四 13900139000 上海市浦东新区张江路88号'}
-                className="rounded-lg border-blue-200 bg-white text-xs"
-              />
-              {qsBatchRows.length > 0 ? (
-                <div className="space-y-2">
-                  <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
-                          <th className="px-2.5 py-2 font-medium">姓名</th>
-                          <th className="px-2.5 py-2 font-medium">手机</th>
-                          <th className="px-2.5 py-2 font-medium">完整地址</th>
-                          <th className="px-2.5 py-2 font-medium">状态</th>
-                          <th className="px-2 py-2 text-right font-medium">删</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {qsBatchRows.map((row) => (
-                          <tr key={row.id}>
-                            <td className="px-2 py-1.5">
-                              <Input value={row.name} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))} className="h-7 w-20 text-xs" />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <Input value={row.mobile} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, mobile: e.target.value } : r)))} className="h-7 w-28 text-xs" />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <Input value={row.address} onChange={(e) => setQsBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, address: e.target.value } : r)))} className="h-7 text-xs" />
-                            </td>
-                            <td className="px-2 py-1.5 whitespace-nowrap">
-                              {row.status === 'ok' ? (
-                                <span className="font-mono text-emerald-600">✅ {row.trackingNumber}</span>
-                              ) : row.status === 'sending' ? (
-                                <span className="text-blue-600">下单中...</span>
-                              ) : row.status === 'error' ? (
-                                <span className="text-red-500" title={row.error}>❌ {row.error?.slice(0, 14)}</span>
-                              ) : (
-                                <span className="text-slate-400">待下单</span>
-                              )}
-                            </td>
-                            <td className="px-2 py-1.5 text-right">
-                              <button type="button" className="text-slate-400 hover:text-red-500" onClick={() => setQsBatchRows((prev) => prev.filter((r) => r.id !== row.id))}>×</button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      disabled={!enabled || qsBatchRunning}
-                      onClick={() => void submitBatchShip()}
-                      className={workspacePrimaryButtonClass}
-                    >
-                      {qsBatchRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
-                      {qsBatchRunning ? '批量下单中...' : `一键批量下单并打印（${qsBatchRows.filter((r) => r.status !== 'ok').length} 单）`}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          )}
           <div className="grid gap-4 md:grid-cols-4">
             <WorkspaceField label={tf('shipping.provider', 'Carrier')} htmlFor="qs-carrier">
               <select
