@@ -883,6 +883,84 @@ function deriveOrderCargo(order: JsonObject, fallback: string | null): string {
   return fallback ?? 'Goods';
 }
 
+async function adminPickupQuotes(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
+  if (path !== '/admin/pickup-quotes' || request.method !== 'POST') return null;
+  const administrator = await authenticateNativeAdmin(request, env);
+  if (!administrator) return failure(401, 'UNAUTHORIZED', 'Administrator authentication is required');
+  const stored = await getNativePluginConfig(env, 'shipping');
+  if (!stored?.enabled) return failure(404, 'PLUGIN_DISABLED', 'The shipping plugin is not enabled');
+
+  const body = object(await request.json<unknown>().catch(() => null));
+  const settings = kuaidi100Settings(stored.config);
+  const recAddr = string(body.recAddr) ?? string(body.recManPrintAddr) ?? '';
+  const sendAddr = string(body.sendAddr) ?? string(body.sendManPrintAddr) ?? settings.senderAddress ?? '';
+  if (!recAddr) return failure(400, 'REC_ADDR_REQUIRED', 'Recipient address is required');
+  if (!sendAddr) return failure(400, 'SENDER_ADDR_REQUIRED', 'Sender address is not configured');
+
+  const weightRaw = Number(body.weightKg ?? body.weight);
+  const weight = Number.isFinite(weightRaw) && weightRaw > 0 ? String(weightRaw) : '1';
+  const requestedCarriers = Array.isArray(body.carriers) && body.carriers.length > 0
+    ? body.carriers.map((c) => String(c).toLowerCase()).slice(0, 10)
+    : ['sf', 'jd', 'yunda', 'zto', 'yto', 'sto', 'jt', 'deppon'];
+
+  try {
+    const provider = await kuaidi100(env);
+    const settled = await Promise.all(requestedCarriers.map(async (code) => {
+      const matched = getCarrier(code);
+      const kuaidicom = kuaidi100CodeFor(code) ?? code;
+      const carrierName = matched?.nameZh ?? matched?.name ?? code;
+      try {
+        const resp = await provider.queryBorderPrice({
+          kuaidicom,
+          sendManPrintAddr: sendAddr,
+          recManPrintAddr: recAddr,
+          weight,
+        });
+        const data = object(resp.data);
+        const priceNum = Number(data.price ?? data.totalPrice ?? data.firstPrice);
+        const firstPriceNum = Number(data.firstPrice);
+        const overPriceNum = Number(data.overPrice);
+        const available = Number.isFinite(priceNum) && priceNum > 0;
+        return {
+          carrierCode: code,
+          kuaidicom,
+          carrierName,
+          available,
+          price: available ? Number(priceNum.toFixed(2)) : null,
+          firstPrice: Number.isFinite(firstPriceNum) ? Number(firstPriceNum.toFixed(2)) : null,
+          overPrice: Number.isFinite(overPriceNum) ? Number(overPriceNum.toFixed(2)) : null,
+          serviceType: string(data.serviceType) ?? null,
+          error: available ? null : (string(resp.message) ?? '暂无报价'),
+        };
+      } catch (err) {
+        return {
+          carrierCode: code,
+          kuaidicom,
+          carrierName,
+          available: false,
+          price: null,
+          firstPrice: null,
+          overPrice: null,
+          serviceType: null,
+          error: err instanceof Error ? err.message : '查价失败',
+        };
+      }
+    }));
+
+    settled.sort((a, b) => {
+      if (a.available && !b.available) return -1;
+      if (!a.available && b.available) return 1;
+      if (a.price !== null && b.price !== null) return a.price - b.price;
+      return 0;
+    });
+
+    return success({ quotes: settled, sendAddr, recAddr, weight });
+  } catch (error) {
+    const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError('Quote query failed', 'PROVIDER_ERROR');
+    return failure(502, normalized.code, normalized.message);
+  }
+}
+
 async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
   if (path !== '/admin/pickup-print' || request.method !== 'POST') return null;
   const administrator = await authenticateNativeAdmin(request, env);
@@ -1677,6 +1755,8 @@ export async function tryNativeShipping(request: Request, env: NativeShippingEnv
   const path = providerPath(url.pathname);
   if (path === '/admin/webhooks/kuaidi100' && request.method === 'POST') return kuaidi100Webhook(request, env);
   if (path?.startsWith('/admin/providers/') && request.method === 'POST') return adminProviderRequest(request, env, path);
+  const pickupQuotes = path ? await adminPickupQuotes(request, env, path) : null;
+  if (pickupQuotes) return pickupQuotes;
   const manualPickup = path ? await adminManualPickupPrint(request, env, path) : null;
   if (manualPickup) return manualPickup;
   const listShipments = path ? await adminListShipments(request, env, path) : null;

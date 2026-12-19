@@ -211,6 +211,14 @@ export class Kuaidi100NativeProvider {
     return this.signed(endpoint, 'bOrder', payload);
   }
 
+  queryBorderPrice(payload: JsonObject): Promise<JsonObject> {
+    for (const field of ['kuaidicom', 'sendManPrintAddr', 'recManPrintAddr']) requiredString(payload[field], field);
+    const endpoint = this.config.environment === 'test'
+      ? 'http://e-test.kuaidilab.com/api/order/borderapi.do'
+      : `${this.pollBase}/order/borderapi.do`;
+    return this.signed(endpoint, 'price', payload);
+  }
+
   async query(payload: JsonObject): Promise<JsonObject> {
     const rawParam = JSON.stringify(payload);
     const customer = this.config.customer || this.config.key;

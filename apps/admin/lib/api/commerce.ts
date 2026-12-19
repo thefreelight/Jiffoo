@@ -275,6 +275,24 @@ export const shipFormApi = {
   manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/pickup-print', data),
 
+  queryPickupQuotes: (data: { recAddr: string; sendAddr?: string; weight?: number; carriers?: string[] }): Promise<ApiResponse<{
+    quotes: Array<{
+      carrierCode: string;
+      kuaidicom: string;
+      carrierName: string;
+      available: boolean;
+      price: number | null;
+      firstPrice: number | null;
+      overPrice: number | null;
+      serviceType: string | null;
+      error: string | null;
+    }>;
+    sendAddr: string;
+    recAddr: string;
+    weight: string;
+  }>> =>
+    apiClient.post('/extensions/plugin/shipping/api/admin/pickup-quotes', data),
+
   listShipments: (): Promise<ApiResponse<{
     items: Array<{
       id: string;
