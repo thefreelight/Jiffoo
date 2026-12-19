@@ -855,7 +855,16 @@ export async function getBokmooAffiliateScreenshot(config: BokmooApiConfig): Pro
 export type PromotionClaimState = 'available' | 'claimed' | 'used';
 
 export async function promotionClaim(id: string, claim = false): Promise<PromotionClaimState> {
-  const result = await request<{state: PromotionClaimState}>(
+  const host = typeof window === 'undefined' ? undefined : (window as Window & {
+    __JIFFOO_THEME_HOST__?: {
+      shopperPromotion?: (id: string, claim: boolean) => Promise<{ status: number; data?: { state: PromotionClaimState } }>;
+    };
+  }).__JIFFOO_THEME_HOST__?.shopperPromotion;
+  const answer = host ? await host(id, claim) : null;
+  if (answer && !answer.data) {
+    throw new BokmooApiError(answer.status, answer.status === 401 ? 'UNAUTHORIZED' : 'OFFER_UNAVAILABLE', 'Offer unavailable');
+  }
+  const result = answer?.data ?? await request<{state: PromotionClaimState}>(
     {baseUrl: ''}, '/api/v1/promotions/' + encodeURIComponent(id) + '/claim',
     claim ? 'POST' : 'GET', claim ? {} : undefined
   );

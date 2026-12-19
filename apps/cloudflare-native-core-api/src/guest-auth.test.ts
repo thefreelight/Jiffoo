@@ -23,13 +23,14 @@ describe('native guest auth', () => {
     }));
     const response = await tryNativeAuth(
       new Request('https://api.example/api/v1/auth/guest', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-app-type': 'shop' },
         body: JSON.stringify({ installId: 'install-123' }),
       }),
       { DB: { prepare } as never, JWT_SECRET_VALUE: 'test-secret' } as never,
       vi.fn(),
     );
     expect(response?.status).toBe(201);
+    expect(response?.headers.has('set-cookie')).toBe(false);
     const body = await response!.json() as { data: { accountType: string; guestId: string; access_token: string } };
     expect(body.data.accountType).toBe('guest');
     expect(body.data.guestId).toMatch(/^guest_[0-9a-f]{32}$/);

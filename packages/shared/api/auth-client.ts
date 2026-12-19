@@ -279,6 +279,7 @@ export class AuthClient extends ApiClient {
   public storeSession(accessToken: string, refreshToken?: string): void {
     this.setToken(accessToken);
     if (refreshToken) this.setRefreshToken(refreshToken);
+    else this.removeRefreshToken();
   }
 
   /**

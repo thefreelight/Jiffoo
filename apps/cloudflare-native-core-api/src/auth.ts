@@ -270,7 +270,9 @@ async function verifyJwt(secret: string, token: string): Promise<Record<string, 
 
 export async function authenticateNativeUser(request: Request, env: NativeAuthEnv): Promise<NativeSessionUser | null> {
   const authorization = request.headers.get('authorization');
-  const token = cookie(request, 'auth_token') ?? (authorization?.startsWith('Bearer ') ? authorization.slice(7) : null);
+  // The Shop client selects the account. A stale host-only guest cookie must
+  // neither override its bearer nor authenticate a rejected bearer as another user.
+  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : cookie(request, 'auth_token');
   if (!token) return null;
   const secret = await getNativeJwtSecret(env);
   const payload = await verifyJwt(secret, token);
@@ -387,6 +389,8 @@ export async function tryNativeAuth(
     const data = session.body.data as Record<string, unknown>;
     data.accountType = 'guest';
     data.guestId = guest.guestId;
+    // Browser shops keep guests in separate storage, never in the account cookies.
+    if (request.headers.get('x-app-type') === 'shop') session.headers.delete('set-cookie');
     const responseBody = { ...session.body, data };
     return new Response(JSON.stringify(responseBody), { status: 201, headers: session.headers });
   }
@@ -817,11 +821,15 @@ export async function tryNativeAuth(
     request.method === 'POST'
   ) {
     const body: { refresh_token?: string } = await request.clone().json<{ refresh_token?: string }>().catch(() => ({}));
-    const token = cookie(request, 'refresh_token') ?? body.refresh_token;
-    if (!token) return null;
+    const token = body?.refresh_token ?? cookie(request, 'refresh_token');
+    const expired = () => Response.json(
+      { success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } },
+      { status: 401, headers: { 'cache-control': 'no-store' } },
+    );
+    if (typeof token !== 'string' || !token) return expired();
     const secret = await getNativeJwtSecret(env);
     const payload = await verifyJwt(secret, token);
-    if (!payload || payload.type !== 'refresh' || payload.iss !== 'jiffoo-shop' || payload.aud !== 'shop') return null;
+    if (!payload || payload.type !== 'refresh' || payload.iss !== 'jiffoo-shop' || payload.aud !== 'shop' || typeof payload.userId !== 'string') return expired();
     const user = await env.DB.prepare('SELECT * FROM native_users WHERE id = ?1').bind(payload.userId).first<NativeUser>();
     if (!user?.is_active || !user.email_verified) {
       return Response.json(

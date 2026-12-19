@@ -1,5 +1,6 @@
 'use client';
 
+import { shopperPromotion } from './promotion-session';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import Image from 'next/image';
@@ -15,6 +16,7 @@ import type { ThemePackage } from 'shared/src/types/theme';
 declare global {
   interface Window {
     __JIFFOO_THEME_HOST__?: {
+      shopperPromotion?: typeof shopperPromotion;
       React: typeof React;
       jsxRuntime: typeof jsxRuntime;
       nextImage: typeof Image;
@@ -54,6 +56,7 @@ function normalizeThemePackage(raw: unknown, cacheKey: string): ThemePackage {
 
 function primeThemeHostGlobals() {
   window.__JIFFOO_THEME_HOST__ = {
+    shopperPromotion,
     React,
     jsxRuntime,
     nextImage: Image,

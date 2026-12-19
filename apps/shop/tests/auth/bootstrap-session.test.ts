@@ -111,7 +111,7 @@ describe('auth store bootstrapSession (cross-subdomain rehydrate)', () => {
     expect(getProfileMock).not.toHaveBeenCalled();
   });
 
-  it('skips when the store is already authenticated', async () => {
+  it('validates a persisted signed-in profile before trusting it', async () => {
     window.localStorage.setItem('auth_token', 'already.in');
     getProfileMock.mockResolvedValue({
       success: true,
@@ -122,6 +122,6 @@ describe('auth store bootstrapSession (cross-subdomain rehydrate)', () => {
     useAuthStore.setState({ isAuthenticated: true, user: { id: 'u1' } as never });
     await useAuthStore.getState().bootstrapSession();
 
-    expect(getProfileMock).not.toHaveBeenCalled();
+    expect(getProfileMock).toHaveBeenCalledOnce();
   });
 });
