@@ -7,6 +7,7 @@ export * from './plugin-ui-assets';
 export { getPluginManifestIssues, type PluginManifest, type PluginMigrationDeclaration } from './extensions/plugin-contract';
 
 const originalRoot = 'MCowBQYDK2VwAyEAA_zy6wrHIT-xusqZjtIoRFlK0wwe_08awdPoFnJhs6o';
+const secondRoot = 'MCowBQYDK2VwAyEAHS7Jkf0lQDNhOXMdNJb-_JxlBpt0cGtFY0LcxIojrps';
 export const OFFICIAL_ROOT_PUBLIC_KEY = originalRoot;
 export const CERT_PATH = 'META-INF/jiffoo/publisher-cert.json';
 export const SIGNATURE_PATH = 'META-INF/jiffoo/package-signature.json';
@@ -137,9 +138,12 @@ function compileRelease(release: TrustRelease): TrustPolicy {
 // Only a reviewed release can change official trust. Keep the original key in the
 // policy even after revocation so legacy rows can never acquire a different root.
 const releasePolicy = compileRelease({
-  version: 1,
+  version: 2,
   legacyKey: originalRoot,
-  roots: [{ key: originalRoot, status: 'active' }],
+  roots: [
+    { key: originalRoot, status: 'active' },
+    { key: secondRoot, status: 'active' },
+  ],
 });
 const isReleaseKey = (key: string) => releasePolicy.roots.some(root => root.key === key);
 

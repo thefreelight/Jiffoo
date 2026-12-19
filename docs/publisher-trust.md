@@ -16,6 +16,21 @@ for release work. A root must be active in that build's trust policy to
 issue a certificate. Retiring roots can only validate specific existing ZIP
 digests approved by the policy. Revoked roots cannot validate packages.
 
+## Official roots in policy version 2
+
+Both Ed25519 roots are active. Compare the receipt's `signingRootFingerprint`
+with the SHA-256 of the intended root's public SPKI DER.
+
+| Root | SHA-256 |
+| --- | --- |
+| Original | `0b6205db49d17532cbe0b111e9f3887ffd54399effc8f0a36087188c76772a63` |
+| Second | `8d869758ee9f1f452fb9550151da08e763fed76cd4b828701661b3dc346294de` |
+
+The `OFFICIAL_ROOT_PUBLIC_KEY` export and official installation records
+without a root fingerprint remain tied to the original root. Version 1
+verifiers cannot validate a certificate issued by the second root. Upgrade
+the verifier before distributing packages signed under that root.
+
 ## Root custody
 
 Choose fully offline encrypted media or the
