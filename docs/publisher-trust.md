@@ -2,8 +2,9 @@
 
 ## Roles and inputs
 
-Only the owner generates, unlocks and uses the Ed25519 root on a
-disconnected host. The publisher holds a
+Only the owner generates, unlocks and uses the Ed25519 root. Work offline
+by default. The connected exception below covers initial preparation and
+restore verification only. Issuance always stays offline. The publisher holds a
 separate Ed25519 package signing key and sends only its base64url SPKI DER
 public key, publisher ID and public display name to the owner. Confirm the
 identity and key fingerprint through a separate trusted channel. Use public
@@ -22,9 +23,16 @@ Choose fully offline encrypted media or the
 The latter permits a Document in the dedicated `Jiffoo Signing` vault
 containing the already encrypted PKCS#8 file. Use a private FileVault Mac
 directory excluded from synchronization and backups for temporary storage.
-Reconnect only for ciphertext upload and download. Disconnect again and
-verify the downloaded key against the independently recorded public SPKI
-fingerprint before removing temporary copies.
+By default reconnect only for ciphertext transfer, then disconnect again.
+
+An owner accepting the risk of remote compromise on a trusted FileVault Mac
+may explicitly select `generate-connected` and `verify-connected` for a new
+candidate and its first 1Password restore. Immediately transfer only the
+verified encrypted file to the owner-only vault. In either mode, download
+a fresh copy and verify it against the independently recorded SPKI SHA-256
+before removing temporary copies. Preserve the original on failure.
+Historical key checks and every subsequent issuance session require
+disconnection before unlocking the key.
 
 The strong, unique root passphrase exists only in the owner's memory. Never
 store it in 1Password, a repository or any other record, or disclose it to
