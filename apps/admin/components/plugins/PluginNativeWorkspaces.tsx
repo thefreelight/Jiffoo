@@ -11,6 +11,7 @@ import { Cable, Globe2, Loader2, Package, Printer, RefreshCw, Send, ShieldCheck,
 import { toast } from 'sonner';
 import { apiClient, shipFormApi, unwrapApiResponse } from '@/lib/api';
 import { openPickupLabelPrintWindow } from '@/lib/waybill-print';
+import { parseChineseAddress } from '@/lib/smart-address-parse';
 import type { PluginInstance } from '@/lib/api';
 import type { PickupLabelData } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
@@ -793,7 +794,20 @@ export function ShippingNativeWorkspace(props: {
   const [qsCargo, setQsCargo] = useState('');
   const [qsWeight, setQsWeight] = useState('1');
   const [qsRemark, setQsRemark] = useState('');
+  const [qsSmartText, setQsSmartText] = useState('');
   const [qsSubmitting, setQsSubmitting] = useState(false);
+
+  const applySmartAddress = (rawText: string) => {
+    const parsed = parseChineseAddress(rawText);
+    if (!parsed.name && !parsed.mobile && !parsed.address) {
+      toast.error('未能识别出收件人、手机号或地址，请检查粘贴内容');
+      return;
+    }
+    if (parsed.name) setQsRecName(parsed.name);
+    if (parsed.mobile) setQsRecMobile(parsed.mobile);
+    if (parsed.address) setQsRecAddr(parsed.address);
+    toast.success('已智能识别并填充收件信息');
+  };
   const [shipments, setShipments] = useState<Array<{
     id: string;
     orderId: string;
@@ -982,6 +996,40 @@ export function ShippingNativeWorkspace(props: {
         description={tf('shipping.quickShipDesc', 'Book a Kuaidi100 aggregated pickup and print a 76×130mm E31G label without needing a storefront order.')}
       >
         <div className="space-y-4">
+          <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-blue-900">地址智能识别（粘贴即自动填充）</span>
+              <div className="flex items-center gap-2">
+                {qsSmartText ? (
+                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-slate-500" onClick={() => setQsSmartText('')}>
+                    清空
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 rounded-lg bg-blue-600 px-3 text-xs text-white hover:bg-blue-700"
+                  disabled={!qsSmartText.trim()}
+                  onClick={() => applySmartAddress(qsSmartText)}
+                >
+                  智能识别
+                </Button>
+              </div>
+            </div>
+            <Textarea
+              value={qsSmartText}
+              onChange={(e) => setQsSmartText(e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData('text');
+                if (pasted && pasted.trim().length >= 8) {
+                  setTimeout(() => applySmartAddress(pasted), 0);
+                }
+              }}
+              rows={2}
+              placeholder="直接粘贴微信或短信里的收件信息，例如：张三 13800138000 广东省深圳市南山区粤海街道白石路3818号"
+              className="resize-none rounded-lg border-blue-200 bg-white text-xs"
+            />
+          </div>
           <div className="grid gap-4 md:grid-cols-4">
             <WorkspaceField label={tf('shipping.provider', 'Carrier')} htmlFor="qs-carrier">
               <select

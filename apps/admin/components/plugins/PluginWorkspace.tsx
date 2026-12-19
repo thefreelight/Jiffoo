@@ -600,18 +600,60 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
           </div>
           {shippingTab === 'ship' ? (
             <ShippingNativeWorkspace installationId={installationId} enabled={instanceEnabled} />
-          ) : supportsConfigForm && hasEditableConfig ? (
-            <PluginConfigSection
-              slug={slug}
-              configSchema={editorConfigSchema ?? {}}
-              configDraft={configDraft}
-              configMeta={selectedConfigMeta}
-              jsonFieldDrafts={draftState.jsonDrafts}
-              jsonFieldErrors={translateJsonErrors(draftState.jsonErrors, getText)}
-              onUpdateField={updateConfigField}
-              onUpdateJsonField={updateJsonConfigField}
-            />
-          ) : null}
+          ) : supportsConfigForm && hasEditableConfig ? (() => {
+            const rawSchema = editorConfigSchema ?? {};
+            const secretKeys = new Set([
+              'kuaidi100Key',
+              'kuaidi100Secret',
+              'kuaidi100Customer',
+              'kuaidi100PartnerKey',
+              'kuaidi100CallbackSalt',
+              'kuaimaiAppSecret',
+              'kuaimaiDeviceKey',
+              'fourpxAppSecret',
+              'fourpxAccessToken',
+            ]);
+            const maskSchema = (keys: string[]): PluginConfigSchema => {
+              const out: PluginConfigSchema = {};
+              for (const k of keys) {
+                if (rawSchema[k]) {
+                  out[k] = secretKeys.has(k) ? { ...rawSchema[k], type: 'secret' } : rawSchema[k];
+                }
+              }
+              return out;
+            };
+            const senderKeys = ['kuaidi100SenderName', 'kuaidi100SenderMobile', 'kuaidi100SenderAddress', 'kuaidi100DefaultCargo'];
+            const kuaidiKeys = ['kuaidi100Enabled', 'kuaidi100PickupPayMode', 'kuaidi100DefaultCarrier', 'kuaidi100Key', 'kuaidi100Secret', 'kuaidi100Customer'];
+            const kuaimaiKeys = ['kuaimaiEnabled', 'kuaimaiDeviceSn', 'kuaimaiDeviceKey', 'kuaimaiAppId', 'kuaimaiAppSecret', 'kuaimaiLabelWidthMm', 'kuaimaiLabelHeightMm'];
+            const primarySet = new Set([...senderKeys, ...kuaidiKeys, ...kuaimaiKeys]);
+            const advancedKeys = Object.keys(rawSchema).filter((k) => !primarySet.has(k));
+            const commonProps = {
+              slug,
+              configDraft,
+              configMeta: selectedConfigMeta,
+              jsonFieldDrafts: draftState.jsonDrafts,
+              jsonFieldErrors: translateJsonErrors(draftState.jsonErrors, getText),
+              onUpdateField: updateConfigField,
+              onUpdateJsonField: updateJsonConfigField,
+            };
+            return (
+              <div className="space-y-6">
+                <PluginConfigSection {...commonProps} configSchema={maskSchema(senderKeys)} title="1. 默认发件人信息" />
+                <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaidiKeys)} title="2. 快递100 账号与寄件模式" />
+                <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaimaiKeys)} title="3. 快麦 E31G 云打印机" />
+                {advancedKeys.length > 0 ? (
+                  <details className="rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5">
+                    <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
+                      高级配置（网点电子面单 / 4PX 跨境 / 回调设置）
+                    </summary>
+                    <div className="mt-4">
+                      <PluginConfigSection {...commonProps} configSchema={maskSchema(advancedKeys)} title="高级配置" />
+                    </div>
+                  </details>
+                ) : null}
+              </div>
+            );
+          })() : null}
         </div>
       ) : null}
 
