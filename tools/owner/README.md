@@ -1,15 +1,15 @@
-# Offline publisher root custody
+# Publisher root custody
 
-Only the owner runs these tools. Disconnect the supervised machine for
-generation, unlocking, verification and issuance. The optional 1Password
-transfer window is restricted to encrypted key files.
+Only the owner runs these tools. Disconnect the supervised machine by
+default. The explicit connected option below covers new candidate preparation
+and the initial 1Password restore check only. Issuance stays offline.
 Preparing a key does not activate it, change a trust policy or authorize
 issuance. The tool never searches for keys. It reads only the supplied path.
 
 ## Before starting
 
 - Verify the host, shell, tools and script against independently trusted
-  sources. Disconnect networking. Disable terminal recording, remote access
+  sources. Disable terminal recording, remote access
   and shell tracing. Use encrypted or disabled swap.
 - For fully offline custody, mount encrypted media that preserves Unix
   permissions. Keep the encrypted key and its recovery copies offline.
@@ -26,7 +26,7 @@ issuance. The tool never searches for keys. It reads only the supplied path.
 - Use a long, strong, unique passphrase known only to the owner. Keep it
   **only in memory**. Never save it in 1Password, source control, notes,
   files, arguments, environment variables, shell history or chat. Never
-  share it with a person or agent. Type it directly into the offline
+  share it with a person or agent. Type it directly into the local
   terminal. If forgotten, even a verified backup can become unusable.
   Further issuance may require a separately approved root replacement.
 
@@ -45,16 +45,17 @@ examples, substitute the verified absolute paths for the selected mode.
    folders. Ensure they are excluded from file synchronization and all
    backups before generating or downloading anything. Keep the public
    handoff and the issuance history separate from staging.
-3. Disconnect the Mac. Generate the encrypted candidate as described below.
-   Record the public SPKI SHA-256 independently. Finish all key operations
-   and close the issuing and decryption processes before reconnecting.
-4. Reconnect only to transfer ciphertext. In the owner-only vault, create a
+3. Disconnect the Mac for `generate`, or explicitly choose the connected
+   option below. Generate the encrypted candidate and record the public
+   SPKI SHA-256 independently. Wait for successful exit.
+4. Reconnect if needed. Immediately create an owner-only vault
    [1Password Document](https://support.1password.com/files/) containing
    only the already encrypted `root.pk8.pem`. Never upload a plaintext
    legacy PEM, passphrase or directory. Download the saved Document again
    into a fresh private staging directory. Keep the original intact.
-5. Disconnect. Run `verify` on the **downloaded file** and compare its
-   public SPKI fingerprint with the independent record. On any failure,
+5. Disconnect for `verify`, or use `verify-connected` under the connected
+   option. Check the **downloaded file** and compare its public SPKI
+   fingerprint with the independent record. On any failure,
    stop and preserve the original offline for investigation. After a match,
    remove only the temporary local candidate and downloaded copies,
    including any transfer copies. Keep the encrypted Document and public
@@ -68,7 +69,35 @@ Public publisher certificates may also be kept as separate Documents in
 the owner's vault. Handle those from a separate public workspace outside
 the root transfer session. Never attach any private key to a certificate.
 
-## Generate a candidate
+### Connected preparation for 1Password
+
+On a trusted FileVault Mac, the owner may accept the additional risk of
+remote exposure during generation and the first restore check. A compromised
+host can capture the passphrase or key in memory. Confirm exclusive vault
+access, secure staging and the precautions above. The tool does not connect
+to 1Password or perform the transfer. Use the following commands **separately**
+at steps 3 and 5, with absolute paths matching your staging setup. Type
+`CONNECTED` at each confirmation prompt. Keep the terminal local and private.
+
+Step 3, before upload:
+
+```bash
+/bin/bash tools/owner/prepare-offline-root.sh generate-connected \
+  "$STAGING/candidate-01" "$HANDOFF/candidate-01.json"
+```
+
+Step 5, after uploading and downloading the Document in step 4:
+
+```bash
+/bin/bash tools/owner/prepare-offline-root.sh verify-connected \
+  "$STAGING/restore/root.pk8.pem" "$HANDOFF/rechecked.json"
+```
+
+The downloaded file must be a single encrypted PKCS#8 PEM produced by
+this tool, owned by the operator with mode 0600, in an owner-only 0700
+directory. Historical checks with `--original` require offline `verify`.
+
+## Generate a candidate offline
 
 ```bash
 /bin/bash tools/owner/prepare-offline-root.sh generate \
@@ -104,7 +133,7 @@ encrypted candidate or an incomplete file. Preserve it and retry with
 `verify` at the exact known path. Never overwrite it or transfer an
 unverified output. If recovery fails, follow the owner's incident process.
 
-## Check a known key or restored backup
+## Check a known key or restored backup offline
 
 ```bash
 /bin/bash tools/owner/prepare-offline-root.sh verify \

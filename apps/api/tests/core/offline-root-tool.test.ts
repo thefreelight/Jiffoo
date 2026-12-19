@@ -49,11 +49,17 @@ try:
             break
         transcript += data
         pending += data
-        if pending.rstrip().endswith(b'Type OFFLINE:'):
+        if pending.rstrip().endswith((b'Type OFFLINE:', b'Type CONNECTED:')):
+            expected = b'CONNECTED' if sys.argv[3].endswith('-connected') else b'OFFLINE'
+            if not pending.rstrip().endswith(b'Type ' + expected + b':'):
+                raise RuntimeError('unexpected confirmation mode')
             if mode == 'interrupt':
                 os.write(master, b'\x03')
             else:
-                os.write(master, b'NO\n' if mode == 'cancel' else b'OFFLINE\n')
+                answer = b'NO' if mode == 'cancel' else expected
+                if mode == 'other-mode':
+                    answer = b'OFFLINE' if expected == b'CONNECTED' else b'CONNECTED'
+                os.write(master, answer + b'\n')
             pending = b''
         elif pending.rstrip().endswith(b':') and b'pass' in pending.lower():
             count += 1
@@ -145,6 +151,37 @@ describe.skipIf(process.platform === 'win32')('offline root preparation', () => 
     expect(terminal('normal', 'generate', directory, mismatch)).toBe('failed 0');
     expect(terminal('normal', 'verify', key, handoff)).toBe('failed 0');
     expect(await fs.readFile(handoff, 'utf8')).toBe(report);
+    expect((await fs.readFile(key, 'utf8')) === pem).toBe(true);
+  }, 45_000);
+
+  it('requires explicit connected consent for generation and encrypted restore', async () => {
+    expect(terminal('other-mode', 'generate-connected', directory, handoff)).toBe('failed 0');
+    expect(terminal('other-mode', 'generate', directory, handoff)).toBe('failed 0');
+    expect(await fs.readdir(temp)).toEqual([]);
+    expect(terminal('normal', 'generate-connected', directory, handoff)).toBe('ok 3');
+    const key = path.join(directory, 'root.pk8.pem');
+    const pem = await fs.readFile(key, 'utf8');
+    expect(pem.startsWith('-----BEGIN ENCRYPTED PRIVATE KEY-----')).toBe(true);
+    const restored = path.join(temp, 'restore');
+    await fs.mkdir(restored, { mode: 0o700 });
+    const copy = path.join(restored, 'copy.pem');
+    await fs.writeFile(copy, pem, { mode: 0o600 });
+    const report = path.join(temp, 'checked.json');
+    expect(terminal('normal', 'verify-connected', copy, report, '--original')).toBe('failed 0');
+    expect(terminal('other-mode', 'verify-connected', copy, report)).toBe('failed 0');
+    await fs.chmod(copy, 0o644);
+    expect(terminal('normal', 'verify-connected', copy, report)).toBe('failed 0');
+    await fs.chmod(copy, 0o600);
+    expect(terminal('normal', 'verify-connected', copy, report)).toBe('ok 1');
+    expect(await fs.readFile(report, 'utf8')).toBe(await fs.readFile(handoff, 'utf8'));
+
+    const blocked = path.join(temp, 'blocked.json');
+    const plain = createPrivateKey({ key: pem, passphrase }).export({ format: 'pem', type: 'pkcs8' });
+    for (const invalid of [plain, pem + plain, pem + pem]) {
+      await fs.writeFile(copy, invalid);
+      expect(terminal('normal', 'verify-connected', copy, blocked)).toBe('failed 0');
+      await expect(fs.stat(blocked)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
     expect((await fs.readFile(key, 'utf8')) === pem).toBe(true);
   }, 45_000);
 

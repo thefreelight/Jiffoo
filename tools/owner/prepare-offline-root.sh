@@ -13,11 +13,19 @@ stop_offline_root() {
 }
 
 usage_offline_root() {
-  stop_offline_root 'Usage: prepare-offline-root.sh generate NEW_PRIVATE_DIR NEW_PUBLIC_JSON | verify KNOWN_PRIVATE_PEM NEW_PUBLIC_JSON [--original]'
+  stop_offline_root 'Usage: prepare-offline-root.sh generate NEW_PRIVATE_DIR NEW_PUBLIC_JSON | verify KNOWN_PRIVATE_PEM NEW_PUBLIC_JSON [--original] | generate-connected NEW_PRIVATE_DIR NEW_PUBLIC_JSON | verify-connected ENCRYPTED_PEM NEW_PUBLIC_JSON'
 }
 
 [[ $# -eq 3 || $# -eq 4 ]] || usage_offline_root
 operation=$1
+required_confirmation=OFFLINE
+case "$operation" in
+  generate-connected|verify-connected)
+    [[ $# -eq 3 ]] || usage_offline_root
+    required_confirmation=CONNECTED
+    operation=${operation%-connected}
+    ;;
+esac
 source_path=$2
 handoff=$3
 [[ $source_path == /* && $handoff == /* && $handoff != */ ]] || usage_offline_root
@@ -96,10 +104,14 @@ version=$(openssl version) || stop_offline_root "$openssl_hint"
 [[ $version =~ ^OpenSSL[[:space:]]+([0-9]+)\. ]] || stop_offline_root "$openssl_hint"
 [[ ${BASH_REMATCH[1]} -ge 3 ]] || stop_offline_root "$openssl_hint"
 
-printf 'Confirm this host is disconnected and private storage is encrypted. Type OFFLINE: ' >&3
+if [[ $required_confirmation == CONNECTED ]]; then
+  printf 'Connected preparation exposes secrets to host compromise. Confirm trusted FileVault Mac and owner-only 1Password custody. Type CONNECTED: ' >&3
+else
+  printf 'Confirm this host is disconnected and private storage is encrypted. Type OFFLINE: ' >&3
+fi
 IFS= read -r confirmation <&3 || stop_offline_root 'Confirmation required.'
 printf '\n' >&3
-[[ $confirmation == OFFLINE ]] || stop_offline_root 'Cancelled.'
+[[ $confirmation == "$required_confirmation" ]] || stop_offline_root 'Cancelled.'
 
 # Inspect the file by path and by the open descriptor. BSD stat uses
 # fstat(0) when no pathname is given. GNU stat follows the descriptor link.
@@ -144,7 +156,31 @@ fi
 
 # OpenSSL exports only SubjectPublicKeyInfo. Its first 12 bytes identify
 # the exact Ed25519 SPKI envelope, followed by a 32-byte public key.
-encoded=$(openssl pkey -in "$key" -inform PEM -pubout -outform DER | openssl base64 -A) ||
+export_root_public_key() {
+  if [[ $required_confirmation == CONNECTED && $operation == verify ]]; then
+    kernel=$(uname -s)
+    directory_info=$(offline_key_stat "$private_directory") || return 1
+    [[ $directory_info == "$EUID:700:"* ]] || return 1
+    exec 4<"$key" || return 1
+    key_info=$(offline_key_stat "$key") || return 1
+    descriptor_info=$(offline_key_stat <&4) || return 1
+    [[ $key_info == "$EUID:600:1:"* && $descriptor_info == "$key_info" ]] || return 1
+    # Pass only a single encrypted PKCS#8 envelope to the PEM reader.
+    # Reject extra blocks before OpenSSL can select another key.
+    awk '
+      NR == 1 && $0 == "-----BEGIN ENCRYPTED PRIVATE KEY-----" { pem = $0 ORS; next }
+      NR > 2 && !done && $0 == "-----END ENCRYPTED PRIVATE KEY-----" { done = 1; footer = $0; next }
+      NR > 1 && !done && /^[A-Za-z0-9+\/=]+$/ && length($0) <= 64 && NR <= 64 {
+        pem = pem $0 ORS; next
+      }
+      { invalid = 1; exit 1 }
+      END { if (!done || invalid) exit 1; printf "%s%s\n", pem, footer }
+    ' <&4 | openssl pkey -inform PEM -pubout -outform DER
+  else
+    openssl pkey -in "$key" -inform PEM -pubout -outform DER
+  fi
+}
+encoded=$(export_root_public_key | openssl base64 -A) ||
   stop_offline_root 'Private key verification failed. No handoff created.'
 [[ $encoded =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] ||
   stop_offline_root 'Expected an Ed25519 private key.'
