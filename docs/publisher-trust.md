@@ -2,7 +2,8 @@
 
 ## Roles and inputs
 
-The owner keeps the Ed25519 root private key offline. The publisher holds a
+Only the owner generates, unlocks and uses the Ed25519 root on a
+disconnected host. The publisher holds a
 separate Ed25519 package signing key and sends only its base64url SPKI DER
 public key, publisher ID and public display name to the owner. Confirm the
 identity and key fingerprint through a separate trusted channel. Use public
@@ -14,18 +15,35 @@ for release work. A root must be active in that build's trust policy to
 issue a certificate. Retiring roots can only validate specific existing ZIP
 digests approved by the policy. Revoked roots cannot validate packages.
 
+## Root custody
+
+Choose fully offline encrypted media or the
+[owner-only 1Password procedure](../tools/owner/README.md#owner-only-1password-custody).
+The latter permits a Document in the dedicated `Jiffoo Signing` vault
+containing the already encrypted PKCS#8 file. Use a private FileVault Mac
+directory excluded from synchronization and backups for temporary storage.
+Reconnect only for ciphertext upload and download. Disconnect again and
+verify the downloaded key against the independently recorded public SPKI
+fingerprint before removing temporary copies.
+
+The strong, unique root passphrase exists only in the owner's memory. Never
+store it in 1Password, a repository or any other record, or disclose it to
+an agent or another person. Forgetting it can permanently prevent further
+issuance under this root. Recovering a vault account or a file backup cannot
+replace that passphrase. A replacement root requires separate approval.
+Public publisher certificates may be retained separately in the vault.
+
 ## Issue and record
 
 Use a restricted, backed-up issuance directory on a filesystem supporting
 hard links. Keep one directory for the owner's receipt history. Supply a fresh
 output name for each issuance.
 
-```sh
-node tools/owner/issue-publisher-cert.mjs \
-  --publisher-id example-publisher --name "Example Publisher" \
-  --public-key "$PUBLISHER_PUBLIC_KEY" --root-private-key "$ROOT_KEY_PATH" \
-  --output "$ISSUANCE_DIR/example-publisher.json"
-```
+Keep the issuance history separate from temporary private key storage.
+With networking disconnected, use the
+[owner's issuance pipeline](../tools/owner/README.md#issuance-after-separate-approval)
+to pass the decrypted root directly to the issuer through `/dev/stdin`.
+Never create a plaintext key file.
 
 The tool rechecks the serialized certificate against the active trust policy
 before writing. It flushes both files, then publishes a receipt before exposing
