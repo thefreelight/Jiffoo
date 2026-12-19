@@ -796,6 +796,36 @@ export function ShippingNativeWorkspace(props: {
   const [qsRemark, setQsRemark] = useState('');
   const [qsSmartText, setQsSmartText] = useState('');
   const [qsSubmitting, setQsSubmitting] = useState(false);
+  const [qsQuotes, setQsQuotes] = useState<Array<{
+    carrierCode: string;
+    carrierName: string;
+    available: boolean;
+    price: number | null;
+    error: string | null;
+  }>>([]);
+  const [qsQuotesLoading, setQsQuotesLoading] = useState(false);
+
+  const fetchPickupQuotes = useCallback(async (addrOverride?: string) => {
+    const targetAddr = (addrOverride ?? qsRecAddr).trim();
+    if (!enabled || !targetAddr) return;
+    setQsQuotesLoading(true);
+    try {
+      const parsedWeight = Number.parseFloat(qsWeight);
+      const res = await shipFormApi.queryPickupQuotes({
+        recAddr: targetAddr,
+        ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : { weight: 1 }),
+      });
+      const data = unwrapApiResponse<any>(res);
+      if (Array.isArray(data?.quotes)) {
+        setQsQuotes(data.quotes);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '查询报价失败';
+      toast.error(message);
+    } finally {
+      setQsQuotesLoading(false);
+    }
+  }, [enabled, qsRecAddr, qsWeight]);
 
   const applySmartAddress = (rawText: string) => {
     const parsed = parseChineseAddress(rawText);
@@ -805,7 +835,10 @@ export function ShippingNativeWorkspace(props: {
     }
     if (parsed.name) setQsRecName(parsed.name);
     if (parsed.mobile) setQsRecMobile(parsed.mobile);
-    if (parsed.address) setQsRecAddr(parsed.address);
+    if (parsed.address) {
+      setQsRecAddr(parsed.address);
+      void fetchPickupQuotes(parsed.address);
+    }
     toast.success('已智能识别并填充收件信息');
   };
   const [shipments, setShipments] = useState<Array<{
@@ -1102,6 +1135,56 @@ export function ShippingNativeWorkspace(props: {
             <WorkspaceField label="备注（如：送大V / 测评）" htmlFor="qs-remark">
               <Input id="qs-remark" value={qsRemark} onChange={(e) => setQsRemark(e.target.value)} placeholder="可选" className={inputClass} />
             </WorkspaceField>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">各家快递预估运费（点击卡片直接选用）</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 rounded-lg px-3 text-xs"
+                disabled={!enabled || !qsRecAddr.trim() || qsQuotesLoading}
+                onClick={() => void fetchPickupQuotes()}
+              >
+                {qsQuotesLoading ? <Loader2 className="mr-1.5 h-3 w-3 animate-spin" /> : null}
+                {qsQuotesLoading ? '查价中...' : '查各家报价'}
+              </Button>
+            </div>
+            {qsQuotes.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {qsQuotes.map((q, idx) => {
+                  const selected = qsCarrier === q.carrierCode;
+                  return (
+                    <button
+                      key={q.carrierCode}
+                      type="button"
+                      disabled={!q.available}
+                      onClick={() => setQsCarrier(q.carrierCode)}
+                      className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${
+                        !q.available
+                          ? 'cursor-not-allowed border-slate-100 bg-slate-100/60 opacity-50'
+                          : selected
+                            ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
+                            : 'border-slate-200 bg-white hover:border-blue-300'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="text-xs font-medium text-slate-800">{q.carrierName}</span>
+                        {q.available && idx === 0 ? (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">最低</span>
+                        ) : null}
+                      </div>
+                      <span className={`mt-1 text-sm font-bold ${q.available ? 'text-blue-700' : 'text-slate-400'}`}>
+                        {q.available && q.price !== null ? `¥${q.price.toFixed(2)}` : (q.error || '暂无报价')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">粘贴或填写收件地址后，点击「查各家报价」即可对比顺丰/京东/韵达等实时协议价。</p>
+            )}
           </div>
           <div className="flex justify-end">
             <Button
