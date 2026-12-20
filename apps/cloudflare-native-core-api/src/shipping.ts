@@ -132,20 +132,57 @@ function isTemplateRejectionError(error: unknown): boolean {
   return /tempid|tempId|returnType|模板|短链|不支持.*打印/i.test(error.message);
 }
 
-async function createBorderPickupResilient(
+function isBorderServiceOrRouteError(error: unknown): boolean {
+  if (!(error instanceof ShippingProviderError)) return false;
+  return /当前线路不可达|不支持.*业务类型|serviceType/i.test(error.message);
+}
+
+async function createBorderPickupSingle(
   provider: Kuaidi100NativeProvider,
-  borderInput: JsonObject,
+  input: JsonObject,
 ): Promise<JsonObject> {
   try {
-    return await provider.createPickup(borderInput);
+    return await provider.createPickup(input);
   } catch (error) {
-    if ((borderInput.returnType || borderInput.tempid) && isTemplateRejectionError(error)) {
-      const fallbackInput: JsonObject = { ...borderInput };
+    if ((input.returnType || input.tempid) && isTemplateRejectionError(error)) {
+      const fallbackInput: JsonObject = { ...input };
       delete fallbackInput.returnType;
       delete fallbackInput.tempid;
       return await provider.createPickup(fallbackInput);
     }
     throw error;
+  }
+}
+
+async function createBorderPickupResilient(
+  provider: Kuaidi100NativeProvider,
+  borderInput: JsonObject,
+): Promise<JsonObject> {
+  try {
+    return await createBorderPickupSingle(provider, borderInput);
+  } catch (error) {
+    if (!isBorderServiceOrRouteError(error)) throw error;
+    const kuaidicom = string(borderInput.kuaidicom)?.toLowerCase() ?? '';
+    const currentSvc = string(borderInput.serviceType);
+    const fallbackServices: Array<string | null> = kuaidicom === 'jd'
+      ? ['标准快递', '特快送', null].filter((svc) => svc !== currentSvc)
+      : (currentSvc ? [null] : []);
+    let lastError: unknown = error;
+    for (const nextSvc of fallbackServices) {
+      const altInput: JsonObject = { ...borderInput };
+      if (nextSvc === null) {
+        delete altInput.serviceType;
+      } else {
+        altInput.serviceType = nextSvc;
+      }
+      try {
+        return await createBorderPickupSingle(provider, altInput);
+      } catch (retryErr) {
+        lastError = retryErr;
+        if (!isBorderServiceOrRouteError(retryErr)) throw retryErr;
+      }
+    }
+    throw lastError;
   }
 }
 
@@ -754,7 +791,7 @@ async function adminShipForm(request: Request, env: NativeShippingEnv, path: str
       carriers,
       defaultCarrierCode: carriers[0]?.code ?? null,
       kuaidi100: { enabled: kuaidi100.enabled, callbackConfigured: Boolean(kuaidi100.callbackUrl) },
-      cloudPrint: cloudPrintSummary(kuaidi100),
+      cloudPrint: cloudPrintSummary(kuaidi100, stored.config),
     });
   }
   const body = object(await request.json<unknown>().catch(() => null));
@@ -950,7 +987,8 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
   };
 }
 
-function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
+function cloudPrintSummary(settings: Kuaidi100RuntimeSettings, rawConfig?: JsonObject): JsonObject {
+  const yunyangReady = rawConfig ? isYunyangReady(rawConfig) : false;
   const configuredCarriers = Object.entries(settings.carrierAccounts)
     .filter(([, account]) => Boolean(account.partnerId))
     .map(([code]) => code);
@@ -998,16 +1036,24 @@ function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
     };
   }
 
+  const senderMissing: string[] = [];
+  if (!settings.senderName) senderMissing.push('kuaidi100SenderName');
+  if (!settings.senderMobile) senderMissing.push('kuaidi100SenderMobile');
+  if (!settings.senderAddress) senderMissing.push('kuaidi100SenderAddress');
+
   const pickupMissing: string[] = [];
-  if (!settings.enabled) pickupMissing.push('kuaidi100Enabled');
-  if (!settings.key) pickupMissing.push('kuaidi100Key');
-  if (!settings.secret) pickupMissing.push('kuaidi100Secret');
-  if (!settings.senderName) pickupMissing.push('kuaidi100SenderName');
-  if (!settings.senderMobile) pickupMissing.push('kuaidi100SenderMobile');
-  if (!settings.senderAddress) pickupMissing.push('kuaidi100SenderAddress');
+  if (!settings.enabled && !yunyangReady) pickupMissing.push('kuaidi100Enabled');
+  if (!yunyangReady) {
+    if (!settings.key) pickupMissing.push('kuaidi100Key');
+    if (!settings.secret) pickupMissing.push('kuaidi100Secret');
+  }
+  pickupMissing.push(...senderMissing);
+
+  const kuaidi100PickupReady = settings.enabled && Boolean(settings.key && settings.secret) && senderMissing.length === 0;
+  const yunyangPickupReady = yunyangReady && senderMissing.length === 0;
 
   return {
-    enabled: settings.enabled,
+    enabled: settings.enabled || yunyangReady,
     ready: browserReady || kuaimaiReady || kuaidi100CloudReady,
     defaultMode,
     missingFields: cloudMissing,
@@ -1021,13 +1067,16 @@ function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
     defaultExpType: settings.expType,
     defaultPayType: settings.payType,
     defaultCargo: settings.defaultCargo,
-    senderConfigured: Boolean(settings.senderName && settings.senderMobile && settings.senderAddress),
+    senderConfigured: senderMissing.length === 0,
     carrierProfiles,
     pickup: {
-      enabled: settings.enabled,
-      ready: pickupMissing.length === 0,
+      enabled: settings.enabled || yunyangReady,
+      ready: kuaidi100PickupReady || yunyangPickupReady,
       missingFields: pickupMissing,
       defaultPayMode: settings.pickupPayMode,
+      kuaidi100Ready: kuaidi100PickupReady,
+      yunyangReady: yunyangPickupReady,
+      defaultPlatform: kuaidi100PickupReady ? 'kuaidi100' : (yunyangPickupReady ? 'yunyang' : 'kuaidi100'),
       kuaimaiReady: settings.kuaimaiEnabled && Boolean(settings.kuaimaiAppId && settings.kuaimaiAppSecret && settings.kuaimaiDeviceSn),
       kuaimaiDeviceSn: settings.kuaimaiDeviceSn,
     },
@@ -2001,6 +2050,232 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     : (settings.kuaimaiEnabled && settings.kuaimaiDeviceSn ? 'kuaimai' : 'browser');
   const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
   const reference = (string(body.reference) ?? `bo_${orderId}`).slice(0, 32);
+  const requestedPlatform = string(body.platform);
+  const channelId = string(body.channelId);
+  const platform: 'yunyang' | 'kuaidi100' = requestedPlatform === 'kuaidi100'
+    ? 'kuaidi100'
+    : (requestedPlatform === 'yunyang' || Boolean(channelId) || (isYunyangReady(stored.config) && !settings.enabled))
+      ? 'yunyang'
+      : 'kuaidi100';
+
+  const completeAutoShip = async (args: {
+    carrierName: string;
+    trackingNumber: string | null;
+    trackingUrl: string | null;
+    taskId: string | null;
+    bulkpen: string | null;
+    kuaimaiJobIds: string[];
+    replayed: boolean;
+    providerTag: string;
+    effectivePayMode: 'online' | 'offline';
+  }): Promise<{ shipped: boolean; trackingSubscribed: boolean }> => {
+    if (body.autoShip === false || !args.trackingNumber) {
+      return { shipped: false, trackingSubscribed: false };
+    }
+    const shipmentId = await upsertSupplierShipment(env.DB, {
+      orderId,
+      carrierName: args.carrierName,
+      carrierCode,
+      trackingNumber: args.trackingNumber,
+      trackingUrl: args.trackingUrl,
+      status: 'SHIPPED',
+    });
+    const now = new Date().toISOString();
+    Object.assign(order, { status: 'SHIPPED', updatedAt: now });
+    if (note) order.adminNote = note;
+    await env.DB.batch([
+      env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
+        .bind('SHIPPED', JSON.stringify(order), now, orderId),
+      env.DB.prepare(
+        `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+         VALUES (?1, ?2, ?3, 'order.pickup_print_ship', ?4, 'SHIPPED', ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(), orderId, administrator.id, fromStatus,
+        JSON.stringify({
+          platform,
+          carrierCode,
+          carrierName: args.carrierName,
+          kuaidicom,
+          payMode: args.effectivePayMode,
+          printMode,
+          trackingNumber: args.trackingNumber,
+          taskId: args.taskId,
+          bulkpen: args.bulkpen,
+          kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
+          kuaimaiJobIds: args.kuaimaiJobIds,
+          note,
+          replayed: args.replayed,
+        }),
+        now,
+      ),
+      env.DB.prepare(
+        `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
+         VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(), orderRow.user_id, 'Order shipped',
+        `Order ${orderId} has shipped via ${args.carrierName}. Tracking: ${args.trackingNumber}${args.trackingUrl ? ` (${args.trackingUrl})` : ''}`,
+        JSON.stringify({ orderId, trackingNumber: args.trackingNumber, carrier: args.carrierName, scope: 'domestic', provider: args.providerTag, taskId: args.taskId }),
+        now,
+      ),
+    ]);
+    let trackingSubscribed = false;
+    if (shipmentId) {
+      try {
+        const { enqueueShipmentEmail } = await import('./mail-outbox');
+        await enqueueShipmentEmail(env as never, { orderId, shipmentId, status: 'SHIPPED', carrier: args.carrierName, trackingNumber: args.trackingNumber, trackingUrl: args.trackingUrl });
+      } catch {
+        // Best-effort.
+      }
+    }
+    try {
+      const sub = await subscribeKuaidi100Tracking(env, orderId, carrierCode, args.trackingNumber);
+      trackingSubscribed = sub.subscribed;
+    } catch {
+      // Best-effort.
+    }
+    return { shipped: true, trackingSubscribed };
+  };
+
+  if (platform === 'yunyang') {
+    if (!sendName || !sendMobile || !sendAddr) {
+      return failure(400, 'SENDER_REQUIRED', 'Sender name, phone, and address are required');
+    }
+    const sendParts = parseChinaAddressParts(sendAddr);
+    const recParts = parseChinaAddressParts(recAddr);
+    const subTag = YUNYANG_CARRIER_TO_SUBTAG[carrierCode];
+    const addBillContent: JsonObject = {
+      channelTag: '智能',
+      ...(channelId ? { channelId } : {}),
+      ...(!channelId && subTag ? { channelSubTag: subTag } : {}),
+      sender: sendName,
+      senderMobile: sendMobile,
+      senderProvince: sendParts.province,
+      senderCity: sendParts.city,
+      senderCounty: sendParts.county,
+      senderLocation: sendParts.location,
+      receiver: recName,
+      receiverMobile: recMobile,
+      receiveProvince: recParts.province,
+      receiveCity: recParts.city,
+      receiveCounty: recParts.county,
+      receiveLocation: recParts.location,
+      weight: Math.max(1, Math.ceil(Number.isFinite(weightRaw) && weightRaw > 0 ? weightRaw : 1)),
+      packageCount: 1,
+      itemName: cargo,
+      ...(note ? { billRemark: note } : {}),
+      extendField1: reference,
+    };
+
+    try {
+      const provider = await yunyang(env);
+      const created = await providerCreate(env, 'yunyang', reference, 'pickup.order', orderId, addBillContent, async () => {
+        const resp = await provider.addBill(addBillContent);
+        return {
+          ...resp,
+          _meta: {
+            platform: 'yunyang',
+            carrierCode,
+            carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : (matchedCarrier?.name ?? carrierCode),
+            recName,
+            recMobile,
+            recAddr,
+            sendName,
+            sendMobile,
+            sendAddr,
+            cargo,
+            remark: note ?? null,
+            payMode: 'online',
+          },
+        };
+      });
+      const respObj = object(created.response);
+      const resData = object(respObj.result);
+      const trackingNumber = string(resData.waybill) ?? string(respObj.message);
+      const taskId = string(resData.shopbill);
+      const bulkpen = string(resData.distributeCode)
+        ?? [string(resData.targetCenterName), string(resData.siteName), string(resData.slideNo)].filter(Boolean).join('-')
+        ?? null;
+      const carrierName = matchedCarrier?.name ?? carrierCode;
+      const trackingUrl = trackingNumber ? trackingUrlFor(carrierCode, trackingNumber) : null;
+      const pickupLabel: PickupLabelData = {
+        orderId,
+        carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${carrierName})` : carrierName,
+        trackingNumber: trackingNumber ?? '',
+        bulkpen: bulkpen || null,
+        destName: string(resData.targetCenterName),
+        pkgName: string(resData.siteName),
+        recipientName: recName,
+        recipientMobile: recMobile,
+        recipientAddress: recAddr,
+        senderName: sendName,
+        senderMobile: sendMobile,
+        senderAddress: sendAddr,
+        cargo,
+        remark: note,
+        payMode: 'online',
+      };
+
+      let kuaimaiDispatched = false;
+      let kuaimaiJobIds: string[] = [];
+      let kuaimaiError: string | null = null;
+      let officialImageUsed = false;
+      if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
+        try {
+          const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+          const kmResp = dispatched.response;
+          const kmData = object(kmResp.data);
+          kuaimaiJobIds = Array.isArray(kmData.jobIds)
+            ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
+            : [];
+          kuaimaiDispatched = true;
+          officialImageUsed = dispatched.officialImageUsed;
+        } catch (err) {
+          kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+        }
+      }
+
+      const { shipped, trackingSubscribed } = await completeAutoShip({
+        carrierName,
+        trackingNumber,
+        trackingUrl,
+        taskId,
+        bulkpen: bulkpen || null,
+        kuaimaiJobIds,
+        replayed: created.replayed,
+        providerTag: 'yunyang_pickup',
+        effectivePayMode: 'online',
+      });
+
+      return success({
+        orderId,
+        platform: 'yunyang',
+        carrierCode,
+        carrierName,
+        kuaidicom,
+        payMode: 'online',
+        printMode,
+        trackingNumber,
+        trackingUrl,
+        taskId,
+        bulkpen: bulkpen || null,
+        freight: Number(resData.freight) || null,
+        kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
+        kuaimaiDispatched,
+        officialImageUsed,
+        kuaimaiJobIds,
+        kuaimaiError,
+        pickupLabel,
+        labelWidthMm: settings.kuaimaiLabelWidthMm,
+        labelHeightMm: settings.kuaimaiLabelHeightMm,
+        shipped,
+        replayed: created.replayed,
+        trackingSubscribed,
+        providerResponse: created.response,
+      });
+    } catch (error) {
+      return providerFailure(error);
+    }
+  }
 
   const resolvedWaybill = resolveCarrierWaybillAccount(settings, carrierCode);
   const officialTempId = string(body.tempid) ?? string(body.tempId) ?? resolvedWaybill.tempId;
@@ -2029,7 +2304,27 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
       for (let attempt = 1; attempt <= 2; attempt++) {
         if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, 750));
         try {
-          return await createBorderPickupResilient(provider, borderInput);
+          const resp = await createBorderPickupResilient(provider, borderInput);
+          const syncMedia = extractKuaidi100BorderOrderMeta(resp);
+          return {
+            ...resp,
+            _meta: {
+              platform: 'kuaidi100',
+              carrierCode,
+              carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : (matchedCarrier?.name ?? carrierCode),
+              recName,
+              recMobile,
+              recAddr,
+              sendName,
+              sendMobile,
+              sendAddr,
+              cargo,
+              remark: note ?? null,
+              payMode,
+              ...(syncMedia.labelUrl ? { labelUrl: syncMedia.labelUrl } : {}),
+              ...(syncMedia.labelImages.length > 0 ? { labelImages: syncMedia.labelImages } : {}),
+            },
+          };
         } catch (error) {
           if (!(error instanceof ShippingProviderError) || !error.retryable || attempt === 2) throw error;
         }
@@ -2079,60 +2374,21 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
       }
     }
 
-    let shipped = false;
-    let trackingSubscribed = false;
-    if (body.autoShip !== false && trackingNumber) {
-      const shipmentId = await upsertSupplierShipment(env.DB, {
-        orderId,
-        carrierName,
-        carrierCode,
-        trackingNumber,
-        trackingUrl,
-        status: 'SHIPPED',
-      });
-      const now = new Date().toISOString();
-      Object.assign(order, { status: 'SHIPPED', updatedAt: now });
-      if (note) order.adminNote = note;
-      await env.DB.batch([
-        env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
-          .bind('SHIPPED', JSON.stringify(order), now, orderId),
-        env.DB.prepare(
-          `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
-           VALUES (?1, ?2, ?3, 'order.pickup_print_ship', ?4, 'SHIPPED', ?5, ?6)`,
-        ).bind(
-          crypto.randomUUID(), orderId, administrator.id, fromStatus,
-          JSON.stringify({ carrierCode, carrierName, kuaidicom, payMode, printMode, trackingNumber, taskId: meta.taskId, bulkpen: meta.bulkpen, kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null, kuaimaiJobIds, note, replayed: created.replayed }),
-          now,
-        ),
-        env.DB.prepare(
-          `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
-           VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
-        ).bind(
-          crypto.randomUUID(), orderRow.user_id, 'Order shipped',
-          `Order ${orderId} has shipped via ${carrierName}. Tracking: ${trackingNumber}${trackingUrl ? ` (${trackingUrl})` : ''}`,
-          JSON.stringify({ orderId, trackingNumber, carrier: carrierName, scope: 'domestic', provider: 'kuaidi100_pickup', taskId: meta.taskId }),
-          now,
-        ),
-      ]);
-      shipped = true;
-      if (shipmentId) {
-        try {
-          const { enqueueShipmentEmail } = await import('./mail-outbox');
-          await enqueueShipmentEmail(env as never, { orderId, shipmentId, status: 'SHIPPED', carrier: carrierName, trackingNumber, trackingUrl });
-        } catch {
-          // Best-effort.
-        }
-      }
-      try {
-        const sub = await subscribeKuaidi100Tracking(env, orderId, carrierCode, trackingNumber);
-        trackingSubscribed = sub.subscribed;
-      } catch {
-        // Best-effort.
-      }
-    }
+    const { shipped, trackingSubscribed } = await completeAutoShip({
+      carrierName,
+      trackingNumber,
+      trackingUrl,
+      taskId: meta.taskId,
+      bulkpen: meta.bulkpen,
+      kuaimaiJobIds,
+      replayed: created.replayed,
+      providerTag: 'kuaidi100_pickup',
+      effectivePayMode: payMode,
+    });
 
     return success({
       orderId,
+      platform: 'kuaidi100',
       carrierCode,
       carrierName,
       kuaidicom,
