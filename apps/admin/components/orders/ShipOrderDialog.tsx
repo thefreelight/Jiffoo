@@ -15,7 +15,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useT } from 'shared/src/i18n/react'
-import { shipFormApi } from '@/lib/api'
+import { shipFormApi, unwrapApiResponse } from '@/lib/api'
 import { useFulfillOrder } from '@/lib/hooks/use-api'
 import { openPickupLabelPrintWindow, openWaybillPrintWindow } from '@/lib/waybill-print'
 import type { ShipFormCarrier, ShipFormOptions, WaybillPrintMode } from '@/lib/types'
@@ -294,7 +294,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     printAddr: cloudRecAddr.trim(),
                 },
             })
-            const data = (response as any)?.data
+            const data = unwrapApiResponse(response) as any
             const tracking = data?.trackingNumber || data?.taskId || 'OK'
             const images: string[] = Array.isArray(data?.labelImages) ? data.labelImages : []
             const labelUrl: string | null = typeof data?.labelUrl === 'string' ? data.labelUrl : null
@@ -362,7 +362,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     printAddr: cloudRecAddr.trim(),
                 },
             })
-            const data = (response as any)?.data
+            const data = unwrapApiResponse(response) as any
             const tracking = data?.trackingNumber || data?.taskId || 'OK'
             const printOpts = {
                 widthMm: data?.labelWidthMm || cloudPrint?.kuaimai?.labelWidthMm || 76,
@@ -444,7 +444,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[425px]">
+            <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         {esim ? <Zap className="w-5 h-5 text-amber-600" /> : <Truck className="w-5 h-5 text-blue-600" />}
@@ -516,13 +516,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                 </div>
                             ) : null}
                             <div className="grid grid-cols-2 gap-3">
-                                <div className="grid gap-1.5">
+                                <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="pickupCarrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
                                     <select
                                         id="pickupCarrier"
                                         value={cloudCarrierCode}
                                         onChange={(e) => setCloudCarrierCode(e.target.value)}
-                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                        className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => (
                                             <option key={entry.code} value={entry.code}>
@@ -531,13 +531,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         ))}
                                     </select>
                                 </div>
-                                <div className="grid gap-1.5">
+                                <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="pickupPayMode">{getText('merchant.orders.ship.pickupPayModeLabel', 'Settlement mode')}</Label>
                                     <select
                                         id="pickupPayMode"
                                         value={pickupPayMode}
                                         onChange={(e) => setPickupPayMode(e.target.value as 'online' | 'offline')}
-                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                        className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         <option value="offline">{getText('merchant.orders.ship.pickupPayOffline', 'Offline pay (courier collects)')}</option>
                                         <option value="online">{getText('merchant.orders.ship.pickupPayOnline', 'Online pay (Kuaidi100 balance)')}</option>
@@ -545,13 +545,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                 </div>
                             </div>
                             <div className={pickupPrintMode === 'kuaimai' ? 'grid grid-cols-2 gap-3' : 'grid gap-1.5'}>
-                                <div className="grid gap-1.5">
+                                <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="pickupPrintMode">{getText('merchant.orders.ship.printChannelLabel', 'Print channel')}</Label>
                                     <select
                                         id="pickupPrintMode"
                                         value={pickupPrintMode}
                                         onChange={(e) => setPickupPrintMode(e.target.value as 'kuaimai' | 'browser' | 'none')}
-                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                        className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         <option value="kuaimai">{getText('merchant.orders.ship.printChannelKuaiMai', 'KuaiMai cloud printer (E31G)')}</option>
                                         <option value="browser">{getText('merchant.orders.ship.printChannelBrowser', 'Browser print (any USB/BT printer)')}</option>
@@ -559,7 +559,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                     </select>
                                 </div>
                                 {pickupPrintMode === 'kuaimai' ? (
-                                    <div className="grid gap-1.5">
+                                    <div className="grid min-w-0 gap-1.5">
                                         <Label htmlFor="pickupKuaiMaiSn">{getText('merchant.orders.ship.kuaimaiSnLabel', 'KuaiMai Printer SN')}</Label>
                                         <Input
                                             id="pickupKuaiMaiSn"
@@ -567,6 +567,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                             onChange={(e) => setCloudKuaiMaiSn(e.target.value)}
                                             placeholder="E31G SN"
                                             autoComplete="off"
+                                            className="w-full min-w-0"
                                         />
                                     </div>
                                 ) : null}
@@ -598,13 +599,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                         </>
                     ) : isCloudPrintMode ? (
                         <>
-                            <div className="grid gap-1.5">
+                            <div className="grid min-w-0 gap-1.5">
                                 <Label htmlFor="cloudPrintChannel">{getText('merchant.orders.ship.printChannelLabel', 'Print channel')}</Label>
                                 <select
                                     id="cloudPrintChannel"
                                     value={cloudPrintMode}
                                     onChange={(e) => setCloudPrintMode(e.target.value as WaybillPrintMode)}
-                                    className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                    className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                 >
                                     <option value="kuaimai">{getText('merchant.orders.ship.printChannelKuaiMai', 'KuaiMai cloud printer (E31G)')}</option>
                                     <option value="browser">{getText('merchant.orders.ship.printChannelBrowser', 'Browser print (any USB/BT printer)')}</option>
@@ -620,13 +621,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                 </div>
                             ) : null}
                             <div className={cloudPrintMode === 'browser' ? 'grid gap-1.5' : 'grid grid-cols-2 gap-3'}>
-                                <div className="grid gap-1.5">
+                                <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="cloudCarrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
                                     <select
                                         id="cloudCarrier"
                                         value={cloudCarrierCode}
                                         onChange={(e) => setCloudCarrierCode(e.target.value)}
-                                        className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                                        className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => {
                                             const configured = cloudPrint?.carrierProfiles?.[entry.code]?.configured
