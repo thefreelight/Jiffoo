@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Package, Printer, ScanSearch, Truck, Zap } from 'lucide-react'
+import { ChevronDown, Loader2, Package, Printer, ScanSearch, Truck, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
     Dialog,
@@ -120,6 +120,18 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     const [pickupPayMode, setPickupPayMode] = useState<'online' | 'offline'>('offline')
     const [pickupPrintMode, setPickupPrintMode] = useState<'kuaimai' | 'browser' | 'none'>('kuaimai')
     const [pickupWeightKg, setPickupWeightKg] = useState('1')
+    const [pickupPlatform, setPickupPlatform] = useState<'kuaidi100' | 'yunyang'>('kuaidi100')
+    const [pickupChannelId, setPickupChannelId] = useState('')
+    const [pickupQuotes, setPickupQuotes] = useState<Array<{
+        carrierCode: string
+        carrierName: string
+        available: boolean
+        price: number | null
+        channelId?: string | null
+        serviceType?: string | null
+        error?: string | null
+    }>>([])
+    const [pickupQuotesLoading, setPickupQuotesLoading] = useState(false)
     const [cloudPrinting, setCloudPrinting] = useState(false)
     const detectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Once the operator types or picks a carrier deliberately, tracking
@@ -134,6 +146,14 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         return translated === key ? fallback : translated
     }
 
+    // The common notes a hand-issued order gets, in the order they are offered. A key that a
+    // dictionary has not translated yet is left out rather than shown as its key.
+    const notePresets = Array.from({ length: 5 }, (_, index) => {
+        const key = `merchant.orders.ship.notePresets${esim ? 'Esim' : 'Shipping'}${index + 1}`
+        const text = getText(key, '')
+        return text ? { key, text } : null
+    }).filter((entry): entry is { key: string; text: string } => entry !== null)
+
     // The carrier picker and auto-detection live in the official shipping
     // plugin; without it the dialog keeps the plain free-text form.
     useEffect(() => {
@@ -144,6 +164,8 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
             setSelected(null)
             setNote('')
             setMode('manual')
+            setPickupQuotes([])
+            setPickupChannelId('')
             setCloudPrinting(false)
             carrierTouched.current = false
             return
@@ -172,6 +194,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                         if (cp.pickup) {
                             setPickupPayMode(cp.pickup.defaultPayMode || 'offline')
                             setPickupPrintMode(cp.pickup.kuaimaiReady ? 'kuaimai' : 'browser')
+                            setPickupPlatform(cp.pickup.defaultPlatform === 'yunyang' ? 'yunyang' : 'kuaidi100')
                         }
                         if (!defaultCargoFromOrder(order) && cp.defaultCargo) {
                             setCloudCargo(cp.defaultCargo)
@@ -339,6 +362,35 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         }
     }
 
+    const fetchPickupQuotes = async (platformOverride?: 'kuaidi100' | 'yunyang') => {
+        const targetPlatform = platformOverride ?? pickupPlatform
+        if (!cloudRecAddr.trim()) {
+            toast.error('请先填写收件人详细地址再查报价')
+            return
+        }
+        setPickupQuotesLoading(true)
+        try {
+            const parsedWeight = Number.parseFloat(pickupWeightKg)
+            const res = await shipFormApi.queryPickupQuotes({
+                recAddr: cloudRecAddr.trim(),
+                recName: cloudRecName.trim() || undefined,
+                recMobile: cloudRecMobile.trim() || undefined,
+                weight: Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : 1,
+                platform: targetPlatform,
+            })
+            const data = unwrapApiResponse(res) as any
+            const quotes = Array.isArray(data?.quotes) ? data.quotes : []
+            setPickupQuotes(quotes)
+            if (quotes.length === 0) {
+                toast.info('当前通道暂未返回可用报价')
+            }
+        } catch (error: any) {
+            toast.error(error?.response?.data?.error?.message || error?.message || '查询各家报价失败')
+        } finally {
+            setPickupQuotesLoading(false)
+        }
+    }
+
     const handlePickupPrintShip = async () => {
         if (!cloudCarrierCode || !cloudRecName.trim() || !cloudRecMobile.trim() || !cloudRecAddr.trim()) {
             toast.error(getText('merchant.orders.ship.cloudPrintErrorMissing', 'Please check carrier, recipient name, phone, and address before printing'))
@@ -348,8 +400,10 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         try {
             const parsedWeight = Number.parseFloat(pickupWeightKg)
             const response = await shipFormApi.pickupPrintOrder(order.id, {
+                platform: pickupPlatform,
+                ...(pickupPlatform === 'yunyang' && pickupChannelId ? { channelId: pickupChannelId } : {}),
                 carrierCode: cloudCarrierCode,
-                payMode: pickupPayMode,
+                payMode: pickupPlatform === 'yunyang' ? 'online' : pickupPayMode,
                 printMode: pickupPrintMode,
                 ...(pickupPrintMode === 'kuaimai' && cloudKuaiMaiSn.trim() ? { kuaimaiSn: cloudKuaiMaiSn.trim() } : {}),
                 ...(cloudCargo.trim() ? { cargo: cloudCargo.trim() } : {}),
@@ -475,6 +529,25 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                             maxLength={500}
                             autoComplete="off"
                         />
+                        {notePresets.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5" data-testid="fulfill-note-presets">
+                                <span className="w-full text-xs text-gray-400">
+                                    {getText('merchant.orders.ship.notePresetsLabel', 'Common notes')}
+                                </span>
+                                {notePresets.map((preset) => (
+                                    <button
+                                        key={preset.key}
+                                        type="button"
+                                        data-testid="fulfill-note-preset"
+                                        aria-pressed={note === preset.text}
+                                        className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-left text-xs text-gray-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+                                        onClick={() => setNote(preset.text)}
+                                    >
+                                        {preset.text}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : null}
                         <p className="text-xs text-gray-400">{getText('merchant.orders.ship.noteHint', 'Kept on the order; administrators only.')}</p>
                     </div>
                     {!esim && cloudPrint?.enabled ? (
@@ -517,11 +590,33 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                             ) : null}
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="grid min-w-0 gap-1.5">
+                                    <Label htmlFor="pickupPlatform">聚合下单通道</Label>
+                                    <select
+                                        id="pickupPlatform"
+                                        value={pickupPlatform}
+                                        onChange={(e) => {
+                                            const next = e.target.value === 'yunyang' ? 'yunyang' : 'kuaidi100'
+                                            setPickupPlatform(next)
+                                            setPickupChannelId('')
+                                            setPickupQuotes([])
+                                        }}
+                                        className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
+                                    >
+                                        <option value="kuaidi100">快递100 聚合（韵达/圆通/中通）</option>
+                                        {cloudPrint?.pickup?.yunyangReady ? (
+                                            <option value="yunyang">云洋聚合（含京东/顺丰/韵达）</option>
+                                        ) : null}
+                                    </select>
+                                </div>
+                                <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="pickupCarrier">{getText('merchant.orders.ship.carrier', 'Shipping Carrier')}</Label>
                                     <select
                                         id="pickupCarrier"
                                         value={cloudCarrierCode}
-                                        onChange={(e) => setCloudCarrierCode(e.target.value)}
+                                        onChange={(e) => {
+                                            setCloudCarrierCode(e.target.value)
+                                            setPickupChannelId('')
+                                        }}
                                         className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         {(cloudCarriers.length > 0 ? cloudCarriers : carrierCatalog).map((entry) => (
@@ -531,6 +626,58 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         ))}
                                     </select>
                                 </div>
+                            </div>
+                            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-slate-600">
+                                        {pickupPlatform === 'yunyang' ? '云洋各家实时报价（点击选用）' : '快递100 实时报价（点击选用）'}
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-7 px-2.5 text-xs"
+                                        disabled={!cloudRecAddr.trim() || pickupQuotesLoading}
+                                        onClick={() => void fetchPickupQuotes()}
+                                    >
+                                        {pickupQuotesLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+                                        {pickupQuotesLoading ? '查价中...' : '查各家报价'}
+                                    </Button>
+                                </div>
+                                {pickupQuotes.length > 0 ? (
+                                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                        {pickupQuotes.map((q, idx) => {
+                                            const active = cloudCarrierCode === q.carrierCode && (!q.channelId || pickupChannelId === q.channelId)
+                                            return (
+                                                <button
+                                                    key={`${q.carrierCode}-${q.channelId || idx}`}
+                                                    type="button"
+                                                    disabled={!q.available}
+                                                    onClick={() => {
+                                                        setCloudCarrierCode(q.carrierCode)
+                                                        setPickupChannelId(q.channelId || '')
+                                                    }}
+                                                    className={`rounded-md border px-2 py-1.5 text-left text-xs transition-colors ${
+                                                        !q.available
+                                                            ? 'cursor-not-allowed border-slate-200 bg-slate-100/70 text-slate-400'
+                                                            : active
+                                                                ? 'border-blue-500 bg-blue-50 text-blue-800'
+                                                                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                                                    }`}
+                                                >
+                                                    <div className="truncate font-medium">{q.carrierName}</div>
+                                                    {q.available && q.price !== null ? (
+                                                        <div className="font-semibold text-blue-600">¥{q.price.toFixed(2)}</div>
+                                                    ) : (
+                                                        <div className="truncate text-[10px] text-slate-400">{q.error || '不可用'}</div>
+                                                    )}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                ) : null}
+                            </div>
+                            {pickupPlatform === 'kuaidi100' ? (
                                 <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="pickupPayMode">{getText('merchant.orders.ship.pickupPayModeLabel', 'Settlement mode')}</Label>
                                     <select
@@ -543,7 +690,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         <option value="online">{getText('merchant.orders.ship.pickupPayOnline', 'Online pay (Kuaidi100 balance)')}</option>
                                     </select>
                                 </div>
-                            </div>
+                            ) : null}
                             <div className={pickupPrintMode === 'kuaimai' ? 'grid grid-cols-2 gap-3' : 'grid gap-1.5'}>
                                 <div className="grid min-w-0 gap-1.5">
                                     <Label htmlFor="pickupPrintMode">{getText('merchant.orders.ship.printChannelLabel', 'Print channel')}</Label>

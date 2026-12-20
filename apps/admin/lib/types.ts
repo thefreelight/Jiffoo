@@ -579,6 +579,9 @@ export interface CloudPrintOptions {
     ready: boolean
     missingFields: string[]
     defaultPayMode: 'online' | 'offline'
+    kuaidi100Ready?: boolean
+    yunyangReady?: boolean
+    defaultPlatform?: 'kuaidi100' | 'yunyang'
     kuaimaiReady: boolean
     kuaimaiDeviceSn: string | null
   }
@@ -685,11 +688,14 @@ export interface PickupLabelData {
 }
 
 export interface PickupPrintOrderInput {
+  platform?: 'yunyang' | 'kuaidi100'
+  channelId?: string
   carrierCode?: string
   payMode?: 'online' | 'offline'
   printMode?: 'kuaimai' | 'browser' | 'none'
   kuaimaiSn?: string
   cargo?: string
+  weight?: number
   weightKg?: number
   remark?: string
   note?: string

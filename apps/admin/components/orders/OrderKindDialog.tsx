@@ -59,6 +59,14 @@ export function OrderKindDialog({ target, onOpenChange }: OrderKindDialogProps) 
   const marking = kind === 'gift' || kind === 'test'
   const payment = String(target?.order.paymentStatus ?? '').toUpperCase()
   const paid = payment === 'PAID' || payment === 'PARTIALLY_REFUNDED'
+  const kindPresetPrefix = kind === 'gift' ? 'Gift' : kind === 'test' ? 'Test' : kind === 'normal' ? 'Normal' : null
+  const kindNotePresets = kindPresetPrefix
+    ? Array.from({ length: 4 }, (_, index) => {
+        const key = `merchant.orders.kind.notePresets${kindPresetPrefix}${index + 1}`
+        const text = getText(key, '')
+        return text ? { key, text } : null
+      }).filter((entry): entry is { key: string; text: string } => entry !== null)
+    : []
 
   const confirm = async () => {
     if (!target) return
@@ -116,6 +124,25 @@ export function OrderKindDialog({ target, onOpenChange }: OrderKindDialogProps) 
                   placeholder={getText('merchant.orders.kind.notePlaceholder', '例如：给博主寄的测评样机')}
                   className="h-10 rounded-xl border-gray-200"
                 />
+                {kindNotePresets.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5" data-testid="order-kind-note-presets">
+                    <span className="w-full text-xs text-slate-400">
+                      {getText('merchant.orders.kind.notePresetsLabel', '常用备注')}
+                    </span>
+                    {kindNotePresets.map((preset) => (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        data-testid="order-kind-note-preset"
+                        aria-pressed={note === preset.text}
+                        className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-xs text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+                        onClick={() => setNote(preset.text)}
+                      >
+                        {preset.text}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <p className="text-xs text-slate-400">{getText('merchant.orders.kind.noteHint', '跟这次改动一起留档，只有后台能看到。')}</p>
               </div>
             </div>

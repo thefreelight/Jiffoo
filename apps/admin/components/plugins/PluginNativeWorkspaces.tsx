@@ -1615,7 +1615,22 @@ export function ShippingNativeWorkspace(props: {
               <Input id="qs-cargo" value={qsCargo} onChange={(e) => setQsCargo(e.target.value)} placeholder="如：测试样品 / 配件" className={inputClass} />
             </WorkspaceField>
             <WorkspaceField label="备注（如：送大V / 测评）" htmlFor="qs-remark">
-              <Input id="qs-remark" value={qsRemark} onChange={(e) => setQsRemark(e.target.value)} placeholder="可选" className={inputClass} />
+              <div className="space-y-1.5">
+                <Input id="qs-remark" value={qsRemark} onChange={(e) => setQsRemark(e.target.value)} placeholder="可选" className={inputClass} />
+                <div className="flex flex-wrap gap-1.5">
+                  {['给博主寄的测评样机', '内部测试样品', '商品问题售后补发', '合作伙伴样品', '赠品'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={qsRemark === preset}
+                      onClick={() => setQsRemark(preset)}
+                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </WorkspaceField>
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2.5">
