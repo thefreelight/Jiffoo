@@ -51,7 +51,10 @@ export function AuthForm({ mode, locale, labels, next, token }: {
       } else if (response.ok && result.success) {
         if (mode === 'login') window.location.assign(next);
         else if (mode === 'register' || mode === 'verify-email') window.location.assign(`/${locale}/account`);
-        else setMessage(labels.passwordUpdated);
+        else {
+          form.reset();
+          window.location.replace(`/${locale}/login`);
+        }
       } else {
         const message = authErrorMessage(response.status, result.error?.code, labels, mode);
         const passwordRejected = mode === 'login' && result.error?.code === 'LOGIN_FAILED';

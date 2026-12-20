@@ -549,6 +549,7 @@ function toPluginState(slug: string, detail: any, instance: PluginInstance | nul
     uninstalled: Boolean(detail?.deletedAt),
     declaredCapabilities: parsedManifest?.contracts?.map((contract: { name: string }) => contract.name) ?? [],
     servicePermissions: Array.isArray(detail?.servicePermissions) ? detail.servicePermissions : [],
+    adminActions: Array.isArray(parsedManifest?.adminActions) ? parsedManifest.adminActions.filter((action: unknown): action is string => typeof action === 'string') : [],
     lastFailureAt: detail?.lastFailureAt ?? null,
     lastFailureMessage: detail?.lastFailureMessage ?? null,
     enabled: instance?.enabled ?? false,

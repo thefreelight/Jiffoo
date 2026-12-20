@@ -1,5 +1,7 @@
 import { ApiError, type ErrorCode } from '@/utils/api-errors';
 import { prisma } from '@/config/database';
+import { createAttributionService } from '@/core/attribution/service';
+import { attributionProviderAdapter } from '@/core/extensions/runtime/attribution-provider';
 import {
   Prisma,
   OrderStatus as PrismaOrderStatus,
@@ -673,6 +675,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
                 ...await allocateOrderNumber(tx),
                 user: { connect: { id: userId } },
                 customerEmail: data.customerEmail?.trim() || context.identity!.email,
+                attribution: (await createAttributionService(attributionProviderAdapter).orderAttribution(data.attributionToken, tx)) ?? undefined,
                 idempotencyKey: context.idempotencyKey,
                 idempotencyFingerprint: context.requestFingerprint,
                 status: OrderStatus.PENDING,

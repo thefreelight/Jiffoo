@@ -1,3 +1,4 @@
+import { attributionV1Methods } from '@jiffoo/shared';
 /**
  * Plugin Runtime (Immediate Activation)
  *
@@ -818,7 +819,7 @@ export async function dropInternalRuntime(installationId: string): Promise<boole
   return false;
 }
 
-const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods } as const;
+const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods } as const;
 
 function isValidTaxResult(input: unknown, output: unknown): boolean {
   if (!input || typeof input !== 'object' || !output || typeof output !== 'object') return false;

@@ -58,6 +58,7 @@ export const CreateOrderSchema = z.object({
   expectedTotal: z.string().regex(/^\d+(?:\.\d+)?$/),
   idempotencyKey: z.string().trim().min(1).max(200),
   pluginPurchaseOriginId: z.string().uuid().optional(),
+  attributionToken: z.string().max(4096).optional(),
 });
 
 // Order Status Enum, derived from the Prisma `OrderStatus` enum.
@@ -128,6 +129,10 @@ export interface OrderProjection {
 export type OrderPaidPayloadItem = EventPayload<'order.paid'>['order']['items'][number];
 
 export interface OrderPaidPayload {
+  attribution: { installationId: string; pluginSlug: string; reference: string; capturedAt: string } | null;
+  subtotalAmount: string;
+  shippingAmount: string;
+  taxAmount: string;
   id: string;
   orderNumber: string;
   userId: string;

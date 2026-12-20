@@ -134,6 +134,7 @@ export const storefront = {
   },
   orders: {
     title: '我的訂單', empty: '暫無訂單。', detail: '訂單詳情', date: '日期',
+    resumePayment: '繼續付款', refreshPayment: '重新整理付款狀態', resumeCheck: '訂單已保留，請重新整理核對付款狀態後再繼續。',
     view: '查看詳情', payBefore: '請在此時間前付款', shippingMethod: '配送方式',
     shipments: '包裹', carrier: '承運商', tracking: '追蹤號碼',
     cancel: '取消訂單', confirmCancel: '確認取消', reason: '取消原因',

@@ -23,6 +23,31 @@ is a Git-conflict-avoidance measure only; it is not a seniority relation.
 
 ## 0. The state of the line
 
+### Affiliate attribution rewrite (2026-11-11, locally verified and uncommitted)
+
+The user authorized replacing both removed legacy affiliate implementations with a generic
+plugin. Core owns browser-bound attribution capture and immutable order attribution facts;
+the extension owns programs, partners, commissions, refund adjustments and manual payout records.
+Attribution uses a generic versioned provider contract, composed through the extensions adapter,
+and never overloads plugin purchase origins or accepts client-authored commission facts.
+Paid-order events carry exact merchandise amounts, attribution and tax/shipping projections.
+Refund events explicitly distinguish allocated merchandise from an unallocated refund so that
+an extension can hold ambiguous commission adjustments for review. This is a canonical contract
+change with SDK alpha.11, not a backward-compatibility adapter.
+Migration `20261111120000_order_attribution` was generated from the isolated verification database
+with Prisma migrate diff; it adds nullable order attribution JSON only. No existing acceptance
+instance or production database has been migrated. Preserve the ongoing social-login fixes.
+The isolated four-shard gate passed all 243 API files / 3025 tests, Admin 69 files / 755 tests,
+Shop 47 files / 353 tests, schema drift and cleanup. A later full frontend diagnostic run passed
+Admin 755 and Shop 355, covering host-mediated clipboard writes and private plugin navigation.
+This follow-up is not a separate certifying gate. The affiliate 0.2.5 package independently
+installed/built and passed 16 Node tests; all ten selected packages passed 280 Node tests and
+65 isolated PostgreSQL tests. Actual local Chrome acceptance covered the Core order/event path,
+manual settlement records, refunds, data-preserving upgrade and the sandbox interaction fixes.
+All monetary fixtures were simulated. Source remains uncommitted; no signing, publication,
+real transfers or production rollout is authorized. Evidence is under the task visualization
+directory in `affiliate-acceptance-receipt.json` and the original gate summaries.
+
 ### Complete workspace source finalization (2026-11-05, locally verified)
 
 The user authorized a local commit of all remaining source after `5f896274e`, including the
@@ -607,3 +632,13 @@ files.
 - Review: independent checkout, plugin/bridge and verification-fixture reviews are clean. The fixture cleanup keeps creation-time and workspace ownership checks; lease recovery tests retain fencing assertions.
 - Verification selection: audited module-reachability, bridge-standalone, selection and shard-runner script tests, followed by `pnpm verify:quick --shards=4`. These cover the shared import graph, distributable bridge, all locally eligible API suites, Admin and Shop. The final input manifest and exact summaries are saved under `C:/Users/11948/.codex/visualizations/2026/11/07/01a1b5f2-864f-72e3-b712-a2d2bb1b9809/workspace-closeout-20261109`.
 - Commit and push are conditional on the frozen-input gate passing. Browser verification uses the existing authorization for local CI investigation in isolated services; do not replace the running Imager previews or their database. No production deployment or scheduled monitor is part of this batch.
+
+## 2026-11-11 Imager payment recovery investigation
+
+- The user authorized source fixes and isolated verification after the missing cross-page payment recovery contract was identified. No commit, merge, publication, signing or deployment is authorized. Preserve existing attribution, identity and administrator changes.
+- Canonical operation: authenticated `POST /api/v1/payments/resume` accepts `orderId`, `returnUrl` and `cancelUrl`; Core selects the original payment method and server-owned attempt key. Return URLs must belong to the storefront and contain no credentials. The response uses the existing typed payment-session action envelope.
+- An owned payable order with an unexpired pending attempt restores its original action without a provider call. Unknown, creating and review states remain protected. Local expiry alone is not provider closure evidence. A new attempt uses the existing creation service only after authoritative closure; order creation, inventory and attribution are not repeated.
+- Concurrent first account binding is serialized by a transaction-scoped PostgreSQL advisory lock on the provider account identity, before the existing account/binding upserts. External provider calls remain outside that lock.
+- Paid-order scan bounds and cursors explicitly compare UTC timestamps with UTC ledger storage. Real transaction tests cover three session time zones, exact window boundaries and equal-time cursor pages. Do not modify historical ledger times or the database global time zone.
+- Official Stripe changes are confined to its owning extension package: registration-local account discovery and bounded external fetch/body deadlines. Core's global contract timeout is unchanged. Original incident network attribution remains unproven without correlated transport evidence.
+- Verification uses a private frozen copy, dedicated test services on 35446/36382 and the approved runners. Existing pending attribution migrations are part of that isolated test baseline only; no upgrade or mutation of `imager_jiffoo_core` or services 3401-3404 is performed. Exact execution summaries distinguish diagnostic selections from the certifying catalogue.

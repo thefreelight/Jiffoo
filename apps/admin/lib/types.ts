@@ -188,6 +188,7 @@ export interface PluginState {
   disabledAt?: string
   /** The permissions the services this plugin calls need. */
   servicePermissions?: string[]
+  adminActions?: string[]
 }
 
 export interface PluginConfigMeta {

@@ -102,6 +102,7 @@ const SCAN_ROOTS = [CORE_ROOT, INFRA_ROOT, JOBS_ROOT];
  * `jobs/payment-reconciliation`).
  */
 const LEGAL_EDGES: Record<string, string> = {
+  'order -> attribution': 'the order create transaction validates signed referral facts through the public attribution service and fixes the immutable order attribution snapshot.',
   'extensions -> extensions/runtime': 'the composition-only identity provider adapter invokes the versioned plugin runtime, while auth depends only on its injected neutral port.',
   'extensions -> extensions/registry': 'the composition-only identity provider adapter exposes fresh lifecycle snapshots to auth through its injected port.',
   'account -> admin/staff-management': 'the account routes translate the public `StaffManagementError` of the staff module into the shared error shape.',

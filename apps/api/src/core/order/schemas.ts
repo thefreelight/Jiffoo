@@ -196,6 +196,7 @@ export const orderSchemas = {
           description: 'Customer contact email (optional, defaults to authenticated user email)',
         },
         pluginPurchaseOriginId: { type: 'string', format: 'uuid' },
+        attributionToken: { type: 'string', maxLength: 4096 },
         shippingOptionId: { type: 'string', minLength: 1, description: 'Selected shipping option ID' },
         paymentMethod: { type: 'string', minLength: 1, description: 'Selected payment provider slug' },
         expectedTotal: { type: 'string', pattern: '^\\d+(?:\\.\\d+)?$', description: 'Confirmed quote total' },

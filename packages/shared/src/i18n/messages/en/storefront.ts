@@ -134,6 +134,7 @@ export const storefront = {
   },
   orders: {
     title: 'My orders', empty: 'No orders yet.', detail: 'Order details', date: 'Date',
+    resumePayment: 'Continue payment', refreshPayment: 'Refresh payment status', resumeCheck: 'Your order is preserved. Refresh to check its payment status before continuing.',
     view: 'View details', payBefore: 'Pay before', shippingMethod: 'Shipping method',
     shipments: 'Shipments', carrier: 'Carrier', tracking: 'Tracking number',
     cancel: 'Cancel order', confirmCancel: 'Confirm cancellation', reason: 'Reason',

@@ -6,6 +6,17 @@ import { isContractV1Runtime, registerContractV1Runtime } from '@/core/admin/ext
 vi.mock('@/config/database', () => ({ prisma: { $executeRawUnsafe: vi.fn(), $queryRawUnsafe: vi.fn(), $transaction: vi.fn() } }));
 
 describe('contract v1 plugin runtime', () => {
+  it.each(['describe', 'resolve'])('rejects attribution providers missing required %s', async missing => {
+    const app = Fastify();
+    const implementation: Record<string, () => unknown> = { describe: () => ({ ready: true }), resolve: () => ({ outcome: 'ignored' }) };
+    delete implementation[missing];
+    try {
+      await expect(registerContractV1Runtime(app, { register(ctx) { ctx.contracts.implement('attribution', 1, implementation); } },
+        { slug: 'incomplete-attribution', installationId: 'missing-attribution', generation: 0n, zipHash: 'fixture',
+          version: '1.0.0', config: {}, declaredContracts: [{ name: 'attribution', version: 1 }], subscriptions: [] }))
+        .rejects.toThrow(`attribution v1 contract requires ${missing}`);
+    } finally { await app.close(); }
+  });
   it('accepts only an object entry with register', () => {
     expect(isContractV1Runtime({ register() {} })).toBe(true);
     expect(isContractV1Runtime(async () => undefined)).toBe(false);

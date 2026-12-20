@@ -102,6 +102,28 @@ describe('Order creation idempotency', () => {
     expect(stockAfter).toBe(stockBefore - 1);
   });
 
+  it('replays the original order and attribution when the browser referral changes', async () => {
+    const key = randomUUID();
+    const payload = await orderPayload(key);
+    const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
+    const created = await post(userToken, { ...payload, attributionToken: 'first-browser-referral' });
+    expect(created.statusCode).toBe(201);
+    const orderId = created.json().data.id as string;
+    const originalAttribution = { installationId: randomUUID(), pluginSlug: 'promotion-provider',
+      reference: 'original-order-reference', capturedAt: new Date().toISOString() };
+    // Arrange the persisted server-owned attribution to verify replay never replaces it.
+    await prisma.order.update({ where: { id: orderId }, data: { attribution: originalAttribution } });
+
+    for (const attributionToken of ['another-browser-referral', undefined]) {
+      const replayed = await post(userToken, { ...payload, attributionToken });
+      expect(replayed.statusCode).toBe(200);
+      expect(replayed.json().data.id).toBe(orderId);
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).attribution).toEqual(originalAttribution);
+    }
+    expect(await prisma.order.count({ where: { userId, idempotencyKey: key } })).toBe(1);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock).toBe(stockBefore - 1);
+  });
+
   it('rejects a reused key that carries a different request', async () => {
     const key = randomUUID();
     const created = await post(userToken, await orderPayload(key));

@@ -638,6 +638,9 @@ export class AdminOrderService {
       });
       if (!refund.created) return;
 
+      const paidSnapshot = await OrderService.getOrderPaidPayload(tx, order.id);
+      if (!paidSnapshot) throw new ApiError('NOT_FOUND');
+
       await emitEvent(tx, 'order.refunded', 1, order.id, {
         id: order.id,
         orderNumber: order.orderNumber,
@@ -648,8 +651,9 @@ export class AdminOrderService {
         amount: order.totalAmount,
         currency: payment.currency,
         fullyRefunded: true,
+        merchandiseAllocation: 'allocated',
         reason: data.reason ?? undefined,
-        items: order.items.map((item) => ({ orderItemId: item.id, quantity: item.quantity })),
+        items: paidSnapshot.items.map((item) => ({ orderItemId: item.id, quantity: item.quantity, merchandiseAmount: item.merchandiseAmount })),
       });
 
       await OrderService.markRefunded(tx, {

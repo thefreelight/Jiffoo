@@ -702,6 +702,19 @@ const labels = {
   categoryNotification: ['Notifications', '通知', '通知'],
   categoryIntegration: ['Integration', '集成', '整合'],
   categoryIdentity: ['Customer identity', '顾客身份验证', '顧客身分驗證'],
+  capabilityAttribution: ['Referral attribution', '推广归因', '推廣歸因'],
+  actionPolicy: ['Administrator actions', '管理员操作权限', '管理員操作權限'],
+  actionPolicyNote: ['Both installation permission and an explicit administrator grant are required.', '需要同时授予插件安装权限和指定管理员操作权限。', '需要同時授予外掛安裝權限與指定管理員操作權限。'],
+  actionPrincipal: ['This administrator', '当前管理员', '目前管理員'],
+  actionLoad: ['Read grants', '读取授权', '讀取授權'],
+  actionInstallGrant: ['Allow installation', '允许此安装使用', '允許此安裝使用'],
+  actionInstallRevoke: ['Remove installation permission', '移除安装权限', '移除安裝權限'],
+  actionGrant: ['Grant administrator action', '授予管理员操作', '授予管理員操作'],
+  actionRevoke: ['Revoke administrator action', '撤销管理员操作', '撤銷管理員操作'],
+  actionConfirm: ['Confirm permission change', '确认权限变更', '確認權限變更'],
+  actionCancel: ['Cancel', '取消', '取消'],
+  actionPolicyDenied: ['A plugin policy authority must manage administrator grants. Ask an authorized administrator.', '管理员操作授权必须由插件策略管理员管理，请联系有权限的管理员。', '管理員操作授權必須由外掛策略管理員管理，請聯絡有權限的管理員。'],
+  actionPolicyFailed: ['Could not change or read permissions. Reload before trying again.', '无法读取或修改权限，请刷新后重试。', '無法讀取或修改權限，請重新整理後重試。'],
   choose: ['Choose plugin package', '选择插件包', '選擇外掛套件'],
   operation: ['Operation', '本次操作', '本次操作'],
   update: ['Update plugin', '更新插件', '更新外掛'],
@@ -754,6 +767,9 @@ export function pluginTaskErrorMessage(locale: Locale, code: keyof typeof taskEr
 }
 const categoryLabels: Record<PluginCategory, PluginLabel> = { payment: 'categoryPayment', shipping: 'categoryShipping', tax: 'categoryTax', fulfillment: 'categoryFulfillment', notification: 'categoryNotification', identity: 'categoryIdentity', integration: 'categoryIntegration' };
 export function pluginCategoryMessage(locale: Locale, category: PluginCategory) { return pluginMessage(locale, categoryLabels[category]); }
+export function pluginCapabilityLabel(locale: Locale, capability: string): string | undefined {
+  return capability === 'attribution' ? pluginMessage(locale, 'capabilityAttribution') : pluginCategoryLabel(locale, capability);
+}
 /**
  * Total category lookup. A manifest may omit the optional category and the installer then
  * stores a value outside PLUGIN_CATEGORIES, so an unknown value has no label at all.

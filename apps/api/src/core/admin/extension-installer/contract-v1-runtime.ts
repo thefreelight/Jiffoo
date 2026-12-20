@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { attributionV1Methods } from '@jiffoo/shared';
 import { ApiError } from '@/utils/api-errors';
 import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, paymentV2Methods, shippingV1Methods, taxV1Methods, isEventKey, PLUGIN_CONTRACT_VERSIONS, type PluginContext, type PluginEntryModule, type EventSubscription, type PluginEvent, type PluginEventHandler } from '@jiffoo/shared';
 import { redactPluginText } from '@/core/admin/plugin-management/config-crypto';
@@ -25,8 +26,8 @@ type RuntimeOptions = {
   callService?: (request: PluginServiceCall) => Promise<ServiceResult<unknown>>;
   listPaidOrders?: (request: { from: string; to: string; cursor?: string | null; limit?: number }) => Promise<{ items: PaidOrder[]; nextCursor: string | null; from: string; to: string }>;
 };
-const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods } as const;
-const requiredMethods: Record<keyof typeof contractMethods, string[]> = { payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'] };
+const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods } as const;
+const requiredMethods: Record<keyof typeof contractMethods, string[]> = { payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'] };
 const eventHandlers = new Map<string, Map<string, PluginEventHandler>>();
 
 export async function invokeEventHandler(installationId: string, event: PluginEvent): Promise<void> {

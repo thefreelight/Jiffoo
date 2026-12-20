@@ -107,6 +107,7 @@ export function PluginPageShell(props: Props) {
     const resizeRate = messageBudget(10);
     const toastRate = messageBudget(3);
     const downloadRate = messageBudget(3);
+    const clipboardRate = messageBudget(3);
     const base = `/plugin-pages/${props.slug}`;
     const path = (suffix = '') => `${base}/sessions/${active!.sessionId}${suffix}`;
     const auth = () => active?.guestSecret ? { guestSecret: active.guestSecret } : {};
@@ -146,7 +147,7 @@ export function PluginPageShell(props: Props) {
       }
       return { ...active!.context, locale, currency, store: { ...store, url: new URL(store.url, location.origin).href }, themeTokens,
         colorMode: css.colorScheme === 'dark' ? 'dark' : 'light',
-        capabilities: ['context.get', 'context.subscribe', 'token.refresh', 'navigate', 'auth.signIn', 'frame.resize', 'toast.show', 'file.download',
+        capabilities: ['context.get', 'context.subscribe', 'token.refresh', 'navigate', 'auth.signIn', 'frame.resize', 'toast.show', 'file.download', 'clipboard.write',
           ...(surface === 'shop' ? ['cart.add', 'checkout.open', 'commerce.product.open'] : ['customers.open', 'pageState.get', 'pageState.set', 'pageState.clear'])] };
     }
     function changed() {
@@ -176,6 +177,17 @@ export function PluginPageShell(props: Props) {
     }
     async function action(message: Envelope): Promise<Plain> {
       switch (message.type) {
+        case 'clipboard.write': {
+          const args = object(message.payload); exact(args, ['text']);
+          if (typeof args.text !== 'string' || args.text.length > 4096) throw new Error('VALIDATION_ERROR');
+          if (disposed || !active || !binding || binding.sessionId !== active.sessionId
+            || binding.source !== frame.current?.contentWindow || Date.parse(active.expiresAt) <= Date.now()
+            || document.activeElement !== frame.current || !document.hasFocus() || !navigator.userActivation?.isActive)
+            throw new Error('FORBIDDEN');
+          if (!clipboardRate()) throw new Error('RATE_LIMITED');
+          await navigator.clipboard.writeText(args.text);
+          return { written: true };
+        }
         case 'pageState.get':
         case 'pageState.set':
         case 'pageState.clear': {

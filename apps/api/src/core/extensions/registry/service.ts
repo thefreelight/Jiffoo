@@ -283,6 +283,11 @@ async function readIdentitySnapshots(client: Pick<RegistryTransaction, 'pluginIn
 }
 /** Fresh identity-provider metadata; encrypted configuration never crosses this projection. */
 export function snapshotIdentityProviders(): Promise<IdentityProviderSnapshot[]> { return readIdentitySnapshots(prisma); }
+
+export async function snapshotAttributionProviders(client: Pick<RegistryTransaction, 'pluginInstallation'> = prisma) {
+  const rows = await client.pluginInstallation.findMany({ where: { enabled: true, deletedAt: null, taskDependencyUnavailable: false, plugin: { deletedAt: null } }, select: { id: true, pluginSlug: true, protectionGeneration: true, plugin: { select: { manifestJson: true } } } });
+  return rows.filter(row => declaresContract(row.plugin.manifestJson, 'attribution')).map(row => ({ installationId: row.id, pluginSlug: row.pluginSlug, generation: String(row.protectionGeneration) }));
+}
 /** Lock provider lifecycle rows before validating an earlier readiness observation. */
 export async function lockIdentityProviderSnapshots(tx: RegistryTransaction, expected: readonly IdentityProviderSnapshot[]): Promise<boolean> {
   const slugs = [...new Set(expected.map(value => value.pluginSlug))].sort();

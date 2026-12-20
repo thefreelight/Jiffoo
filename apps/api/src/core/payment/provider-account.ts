@@ -26,6 +26,10 @@ export async function bindPaymentProviderAccount(slug: string, currency: string)
   // installation belong together, so both writes are one transaction: a
   // failure of the second write never leaves an orphan account row behind.
   const account = await prisma.$transaction(async tx => {
+    // Prisma may implement an empty-update upsert as a read followed by an
+    // insert. Serialize first binding by account identity across instances.
+    const accountLock = JSON.stringify(['payment-provider-account', description.account.namespace, description.account.merchantAccount, description.account.environment]);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${accountLock}, 0))`;
     const account = await tx.paymentProviderAccount.upsert({
       where: { namespace_merchantAccount_environment: description.account }, update: {}, create: description.account,
     });

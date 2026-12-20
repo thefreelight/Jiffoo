@@ -8,6 +8,8 @@ type Entry = { category: 1 | 2 | 3; reason: string; rebuild?: { file: string; fu
 
 // Every entry is explicit: new names, including persistent class fields, require review.
 const codeConstants = [
+  'core/attribution/service.ts:payload',
+  'core/extensions/runtime/attribution-provider.ts:attributionProviderAdapter',
   'core/extensions/identity-provider.ts:identityProviderAdapter',
   'core/auth/identity-routes.ts:schemas',
   'core/auth/identity-routes.ts:params',

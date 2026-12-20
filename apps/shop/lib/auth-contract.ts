@@ -77,6 +77,6 @@ export function allowedBffRoute(method: string, path: string): boolean {
     'POST /auth/change-password', 'DELETE /account',
     'GET /cart', 'POST /cart/items', 'DELETE /cart',
     'POST /checkout/quote', 'POST /orders', 'GET /orders',
-    'GET /payments/available-methods', 'POST /payments/create-session',
+    'GET /payments/available-methods', 'POST /payments/create-session', 'POST /payments/resume',
   ]).has(`${method} ${path}`);
 }

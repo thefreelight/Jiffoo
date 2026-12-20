@@ -1,4 +1,5 @@
 import type { EventPayload } from '@jiffoo/shared';
+import { Prisma } from '@prisma/client';
 import { decimalToMinor, minorToDecimal } from '@/core/shared/money';
 
 /**
@@ -24,7 +25,7 @@ function jsonRecord(value: unknown): Record<string, unknown> | null {
  */
 export function paidOrderItems(items: Array<{
   id: string; productId: string; variantId: string; quantity: number;
-  unitPrice: unknown; fulfillmentData: unknown; catalogSnapshot: unknown;
+  unitPrice: unknown; lineTotal: unknown; fulfillmentData: unknown; catalogSnapshot: unknown;
 }>): PaidOrderItem[] {
   return items.map(item => {
     const snapshot = jsonRecord(item.catalogSnapshot) ?? {};
@@ -40,6 +41,7 @@ export function paidOrderItems(items: Array<{
       ...(typeof skuCode === 'string' ? { skuCode } : {}),
       quantity: item.quantity,
       unitPrice: Number(item.unitPrice),
+      merchandiseAmount: new Prisma.Decimal(String(item.lineTotal)).toFixed(2),
       fulfillmentData: jsonRecord(item.fulfillmentData) ?? {},
       productTypeData: jsonRecord(snapshot.productTypeData) ?? {},
     };

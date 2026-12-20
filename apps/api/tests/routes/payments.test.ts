@@ -24,6 +24,8 @@ import { CORE_EVENT_TARGET } from '@/infra/events/core-subscribers';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
 import { env } from '@/config/env';
 import { checkoutTotal } from '../helpers/checkout-total';
+import * as paymentRuntime from '@/core/extensions/runtime/plugin-runtime';
+import { observePaymentFact } from '@/core/payment/observations';
 
 describe('Payments Endpoints', () => {
   let app: FastifyInstance;
@@ -51,13 +53,14 @@ describe('Payments Endpoints', () => {
   const paymentFixtureSlug = 'checkout-payment-success';
   let paymentFixtureInstalled = false;
 
-  async function createOrder(paymentMethod: string): Promise<string> {
+  async function createOrder(paymentMethod: string, attributionToken?: string): Promise<string> {
     const items = [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }];
     const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
     const response = await app.inject({
       method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` },
       payload: {
         items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod, expectedTotal, idempotencyKey: uuidv4(),
+        ...(attributionToken ? { attributionToken } : {}),
       },
     });
     expect(response.statusCode).toBe(201);
@@ -146,6 +149,126 @@ describe('Payments Endpoints', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     vi.restoreAllMocks();
+  });
+
+  describe('POST /api/v1/payments/resume', () => {
+    const payload = (orderId: string) => ({ orderId, returnUrl: `${env.STOREFRONT_URL}/payment/return`, cancelUrl: `${env.STOREFRONT_URL}/payment/cancel` });
+    const resume = (orderId: string, token = userToken) => app.inject({
+      method: 'POST', url: '/api/v1/payments/resume', headers: { authorization: `Bearer ${token}` }, payload: payload(orderId),
+    });
+
+    it('requires authentication, ownership and storefront return origins', async () => {
+      const unauthenticated = await app.inject({ method: 'POST', url: '/api/v1/payments/resume', payload: payload(testOrderId) });
+      expect(unauthenticated.statusCode).toBe(401);
+      const other = await createUserWithToken();
+      const foreign = await resume(testOrderId, other.token);
+      expect(foreign.statusCode).toBe(404);
+      expect(foreign.json().error.code).toBe('NOT_FOUND');
+      const invalid = await app.inject({ method: 'POST', url: '/api/v1/payments/resume', headers: { authorization: `Bearer ${userToken}` }, payload: { ...payload(testOrderId), returnUrl: 'https://foreign.example/return' } });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json().error.code).toBe('INVALID_PAYMENT_RETURN_ORIGIN');
+      const credentialUrl = new URL(`${env.STOREFRONT_URL}/payment/return`);
+      credentialUrl.username = 'customer';
+      credentialUrl.password = 'secret';
+      const credentials = await app.inject({
+        method: 'POST', url: '/api/v1/payments/resume',
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { ...payload(testOrderId), returnUrl: credentialUrl.toString() },
+      });
+      expect(credentials.statusCode).toBe(400);
+      expect(credentials.json().error.code).toBe('INVALID_PAYMENT_RETURN_ORIGIN');
+    });
+
+    it('serializes concurrent recovery on one order and restores its original action without commerce writes', async () => {
+      await installPaymentFixture();
+      const attributionSlug = `resume-attribution-${uuidv4().slice(0, 8)}`;
+      await installFixturePlugin({ app, adminToken, adminUserId }, attributionSlug, 'integration',
+        [{ name: 'attribution', version: 1 }],
+        `module.exports = { register(ctx) { ctx.contracts.implement('attribution', 1, {
+          describe: () => ({ ready: true }),
+          resolve: () => ({ outcome: 'attributed', reference: 'resume-original-reference', expiresAt: new Date(Date.now() + 60000).toISOString() })
+        }); } };`);
+      try {
+      const captured = await app.inject({
+        method: 'POST', url: `/api/v1/attribution/${attributionSlug}/capture`,
+        headers: { origin: new URL(env.STOREFRONT_URL).origin }, payload: { code: 'campaign' },
+      });
+      expect(captured.statusCode).toBe(200);
+      expect(captured.json().data?.token).toEqual(expect.any(String));
+      const orderId = await createOrder(paymentFixtureSlug, captured.json().data.token);
+      const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+      expect(before.attribution).toMatchObject({ pluginSlug: attributionSlug, reference: 'resume-original-reference', installationId: expect.any(String), capturedAt: expect.any(String) });
+      const orders = await prisma.order.count();
+      const stock = await prisma.productVariant.findUniqueOrThrow({ where: { id: testProduct.variants[0].id } });
+      const calls = vi.spyOn(paymentRuntime, 'callContract');
+      const responses = await Promise.all([resume(orderId), resume(orderId)]);
+      expect(responses.some(result => result.statusCode === 200)).toBe(true);
+      for (const result of responses) {
+        expect([200, 409]).toContain(result.statusCode);
+        if (result.statusCode === 409) expect(result.json().error.code).toBe('PAYMENT_ATTEMPT_OPEN');
+      }
+      expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
+      expect(calls.mock.calls.filter(call => call[3] === 'createSession')).toHaveLength(1);
+      const original = responses.find(result => result.statusCode === 200)!.json().data;
+      calls.mockClear();
+      const restored = await resume(orderId);
+      expect(restored.statusCode).toBe(200);
+      expect(restored.json().data).toEqual(original);
+      expect(calls).not.toHaveBeenCalled();
+      expect(await prisma.order.count()).toBe(orders);
+      expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: stock.id } })).stock).toBe(stock.stock);
+      const after = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+      expect(after.totalAmount).toEqual(before.totalAmount);
+      expect(after.attribution).toEqual(before.attribution);
+      } finally {
+        await removeFixturePlugin({ app, adminToken, adminUserId }, attributionSlug);
+      }
+    });
+
+    it('requires provider closure before replacing a locally expired session', async () => {
+      await installPaymentFixture();
+      const orderId = await createOrder(paymentFixtureSlug);
+      expect((await resume(orderId)).statusCode).toBe(200);
+      const previous = await prisma.payment.findFirstOrThrow({ where: { orderId } });
+      // Expire only this payment fixture; HTTP dispatch has its own async context.
+      await prisma.payment.update({ where: { id: previous.id }, data: { expiresAt: new Date(0) } });
+      const expired = await resume(orderId);
+      expect(expired.statusCode).toBe(409);
+      expect(expired.json().error.code).toBe('PAYMENT_SESSION_STILL_CHARGEABLE');
+      expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
+      const pending = await paymentRuntime.callContract(paymentFixtureSlug, 'payment', 2, 'queryByRequestKey', { requestKey: previous.idempotencyKey });
+      expect(await observePaymentFact(paymentFixtureSlug, { ...pending as any, status: 'expired', action: undefined, requestClosed: true, canStillBeCharged: false, observedAt: new Date(Date.now() + 1_000).toISOString() }, 'query')).toBe(true);
+      const calls = vi.spyOn(paymentRuntime, 'callContract');
+      const replacements = await Promise.all([resume(orderId), resume(orderId)]);
+      expect(replacements.some(result => result.statusCode === 200)).toBe(true);
+      for (const result of replacements) {
+        expect([200, 409]).toContain(result.statusCode);
+        if (result.statusCode === 409) expect(result.json().error.code).toBe('PAYMENT_ATTEMPT_OPEN');
+      }
+      expect(calls.mock.calls.filter(call => call[3] === 'createSession')).toHaveLength(1);
+      const replacement = replacements.find(result => result.statusCode === 200)!;
+      expect(replacement.statusCode).toBe(200);
+      expect(replacement.json().data.paymentId).not.toBe(previous.id);
+      expect(await prisma.payment.count({ where: { orderId } })).toBe(2);
+    });
+
+    it('does not issue a provider request for an unknown attempt', async () => {
+      await installPaymentFixture();
+      const orderId = await createOrder(paymentFixtureSlug);
+      const realCall = paymentRuntime.callContract;
+      const calls = vi.spyOn(paymentRuntime, 'callContract');
+      calls.mockImplementation(async (...args) => {
+        if (args[3] === 'createSession') throw new Error('Provider response lost');
+        return realCall(...args);
+      });
+      const first = await resume(orderId);
+      expect(first.json().error.code).toBe('PAYMENT_OUTCOME_UNKNOWN');
+      calls.mockClear();
+      const retry = await resume(orderId);
+      expect(retry.json().error.code).toBe('PAYMENT_OUTCOME_UNKNOWN');
+      expect(calls).not.toHaveBeenCalled();
+      expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
+    });
   });
 
   describe('GET /api/v1/payments/available-methods', () => {

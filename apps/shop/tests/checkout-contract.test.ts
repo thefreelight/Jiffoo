@@ -60,7 +60,7 @@ describe('Shop checkout boundaries', () => {
       ['DELETE', '/cart/items/cm9abcdefghijklmnopqrstuv'], ['DELETE', '/cart'],
       ['POST', '/checkout/quote'], ['POST', '/orders'], ['GET', '/orders'],
       ['GET', '/orders/cm9abcdefghijklmnopqrstuv'], ['GET', '/payments/available-methods'],
-      ['POST', '/payments/create-session'], ['GET', '/payments/verify/cm9abcdefghijklmnopqrstuv'],
+      ['POST', '/payments/create-session'], ['POST', '/payments/resume'], ['GET', '/payments/verify/cm9abcdefghijklmnopqrstuv'],
     ];
     for (const [method, route] of valid) expect(allowedBffRoute(method, route), `${method} ${route}`).toBe(true);
     for (const route of [

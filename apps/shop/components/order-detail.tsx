@@ -8,6 +8,7 @@ import { formatPrice } from '@/lib/price';
 import { formatStoreDate } from 'shared';
 import { paymentStatusLabel } from '@/lib/order-labels';
 import { OrderCancellation } from './order-cancellation';
+import { OrderPaymentResume } from './order-payment-resume';
 import { AccountNav } from './account-nav';
 import { OrderStatus } from './order-status';
 import { ShopImage } from './shop-image';
@@ -43,6 +44,7 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
           {order.paymentInstructions && <section><h3 className="font-semibold">{t.checkout.paymentInstructions}</h3><p className="mt-2 whitespace-pre-wrap">{order.paymentInstructions}</p></section>}
           {order.unpaidExpiresAt && <p>{t.orders.payBefore} {date(order.unpaidExpiresAt)}</p>}
           <OrderCancellation order={order} locale={locale} />
+          <OrderPaymentResume order={order} locale={locale} />
         </>}
         {order.status === 'CANCELLED' && <dl className="space-y-2"><dt>{t.orders.cancelReason}</dt><dd>{order.cancelReason}</dd>{order.cancelledAt && <><dt>{t.orders.cancelledAt}</dt><dd>{date(order.cancelledAt)}</dd></>}</dl>}
       </div>

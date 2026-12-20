@@ -6,6 +6,23 @@ import { createTestProduct, createTestOrder, createTestOrderItem, deleteAllTestP
 import { listPaidOrders } from '@/core/extensions/commerce/commerce-query';
 import { OrderService } from '@/core/order/service';
 
+const querySession = vi.hoisted(() => ({ timezone: null as string | null }));
+vi.mock('@/config/database', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/config/database')>();
+  return { ...actual, prisma: new Proxy(actual.prisma, {
+    get(target, property) {
+      if (property !== '$transaction') return Reflect.get(target, property);
+      return async (callback: any, options: any) => {
+        if (!querySession.timezone || typeof callback !== 'function') return target.$transaction(callback, options);
+        return target.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE '${querySession.timezone}'`);
+          return callback(tx);
+        }, options);
+      };
+    },
+  }) };
+});
+
 /**
  * The read-only paid-order reconciliation of G4-R.
  *
@@ -25,6 +42,7 @@ describe('The paid-order read of G4-R', () => {
   let orderId = '';
   let secondOrderId = '';
   let cancelledOrderId = '';
+  const sharedCaptureTime = new Date(Date.now() - 60_000);
 
   async function acceptedCapture(order: string, amount: number, account: { providerKey: string }): Promise<void> {
     const payment = await prisma.payment.create({
@@ -37,7 +55,7 @@ describe('The paid-order read of G4-R', () => {
       data: {
         paymentId: payment.id, orderId: order, eventType: 'SUCCEEDED', amount, currency: 'USD',
         providerKey: account.providerKey, providerPaymentId: `capture-${randomUUID()}`,
-        createdAt: new Date(Date.now() - 60_000),
+        createdAt: sharedCaptureTime,
       },
     });
   }
@@ -135,6 +153,34 @@ describe('The paid-order read of G4-R', () => {
     expect(second.items).toHaveLength(1);
     expect(second.items[0].orderId).not.toBe(first.items[0].orderId);
     expect(second.nextCursor).toBeNull();
+  });
+
+  it.each(['UTC', 'Asia/Shanghai', 'America/Los_Angeles'])('keeps UTC payment windows and cursor pages stable in %s sessions', async (timezone) => {
+    const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { orderId, eventType: 'SUCCEEDED' } });
+    const windowFrom = capture.createdAt.toISOString();
+    const windowTo = new Date(capture.createdAt.getTime() + 1).toISOString();
+    querySession.timezone = timezone;
+    try {
+      const first = await listPaidOrders(installationId, { from: windowFrom, to: windowTo, limit: 1 });
+      expect(first.items).toHaveLength(1);
+      expect(first.nextCursor).toBeTruthy();
+      const second = await listPaidOrders(installationId, { from: windowFrom, to: windowTo, limit: 1, cursor: first.nextCursor });
+      expect(second.items).toHaveLength(1);
+      expect(second.nextCursor).toBeNull();
+      expect([first.items[0].orderId, second.items[0].orderId].sort()).toEqual([orderId, secondOrderId].sort());
+      const matching = [...first.items, ...second.items].find(item => item.orderId === orderId)!;
+      expect(matching.paidAt).toBe(capture.createdAt.toISOString());
+      expect(second.items[0].paidAt).toBe(windowFrom);
+      expect(first.items[0].paidAt).toBe(windowFrom);
+      const excluded = await listPaidOrders(installationId, {
+        from: new Date(capture.createdAt.getTime() - 1).toISOString(),
+        to: windowFrom,
+      });
+      expect(excluded.items).toEqual([]);
+      expect(excluded.nextCursor).toBeNull();
+    } finally {
+      querySession.timezone = null;
+    }
   });
 
   it('refuses a cursor of another window or another grant', async () => {

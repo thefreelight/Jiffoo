@@ -53,13 +53,19 @@ export const eventRegistry = {
     id, orderNumber, orderId: id, refundId: id, userId: id, paymentId: id.optional(),
     amount, currency: id, fullyRefunded: z.boolean(), reason: z.string().optional(),
     providerRefundId: id.optional(),
-    items: z.array(z.object({ orderItemId: id, quantity: z.number().int().positive() }).strict()).optional(),
+    merchandiseAllocation: z.enum(['allocated', 'unallocated']),
+    items: z.array(z.object({ orderItemId: id, quantity: z.number().int().positive(), merchandiseAmount: z.string().regex(/^\d+\.\d{2}$/) }).strict()).optional(),
   }).strict(),
   'order.paid': z.object({
     orderId: id, userId: id,
     order: z.object({
       id, orderNumber, userId: id, customerEmail: z.string().nullable(), totalAmount: amount, currency: id,
+      attribution: z.object({ installationId: id, pluginSlug: id, reference: id, capturedAt: z.string().datetime() }).strict().nullable(),
+      subtotalAmount: z.string().regex(/^\d+\.\d{2}$/),
+      shippingAmount: z.string().regex(/^\d+\.\d{2}$/),
+      taxAmount: z.string().regex(/^\d+\.\d{2}$/),
       items: z.array(item.extend({
+        merchandiseAmount: z.string().regex(/^\d+\.\d{2}$/),
         productName: z.string().optional(), variantName: z.string().optional(),
         skuCode: z.string().nullable().optional(), productTypeData: record,
       }).strict()),

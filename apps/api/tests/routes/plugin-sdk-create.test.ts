@@ -293,7 +293,7 @@ describe('Plugin SDK create and generated projects', () => {
         'type EventKeysMatch = Assert<Equal<Local.EventKey, Events.EventKey>>;',
       ];
       for (const event of ['customer.created', 'product.created', 'product.updated', 'order.fulfilled', 'order.created', 'order.cancelled', 'order.refunded', 'order.paid', 'payment.succeeded', 'payment.failed']) assertions.push(`type Event_${event.replace('.', '_')} = Assert<Equal<Local.EventPayload<'${event}'>, Events.EventPayload<'${event}'>>>;`);
-      const methods = { payment: ['describe', 'createSession', 'queryByRequestKey', 'handleWebhook'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment', 'getStatus'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'] };
+      const methods = { payment: ['describe', 'createSession', 'queryByRequestKey', 'handleWebhook'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment', 'getStatus'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'] };
       for (const [category, names] of Object.entries(methods)) {
         const title = category[0].toUpperCase() + category.slice(1);
         const version = category === 'notification' ? 3 : category === 'payment' ? 2 : 1;

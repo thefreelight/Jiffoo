@@ -10,14 +10,16 @@ export function PluginNavigation({ locale, placement, menu = false, onNavigate }
   const [plugins, setPlugins] = useState<PageDeclarations>([]);
   useEffect(() => {
     let disposed = false;
+    let revision = 0;
     const controller = new AbortController();
     async function read() {
+      const current = ++revision;
       try {
-        const response = await fetch('/bff/plugin-pages', { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+        const response = await fetch('/bff/plugin-pages', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
         if (!response.ok) throw new Error('Unavailable');
         const result = await response.json();
-        if (!disposed) setPlugins(result.data);
-      } catch { if (!disposed) setPlugins([]); }
+        if (!disposed && current === revision) setPlugins(result.data);
+      } catch { if (!disposed && current === revision) setPlugins([]); }
     }
     void read();
     const timer = setInterval(() => void read(), 30_000);

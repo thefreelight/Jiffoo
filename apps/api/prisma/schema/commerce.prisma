@@ -150,6 +150,7 @@ model ProductTranslation {
 // ORDER
 // ============================================================
 model Order {
+  attribution Json?
   id          String      @id @default(cuid())
   orderNumber String      @unique @map("order_number")
   userId      String

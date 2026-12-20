@@ -24,7 +24,7 @@ import { queryPaymentByRequestKey } from '@/core/payment/reconciliation';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { SharedProtectionUnavailable, sendProtectionUnavailable, sharedProtection } from '@/infra/shared-protection';
 import { ApiError, sendKnownError, sendMappedError } from '@/utils/api-errors';
-import { createPaymentSession } from './session';
+import { createPaymentSession, resumePaymentSession } from './session';
 import { paymentWebhookRoutes } from './webhook-routes';
 
 function setHttpCache(reply: FastifyReply, data: unknown) {
@@ -202,6 +202,39 @@ export async function paymentRoutes(fastify: FastifyInstance) {
       return reply.code(304).send();
     }
     return sendSuccess(reply, methods);
+  });
+
+  fastify.post('/resume', {
+    onRequest: [authMiddleware],
+    schema: {
+      tags: ['payments'], security: [{ bearerAuth: [] }],
+      response: paymentSchemas.createSession.response,
+      body: {
+        type: 'object', additionalProperties: false, required: ['orderId', 'returnUrl', 'cancelUrl'],
+        properties: {
+          orderId: { type: 'string', minLength: 1 },
+          returnUrl: { type: 'string', format: 'uri' },
+          cancelUrl: { type: 'string', format: 'uri' },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = request.body as { orderId: string; returnUrl: string; cancelUrl: string };
+      const origin = new URL(getShopOrigin()).origin;
+      for (const url of [input.returnUrl, input.cancelUrl]) {
+        let target: URL;
+        try { target = new URL(url); } catch {
+          return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin');
+        }
+        if (target.origin !== origin || target.username || target.password) return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin without credentials');
+      }
+      return sendSuccess(reply, await resumePaymentSession({ ...input, userId: request.user!.id, email: request.user!.email }));
+    } catch (error) {
+      const known = sendKnownError(reply, error); if (known) return known;
+      if (error instanceof SharedProtectionUnavailable) return sendProtectionUnavailable(reply);
+      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', 'Payment session recovery failed');
+    }
   });
 
   // Create payment session

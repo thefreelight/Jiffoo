@@ -102,6 +102,9 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   if (path === '/orders' && request.method === 'POST' && payload) {
     try {
       const order = JSON.parse(payload);
+      delete order.attributionToken;
+      const attributionToken = request.cookies.get('shop_attribution')?.value;
+      if (attributionToken) order.attributionToken = attributionToken;
       // Core validates this checkout snapshot against its customer-owned durable intent.
       // A newer intent cookie from another tab must never replace it.
       submittedOrigin = order.pluginPurchaseOriginId;
@@ -113,7 +116,7 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     init.body = JSON.stringify({ refresh_token: refresh });
     init.headers = { 'Content-Type': 'application/json' };
   }
-  const send = (token?: string) => shopApi(upstreamPath, token, init);
+  const send = (token?: string) => shopApi(upstreamPath, identityIntent === 'login' ? undefined : token, init);
   if (path === '/auth/logout') {
     const upstream = await send(access);
     const unavailable = await classifyAvailability(upstream);
@@ -171,7 +174,10 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     : stripTokens(body);
   const response = NextResponse.json(publicBody, { status: upstream.status });
   if (path.startsWith('/auth/identity')) response.headers.set('Cache-Control', 'no-store');
-  if (identityStartPath(path) && upstream.ok && binding) response.cookies.set(IDENTITY_BINDING_COOKIE, binding, cookieOptions(storefrontOrigin(), IDENTITY_BINDING_SECONDS));
+  if (identityStartPath(path) && upstream.ok && binding) {
+    if (identityIntent === 'login') clearTokens(response);
+    response.cookies.set(IDENTITY_BINDING_COOKIE, binding, cookieOptions(storefrontOrigin(), IDENTITY_BINDING_SECONDS));
+  }
   if (path === '/auth/identity/exchange') {
     response.cookies.set(IDENTITY_BINDING_COOKIE, '', cookieOptions(storefrontOrigin(), 0));
     if (upstream.ok && body.data?.intent === 'login' && body.data.auth) {

@@ -71,6 +71,7 @@ export function orderRequestFingerprint(input: {
   paymentMethod?: string;
   expectedTotal?: string | number;
   pluginPurchaseOriginId?: string;
+  attributionToken?: string;
 }): string {
   const items = (input.items ?? [])
     .map((item) => `${normalizeText(item.productId)}:${normalizeText(item.variantId)}:${Number(item.quantity) || 0}`)

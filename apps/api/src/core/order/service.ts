@@ -980,6 +980,10 @@ export class OrderService {
       totalAmount: Number(order.totalAmount),
       currency: order.currency,
       items: paidOrderItems(order.items),
+      attribution: (order as any).attribution as OrderPaidPayload['attribution'] ?? null,
+      subtotalAmount: order.subtotalAmount.toFixed(2),
+      shippingAmount: order.shippingAmount.toFixed(2),
+      taxAmount: order.taxAmount.toFixed(2),
     };
   }
 

@@ -44,7 +44,7 @@ import { ContractCallError } from '@/core/extensions/runtime/contract-errors';
 import { observePaymentFact } from '@/core/payment/observations';
 import { emitEvent } from '@/infra/events/emit';
 import { LoggerService } from '@/core/logger/unified-logger';
-import { createPaymentSession } from '@/core/payment/session';
+import { createPaymentSession, resumePaymentSession } from '@/core/payment/session';
 
 const ORDER = {
   id: 'order-1', userId: 'user-1', currency: 'USD', totalAmount: 19.99,
@@ -97,6 +97,60 @@ describe('the payment session and the order confirmation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     (prisma.$transaction as any).mockImplementation(async (callback: (client: any) => unknown) => callback(state.tx));
+  });
+
+  it.each([
+    ['UNKNOWN', 'PAYMENT_OUTCOME_UNKNOWN'],
+    ['CREATING', 'PAYMENT_ATTEMPT_OPEN'],
+    ['REQUIRES_REVIEW', 'PAYMENT_REQUIRES_REVIEW'],
+    ['SUCCEEDED', 'ORDER_ALREADY_PAID'],
+    ['EXPIRED', 'PAYMENT_SESSION_STILL_CHARGEABLE'],
+  ])('protects a %s attempt during recovery', async (status, code) => {
+    const { tx } = createTransactionMock();
+    state.tx = tx;
+    (tx.payment.findFirst as any).mockResolvedValue({ status, paymentMethod: ORDER.paymentMethod });
+    await expect(resumePaymentSession(INPUT)).rejects.toMatchObject({ code });
+    expect(tx.payment.create).not.toHaveBeenCalled();
+    expect(callContract).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ ...ORDER, userId: 'other' }, 'NOT_FOUND'],
+    [{ ...ORDER, status: 'CANCELLED' }, 'ORDER_NOT_PAYABLE'],
+    [{ ...ORDER, paymentStatus: 'PAID' }, 'ORDER_ALREADY_PAID'],
+    [{ ...ORDER, paymentStatus: 'REFUNDED' }, 'ORDER_ALREADY_PAID'],
+  ])('checks order ownership and payable state before recovery', async (order, code) => {
+    const { tx } = createTransactionMock();
+    state.tx = tx;
+    (tx.order.findUnique as any).mockResolvedValue(order);
+    await expect(resumePaymentSession(INPUT)).rejects.toMatchObject({ code });
+    expect(tx.payment.findFirst).not.toHaveBeenCalled();
+    expect(callContract).not.toHaveBeenCalled();
+  });
+
+  it('restores the original action without provider calls or commerce writes', async () => {
+    const { tx } = createTransactionMock();
+    state.tx = tx;
+    (tx as any).$queryRaw = vi.fn(async () => [{ now: new Date('2026-01-01') }]);
+    (tx.payment.findFirst as any).mockResolvedValue({
+      id: 'original', status: 'PENDING', sessionId: 'original-session', paymentMethod: ORDER.paymentMethod,
+      actionJson: FACT.action, expiresAt: new Date('2027-01-01'),
+    });
+    const results = await Promise.all([resumePaymentSession(INPUT), resumePaymentSession(INPUT)]);
+    expect(results.map(result => result?.paymentId)).toEqual(['original', 'original']);
+    expect(results[0]?.action).toEqual(FACT.action);
+    expect(tx.order.update).not.toHaveBeenCalled();
+    expect(tx.payment.create).not.toHaveBeenCalled();
+    expect(callContract).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a locally expired pending session as provider closure', async () => {
+    const { tx } = createTransactionMock();
+    state.tx = tx;
+    (tx as any).$queryRaw = vi.fn(async () => [{ now: new Date('2026-01-02') }]);
+    (tx.payment.findFirst as any).mockResolvedValue({ status: 'PENDING', paymentMethod: ORDER.paymentMethod, expiresAt: new Date('2026-01-01') });
+    await expect(resumePaymentSession(INPUT)).rejects.toMatchObject({ code: 'PAYMENT_SESSION_STILL_CHARGEABLE' });
+    expect(tx.payment.create).not.toHaveBeenCalled();
   });
 
   it('applies the fact of the provider and writes the confirmation event in one transaction', async () => {

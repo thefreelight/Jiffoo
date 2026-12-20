@@ -127,6 +127,40 @@ async function describeSessionCreationFailure(slug: string, error: unknown): Pro
 const PAYMENT_SESSION_TRANSACTION_MAX_WAIT_MS = 10_000;
 const PAYMENT_SESSION_TRANSACTION_TIMEOUT_MS = 30_000;
 
+export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug' | 'idempotencyKey'>) {
+  const selection = await prisma.$transaction(async tx => {
+    await lockOrder(tx, input.orderId);
+    const order = await tx.order.findUnique({ where: { id: input.orderId } });
+    if (!order || order.userId !== input.userId) throw new ApiError('NOT_FOUND');
+    if (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED) throw new ApiError('ORDER_ALREADY_PAID');
+    if (order.status !== OrderStatus.PENDING) throw new ApiError('ORDER_NOT_PAYABLE');
+    const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
+    if (previous) {
+      if (previous.paymentMethod !== order.paymentMethod) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+      const error = paymentAttemptStatusSets().previousAttemptErrorCodes[previous.status];
+      if (error) throw new ApiError(error);
+      if (previous.status === 'PENDING') {
+        if (!previous.expiresAt || previous.expiresAt <= await paymentNow(tx)) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
+        const restored = response(previous);
+        if (restored.action.type === 'redirect') {
+          let url: URL;
+          try { url = new URL(restored.action.url); } catch { throw new ApiError('PAYMENT_REQUIRES_REVIEW'); }
+          if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+        } else if (restored.action.type !== 'instructions' || typeof restored.action.text !== 'string' || !restored.action.text.trim()) {
+          throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+        }
+        return { restored };
+      }
+      if (previous.status === 'SUCCEEDED') throw new ApiError('ORDER_ALREADY_PAID');
+      if (!previous.closureObservationId || !previous.closedAt) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
+    }
+    return { pluginSlug: order.paymentMethod, idempotencyKey: `resume:${order.id}:${order.paymentAttempts + 1}` };
+  });
+  if ('restored' in selection) return selection.restored;
+  if (!selection.pluginSlug) throw new ApiError('ORDER_NOT_PAYABLE');
+  return createPaymentSession({ ...input, pluginSlug: selection.pluginSlug, idempotencyKey: selection.idempotencyKey });
+}
+
 export async function createPaymentSession(input: SessionInput) {
   const orderIdentity = await prisma.order.findFirst({ where: { id: input.orderId, userId: input.userId }, select: { currency: true } });
   if (!orderIdentity) throw new ApiError('NOT_FOUND');

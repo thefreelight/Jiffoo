@@ -88,6 +88,33 @@ describe('Shop external identity boundary', () => {
     expect(transport).not.toHaveBeenCalled();
     expect(response.cookies.get(IDENTITY_BINDING_COOKIE)).toBeUndefined();
   });
+  it('starts a fresh login without forwarding a stale session but authenticates linking', async () => {
+    transport.mockImplementation(async (_path, token) => token === 'expired-session'
+      ? Response.json({ success: false }, { status: 401 })
+      : Response.json({ success: true, data: { authorizationUrl: 'https://identity.example/authorize' } }));
+    const path = 'auth/identity/google-auth/start';
+    const login = await POST(request(path, { intent: 'login', locale: 'en', returnTo: '/en' }, 'shop_access=expired-session'), params(path));
+    expect(login.status).toBe(200);
+    expect(login.cookies.get('shop_access')?.value).toBe('');
+    expect(login.cookies.get('shop_refresh')?.value).toBe('');
+    expect(transport.mock.calls[0][1]).toBeUndefined();
+    expect(login.cookies.get(IDENTITY_BINDING_COOKIE)?.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const link = await POST(request(path, { intent: 'link', locale: 'en', returnTo: '/en/account' }, 'shop_access=expired-session'), params(path));
+    expect(link.status).toBe(401);
+    expect(transport.mock.calls[1][1]).toBe('expired-session');
+    expect(link.cookies.get(IDENTITY_BINDING_COOKIE)).toBeUndefined();
+    expect(link.cookies.get('shop_access')).toBeUndefined();
+    expect(link.cookies.get('shop_refresh')).toBeUndefined();
+    transport.mockResolvedValue(Response.json({ success: false }, { status: 503 }));
+    const unavailable = await POST(request(path, { intent: 'login', locale: 'en', returnTo: '/en' }, 'shop_access=existing-session'), params(path));
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.cookies.get('shop_access')).toBeUndefined();
+    transport.mockResolvedValue(Response.json({ success: true, data: { authorizationUrl: 'https://identity.example/authorize' } }));
+    const linked = await POST(request(path, { intent: 'link', locale: 'en', returnTo: '/en/account' }, 'shop_access=valid-session'), params(path));
+    expect(linked.status).toBe(200);
+    expect(linked.cookies.get('shop_access')).toBeUndefined();
+    expect(linked.cookies.get('shop_refresh')).toBeUndefined();
+  });
   it('writes login tokens only to httpOnly cookies and removes nested token fields', async () => {
     transport.mockResolvedValue(Response.json({ success: true, data: { intent: 'login', returnTo: '/en/checkout', auth: { access_token: 'access-private', refresh_token: 'refresh-private', expires_in: 3600, user: { id: 'customer' } } } }));
     const path = 'auth/identity/exchange';
