@@ -58,6 +58,7 @@ interface SupportHubAiConfig {
   aiBaseUrl?: string;
   aiApiKey?: string;
   aiModel?: string;
+  aiFallbackModel?: string;
   aiSystemPrompt?: string;
   aiWelcomeMessage?: string;
   aiHandoffMessage?: string;
@@ -167,6 +168,7 @@ export function SupportHubAiPanel(props: {
                     onUpdateField('aiProvider', target.key);
                     if (target.key !== 'custom') {
                       onUpdateField('aiBaseUrl', target.baseUrl);
+                      onUpdateField('aiFallbackModel', '');
                       onUpdateField('aiModel', target.models[0] ?? '');
                     }
                   }}
@@ -243,6 +245,10 @@ export function SupportHubAiPanel(props: {
                 </WorkspaceField>
               )}
 
+              <WorkspaceField label={tf('ai.fallbackModel', 'Fallback model (same provider, optional)')} htmlFor="support-hub-fallback">
+                <Input id="support-hub-fallback" value={cfg.aiFallbackModel ?? ''} disabled={disabled}
+                  onChange={(event) => onUpdateField('aiFallbackModel', event.target.value)} className={workspaceInputClass} />
+              </WorkspaceField>
               <WorkspaceField label={tf('ai.apiKey', 'API key')} htmlFor="support-hub-aiApiKey">
                 <Input
                   id="support-hub-aiApiKey"

@@ -17813,16 +17813,196 @@
     feishu: "\u{1F4EE}",
     https: "\u{1F6DF}"
   };
-  var SupportChat = react_default.memo(function SupportChat2({ locale }) {
+  var SupportChat = react_default.memo(function SupportChat2({
+    locale
+  }) {
     const [config, setConfig] = react_default.useState(null);
     const [open, setOpen] = react_default.useState(false);
     const [messages, setMessages] = react_default.useState([]);
     const [input, setInput] = react_default.useState("");
     const [sending, setSending] = react_default.useState(false);
-    const [conversationId, setConversationId] = react_default.useState(null);
+    const [conversationId, setConversationId] = react_default.useState(
+      null
+    );
     const historyLoaded = react_default.useRef(false);
     const sendingRef = react_default.useRef(false);
     const scrollRef = react_default.useRef(null);
+    const [agent, setAgent] = react_default.useState(false);
+    const [subscribed, setSubscribed] = react_default.useState(false);
+    const [email, setEmail] = react_default.useState("");
+    const [busy, setBusy] = react_default.useState(false);
+    const [failed, setFailed] = react_default.useState(false);
+    const read = react_default.useRef("");
+    const newest = react_default.useRef(null);
+    const token = react_default.useRef("");
+    function visitor() {
+      if (!token.current) token.current = readVisitorToken();
+      return token.current;
+    }
+    const follow = config?.chat.followUp;
+    const strings = {
+      en: [
+        "Talk to support",
+        "Email me when support replies",
+        "Email address",
+        "Notify me",
+        "Only for this conversation. Optional.",
+        "Notifications on",
+        "Turn off",
+        "Please check your email address or try again."
+      ],
+      "zh-Hans": [
+        "\u8F6C\u4EBA\u5DE5\u5BA2\u670D",
+        "\u79BB\u5F00\u540E\u4E5F\u80FD\u6536\u5230\u5BA2\u670D\u56DE\u590D\u63D0\u9192",
+        "\u8BF7\u8F93\u5165\u90AE\u7BB1",
+        "\u56DE\u590D\u65F6\u901A\u77E5\u6211",
+        "\u4EC5\u7528\u4E8E\u672C\u6B21\u54A8\u8BE2\uFF0C\u53EF\u8DF3\u8FC7\u5E76\u7EE7\u7EED\u804A\u5929\u3002",
+        "\u5DF2\u5F00\u542F\u90AE\u4EF6\u63D0\u9192",
+        "\u5173\u95ED\u63D0\u9192",
+        "\u8BF7\u68C0\u67E5\u90AE\u7BB1\u6216\u7A0D\u540E\u91CD\u8BD5"
+      ],
+      "zh-Hant": [
+        "\u806F\u7D61\u5BA2\u670D",
+        "\u96E2\u958B\u5F8C\u4E5F\u80FD\u6536\u5230\u5BA2\u670D\u56DE\u8986\u901A\u77E5",
+        "\u8ACB\u8F38\u5165\u4FE1\u7BB1",
+        "\u56DE\u8986\u6642\u901A\u77E5\u6211",
+        "\u50C5\u7528\u65BC\u672C\u6B21\u8AEE\u8A62\uFF0C\u53EF\u7565\u904E\u4E26\u7E7C\u7E8C\u804A\u5929\u3002",
+        "\u5DF2\u958B\u555F\u90F5\u4EF6\u901A\u77E5",
+        "\u95DC\u9589\u901A\u77E5",
+        "\u8ACB\u6AA2\u67E5\u4FE1\u7BB1\u6216\u7A0D\u5F8C\u518D\u8A66"
+      ],
+      ja: [
+        "\u62C5\u5F53\u8005\u306B\u76F8\u8AC7",
+        "\u8FD4\u4FE1\u3092\u30E1\u30FC\u30EB\u3067\u901A\u77E5",
+        "\u30E1\u30FC\u30EB\u30A2\u30C9\u30EC\u30B9",
+        "\u901A\u77E5\u3059\u308B",
+        "\u3053\u306E\u76F8\u8AC7\u306E\u307F\u3002\u4EFB\u610F\u3067\u3059\u3002",
+        "\u30E1\u30FC\u30EB\u901A\u77E5\u4E2D",
+        "\u89E3\u9664",
+        "\u5165\u529B\u3092\u78BA\u8A8D\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044"
+      ],
+      ko: [
+        "\uC0C1\uB2F4\uC6D0 \uC5F0\uACB0",
+        "\uC774\uBA54\uC77C\uB85C \uB2F5\uBCC0 \uC54C\uB9BC \uBC1B\uAE30",
+        "\uC774\uBA54\uC77C",
+        "\uC54C\uB9BC \uBC1B\uAE30",
+        "\uC774 \uC0C1\uB2F4\uC5D0\uB9CC \uC0AC\uC6A9\uD569\uB2C8\uB2E4. \uC120\uD0DD \uC0AC\uD56D\uC785\uB2C8\uB2E4.",
+        "\uC54C\uB9BC \uCF1C\uC9D0",
+        "\uD574\uC81C",
+        "\uC774\uBA54\uC77C\uC744 \uD655\uC778\uD558\uACE0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694"
+      ],
+      de: [
+        "Zum Support",
+        "Antworten per E-Mail melden",
+        "E-Mail-Adresse",
+        "Benachrichtigen",
+        "Nur f\xFCr diesen Chat. Optional.",
+        "Benachrichtigung aktiv",
+        "Aus",
+        "E-Mail pr\xFCfen und erneut versuchen"
+      ],
+      fr: [
+        "Parler \xE0 un agent",
+        "Recevoir une alerte par e-mail",
+        "Adresse e-mail",
+        "Me pr\xE9venir",
+        "Facultatif, uniquement pour cet \xE9change.",
+        "Alertes activ\xE9es",
+        "D\xE9sactiver",
+        "V\xE9rifiez votre adresse et r\xE9essayez"
+      ]
+    };
+    const copy = strings[locale] || strings.en;
+    const sync = (data) => {
+      if (data.handoff) setAgent(true);
+      if (typeof data.subscribed === "boolean") setSubscribed(data.subscribed);
+    };
+    const followUp = react_default.useCallback(
+      async (action, extra = {}) => {
+        const result = await fetch(
+          "/api/v1/plugins/support-hub/store/chat/follow-up",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              visitorToken: visitor(),
+              conversationId,
+              locale,
+              action,
+              ...extra
+            })
+          }
+        );
+        const payload = await result.json();
+        if (!result.ok || !payload.success) throw new Error("support");
+        return payload.data;
+      },
+      [conversationId, locale]
+    );
+    async function change(action) {
+      if (busy) return;
+      setFailed(false);
+      setBusy(true);
+      try {
+        sync(
+          await followUp(
+            action,
+            action === "subscribe" ? { email, consent: true } : {}
+          )
+        );
+        setEmail("");
+      } catch {
+        setFailed(true);
+      } finally {
+        setBusy(false);
+      }
+    }
+    react_default.useEffect(() => {
+      if (!open || !follow || !agent || subscribed) return;
+      let active = true;
+      fetch("/api/v1/account/profile", { cache: "no-store" }).then((r2) => r2.ok ? r2.json() : null).then((p) => {
+        if (active && p?.success && typeof p.data?.email === "string")
+          setEmail((current) => current || p.data.email);
+      }).catch(() => void 0);
+      return () => {
+        active = false;
+      };
+    }, [open, follow, agent, subscribed]);
+    const latestAgent = [...messages].reverse().find((m) => m.sender === "agent")?.id;
+    react_default.useEffect(() => {
+      const node = newest.current;
+      if (!open || !follow || !conversationId || !latestAgent || !node || read.current === latestAgent || typeof IntersectionObserver === "undefined")
+        return;
+      let visible = false;
+      let sending2 = false;
+      const acknowledge = () => {
+        if (!visible || sending2 || document.visibilityState !== "visible" || !document.hasFocus())
+          return;
+        sending2 = true;
+        followUp("read", { messageId: latestAgent }).then(() => {
+          read.current = latestAgent;
+        }).catch(() => {
+          sending2 = false;
+        });
+      };
+      const observer = new IntersectionObserver(
+        (entries) => {
+          visible = entries.some(
+            (entry) => entry.isIntersecting && entry.intersectionRatio >= 0.8
+          );
+          acknowledge();
+        },
+        { threshold: 0.8 }
+      );
+      observer.observe(node);
+      document.addEventListener("visibilitychange", acknowledge);
+      window.addEventListener("focus", acknowledge);
+      return () => {
+        observer.disconnect();
+        document.removeEventListener("visibilitychange", acknowledge);
+        window.removeEventListener("focus", acknowledge);
+      };
+    }, [open, follow, conversationId, latestAgent, followUp, messages]);
     const labels = {
       open: pickCopy(locale, {
         en: "Chat with support",
@@ -17903,43 +18083,56 @@
       if (scrollRef.current) {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       }
-    }, [messages, open, sending]);
+    }, [messages[messages.length - 1]?.id, open, sending, agent]);
     const loadHistory = react_default.useCallback((visitorToken) => {
       if (historyLoaded.current) return;
       historyLoaded.current = true;
-      fetch(`${HISTORY_ENDPOINT}?visitorToken=${encodeURIComponent(visitorToken)}`).then((response) => response.ok ? response.json() : null).then((payload) => {
+      fetch(
+        `${HISTORY_ENDPOINT}?visitorToken=${encodeURIComponent(visitorToken)}`
+      ).then((response) => response.ok ? response.json() : null).then((payload) => {
         if (payload?.success && payload.data) {
+          sync(payload.data);
           setConversationId(payload.data.conversationId ?? null);
           setMessages(
-            (current) => current.length > 0 ? current : (payload.data.messages ?? []).slice(-50)
+            (current) => current.length > 0 ? current : (payload.data.messages ?? []).slice(
+              -50
+            )
           );
         }
       }).catch(() => void 0);
     }, []);
     react_default.useEffect(() => {
       if (!open || !config?.chat.enabled) return;
-      const visitorToken = readVisitorToken();
+      const visitorToken = visitor();
+      let alive = true;
       const poll = () => {
         if (sendingRef.current) return;
         const params = new URLSearchParams({ visitorToken });
         if (conversationId) params.set("conversationId", conversationId);
-        fetch(`/plugins/support-hub/store/chat/history?${params.toString()}`).then((response) => response.ok ? response.json() : null).then((payload) => {
+        fetch(`${HISTORY_ENDPOINT}?${params.toString()}`).then((response) => response.ok ? response.json() : null).then((payload) => {
           if (payload?.success && payload.data && Array.isArray(payload.data.messages)) {
-            setMessages(payload.data.messages.slice(-50));
+            if (!alive || sendingRef.current) return;
+            sync(payload.data);
+            setMessages(
+              payload.data.messages.slice(-50)
+            );
           }
         }).catch(() => void 0);
       };
-      const interval = setInterval(poll, 2e4);
-      return () => clearInterval(interval);
+      const interval = setInterval(poll, 8e3);
+      return () => {
+        alive = false;
+        clearInterval(interval);
+      };
     }, [open, config, conversationId]);
     const openChat = react_default.useCallback(() => {
       setOpen(true);
-      loadHistory(readVisitorToken());
+      loadHistory(visitor());
     }, [loadHistory]);
     const send = react_default.useCallback(async () => {
       const text = input.trim();
       if (!text || sending) return;
-      const visitorToken = readVisitorToken();
+      const visitorToken = visitor();
       setSending(true);
       sendingRef.current = true;
       setMessages((current) => [
@@ -17960,13 +18153,18 @@
         });
         const payload = await response.json().catch(() => null);
         if (payload?.success && payload.data) {
+          sync(payload.data);
           setConversationId(payload.data.conversationId ?? conversationId);
           const reply = payload.data.reply;
           if (reply) setMessages((current) => [...current, reply]);
         } else {
           setMessages((current) => [
             ...current,
-            { id: `error_${Date.now()}`, role: "assistant", content: labels.error }
+            {
+              id: `error_${Date.now()}`,
+              role: "assistant",
+              content: labels.error
+            }
           ]);
         }
       } catch {
@@ -17984,66 +18182,177 @@
     const hasChannels = Array.isArray(config.channels) && config.channels.length > 0;
     if (!chatEnabled && !hasChannels) return null;
     return /* @__PURE__ */ jsxs("div", { className: "esim-support-root", children: [
-      chatEnabled && open && /* @__PURE__ */ jsxs("div", { className: "esim-support-panel", role: "dialog", "aria-label": labels.title, children: [
-        /* @__PURE__ */ jsxs("div", { className: "esim-support-head", children: [
-          /* @__PURE__ */ jsx("span", { className: "esim-support-title", children: labels.title }),
-          /* @__PURE__ */ jsx(
-            "button",
-            {
-              type: "button",
-              className: "esim-support-close",
-              "aria-label": labels.close,
-              onClick: () => setOpen(false),
-              children: /* @__PURE__ */ jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M1 1L13 13M13 1L1 13", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }) })
-            }
-          )
-        ] }),
-        /* @__PURE__ */ jsxs("div", { className: "esim-support-body", ref: scrollRef, children: [
-          /* @__PURE__ */ jsx("div", { className: "esim-support-bubble esim-support-bubble-assistant", children: config.chat.welcomeMessage }),
-          messages.map((message) => /* @__PURE__ */ jsxs(react_default.Fragment, { children: [
-            /* @__PURE__ */ jsx(
-              "div",
-              {
-                className: message.role === "visitor" ? "esim-support-bubble esim-support-bubble-visitor" : "esim-support-bubble esim-support-bubble-assistant",
-                children: message.content
-              }
-            ),
-            message.role === "assistant" && message.actions && message.actions.length > 0 && /* @__PURE__ */ jsx("div", { className: "esim-support-actions", children: message.actions.map((action) => /* @__PURE__ */ jsxs(
-              "a",
-              {
-                className: "esim-support-action",
-                href: action.href,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                children: [
-                  CHANNEL_ICONS[action.kind] || "\u{1F4AC}",
-                  " ",
-                  action.label
-                ]
-              },
-              `${message.id}_${action.kind}`
-            )) })
-          ] }, message.id)),
-          sending && /* @__PURE__ */ jsx("div", { className: "esim-support-typing", children: labels.typing })
-        ] }),
-        /* @__PURE__ */ jsxs("div", { className: "esim-support-inputrow", children: [
-          /* @__PURE__ */ jsx(
-            "input",
-            {
-              className: "esim-support-input",
-              value: input,
-              onChange: (event) => setInput(event.target.value),
-              onKeyDown: (event) => {
-                if (event.key === "Enter") send();
-              },
-              placeholder: labels.placeholder,
-              maxLength: 2e3,
-              "aria-label": labels.placeholder
-            }
-          ),
-          /* @__PURE__ */ jsx("button", { type: "button", className: "esim-support-send", onClick: send, disabled: sending, children: labels.send })
-        ] })
-      ] }),
+      chatEnabled && open && /* @__PURE__ */ jsxs(
+        "div",
+        {
+          className: "esim-support-panel",
+          role: "dialog",
+          "aria-label": labels.title,
+          children: [
+            /* @__PURE__ */ jsxs("div", { className: "esim-support-head", children: [
+              /* @__PURE__ */ jsx("span", { className: "esim-support-title", children: labels.title }),
+              /* @__PURE__ */ jsx(
+                "button",
+                {
+                  type: "button",
+                  className: "esim-support-close",
+                  "aria-label": labels.close,
+                  onClick: () => setOpen(false),
+                  children: /* @__PURE__ */ jsx(
+                    "svg",
+                    {
+                      width: "14",
+                      height: "14",
+                      viewBox: "0 0 14 14",
+                      fill: "none",
+                      "aria-hidden": "true",
+                      children: /* @__PURE__ */ jsx(
+                        "path",
+                        {
+                          d: "M1 1L13 13M13 1L1 13",
+                          stroke: "currentColor",
+                          strokeWidth: "1.6",
+                          strokeLinecap: "round"
+                        }
+                      )
+                    }
+                  )
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "esim-support-body", ref: scrollRef, children: [
+              /* @__PURE__ */ jsx("div", { className: "esim-support-bubble esim-support-bubble-assistant", children: config.chat.welcomeMessage }),
+              messages.map((message) => /* @__PURE__ */ jsxs(react_default.Fragment, { children: [
+                /* @__PURE__ */ jsxs(
+                  "div",
+                  {
+                    className: message.role === "visitor" ? "esim-support-bubble esim-support-bubble-visitor" : "esim-support-bubble esim-support-bubble-assistant",
+                    children: [
+                      message.content,
+                      message.id === latestAgent && /* @__PURE__ */ jsx(
+                        "span",
+                        {
+                          ref: newest,
+                          style: { display: "block", height: 1 }
+                        }
+                      )
+                    ]
+                  }
+                ),
+                message.role === "assistant" && message.actions && message.actions.length > 0 && /* @__PURE__ */ jsx("div", { className: "esim-support-actions", children: message.actions.map((action) => /* @__PURE__ */ jsxs(
+                  "a",
+                  {
+                    className: "esim-support-action",
+                    href: action.href,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    children: [
+                      CHANNEL_ICONS[action.kind] || "\u{1F4AC}",
+                      " ",
+                      action.label
+                    ]
+                  },
+                  `${message.id}_${action.kind}`
+                )) })
+              ] }, message.id)),
+              follow && conversationId && messages.length > 0 && !sending && /* @__PURE__ */ jsxs(
+                "div",
+                {
+                  style: {
+                    flexShrink: 0,
+                    display: "grid",
+                    gap: 7,
+                    padding: 10,
+                    border: "1px solid #b594524d",
+                    borderRadius: 12,
+                    fontSize: 13
+                  },
+                  children: [
+                    !agent ? /* @__PURE__ */ jsx(
+                      "button",
+                      {
+                        type: "button",
+                        className: "esim-support-send",
+                        disabled: busy,
+                        onClick: () => change("handoff"),
+                        children: copy[0]
+                      }
+                    ) : subscribed ? /* @__PURE__ */ jsxs("div", { role: "status", children: [
+                      copy[5],
+                      " \xB7",
+                      " ",
+                      /* @__PURE__ */ jsx(
+                        "button",
+                        {
+                          type: "button",
+                          disabled: busy,
+                          style: { textDecoration: "underline" },
+                          onClick: () => change("unsubscribe"),
+                          children: copy[6]
+                        }
+                      )
+                    ] }) : /* @__PURE__ */ jsxs(Fragment2, { children: [
+                      /* @__PURE__ */ jsx("strong", { children: copy[1] }),
+                      /* @__PURE__ */ jsx(
+                        "input",
+                        {
+                          className: "esim-support-input",
+                          autoComplete: "email",
+                          type: "email",
+                          maxLength: 254,
+                          "aria-label": copy[2],
+                          placeholder: copy[2],
+                          value: email,
+                          onChange: (event) => setEmail(event.target.value)
+                        }
+                      ),
+                      /* @__PURE__ */ jsx(
+                        "button",
+                        {
+                          type: "button",
+                          disabled: busy || !email.trim(),
+                          className: "esim-support-send",
+                          onClick: () => change("subscribe"),
+                          children: copy[3]
+                        }
+                      ),
+                      /* @__PURE__ */ jsx("small", { children: copy[4] })
+                    ] }),
+                    failed && /* @__PURE__ */ jsx("span", { role: "alert", children: copy[7] })
+                  ]
+                }
+              ),
+              sending && /* @__PURE__ */ jsx("div", { className: "esim-support-typing", children: labels.typing })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "esim-support-inputrow", children: [
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "esim-support-input",
+                  value: input,
+                  onChange: (event) => setInput(event.target.value),
+                  onKeyDown: (event) => {
+                    if (event.key === "Enter") send();
+                  },
+                  placeholder: labels.placeholder,
+                  maxLength: 2e3,
+                  "aria-label": labels.placeholder
+                }
+              ),
+              /* @__PURE__ */ jsx(
+                "button",
+                {
+                  type: "button",
+                  className: "esim-support-send",
+                  onClick: send,
+                  disabled: sending,
+                  children: labels.send
+                }
+              )
+            ] })
+          ]
+        }
+      ),
       chatEnabled ? /* @__PURE__ */ jsx(
         "button",
         {
@@ -18052,15 +18361,43 @@
           "aria-label": open ? labels.close : labels.open,
           title: open ? labels.close : labels.open,
           onClick: () => open ? setOpen(false) : openChat(),
-          children: open ? /* @__PURE__ */ jsx("svg", { width: "20", height: "20", viewBox: "0 0 20 20", fill: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx("path", { d: "M4 4L16 16M16 4L4 16", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round" }) }) : /* @__PURE__ */ jsx("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx(
-            "path",
+          children: open ? /* @__PURE__ */ jsx(
+            "svg",
             {
-              d: "M21 11.5C21 16.194 17.194 20 12.5 20C11.235 20 10.036 19.716 8.962 19.209L3 21L4.791 15.038C4.284 13.964 4 12.765 4 11.5C4 6.806 7.806 3 12.5 3C17.194 3 21 6.806 21 11.5Z",
-              stroke: "currentColor",
-              strokeWidth: "1.7",
-              strokeLinejoin: "round"
+              width: "20",
+              height: "20",
+              viewBox: "0 0 20 20",
+              fill: "none",
+              "aria-hidden": "true",
+              children: /* @__PURE__ */ jsx(
+                "path",
+                {
+                  d: "M4 4L16 16M16 4L4 16",
+                  stroke: "currentColor",
+                  strokeWidth: "1.8",
+                  strokeLinecap: "round"
+                }
+              )
             }
-          ) })
+          ) : /* @__PURE__ */ jsx(
+            "svg",
+            {
+              width: "22",
+              height: "22",
+              viewBox: "0 0 24 24",
+              fill: "none",
+              "aria-hidden": "true",
+              children: /* @__PURE__ */ jsx(
+                "path",
+                {
+                  d: "M21 11.5C21 16.194 17.194 20 12.5 20C11.235 20 10.036 19.716 8.962 19.209L3 21L4.791 15.038C4.284 13.964 4 12.765 4 11.5C4 6.806 7.806 3 12.5 3C17.194 3 21 6.806 21 11.5Z",
+                  stroke: "currentColor",
+                  strokeWidth: "1.7",
+                  strokeLinejoin: "round"
+                }
+              )
+            }
+          )
         }
       ) : /* @__PURE__ */ jsx("div", { className: "esim-support-channels", children: config.channels.map((channel) => /* @__PURE__ */ jsx(
         "a",
@@ -22976,7 +23313,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "esim",
-      version: "0.0.35",
+      version: "0.0.36",
       target: "shop"
     }
   };

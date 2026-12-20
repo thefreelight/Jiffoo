@@ -61,7 +61,7 @@ import { useWorkspaceText } from '@/components/plugins/use-workspace-text';
 // Support Hub renders its AI/chat controls and contact channels in dedicated
 // sections; keep those fields out of the generic schema form.
 const SUPPORT_HUB_AI_FIELDS = new Set([
-  'chatEnabled', 'aiEnabled', 'aiProvider', 'aiBaseUrl', 'aiApiKey', 'aiModel',
+  'chatEnabled', 'aiEnabled', 'aiProvider', 'aiBaseUrl', 'aiApiKey', 'aiModel', 'aiFallbackModel',
   'aiSystemPrompt', 'aiWelcomeMessage', 'aiHandoffMessage',
 ]);
 const SUPPORT_HUB_CHANNEL_FIELD_SET = new Set(SUPPORT_HUB_CHANNEL_FIELDS);

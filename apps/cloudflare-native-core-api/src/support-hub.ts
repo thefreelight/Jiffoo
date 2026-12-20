@@ -26,7 +26,7 @@ import { requireAdminPermission } from './admin-access';
 type SupportHubEnv = NativeAuthEnv & { DB: D1Database };
 
 const RUNTIME = 'cloudflare-native-support-hub';
-const PLUGIN_VERSION = '0.0.9';
+const PLUGIN_VERSION = '0.0.10';
 
 export interface SupportHubSettings {
   enabled: boolean;
@@ -46,6 +46,7 @@ export interface SupportHubSettings {
   aiBaseUrl: string;
   aiApiKey: string;
   aiModel: string;
+  aiFallbackModel?: string;
   aiSystemPrompt: string;
   aiWelcomeMessage: string;
   aiHandoffMessage: string;
@@ -71,6 +72,7 @@ const DEFAULT_SETTINGS: SupportHubSettings = {
   aiBaseUrl: '',
   aiApiKey: '',
   aiModel: '',
+  aiFallbackModel: '',
   aiSystemPrompt:
     'You are a friendly e-commerce customer support assistant. Answer briefly and helpfully. If you cannot help with something, suggest reaching the human support channels.',
   aiWelcomeMessage: 'Hi! How can we help you today?',
@@ -94,11 +96,12 @@ export interface SupportChatMessage {
   content: string;
   actions?: SupportChatAction[];
   /** 'ai' | 'agent' for assistant messages; absent for visitor messages (0.0.5+). */
-  sender?: 'ai' | 'agent';
+  sender?: 'ai' | 'agent' | 'system';
   createdAt: string;
 }
 
 export interface SupportChatConfig {
+  followUp?: boolean;
   enabled: boolean;
   welcomeMessage: string;
 }
@@ -149,6 +152,7 @@ function normalizeSettings(raw: Record<string, unknown>): SupportHubSettings {
     aiEnabled: readBool(raw.aiEnabled, DEFAULT_SETTINGS.aiEnabled),
     aiBaseUrl: readStr(raw.aiBaseUrl, ''),
     aiApiKey: readStr(raw.aiApiKey, '', 500),
+    aiFallbackModel: readStr(raw.aiFallbackModel, '', 200),
     aiModel: readStr(raw.aiModel, '', 200),
     aiSystemPrompt: readStr(raw.aiSystemPrompt, DEFAULT_SETTINGS.aiSystemPrompt, 2000),
     aiWelcomeMessage: readStr(raw.aiWelcomeMessage, DEFAULT_SETTINGS.aiWelcomeMessage),
@@ -181,6 +185,7 @@ export function nativePublicConfig(settings: SupportHubSettings): {
     channels,
     chat: {
       enabled: settings.enabled && settings.chatEnabled,
+      followUp: true,
       welcomeMessage: settings.aiWelcomeMessage || DEFAULT_SETTINGS.aiWelcomeMessage,
     },
   };
@@ -377,21 +382,37 @@ async function requestAiReply(
   if (systemPrompt && locale) {
     systemPrompt.content += languageDirective(locale);
   }
-  try {
-    const response = await fetch(buildNativeAiRequestUrl(baseUrl), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
-    });
-    if (!response.ok) return null;
-    return parseNativeAiReply(await response.json());
-  } catch {
-    return null;
+  const url = buildNativeAiRequestUrl(baseUrl);
+  const init = { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` } };
+  const started = Date.now();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 250));
+    const remaining = AI_TIMEOUT_MS - (Date.now() - started);
+    if (remaining < 500) break;
+    const selected = attempt && settings.aiFallbackModel?.trim() || settings.aiModel;
+    let reason = 'network';
+    try {
+      const response = await fetch(url, {
+        ...init, body: JSON.stringify({ ...payload, model: selected }),
+        signal: AbortSignal.timeout(attempt ? remaining : Math.min(8000, remaining)),
+      });
+      if (response.ok) {
+        const answer = parseNativeAiReply(await response.json());
+        if (answer) return answer;
+        reason = 'empty';
+      } else {
+        reason = 'http_' + response.status;
+        if (response.status < 500 && ![408, 429].includes(response.status)) {
+          console.warn('support.ai', { reason, attempt, ms: Date.now() - started });
+          break;
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && ['AbortError','TimeoutError','SyntaxError'].includes(err.name)) reason = err.name;
+    }
+    console.warn('support.ai', { reason, attempt, ms: Date.now() - started });
   }
+  return null;
 }
 
 async function executeBotWebhook(
@@ -419,6 +440,7 @@ interface ConversationRecord {
   visitor_token: string;
   message_count: number;
   status?: string;
+  subscribed?: number;
 }
 
 async function ensureConversation(
@@ -429,13 +451,13 @@ async function ensureConversation(
 ): Promise<ConversationRecord | null> {
   if (conversationId) {
     const row = await env.DB.prepare(
-      `SELECT id, visitor_token, message_count, status FROM native_support_hub_conversations
+      `SELECT id, visitor_token, message_count, status, (notify_email IS NOT NULL AND julianday(notify_until)>julianday('now')) AS subscribed FROM native_support_hub_conversations
        WHERE id = ?1 AND installation_id = ?2 AND visitor_token = ?3 LIMIT 1`,
     ).bind(conversationId, installationId, visitorToken).first<ConversationRecord>();
     return row ?? null;
   }
   const existing = await env.DB.prepare(
-    `SELECT id, visitor_token, message_count, status FROM native_support_hub_conversations
+    `SELECT id, visitor_token, message_count, status, (notify_email IS NOT NULL AND julianday(notify_until)>julianday('now')) AS subscribed FROM native_support_hub_conversations
      WHERE installation_id = ?1 AND visitor_token = ?2 LIMIT 1`,
   ).bind(installationId, visitorToken).first<ConversationRecord>();
   if (existing) return existing;
@@ -447,11 +469,11 @@ async function ensureConversation(
      ON CONFLICT(installation_id, visitor_token) DO NOTHING`,
   ).bind(id, installationId, visitorToken, now).run();
   const created = await env.DB.prepare(
-    'SELECT id, visitor_token, message_count, status FROM native_support_hub_conversations WHERE id = ?1 LIMIT 1',
+    `SELECT id, visitor_token, message_count, status, (notify_email IS NOT NULL AND julianday(notify_until)>julianday('now')) AS subscribed FROM native_support_hub_conversations WHERE id = ?1 LIMIT 1`,
   ).bind(id).first<ConversationRecord>();
   if (created) return created;
   return await env.DB.prepare(
-    `SELECT id, visitor_token, message_count, status FROM native_support_hub_conversations
+    `SELECT id, visitor_token, message_count, status, (notify_email IS NOT NULL AND julianday(notify_until)>julianday('now')) AS subscribed FROM native_support_hub_conversations
      WHERE installation_id = ?1 AND visitor_token = ?2 LIMIT 1`,
   ).bind(installationId, visitorToken).first<ConversationRecord>();
 }
@@ -483,7 +505,7 @@ function toChatMessage(row: MessageRecord): SupportChatMessage {
       actions = undefined;
     }
   }
-  const sender = row.sender === 'agent' ? 'agent' : row.sender === 'ai' ? 'ai' : undefined;
+  const sender = row.sender === 'agent' ? 'agent' : row.sender === 'ai' ? 'ai' : row.role === 'assistant' ? 'system' : undefined;
   return {
     id: row.id,
     role: row.role === 'assistant' ? 'assistant' : 'visitor',
@@ -530,7 +552,7 @@ async function insertChatMessage(
  */
 async function newestMessages(env: SupportHubEnv, conversationId: string, limit: number): Promise<MessageRecord[]> {
   const result = await env.DB.prepare(
-    `SELECT id, role, content, actions_json, created_at FROM native_support_hub_messages
+    `SELECT id, role, content, actions_json, sender, created_at FROM native_support_hub_messages
      WHERE conversation_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`,
   ).bind(conversationId).all<MessageRecord>();
   return (result.results ?? []).reverse();
@@ -542,7 +564,7 @@ async function conversationHistory(
 ): Promise<Array<{ role: 'visitor' | 'assistant'; content: string }>> {
   return (await newestMessages(env, conversationId, TRANSCRIPT_LIMIT))
     .filter((row) => !row.actions_json)
-    .slice(-AI_HISTORY_LIMIT)
+    .slice(-(AI_HISTORY_LIMIT + 1))
     .map((row) => ({
       role: row.role === 'assistant' ? ('assistant' as const) : ('visitor' as const),
       content: row.content,
@@ -607,6 +629,45 @@ export async function tryNativeSupportHub(
     return success(nativePublicConfig(normalizeSettings(await loadSettings(env))));
   }
 
+  if (request.method === 'POST' && path === '/store/chat/follow-up') {
+    const settings = normalizeSettings(await loadSettings(env));
+    if (!settings.enabled || !settings.chatEnabled) return failure(404, 'CHAT_DISABLED', 'Chat disabled');
+    const body = await request.json<Record<string, unknown>>().catch(() => null);
+    const token = sanitizeVisitorToken(body?.visitorToken);
+    const id = sanitizeConversationId(body?.conversationId);
+    if (!body || !token || !id) return failure(400, 'VALIDATION_ERROR', 'Invalid conversation');
+    const conversation = await ensureConversation(env, 'default', token, id);
+    if (!conversation) return failure(404, 'NOT_FOUND', 'Unknown conversation');
+    const now = new Date().toISOString();
+    if (body.action === 'read') {
+      const messageId = sanitizeConversationId(body.messageId);
+      if (!messageId) return failure(400, 'VALIDATION_ERROR', 'Expected message');
+      // A stale tab cannot acknowledge a more recent reply.
+      await env.DB.prepare(`UPDATE native_support_hub_conversations SET visitor_read_id=?2,visitor_seen_at=?3
+        WHERE id=?1 AND last_agent_id=?2 AND visitor_read_id IS NOT ?2`).bind(id,messageId,now).run();
+      return success({ acknowledged: true });
+    }
+    if (body.action === 'unsubscribe') {
+      await env.DB.prepare('UPDATE native_support_hub_conversations SET notify_email=NULL,notify_until=NULL WHERE id=?1').bind(id).run();
+      return success({ subscribed: false });
+    }
+    if (body.action === 'handoff' && conversation.message_count > 0) {
+      await env.DB.prepare("UPDATE native_support_hub_conversations SET status='agent',updated_at=?2 WHERE id=?1 AND status!='agent'").bind(id,now).run();
+      return success({ handoff: true });
+    }
+    if (body.action !== 'subscribe' || conversation.status !== 'agent' || body.consent !== true)
+      return failure(400, 'VALIDATION_ERROR', 'Consent and agent handoff required');
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (email.length>254 || !/^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))
+      return failure(400, 'VALIDATION_ERROR', 'Invalid email address');
+    const until = new Date(Date.now()+Math.min(7,settings.retentionDays || 7)*86400000).toISOString();
+    await env.DB.prepare(`UPDATE native_support_hub_conversations
+      SET notify_email=?2,notify_until=?3,notify_locale=?4
+      WHERE id=?1 AND (notify_email IS NOT ?2 OR notify_until<=?5)`)
+      .bind(id,email,until,sanitizeLocale(body.locale)||'en',now).run();
+    return success({ subscribed: true });
+  }
+
   if (request.method === 'POST' && path === '/store/chat/messages') {
     const settings = normalizeSettings(await loadSettings(env));
     if (!settings.enabled || !settings.chatEnabled) {
@@ -637,16 +698,30 @@ export async function tryNativeSupportHub(
     const visitorMessage = await insertChatMessage(env, installationId, conversation.id, 'visitor', message);
     if (conversation.status === 'agent') {
       // Human agent has taken over: store for the inbox, agent answers manually.
-      return success({ conversationId: conversation.id, visitorMessage, reply: null });
+      return success({ conversationId: conversation.id, visitorMessage, handoff: true, subscribed: !!conversation.subscribed, reply: null });
     }
     const history = await conversationHistory(env, conversation.id);
-    const aiReply = await requestAiReply(env, settings, history, message, visitorLocale);
+    const aiReply = await requestAiReply(env, settings, history.slice(0, -1), message, visitorLocale);
+    // The agent may have taken over while the provider was responding.
+    const latest = await ensureConversation(env, installationId, visitorToken, conversation.id);
+    if (latest?.status === 'agent') return success({ conversationId: conversation.id, visitorMessage, handoff:true, subscribed:!!latest.subscribed, reply:null });
     let reply: SupportChatMessage;
     if (aiReply) {
       reply = await insertChatMessage(env, installationId, conversation.id, 'assistant', aiReply, undefined, 'ai');
     } else {
       const handoff = buildNativeHandoffReply(settings);
-      reply = await insertChatMessage(env, installationId, conversation.id, 'assistant', handoff.content, handoff.actions);
+      const language = (visitorLocale || (/[一-鿿]/.test(message) ? 'zh' : '')).split('-')[0];
+      const localized: Record<string,string> = {
+        zh: visitorLocale === 'zh-Hant' ? '已轉交人工客服。你可以繼續留言，或留下信箱接收回覆通知。' : '已转交人工客服。你可以继续留言，或留下邮箱接收回复通知。',
+        ja: '担当者に引き継ぎました。返信通知用のメールアドレスを登録できます。',
+        ko: '상담원에게 전달했습니다. 이메일로 답변 알림을 받을 수 있습니다.',
+        de: 'Der Support übernimmt. Du kannst dich per E-Mail benachrichtigen lassen.',
+        fr: 'Votre demande est transmise au support. Vous pouvez être averti par e-mail.',
+      };
+      const text = localized[language] || (handoff.content === DEFAULT_SETTINGS.aiHandoffMessage
+        ? 'AI is unavailable. Your question is with support. Leave an email for reply notifications.' : handoff.content);
+      await env.DB.prepare("UPDATE native_support_hub_conversations SET status = 'agent', updated_at=?2 WHERE id=?1").bind(conversation.id,new Date().toISOString()).run();
+      reply = await insertChatMessage(env, installationId, conversation.id, 'assistant', text, handoff.actions.filter(a=>a.kind!=='https'));
     }
     const webhookRun = executeBotWebhook(env, settings, {
       event: 'support_hub.chat.reply',
@@ -659,7 +734,7 @@ export async function tryNativeSupportHub(
     if (scheduleBackground) {
       scheduleBackground(webhookRun);
     }
-    return success({ conversationId: conversation.id, visitorMessage, reply });
+    return success({ conversationId: conversation.id, visitorMessage, handoff: !aiReply, subscribed: !!conversation.subscribed, reply });
   }
 
   if (request.method === 'GET' && path === '/store/chat/history') {
@@ -681,7 +756,7 @@ export async function tryNativeSupportHub(
     const messages = rows
       .map(toChatMessage)
       .filter((entry) => new Date(entry.createdAt).getTime() >= cutoff);
-    return success({ conversationId: conversation.id, messages });
+    return success({ conversationId: conversation.id, messages, handoff: conversation.status === 'agent', subscribed: !!conversation.subscribed });
   }
 
   if (path.startsWith('/admin/')) {
@@ -804,9 +879,12 @@ export async function tryNativeSupportHub(
     if (request.method === 'GET' && conversationMessagesMatch) {
       const conversationId = conversationMessagesMatch[1];
       const conversation = await env.DB.prepare(
-        `SELECT id, visitor_token, status FROM native_support_hub_conversations
+        `SELECT id, visitor_token, status, last_agent_id, visitor_read_id, visitor_seen_at,
+          (notify_email IS NOT NULL AND julianday(notify_until)>julianday('now')) AS subscribed,
+          (SELECT status FROM native_email_outbox WHERE dedupe_key='support:'||last_agent_id) AS mail_status
+          FROM native_support_hub_conversations
          WHERE id = ?1 AND installation_id = 'default' LIMIT 1`,
-      ).bind(conversationId).first<{ id: string; visitor_token: string }>();
+      ).bind(conversationId).first<{ id: string; visitor_token: string;last_agent_id?:string; visitor_read_id?:string; visitor_seen_at?:string; subscribed?:number; mail_status?:string }>();
       if (!conversation) {
         return failure(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
       }
@@ -814,6 +892,7 @@ export async function tryNativeSupportHub(
       return success({
         conversationId,
         visitorToken: conversation.visitor_token,
+        followUp: { subscribed: !!conversation.subscribed, readAt: conversation.last_agent_id && conversation.visitor_read_id === conversation.last_agent_id ? conversation.visitor_seen_at : null, mailStatus: conversation.mail_status, hasReply: !!conversation.last_agent_id },
         messages: rows.map(toChatMessage),
       });
     }

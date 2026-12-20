@@ -203,7 +203,7 @@ const definitions: Record<string, PluginDefinition> = {
     configSchema: {},
   },
   'support-hub': {
-    slug: 'support-hub', name: 'Support Hub', version: '0.0.9', category: 'social',
+    slug: 'support-hub', name: 'Support Hub', version: '0.0.10', category: 'social',
     description: 'Contact launcher plus AI customer-service chat: OpenAI-compatible AI replies, handoff to human channels, persisted conversations, and an optional bot webhook.',
     configSchema: {
       enabled: { type: 'boolean', label: 'Enable Support Hub' },
@@ -223,6 +223,7 @@ const definitions: Record<string, PluginDefinition> = {
       aiProvider: { type: 'string', label: 'AI provider', enum: ['glm', 'zai', 'deepseek', 'moonshot', 'qwen', 'openai', 'custom'] },
       aiBaseUrl: { type: 'string', label: 'AI API base URL' },
       aiApiKey: { type: 'string', label: 'AI API key' },
+      aiFallbackModel: { type: 'string', label: 'Fallback model (same provider)' },
       aiModel: { type: 'string', label: 'AI model' },
       aiSystemPrompt: { type: 'string', label: 'AI system prompt' },
       aiWelcomeMessage: { type: 'string', label: 'Chat welcome message' },
