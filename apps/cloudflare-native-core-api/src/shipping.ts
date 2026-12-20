@@ -1900,10 +1900,11 @@ async function adminTrackShipment(request: Request, env: NativeShippingEnv, path
     }
   } catch (error) {
     const msg = error instanceof Error ? error.message : '';
-    if (!/查无结果|无轨迹|暂无|未查到|不存在/i.test(msg)) {
+    if (!/查询?无结果|无轨迹|暂无|未查到|不存在|隔段时间再查|no\s*result/i.test(msg)) {
       const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError(msg || '查询物流轨迹失败', 'TRACK_FAILED');
       return failure(502, normalized.code, normalized.message);
     }
+    latestEventText = '快递员尚未揽收扫描，暂无物流轨迹';
   }
 
   const now = new Date().toISOString();
