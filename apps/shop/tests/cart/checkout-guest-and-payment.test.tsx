@@ -20,6 +20,8 @@ const h = await vi.hoisted(async () => {
   };
   return {
     React,
+    query: new URLSearchParams('orderId=ord_1'),
+    clear: vi.fn(),
     paymentMethod: 'epay',
     cart,
     api: {
@@ -42,6 +44,7 @@ vi.mock('@/lib/themes/provider', () => ({
   useShopTheme: () => ({
     theme: {
       components: {
+        OrderSuccessPage: ({ orderNumber }: { orderNumber: string }) => h.React.createElement('p', null, orderNumber),
         CheckoutPage: ({ onSubmit, isProcessing }: { onSubmit: (data: Record<string, string>) => void; isProcessing: boolean }) =>
           h.React.createElement(
             'button',
@@ -59,8 +62,9 @@ vi.mock('@/lib/themes/provider', () => ({
   }),
 }));
 
+vi.mock('next/navigation', () => ({ useSearchParams: () => h.query }));
 vi.mock('@/store/cart', () => ({
-  useCartStore: Object.assign(() => ({ cart: h.cart }), { getState: () => ({ cart: h.cart }) }),
+  useCartStore: Object.assign(() => ({ cart: h.cart, clearCart: h.clear, removeItem: h.clear }), { getState: () => ({ cart: h.cart, clearCart: h.clear, removeItem: h.clear }) }),
 }));
 vi.mock('@/store/auth', () => ({
   useAuthStore: () => ({ user: null }),
@@ -117,6 +121,7 @@ async function pressPay() {
 
 describe('the checkout page', () => {
   beforeEach(() => {
+    h.clear.mockReset();
     h.api.get.mockReset().mockResolvedValue({ success: false });
     h.api.post.mockReset();
     h.api.ensureGuestSession.mockReset().mockResolvedValue(true);
@@ -188,10 +193,41 @@ describe('the checkout page', () => {
     });
   });
 
+  it.each(['PAID', 'PENDING'])('checks the returned order before clearing the cart: %s', async paymentStatus => {
+    const { default: Success } = await import('@/app/[locale]/order-success/page');
+    h.api.get.mockResolvedValue({ success: true, data: { id: 'ord_1', orderNumber: 'AB1', paymentStatus } });
+    render(<Success />);
+    if (paymentStatus === 'PAID') {
+      expect(await screen.findByText('AB1')).toBeTruthy();
+      expect(h.clear).toHaveBeenCalledTimes(1);
+    } else {
+      await waitFor(() => expect(h.nav.push).toHaveBeenCalledWith('/orders'));
+      expect(h.clear).not.toHaveBeenCalled();
+      expect(screen.queryByText('AB1')).toBeNull();
+    }
+  });
+
   describe('paying the easy-pay way', () => {
     beforeEach(() => {
       h.api.post.mockResolvedValue({ success: true, data: { payUrl: 'https://gateway.test/casher/1' } });
       vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    it('keeps Alipay scan links on site until the exact order is paid', async () => {
+      h.api.post.mockResolvedValue({ success: true, data: { payUrl: 'https://qr.alipay.com/example', amount: '168.00' } });
+      render(<CheckoutPage />);
+      await pressPay();
+      expect(await screen.findByRole('img', { name: '支付宝付款二维码' })).toBeTruthy();
+      expect(screen.getByText('¥168.00')).toBeTruthy();
+      const button = screen.getByText('我已付款，查询结果');
+      for (const [id, paymentStatus] of [['ord_1', 'PENDING'], ['other', 'PAID'], ['ord_1', 'PAID']]) {
+        expect(h.nav.push).not.toHaveBeenCalled();
+        h.api.get.mockResolvedValueOnce({ success: true, data: { id, paymentStatus } });
+        await act(async () => { button.click(); });
+      }
+      expect(h.nav.push).toHaveBeenCalledWith('/payment/success?orderId=ord_1');
+      expect(h.orders.createOrder).toHaveBeenCalledTimes(1);
+      expect(h.toast).not.toHaveBeenCalled();
     });
 
     it('opens the gateway page on the easy-pay route, for the order just made', async () => {
