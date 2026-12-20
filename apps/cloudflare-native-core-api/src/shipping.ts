@@ -2,7 +2,7 @@ import { authenticateNativeAdmin, authenticateNativeUser, type NativeAuthEnv } f
 import { getNativePluginConfig, type PluginSettingsEnv } from './plugin-settings';
 import {
   buildKuaiMaiPickupLabelXml, buildKuaiMaiTemplateRenderData, constantTimeTextEqual, extractKuaidi100BorderOrderMeta,
-  extractKuaidi100LabelMedia, FourPxNativeProvider, Kuaidi100NativeProvider, KuaiMaiNativeProvider,
+  extractKuaidi100LabelMedia, fetchOfficialWaybillImageBase64, FourPxNativeProvider, Kuaidi100NativeProvider, KuaiMaiNativeProvider,
   parseChinaAddressParts, type PickupLabelData, sha256Hex, ShippingProviderError, signKuaidi100Webhook,
   YUNYANG_CARRIER_TO_SUBTAG, YUNYANG_TAG_TO_CARRIER, YunyangNativeProvider,
 } from './shipping-providers';
@@ -110,24 +110,82 @@ async function kuaimai(env: NativeShippingEnv): Promise<KuaiMaiNativeProvider> {
   });
 }
 
+async function borderCallbackToken(secret: string, ref: string): Promise<string> {
+  return (await sha256Hex(`kuaidi100-border:${secret}:${ref}`)).slice(0, 32);
+}
+
+async function buildBorderCallbackUrl(
+  origin: string,
+  settings: Kuaidi100RuntimeSettings,
+  ref: string,
+  fallbackUrl: string,
+): Promise<string> {
+  if (settings.secret) {
+    const sig = await borderCallbackToken(settings.secret, ref);
+    return `${origin}/api/v1/extensions/plugin/shipping/api/admin/webhooks/kuaidi100-border?ref=${encodeURIComponent(ref)}&sig=${sig}`;
+  }
+  return fallbackUrl;
+}
+
+function isTemplateRejectionError(error: unknown): boolean {
+  if (!(error instanceof ShippingProviderError)) return false;
+  return /tempid|tempId|returnType|模板|短链|不支持.*打印/i.test(error.message);
+}
+
+async function createBorderPickupResilient(
+  provider: Kuaidi100NativeProvider,
+  borderInput: JsonObject,
+): Promise<JsonObject> {
+  try {
+    return await provider.createPickup(borderInput);
+  } catch (error) {
+    if ((borderInput.returnType || borderInput.tempid) && isTemplateRejectionError(error)) {
+      const fallbackInput: JsonObject = { ...borderInput };
+      delete fallbackInput.returnType;
+      delete fallbackInput.tempid;
+      return await provider.createPickup(fallbackInput);
+    }
+    throw error;
+  }
+}
+
 async function dispatchKuaiMaiPickupLabel(
   env: NativeShippingEnv,
   sn: string,
   pickupLabel: PickupLabelData,
   settings: Kuaidi100RuntimeSettings,
   templateIdOverride?: string | null,
-): Promise<JsonObject> {
+): Promise<{ response: JsonObject; officialImageUsed: boolean }> {
   const provider = await kuaimai(env);
+  const officialImages: string[] = Array.isArray(pickupLabel.labelImages)
+    ? pickupLabel.labelImages.filter((v) => typeof v === 'string' && v.trim().length >= 16)
+    : [];
+  if (officialImages.length === 0 && pickupLabel.labelUrl) {
+    const downloaded = await fetchOfficialWaybillImageBase64(pickupLabel.labelUrl);
+    if (downloaded) officialImages.push(downloaded);
+  }
+  if (officialImages.length > 0) {
+    const response = await provider.printLabelImages({
+      sn,
+      imagesBase64: officialImages,
+      widthMm: settings.kuaimaiLabelWidthMm,
+      heightMm: settings.kuaimaiLabelHeightMm,
+      printTimes: 1,
+    });
+    return { response, officialImageUsed: true };
+  }
   const templateId = (templateIdOverride ?? settings.kuaimaiTemplateId)?.trim();
   if (templateId) {
     const renderDataArray = buildKuaiMaiTemplateRenderData(pickupLabel, settings.kuaimaiTemplateTableName);
-    return provider.printTsplTemplate({ sn, templateId, renderDataArray, printTimes: 1 });
+    const response = await provider.printTsplTemplate({ sn, templateId, renderDataArray, printTimes: 1 });
+    return { response, officialImageUsed: false };
   }
   const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
     widthMm: settings.kuaimaiLabelWidthMm,
     heightMm: settings.kuaimaiLabelHeightMm,
   });
-  return provider.printTsplXml({ sn, xmlStr, printTimes: 1 });
+  const response = await provider.printTsplXml({ sn, xmlStr, printTimes: 1 });
+  return { response, officialImageUsed: false };
 }
 
 async function fourpx(env: NativeShippingEnv): Promise<FourPxNativeProvider> {
@@ -353,7 +411,7 @@ async function adminProviderRequest(request: Request, env: NativeShippingEnv, pa
       const labelObj = object(body.pickupLabel ?? body);
       const trackingNumber = string(labelObj.trackingNumber);
       if (!trackingNumber) return failure(400, 'TRACKING_NUMBER_REQUIRED', 'trackingNumber is required');
-      const pickupLabel = {
+      const pickupLabel: PickupLabelData = {
         orderId: string(labelObj.orderId) ?? 'MANUAL',
         carrierName: string(labelObj.carrierName) ?? 'Express',
         trackingNumber,
@@ -369,11 +427,14 @@ async function adminProviderRequest(request: Request, env: NativeShippingEnv, pa
         cargo: string(labelObj.cargo) ?? settings.defaultCargo ?? 'Goods',
         remark: string(labelObj.remark),
         payMode: (string(labelObj.payMode) === 'online' ? 'online' : 'offline') as 'online' | 'offline',
+        ...(string(labelObj.labelUrl) ? { labelUrl: string(labelObj.labelUrl) } : {}),
+        ...(Array.isArray(labelObj.labelImages) ? { labelImages: labelObj.labelImages.map(string).filter((v): v is string => Boolean(v)) } : {}),
       };
-      const kmRes = await dispatchKuaiMaiPickupLabel(env, sn, pickupLabel, settings, string(body.templateId));
+      const dispatched = await dispatchKuaiMaiPickupLabel(env, sn, pickupLabel, settings, string(body.templateId));
+      const kmRes = dispatched.response;
       const kmData = object(kmRes.data);
       const jobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
-      return success({ sn, trackingNumber, kuaimaiJobIds: jobIds, providerResponse: kmRes });
+      return success({ sn, trackingNumber, officialImageUsed: dispatched.officialImageUsed, kuaimaiJobIds: jobIds, providerResponse: kmRes });
     }
     if (path === '/admin/providers/kuaimai/print-images') {
       const input = object(body.input ?? body);
@@ -550,6 +611,97 @@ async function kuaidi100Webhook(request: Request, env: NativeShippingEnv): Promi
     ).bind(error instanceof Error ? error.message.slice(0, 500) : 'Shipment projection failed', new Date().toISOString(), eventHash).run().catch(() => undefined);
     return Response.json({ result: false, returnCode: '500', message: 'Shipment projection failed' }, { status: 500 });
   }
+}
+
+async function kuaidi100BorderWebhook(request: Request, env: NativeShippingEnv): Promise<Response> {
+  const url = new URL(request.url);
+  const ref = url.searchParams.get('ref')?.trim() ?? '';
+  const sig = url.searchParams.get('sig')?.trim() ?? '';
+  const stored = await getNativePluginConfig(env, 'shipping');
+  const settings = kuaidi100Settings(stored?.config ?? {});
+  if (!ref || !sig || !settings.secret) {
+    return Response.json({ result: false, returnCode: '401', message: 'Invalid signature' }, { status: 401 });
+  }
+  const expected = await borderCallbackToken(settings.secret, ref);
+  if (!constantTimeTextEqual(expected, sig.toLowerCase())) {
+    return Response.json({ result: false, returnCode: '401', message: 'Invalid signature' }, { status: 401 });
+  }
+  const rawBody = await request.text();
+  let payload: JsonObject = {};
+  if (rawBody.trim().startsWith('{')) {
+    payload = object(json(rawBody));
+  } else {
+    const form = new URLSearchParams(rawBody);
+    const paramRaw = form.get('param');
+    if (paramRaw) {
+      payload = object(json(paramRaw));
+    } else {
+      for (const [k, v] of form.entries()) payload[k] = v;
+    }
+  }
+  const meta = extractKuaidi100BorderOrderMeta(payload);
+  const row = await env.DB.prepare(
+    `SELECT id, tracking_number, response_json FROM native_shipping_provider_orders
+     WHERE provider_key = 'kuaidi100' AND operation = 'pickup.order'
+       AND (merchant_reference = ?1 OR order_id = ?1 OR (?2 != '' AND tracking_number = ?2))
+     ORDER BY updated_at DESC LIMIT 1`,
+  ).bind(ref, meta.trackingNumber ?? '').first<{ id: string; tracking_number: string | null; response_json: string | null }>();
+  if (!row) {
+    return Response.json({ result: true, returnCode: '200', message: 'accepted', matched: false });
+  }
+  const existingResp = object(json(row.response_json));
+  const savedMeta = object(existingResp._meta);
+  const labelUrl = meta.labelUrl ?? string(savedMeta.labelUrl);
+  const labelImages = meta.labelImages.length > 0
+    ? meta.labelImages
+    : (Array.isArray(savedMeta.labelImages) ? savedMeta.labelImages.map(string).filter((v): v is string => Boolean(v)) : []);
+  let officialLabelPrinted = savedMeta.officialLabelPrinted === true;
+  const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
+  if ((labelUrl || labelImages.length > 0) && !officialLabelPrinted && settings.kuaimaiEnabled && settings.kuaimaiDeviceSn) {
+    try {
+      const dispatched = await dispatchKuaiMaiPickupLabel(env, settings.kuaimaiDeviceSn, {
+        orderId: ref,
+        carrierName: string(savedMeta.carrierName) ?? 'Express',
+        trackingNumber,
+        bulkpen: meta.bulkpen,
+        destName: meta.destName,
+        pkgName: meta.pkgName,
+        recipientName: string(savedMeta.recName) ?? '',
+        recipientMobile: string(savedMeta.recMobile) ?? '',
+        recipientAddress: string(savedMeta.recAddr) ?? '',
+        senderName: string(savedMeta.sendName) ?? settings.senderName ?? '',
+        senderMobile: string(savedMeta.sendMobile) ?? settings.senderMobile ?? '',
+        senderAddress: string(savedMeta.sendAddr) ?? settings.senderAddress ?? '',
+        cargo: string(savedMeta.cargo) ?? settings.defaultCargo ?? 'Goods',
+        remark: string(savedMeta.remark),
+        payMode: string(savedMeta.payMode) === 'offline' ? 'offline' : 'online',
+        labelUrl,
+        labelImages,
+      }, settings);
+      if (dispatched.officialImageUsed) officialLabelPrinted = true;
+    } catch {
+      // Do not fail Kuaidi100 callback on printer error; labelUrl is still persisted for reprint.
+    }
+  }
+  const mergedResp: JsonObject = {
+    ...existingResp,
+    ...(labelUrl ? { label: labelUrl } : {}),
+    _meta: {
+      ...savedMeta,
+      ...(labelUrl ? { labelUrl } : {}),
+      ...(labelImages.length > 0 ? { labelImages } : {}),
+      officialLabelPrinted,
+      lastBorderCallbackAt: new Date().toISOString(),
+    },
+  };
+  await env.DB.prepare(
+    `UPDATE native_shipping_provider_orders
+     SET tracking_number = COALESCE(NULLIF(tracking_number, ''), NULLIF(?1, '')),
+         response_json = ?2,
+         updated_at = ?3
+     WHERE id = ?4`,
+  ).bind(trackingNumber, JSON.stringify(mergedResp), new Date().toISOString(), row.id).run();
+  return Response.json({ result: true, returnCode: '200', message: '成功', matched: true, officialLabelPrinted });
 }
 
 function calculate(body: ShippingRequest): { methods: typeof manualMethod[]; requiresShipping: boolean } | null {
@@ -1283,7 +1435,8 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
       let kuaimaiError: string | null = null;
       if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
         try {
-          const kmRes = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+          const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+          const kmRes = dispatched.response;
           const kmData = object(kmRes.data);
           kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
           kuaimaiDispatched = true;
@@ -1322,6 +1475,9 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     }
   }
 
+  const resolvedWaybill = resolveCarrierWaybillAccount(settings, carrierCode);
+  const officialTempId = string(body.tempid) ?? string(body.tempId) ?? resolvedWaybill.tempId;
+  const borderCbUrl = await buildBorderCallbackUrl(origin, settings, manualRef, callbackUrl);
   const borderInput: JsonObject = {
     kuaidicom,
     recManName: recName,
@@ -1330,10 +1486,11 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     sendManName: sendName,
     sendManMobile: sendMobile,
     sendManPrintAddr: sendAddr,
-    callBackUrl: callbackUrl,
+    callBackUrl: borderCbUrl,
     cargo,
     weight,
     thirdOrderId: manualRef,
+    ...(officialTempId && body.returnType !== '' ? { returnType: '20', tempid: officialTempId } : {}),
     ...buildBorderExtraFields(kuaidicom, body, Number.isFinite(weightRaw) ? weightRaw : 1),
     ...(payMode === 'offline' ? { payment: 'SHIPPER' } : {}),
     ...(note ? { remark: note } : {}),
@@ -1342,7 +1499,8 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
   try {
     const provider = await kuaidi100(env);
     const created = await providerCreate(env, 'kuaidi100', manualRef, 'pickup.order', manualRef, borderInput, async () => {
-      const resp = await provider.createPickup(borderInput);
+      const resp = await createBorderPickupResilient(provider, borderInput);
+      const syncMedia = extractKuaidi100BorderOrderMeta(resp);
       return {
         ...resp,
         _meta: {
@@ -1357,6 +1515,8 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
           cargo,
           remark: note ?? null,
           payMode,
+          ...(syncMedia.labelUrl ? { labelUrl: syncMedia.labelUrl } : {}),
+          ...(syncMedia.labelImages.length > 0 ? { labelImages: syncMedia.labelImages } : {}),
         },
       };
     });
@@ -1364,7 +1524,7 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     const carrierName = matchedCarrier?.name ?? carrierCode;
     const trackingNumber = meta.trackingNumber;
     const trackingUrl = trackingNumber ? trackingUrlFor(carrierCode, trackingNumber) : null;
-    const pickupLabel = {
+    const pickupLabel: PickupLabelData = {
       orderId: manualRef,
       carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${carrierName})` : carrierName,
       trackingNumber: trackingNumber ?? '',
@@ -1380,17 +1540,22 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
       cargo,
       remark: note,
       payMode,
+      ...(meta.labelUrl ? { labelUrl: meta.labelUrl } : {}),
+      ...(meta.labelImages.length > 0 ? { labelImages: meta.labelImages } : {}),
     };
 
     let kuaimaiDispatched = false;
     let kuaimaiJobIds: string[] = [];
     let kuaimaiError: string | null = null;
+    let officialImageUsed = false;
     if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
       try {
-        const kmRes = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+        const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+        const kmRes = dispatched.response;
         const kmData = object(kmRes.data);
         kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
         kuaimaiDispatched = true;
+        officialImageUsed = dispatched.officialImageUsed;
       } catch (err) {
         kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
       }
@@ -1410,6 +1575,8 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
       bulkpen: meta.bulkpen,
       kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
       kuaimaiDispatched,
+      officialImageUsed,
+      labelUrl: meta.labelUrl,
       kuaimaiJobIds,
       kuaimaiError,
       pickupLabel,
@@ -1459,6 +1626,10 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
     const carrierCode = string(saved.carrierCode) ?? 'sf';
     const carrierName = string(saved.carrierName) ?? carrierCode;
+    const labelUrl = meta.labelUrl ?? string(saved.labelUrl);
+    const labelImages = meta.labelImages.length > 0
+      ? meta.labelImages
+      : (Array.isArray(saved.labelImages) ? saved.labelImages.map(string).filter((v): v is string => Boolean(v)) : []);
     const pickupLabel = trackingNumber ? {
       orderId: row.order_id,
       carrierName,
@@ -1475,6 +1646,8 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
       cargo: string(saved.cargo) ?? settings.defaultCargo ?? 'Goods',
       remark: string(saved.remark),
       payMode: string(saved.payMode) === 'online' ? 'online' : 'offline',
+      ...(labelUrl ? { labelUrl } : {}),
+      ...(labelImages.length > 0 ? { labelImages } : {}),
     } : null;
 
     return {
@@ -1571,6 +1744,9 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
   const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
   const reference = (string(body.reference) ?? `bo_${orderId}`).slice(0, 32);
 
+  const resolvedWaybill = resolveCarrierWaybillAccount(settings, carrierCode);
+  const officialTempId = string(body.tempid) ?? string(body.tempId) ?? resolvedWaybill.tempId;
+  const borderCbUrl = await buildBorderCallbackUrl(origin, settings, reference, callbackUrl);
   const borderInput: JsonObject = {
     kuaidicom,
     recManName: recName,
@@ -1579,10 +1755,11 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     sendManName: sendName,
     sendManMobile: sendMobile,
     sendManPrintAddr: sendAddr,
-    callBackUrl: callbackUrl,
+    callBackUrl: borderCbUrl,
     cargo,
     weight,
     thirdOrderId: reference,
+    ...(officialTempId && body.returnType !== '' ? { returnType: '20', tempid: officialTempId } : {}),
     ...buildBorderExtraFields(kuaidicom, body, Number.isFinite(weightRaw) ? weightRaw : 1),
     ...(payMode === 'offline' ? { payment: 'SHIPPER' } : {}),
     ...(note ? { remark: note } : {}),
@@ -1594,7 +1771,7 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
       for (let attempt = 1; attempt <= 2; attempt++) {
         if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, 750));
         try {
-          return await provider.createPickup(borderInput);
+          return await createBorderPickupResilient(provider, borderInput);
         } catch (error) {
           if (!(error instanceof ShippingProviderError) || !error.retryable || attempt === 2) throw error;
         }
@@ -1605,7 +1782,7 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     const trackingNumber = meta.trackingNumber;
     const carrierName = matchedCarrier?.name ?? carrierCode;
     const trackingUrl = trackingNumber ? trackingUrlFor(carrierCode, trackingNumber) : null;
-    const pickupLabel = {
+    const pickupLabel: PickupLabelData = {
       orderId,
       carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${carrierName})` : carrierName,
       trackingNumber: trackingNumber ?? '',
@@ -1621,19 +1798,24 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
       cargo,
       remark: note,
       payMode,
+      ...(meta.labelUrl ? { labelUrl: meta.labelUrl } : {}),
+      ...(meta.labelImages.length > 0 ? { labelImages: meta.labelImages } : {}),
     };
 
     let kuaimaiDispatched = false;
     let kuaimaiJobIds: string[] = [];
     let kuaimaiError: string | null = null;
+    let officialImageUsed = false;
     if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
       try {
-        const kmResp = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+        const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+        const kmResp = dispatched.response;
         const kmData = object(kmResp.data);
         kuaimaiJobIds = Array.isArray(kmData.jobIds)
           ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
           : [];
         kuaimaiDispatched = true;
+        officialImageUsed = dispatched.officialImageUsed;
       } catch (err) {
         kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
       }
@@ -1704,6 +1886,8 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
       bulkpen: meta.bulkpen,
       kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
       kuaimaiDispatched,
+      officialImageUsed,
+      labelUrl: meta.labelUrl,
       kuaimaiJobIds,
       kuaimaiError,
       pickupLabel,
@@ -2064,6 +2248,7 @@ export async function tryNativeShipping(request: Request, env: NativeShippingEnv
   const url = new URL(request.url);
   const path = providerPath(url.pathname);
   if (path === '/admin/webhooks/kuaidi100' && request.method === 'POST') return kuaidi100Webhook(request, env);
+  if (path === '/admin/webhooks/kuaidi100-border' && request.method === 'POST') return kuaidi100BorderWebhook(request, env);
   if (path?.startsWith('/admin/providers/') && request.method === 'POST') return adminProviderRequest(request, env, path);
   const pickupQuotes = path ? await adminPickupQuotes(request, env, path) : null;
   if (pickupQuotes) return pickupQuotes;
