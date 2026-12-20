@@ -11,6 +11,7 @@ import { Cable, Globe2, Loader2, Package, Printer, RefreshCw, Send, ShieldCheck,
 import { toast } from 'sonner';
 import { apiClient, shipFormApi, unwrapApiResponse } from '@/lib/api';
 import { openPickupLabelPrintWindow } from '@/lib/waybill-print';
+import { readShippingPrefs, saveShippingPrefs } from '@/lib/shipping-prefs';
 import { parseChineseAddress } from '@/lib/smart-address-parse';
 import type { PluginInstance } from '@/lib/api';
 import type { PickupLabelData } from '@/lib/types';
@@ -784,12 +785,12 @@ export function ShippingNativeWorkspace(props: {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Quick Ship (ad-hoc / samples / KOL) + Shipments list state
-  const [qsCarrier, setQsCarrier] = useState('sf');
-  const [qsPlatform, setQsPlatform] = useState<'yunyang' | 'kuaidi100'>('kuaidi100');
+  const [qsCarrier, setQsCarrier] = useState(() => readShippingPrefs().carrierCode || 'sf');
+  const [qsPlatform, setQsPlatform] = useState<'yunyang' | 'kuaidi100'>(() => readShippingPrefs().platform || 'kuaidi100');
   const [qsYunyangReady, setQsYunyangReady] = useState(false);
   const [qsChannelId, setQsChannelId] = useState<string>('');
-  const [qsPayMode, setQsPayMode] = useState<'online' | 'offline'>('online');
-  const [qsPrintMode, setQsPrintMode] = useState<'kuaimai' | 'browser' | 'none'>('kuaimai');
+  const [qsPayMode, setQsPayMode] = useState<'online' | 'offline'>(() => readShippingPrefs().payMode || 'online');
+  const [qsPrintMode, setQsPrintMode] = useState<'kuaimai' | 'browser' | 'none'>(() => readShippingPrefs().printMode || 'kuaimai');
   const [qsKuaiMaiSn, setQsKuaiMaiSn] = useState('');
   const [qsRecName, setQsRecName] = useState('');
   const [qsRecMobile, setQsRecMobile] = useState('');
@@ -1028,10 +1029,15 @@ export function ShippingNativeWorkspace(props: {
       const data = unwrapApiResponse<any>(res);
       if (Array.isArray(data?.items)) setShipments(data.items);
       if (data?.kuaimaiDeviceSn && !qsKuaiMaiSn) setQsKuaiMaiSn(String(data.kuaimaiDeviceSn));
-      if (data?.pickupPayMode === 'online' || data?.pickupPayMode === 'offline') setQsPayMode(data.pickupPayMode);
+      const savedPrefs = readShippingPrefs();
+      if (!savedPrefs.payMode && (data?.pickupPayMode === 'online' || data?.pickupPayMode === 'offline')) {
+        setQsPayMode(data.pickupPayMode);
+      }
       if (data?.yunyangEnabled) {
         setQsYunyangReady(true);
-        setQsPlatform('yunyang');
+        if (!savedPrefs.platform) {
+          setQsPlatform('yunyang');
+        }
       }
       if (data?.labelWidthMm && data?.labelHeightMm) {
         setLabelDims({ widthMm: Number(data.labelWidthMm), heightMm: Number(data.labelHeightMm) });
@@ -1555,7 +1561,10 @@ export function ShippingNativeWorkspace(props: {
               <select
                 id="qs-carrier"
                 value={qsCarrier}
-                onChange={(e) => setQsCarrier(e.target.value)}
+                onChange={(e) => {
+                  setQsCarrier(e.target.value);
+                  saveShippingPrefs({ carrierCode: e.target.value });
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
                 <option value="sf">顺丰速运 (SF)</option>
@@ -1572,7 +1581,11 @@ export function ShippingNativeWorkspace(props: {
               <select
                 id="qs-pay-mode"
                 value={qsPayMode}
-                onChange={(e) => setQsPayMode(e.target.value as 'online' | 'offline')}
+                onChange={(e) => {
+                  const next = e.target.value as 'online' | 'offline';
+                  setQsPayMode(next);
+                  saveShippingPrefs({ payMode: next });
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
                 <option value="online">线上支付（快递100余额）</option>
@@ -1583,7 +1596,11 @@ export function ShippingNativeWorkspace(props: {
               <select
                 id="qs-print-mode"
                 value={qsPrintMode}
-                onChange={(e) => setQsPrintMode(e.target.value as 'kuaimai' | 'browser' | 'none')}
+                onChange={(e) => {
+                  const next = e.target.value as 'kuaimai' | 'browser' | 'none';
+                  setQsPrintMode(next);
+                  saveShippingPrefs({ printMode: next });
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
                 <option value="kuaimai">快麦 E31G 云打印</option>
@@ -1647,6 +1664,7 @@ export function ShippingNativeWorkspace(props: {
                   onChange={(e) => {
                     const next = e.target.value === 'yunyang' ? 'yunyang' : 'kuaidi100';
                     setQsPlatform(next);
+                    saveShippingPrefs({ platform: next });
                     setQsChannelId('');
                     setQsQuotes([]);
                   }}
@@ -1679,6 +1697,7 @@ export function ShippingNativeWorkspace(props: {
                       disabled={!q.available}
                       onClick={() => {
                         setQsCarrier(q.carrierCode);
+                        saveShippingPrefs({ carrierCode: q.carrierCode, platform: qsPlatform });
                         setQsChannelId(q.channelId || '');
                       }}
                       className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${

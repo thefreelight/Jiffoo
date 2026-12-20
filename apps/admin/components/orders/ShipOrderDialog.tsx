@@ -18,6 +18,7 @@ import { useT } from 'shared/src/i18n/react'
 import { shipFormApi, unwrapApiResponse } from '@/lib/api'
 import { useFulfillOrder } from '@/lib/hooks/use-api'
 import { openPickupLabelPrintWindow, openWaybillPrintWindow } from '@/lib/waybill-print'
+import { readShippingPrefs, saveShippingPrefs } from '@/lib/shipping-prefs'
 import type { ShipFormCarrier, ShipFormOptions, WaybillPrintMode } from '@/lib/types'
 import { toast } from 'sonner'
 
@@ -186,15 +187,24 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     setShipForm(typed)
                     const cp = typed.cloudPrint
                     if (cp?.enabled) {
+                        const savedPrefs = readShippingPrefs()
                         const kdCarriers = typed.carriers.filter((c) => Boolean(c.kuaidi100Code))
-                        setCloudCarrierCode(cp.defaultCarrierCode || kdCarriers[0]?.code || 'sf')
+                        const validSavedCarrier = savedPrefs.carrierCode && (kdCarriers.length > 0 ? kdCarriers : typed.carriers).some((c) => c.code === savedPrefs.carrierCode)
+                            ? savedPrefs.carrierCode
+                            : null
+                        setCloudCarrierCode(validSavedCarrier || cp.defaultCarrierCode || kdCarriers[0]?.code || 'sf')
                         setCloudSiid(cp.printerSiid || '')
                         setCloudKuaiMaiSn(cp.kuaimai?.deviceSn || '')
                         setCloudPrintMode(cp.defaultMode || 'browser')
                         if (cp.pickup) {
-                            setPickupPayMode(cp.pickup.defaultPayMode || 'offline')
-                            setPickupPrintMode(cp.pickup.kuaimaiReady ? 'kuaimai' : 'browser')
-                            setPickupPlatform(cp.pickup.defaultPlatform === 'yunyang' ? 'yunyang' : 'kuaidi100')
+                            setPickupPayMode(savedPrefs.payMode || cp.pickup.defaultPayMode || 'offline')
+                            setPickupPrintMode(savedPrefs.printMode || (cp.pickup.kuaimaiReady ? 'kuaimai' : 'browser'))
+                            const resolvedPlatform = savedPrefs.platform === 'yunyang' && cp.pickup.yunyangReady
+                                ? 'yunyang'
+                                : savedPrefs.platform === 'kuaidi100'
+                                    ? 'kuaidi100'
+                                    : (cp.pickup.defaultPlatform === 'yunyang' ? 'yunyang' : 'kuaidi100')
+                            setPickupPlatform(resolvedPlatform)
                         }
                         if (!defaultCargoFromOrder(order) && cp.defaultCargo) {
                             setCloudCargo(cp.defaultCargo)
@@ -597,6 +607,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         onChange={(e) => {
                                             const next = e.target.value === 'yunyang' ? 'yunyang' : 'kuaidi100'
                                             setPickupPlatform(next)
+                                            saveShippingPrefs({ platform: next })
                                             setPickupChannelId('')
                                             setPickupQuotes([])
                                         }}
@@ -615,6 +626,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         value={cloudCarrierCode}
                                         onChange={(e) => {
                                             setCloudCarrierCode(e.target.value)
+                                            saveShippingPrefs({ carrierCode: e.target.value })
                                             setPickupChannelId('')
                                         }}
                                         className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
@@ -655,6 +667,7 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                                     disabled={!q.available}
                                                     onClick={() => {
                                                         setCloudCarrierCode(q.carrierCode)
+                                                        saveShippingPrefs({ carrierCode: q.carrierCode, platform: pickupPlatform })
                                                         setPickupChannelId(q.channelId || '')
                                                     }}
                                                     className={`rounded-md border px-2 py-1.5 text-left text-xs transition-colors ${
@@ -683,7 +696,11 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                     <select
                                         id="pickupPayMode"
                                         value={pickupPayMode}
-                                        onChange={(e) => setPickupPayMode(e.target.value as 'online' | 'offline')}
+                                        onChange={(e) => {
+                                            const next = e.target.value as 'online' | 'offline'
+                                            setPickupPayMode(next)
+                                            saveShippingPrefs({ payMode: next })
+                                        }}
                                         className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         <option value="offline">{getText('merchant.orders.ship.pickupPayOffline', 'Offline pay (courier collects)')}</option>
@@ -697,7 +714,11 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                     <select
                                         id="pickupPrintMode"
                                         value={pickupPrintMode}
-                                        onChange={(e) => setPickupPrintMode(e.target.value as 'kuaimai' | 'browser' | 'none')}
+                                        onChange={(e) => {
+                                            const next = e.target.value as 'kuaimai' | 'browser' | 'none'
+                                            setPickupPrintMode(next)
+                                            saveShippingPrefs({ printMode: next })
+                                        }}
                                         className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
                                     >
                                         <option value="kuaimai">{getText('merchant.orders.ship.printChannelKuaiMai', 'KuaiMai cloud printer (E31G)')}</option>
