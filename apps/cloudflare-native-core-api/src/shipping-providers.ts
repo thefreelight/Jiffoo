@@ -598,6 +598,36 @@ export function buildKuaiMaiPickupLabelXml(
   return parts.join('');
 }
 
+export function buildKuaiMaiTemplateRenderData(
+  data: PickupLabelData,
+  tableName = 'waybill',
+  nowMs = Date.now(),
+): Array<Record<string, Array<Record<string, string>>>> {
+  const table = tableName.trim() || 'waybill';
+  const cst = new Date(nowMs + 8 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const printTime = `${cst.getUTCFullYear()}-${pad(cst.getUTCMonth() + 1)}-${pad(cst.getUTCDate())} ${pad(cst.getUTCHours())}:${pad(cst.getUTCMinutes())}`;
+  const row: Record<string, string> = {
+    carrierName: cleanWaybillCarrierTitle(data.carrierName),
+    trackingNumber: (data.trackingNumber || '').trim(),
+    bulkpen: (data.bulkpen || data.destName || data.pkgName || '').trim(),
+    pkgName: (data.pkgName || '').trim(),
+    destName: (data.destName || '').trim(),
+    recipientName: (data.recipientName || '').trim(),
+    recipientMobile: (data.recipientMobile || '').trim(),
+    recipientAddress: (data.recipientAddress || '').trim(),
+    senderName: (data.senderName || '').trim(),
+    senderMobile: (data.senderMobile || '').trim(),
+    senderAddress: (data.senderAddress || '').trim(),
+    cargo: (data.cargo || '日用品').trim(),
+    orderId: (data.orderId || '').trim(),
+    remark: (data.remark || '').trim(),
+    payMode: data.payMode === 'offline' ? '线下现结' : '在线支付',
+    printTime,
+  };
+  return [{ [table]: [row] }];
+}
+
 export interface KuaiMaiConfig {
   appId: string;
   appSecret: string;
@@ -675,6 +705,24 @@ export class KuaiMaiNativeProvider {
     const xmlStr = requiredString(input.xmlStr, 'xmlStr');
     const printTimes = input.printTimes && Number.isInteger(input.printTimes) && input.printTimes > 0 ? input.printTimes : 1;
     return this.post('/api/cloud/print/tsplXmlWrite', { sn, xmlStr, printTimes }, true);
+  }
+
+  printTsplTemplate(input: {
+    sn: string;
+    templateId: string | number;
+    renderDataArray: Array<Record<string, Array<Record<string, string>>>>;
+    printTimes?: number;
+  }): Promise<JsonObject> {
+    const sn = requiredString(input.sn, 'sn');
+    const rawId = typeof input.templateId === 'number' ? String(input.templateId) : requiredString(input.templateId, 'templateId');
+    const numericId = /^\d+$/.test(rawId) ? Number(rawId) : rawId;
+    const printTimes = input.printTimes && Number.isInteger(input.printTimes) && input.printTimes > 0 ? input.printTimes : 1;
+    return this.post('/api/cloud/print/tsplTemplatePrint', {
+      sn,
+      templateId: numericId,
+      renderDataArray: JSON.stringify(input.renderDataArray),
+      printTimes,
+    }, true);
   }
 
   printLabelImages(input: {

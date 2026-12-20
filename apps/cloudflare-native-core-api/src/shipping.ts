@@ -1,9 +1,9 @@
 import { authenticateNativeAdmin, authenticateNativeUser, type NativeAuthEnv } from './auth';
 import { getNativePluginConfig, type PluginSettingsEnv } from './plugin-settings';
 import {
-  buildKuaiMaiPickupLabelXml, constantTimeTextEqual, extractKuaidi100BorderOrderMeta,
+  buildKuaiMaiPickupLabelXml, buildKuaiMaiTemplateRenderData, constantTimeTextEqual, extractKuaidi100BorderOrderMeta,
   extractKuaidi100LabelMedia, FourPxNativeProvider, Kuaidi100NativeProvider, KuaiMaiNativeProvider,
-  parseChinaAddressParts, sha256Hex, ShippingProviderError, signKuaidi100Webhook,
+  parseChinaAddressParts, type PickupLabelData, sha256Hex, ShippingProviderError, signKuaidi100Webhook,
   YUNYANG_CARRIER_TO_SUBTAG, YUNYANG_TAG_TO_CARRIER, YunyangNativeProvider,
 } from './shipping-providers';
 import {
@@ -108,6 +108,26 @@ async function kuaimai(env: NativeShippingEnv): Promise<KuaiMaiNativeProvider> {
     appSecret: settings.kuaimaiAppSecret,
     ...(settings.kuaimaiApiBaseUrl ? { apiBaseUrl: settings.kuaimaiApiBaseUrl } : {}),
   });
+}
+
+async function dispatchKuaiMaiPickupLabel(
+  env: NativeShippingEnv,
+  sn: string,
+  pickupLabel: PickupLabelData,
+  settings: Kuaidi100RuntimeSettings,
+  templateIdOverride?: string | null,
+): Promise<JsonObject> {
+  const provider = await kuaimai(env);
+  const templateId = (templateIdOverride ?? settings.kuaimaiTemplateId)?.trim();
+  if (templateId) {
+    const renderDataArray = buildKuaiMaiTemplateRenderData(pickupLabel, settings.kuaimaiTemplateTableName);
+    return provider.printTsplTemplate({ sn, templateId, renderDataArray, printTimes: 1 });
+  }
+  const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
+    widthMm: settings.kuaimaiLabelWidthMm,
+    heightMm: settings.kuaimaiLabelHeightMm,
+  });
+  return provider.printTsplXml({ sn, xmlStr, printTimes: 1 });
 }
 
 async function fourpx(env: NativeShippingEnv): Promise<FourPxNativeProvider> {
@@ -350,11 +370,7 @@ async function adminProviderRequest(request: Request, env: NativeShippingEnv, pa
         remark: string(labelObj.remark),
         payMode: (string(labelObj.payMode) === 'online' ? 'online' : 'offline') as 'online' | 'offline',
       };
-      const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
-        widthMm: settings.kuaimaiLabelWidthMm,
-        heightMm: settings.kuaimaiLabelHeightMm,
-      });
-      const kmRes = await (await kuaimai(env)).printTsplXml({ sn, xmlStr, printTimes: 1 });
+      const kmRes = await dispatchKuaiMaiPickupLabel(env, sn, pickupLabel, settings, string(body.templateId));
       const kmData = object(kmRes.data);
       const jobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
       return success({ sn, trackingNumber, kuaimaiJobIds: jobIds, providerResponse: kmRes });
@@ -664,6 +680,8 @@ interface Kuaidi100RuntimeSettings {
   kuaimaiDeviceKey: string | null;
   kuaimaiLabelWidthMm: number;
   kuaimaiLabelHeightMm: number;
+  kuaimaiTemplateId: string | null;
+  kuaimaiTemplateTableName: string;
   kuaimaiApiBaseUrl: string | null;
 }
 
@@ -766,6 +784,8 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
     kuaimaiDeviceKey: string(config.kuaimaiDeviceKey),
     kuaimaiLabelWidthMm: Number.isFinite(width) && width > 0 ? Math.round(width) : 76,
     kuaimaiLabelHeightMm: Number.isFinite(height) && height > 0 ? Math.round(height) : 130,
+    kuaimaiTemplateId: string(config.kuaimaiTemplateId),
+    kuaimaiTemplateTableName: string(config.kuaimaiTemplateTableName) ?? 'waybill',
     kuaimaiApiBaseUrl: string(config.kuaimaiApiBaseUrl),
   };
 }
@@ -1263,11 +1283,7 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
       let kuaimaiError: string | null = null;
       if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
         try {
-          const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
-            widthMm: settings.kuaimaiLabelWidthMm,
-            heightMm: settings.kuaimaiLabelHeightMm,
-          });
-          const kmRes = await (await kuaimai(env)).printTsplXml({ sn: kuaimaiSn, xmlStr, printTimes: 1 });
+          const kmRes = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
           const kmData = object(kmRes.data);
           kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
           kuaimaiDispatched = true;
@@ -1371,11 +1387,7 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
     let kuaimaiError: string | null = null;
     if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
       try {
-        const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
-          widthMm: settings.kuaimaiLabelWidthMm,
-          heightMm: settings.kuaimaiLabelHeightMm,
-        });
-        const kmRes = await (await kuaimai(env)).printTsplXml({ sn: kuaimaiSn, xmlStr, printTimes: 1 });
+        const kmRes = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
         const kmData = object(kmRes.data);
         kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
         kuaimaiDispatched = true;
@@ -1616,11 +1628,7 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     let kuaimaiError: string | null = null;
     if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
       try {
-        const xmlStr = buildKuaiMaiPickupLabelXml(pickupLabel, {
-          widthMm: settings.kuaimaiLabelWidthMm,
-          heightMm: settings.kuaimaiLabelHeightMm,
-        });
-        const kmResp = await (await kuaimai(env)).printTsplXml({ sn: kuaimaiSn, xmlStr, printTimes: 1 });
+        const kmResp = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
         const kmData = object(kmResp.data);
         kuaimaiJobIds = Array.isArray(kmData.jobIds)
           ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
