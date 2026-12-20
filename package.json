@@ -1,6 +1,6 @@
 {
   "name": "jiffoo",
-  "version": "1.0.191-opensource",
+  "version": "1.0.192-opensource",
   "description": "Jiffoo open-source core for self-hosted commerce deployments",
   "_moduleAliases": {
     "@shared/security": "packages/shared/dist/shared/src/security",
