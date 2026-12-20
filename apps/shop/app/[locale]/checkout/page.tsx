@@ -13,6 +13,7 @@ import { useCartStore } from '@/store/cart';
 import { associateAffiliateVisitor, useAuthStore } from '@/store/auth';
 import { useStoreContext } from '@/store/store';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
+import { EasyPayQr, type ScanPayment } from './EasyPayQr';
 import { apiClient, ordersApi, paymentApi } from '@/lib/api';
 import { useT } from 'shared/src/i18n/react';
 import { toast } from '@/components/ui/toaster';
@@ -57,6 +58,7 @@ export default function CheckoutPage() {
   const { user } = useAuthStore();
   const storeContext = useStoreContext();
   const t = useT();
+  const [scan, setScan] = React.useState<ScanPayment | null>(null);
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [availablePaymentMethods, setAvailablePaymentMethods] = React.useState<PaymentMethodOption[]>([]);
   // True once the store answered which ways it takes payment — as opposed to the list failing to load.
@@ -295,7 +297,7 @@ export default function CheckoutPage() {
   const submitting = React.useRef(false);
   // Handle form submit
   const handleSubmit = async (data: CheckoutFormData) => {
-    if (submitting.current) return;
+    if (submitting.current || scan) return;
     // Older stores can provide a theme-selected method without the discovery route.
     submitting.current = true;
     const methods = data.paymentMethod && paymentDiscovery.current ? await paymentDiscovery.current : [];
@@ -416,12 +418,19 @@ export default function CheckoutPage() {
       // Easy-pay: Alipay / WeChat through the store's own gateway. The core opens the gateway's
       // casher page on a route of its own; the shopper is sent straight there.
       if (data.paymentMethod === 'epay') {
-        const easyPay = await apiClient.post<{ payUrl?: string }>('/payments/epay/session', { orderId });
+        const easyPay = await apiClient.post<{ payUrl?: string; amount?: string }>('/payments/epay/session', { orderId });
         const payUrl = easyPay?.data?.payUrl;
         if (!easyPay?.success || !payUrl) {
           throw new Error(paymentMessage(easyPay));
         }
         setIsProcessing(false);
+        const target = new URL(payUrl);
+        if (target.protocol !== 'https:') throw new Error('Invalid payment session response');
+        if (target.hostname === 'qr.alipay.com') {
+          if (payUrl.length > 1024) throw new Error('Invalid payment session response');
+          setScan({ orderId, url: payUrl, amount: easyPay.data?.amount });
+          return;
+        }
         window.location.href = payUrl;
         return;
       }
@@ -515,6 +524,8 @@ export default function CheckoutPage() {
   const handleBack = () => {
     nav.push('/cart');
   };
+
+  if (scan) return <EasyPayQr payment={scan} zh={nav.locale.startsWith('zh')} navigate={nav.push} />;
 
   // Theme loading state - use unified LoadingState component
   if (themeLoading) {
