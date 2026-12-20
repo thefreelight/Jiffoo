@@ -79,6 +79,8 @@ const definitions: Record<string, PluginDefinition> = {
       kuaimaiDeviceKey: { type: 'secret', sensitive: true, label: 'KuaiMai Device Key', description: 'Device key from the bottom sticker, used for one-click printer binding.' },
       kuaimaiLabelWidthMm: { type: 'number', label: 'KuaiMai Label Width (mm)', description: 'Paper width in mm (default 76 for 3-inch E31G).' },
       kuaimaiLabelHeightMm: { type: 'number', label: 'KuaiMai Label Height (mm)', description: 'Paper height in mm (default 130 for 76x130mm single-part e-waybill).' },
+      kuaimaiTemplateId: { type: 'string', label: 'KuaiMai Template ID (Optional)', description: 'Template ID from admin.iot.kuaimai.com → Template Management. When set, prints via tsplTemplatePrint instead of built-in XML.' },
+      kuaimaiTemplateTableName: { type: 'string', label: 'KuaiMai Template Table Name', description: 'Field table name bound in your KuaiMai template (default: waybill). Available keys: carrierName, trackingNumber, bulkpen, pkgName, destName, recipientName, recipientMobile, recipientAddress, senderName, senderMobile, senderAddress, cargo, orderId, remark, payMode, printTime.' },
       kuaimaiApiBaseUrl: { type: 'string', label: 'KuaiMai API Base URL', description: 'Optional override for https://cloud.kuaimai.com (e.g. a CN-egress relay).' },
       yunyangEnabled: { type: 'boolean', label: 'Enable Yunyang Aggregated Shipping', description: 'Enable Yunyang Open Platform (open.yunyangwl.com) for aggregated SF/JD/Yunda/YTO/ZTO/STO/J&T/Deppon quotes and orders.' },
       yunyangAppId: { type: 'string', label: 'Yunyang APPID', description: '32-char APPID from open.yunyangwl.com → 账号信息.' },

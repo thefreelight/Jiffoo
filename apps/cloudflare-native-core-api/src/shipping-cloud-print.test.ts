@@ -760,4 +760,63 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     expect(xml).toContain("codeType='128' height='112' style='2'");
     expect(xml).toContain('>韵达快递</t>');
   });
+
+  it('dispatches via KuaiMai tsplTemplatePrint when kuaimaiTemplateId is configured', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        kuaimaiEnabled: true,
+        kuaimaiAppId: 'km-app-1',
+        kuaimaiAppSecret: 'km-sec-1',
+        kuaimaiDeviceSn: 'KME31G-SN-01',
+        kuaimaiTemplateId: '1634998572',
+        kuaimaiTemplateTableName: 'express_bill',
+      },
+    });
+    const kmCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      kmCalls.push({ url, body });
+      return new Response(JSON.stringify({ status: true, data: { jobIds: ['KM-TPL-1'] } }), { status: 200 });
+    }));
+
+    const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/providers/kuaimai/print-pickup-label', {
+      method: 'POST',
+      body: JSON.stringify({
+        pickupLabel: {
+          orderId: 'ADHOC-TPL-1',
+          carrierName: '韵达快递 (Yunda Express)',
+          trackingNumber: '313149891659073',
+          bulkpen: '672E E071-00 18',
+          pkgName: '深圳-同城-省内件',
+          recipientName: '张三',
+          recipientMobile: '13800138000',
+          recipientAddress: '广东省深圳市南山区示例路1号',
+          senderName: '发件人',
+          senderMobile: '13900139000',
+          senderAddress: '广东省深圳市光明区示例路2号',
+          cargo: '芯片',
+          payMode: 'online',
+        },
+      }),
+    }), {} as never);
+    expect(res?.status).toBe(200);
+    await expect(res?.json()).resolves.toMatchObject({
+      success: true,
+      data: { sn: 'KME31G-SN-01', trackingNumber: '313149891659073', kuaimaiJobIds: ['KM-TPL-1'] },
+    });
+    expect(kmCalls).toHaveLength(1);
+    expect(kmCalls[0].url).toBe('https://cloud.kuaimai.com/api/cloud/print/tsplTemplatePrint');
+    expect(kmCalls[0].body.templateId).toBe(1634998572);
+    const parsedRender = JSON.parse(String(kmCalls[0].body.renderDataArray)) as Array<Record<string, Array<Record<string, string>>>>;
+    expect(parsedRender[0].express_bill[0]).toMatchObject({
+      carrierName: '韵达快递',
+      trackingNumber: '313149891659073',
+      bulkpen: '672E E071-00 18',
+      pkgName: '深圳-同城-省内件',
+      payMode: '在线支付',
+    });
+  });
 });

@@ -627,7 +627,7 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
             const senderKeys = ['kuaidi100SenderName', 'kuaidi100SenderMobile', 'kuaidi100SenderAddress', 'kuaidi100DefaultCargo'];
             const yunyangKeys = ['yunyangEnabled', 'yunyangAppId', 'yunyangAppKey'];
             const kuaidiKeys = ['kuaidi100Enabled', 'kuaidi100PickupPayMode', 'kuaidi100DefaultCarrier', 'kuaidi100Key', 'kuaidi100Secret', 'kuaidi100Customer'];
-            const kuaimaiKeys = ['kuaimaiEnabled', 'kuaimaiDeviceSn', 'kuaimaiDeviceKey', 'kuaimaiAppId', 'kuaimaiAppSecret', 'kuaimaiLabelWidthMm', 'kuaimaiLabelHeightMm'];
+            const kuaimaiKeys = ['kuaimaiEnabled', 'kuaimaiDeviceSn', 'kuaimaiDeviceKey', 'kuaimaiAppId', 'kuaimaiAppSecret', 'kuaimaiTemplateId', 'kuaimaiTemplateTableName', 'kuaimaiLabelWidthMm', 'kuaimaiLabelHeightMm'];
             const primarySet = new Set([...senderKeys, ...yunyangKeys, ...kuaidiKeys, ...kuaimaiKeys]);
             const advancedKeys = Object.keys(rawSchema).filter((k) => !primarySet.has(k));
             const commonProps = {
