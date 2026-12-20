@@ -819,4 +819,88 @@ describe('Cloudflare-native E31G cloud print routes', () => {
       payMode: '在线支付',
     });
   });
+
+  it('requests official Kuaidi100 returnType=20 waybill image for Yunda and prints official image to E31G', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key-1',
+        kuaidi100Secret: 'kd-sec-1',
+        kuaidi100SenderName: 'SMITH',
+        kuaidi100SenderMobile: '18987401636',
+        kuaidi100SenderAddress: '广东省深圳市光明区示例路1号',
+        kuaimaiEnabled: true,
+        kuaimaiAppId: 'km-app-1',
+        kuaimaiAppSecret: 'km-sec-1',
+        kuaimaiDeviceSn: 'KME31G-SN-01',
+      },
+    });
+
+    let borderParam: Record<string, unknown> = {};
+    let kmXml = '';
+    const fakePng = new Uint8Array(64).fill(0x89);
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('borderapi.do')) {
+        const form = new URLSearchParams(String(init?.body ?? ''));
+        borderParam = JSON.parse(form.get('param') ?? '{}') as Record<string, unknown>;
+        return new Response(JSON.stringify({
+          result: true,
+          returnCode: '200',
+          data: {
+            taskId: 'TASK-YD-OFFICIAL',
+            kuaidinum: '313149891659999',
+            label: 'https://api.kuaidi100.com/label/yunda-official.png',
+            eorder: JSON.stringify({ bulkpen: '672E E071-00 18', pkgName: '深圳-同城-省内件' }),
+          },
+        }), { status: 200 });
+      }
+      if (url === 'https://api.kuaidi100.com/label/yunda-official.png') {
+        return new Response(fakePng, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      if (url.includes('cloud.kuaimai.com/api/cloud/print/tsplXmlWrite')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        kmXml = String(body.xmlStr ?? '');
+        return new Response(JSON.stringify({ status: true, data: { jobIds: ['KM-OFFICIAL-IMG-1'] } }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+
+    const db = {
+      prepare: vi.fn(() => ({
+        bind: () => ({
+          first: async () => null,
+          run: async () => ({ meta: { changes: 1 } }),
+        }),
+      })),
+    };
+
+    const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/pickup-print', {
+      method: 'POST',
+      body: JSON.stringify({
+        platform: 'kuaidi100',
+        carrierCode: 'yunda',
+        printMode: 'kuaimai',
+        recMan: { name: '舒素', mobile: '15013707538', printAddr: '深圳市南山区招商街道文竹园23栋501' },
+      }),
+    }), { DB: db } as never);
+    expect(res?.status).toBe(200);
+    await expect(res?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        carrierCode: 'yunda',
+        trackingNumber: '313149891659999',
+        officialImageUsed: true,
+        labelUrl: 'https://api.kuaidi100.com/label/yunda-official.png',
+        kuaimaiDispatched: true,
+        kuaimaiJobIds: ['KM-OFFICIAL-IMG-1'],
+      },
+    });
+    expect(borderParam.returnType).toBe('20');
+    expect(borderParam.tempid).toBe('60d48922c7cbaa001441d3ab');
+    expect(String(borderParam.callBackUrl)).toContain('/admin/webhooks/kuaidi100-border?ref=');
+    expect(kmXml).toContain("<img x='0' y='0'>");
+  });
 });

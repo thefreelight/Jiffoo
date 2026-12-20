@@ -350,10 +350,14 @@ export function extractKuaidi100LabelMedia(response: unknown): { labelImages: st
 
   let labelUrl: string | null = null;
   for (const src of sources) {
-    if (typeof src.label === 'string' && /^https?:\/\//i.test(src.label.trim())) {
-      labelUrl = src.label.trim();
-      break;
+    for (const key of ['label', 'img', 'imgUrl', 'waybillUrl', 'shortUrl']) {
+      const val = src[key];
+      if (typeof val === 'string' && /^https?:\/\//i.test(val.trim())) {
+        labelUrl = val.trim();
+        break;
+      }
     }
+    if (labelUrl) break;
   }
 
   const images: string[] = [];
@@ -409,6 +413,8 @@ export interface PickupLabelData {
   cargo: string;
   remark: string | null;
   payMode: 'online' | 'offline';
+  labelUrl?: string | null;
+  labelImages?: string[];
 }
 
 export function extractKuaidi100BorderOrderMeta(response: unknown): {
@@ -418,6 +424,8 @@ export function extractKuaidi100BorderOrderMeta(response: unknown): {
   destName: string | null;
   pkgName: string | null;
   expressName: string | null;
+  labelUrl: string | null;
+  labelImages: string[];
 } {
   const root = response && typeof response === 'object' && !Array.isArray(response) ? response as JsonObject : {};
   const level1 = root.data && typeof root.data === 'object' && !Array.isArray(root.data) ? root.data as JsonObject : root;
@@ -461,6 +469,8 @@ export function extractKuaidi100BorderOrderMeta(response: unknown): {
     const val = eOrderRecord[key];
     return typeof val === 'string' && val.trim() ? val.trim() : null;
   };
+  const media = extractKuaidi100LabelMedia(response);
+  const eOrderUrl = [pickE('label'), pickE('img'), pickE('imgUrl'), pickE('waybillUrl')].find((v) => v && /^https?:\/\//i.test(v)) ?? null;
   return {
     trackingNumber: pick(['kuaidinum', 'waybillNo']) ?? pickE('kuaidinum'),
     taskId: pick(['taskId', 'orderId']),
@@ -468,7 +478,57 @@ export function extractKuaidi100BorderOrderMeta(response: unknown): {
     destName: pickE('destName') ?? pickE('endName'),
     pkgName: pickE('pkgName'),
     expressName: pickE('expressName'),
+    labelUrl: media.labelUrl ?? eOrderUrl,
+    labelImages: media.labelImages,
   };
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+export async function fetchOfficialWaybillImageBase64(
+  labelUrl: string,
+  fetchImpl: FetchLike = (...args) => fetch(...args),
+): Promise<string | null> {
+  const cleanUrl = labelUrl.trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) return null;
+  const timeout = timeoutSignal(15_000);
+  try {
+    const res = await fetchImpl(cleanUrl, { method: 'GET', redirect: 'follow', signal: timeout.signal });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (ct.startsWith('image/')) {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      return buf.length >= 32 ? bytesToBase64(buf) : null;
+    }
+    if (ct.includes('text/html') || ct.includes('text/plain') || ct.includes('application/json')) {
+      const text = await res.text();
+      const dataUriMatch = text.match(/data:image\/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=\s]{32,})/i);
+      if (dataUriMatch?.[1]) return stripBase64ImagePrefix(dataUriMatch[1]);
+      const imgSrcMatch = text.match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (imgSrcMatch?.[1]) {
+        const resolved = new URL(imgSrcMatch[1], res.url || cleanUrl).toString();
+        if (resolved !== cleanUrl) {
+          const imgRes = await fetchImpl(resolved, { method: 'GET', redirect: 'follow', signal: timeout.signal });
+          if (imgRes.ok && (imgRes.headers.get('content-type') ?? '').toLowerCase().startsWith('image/')) {
+            const buf = new Uint8Array(await imgRes.arrayBuffer());
+            return buf.length >= 32 ? bytesToBase64(buf) : null;
+          }
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    timeout.clear();
+  }
 }
 
 function escapeXmlText(value: string): string {
