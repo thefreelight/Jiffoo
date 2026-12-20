@@ -1591,6 +1591,58 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
   }
 }
 
+type LogisticsStage =
+  | 'AWAITING_PICKUP'
+  | 'PICKED_UP'
+  | 'IN_TRANSIT'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'EXCEPTION'
+  | 'CANCELLED'
+  | 'FAILED';
+
+function logisticsStageLabel(stage: LogisticsStage): string {
+  switch (stage) {
+    case 'AWAITING_PICKUP': return '待揽收';
+    case 'PICKED_UP': return '已揽收';
+    case 'IN_TRANSIT': return '运输中';
+    case 'OUT_FOR_DELIVERY': return '派送中';
+    case 'DELIVERED': return '已签收';
+    case 'EXCEPTION': return '物流异常';
+    case 'CANCELLED': return '已撤销';
+    case 'FAILED': return '下单失败';
+  }
+}
+
+function mapKuaidi100QueryState(stateRaw: unknown): LogisticsStage {
+  const s = String(stateRaw ?? '').trim();
+  if (s === '3') return 'DELIVERED';
+  if (s === '5') return 'OUT_FOR_DELIVERY';
+  if (s === '1') return 'PICKED_UP';
+  if (s === '0' || s === '7') return 'IN_TRANSIT';
+  if (s === '2' || s === '4' || s === '6' || s === '14') return 'EXCEPTION';
+  return 'AWAITING_PICKUP';
+}
+
+function resolveShipmentStage(providerState: string, savedMeta: JsonObject): LogisticsStage {
+  const upper = providerState.toUpperCase();
+  if (upper === 'CANCELLED') return 'CANCELLED';
+  if (upper === 'FAILED' || upper === 'UNKNOWN') return 'FAILED';
+  const savedStage = string(savedMeta.trackingStage)?.toUpperCase();
+  if (
+    savedStage === 'AWAITING_PICKUP'
+    || savedStage === 'PICKED_UP'
+    || savedStage === 'IN_TRANSIT'
+    || savedStage === 'OUT_FOR_DELIVERY'
+    || savedStage === 'DELIVERED'
+    || savedStage === 'EXCEPTION'
+    || savedStage === 'CANCELLED'
+  ) {
+    return savedStage;
+  }
+  return 'AWAITING_PICKUP';
+}
+
 async function adminListShipments(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
   if (path !== '/admin/shipments' || request.method !== 'GET') return null;
   const administrator = await authenticateNativeAdmin(request, env);
@@ -1600,13 +1652,14 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
   const settings = kuaidi100Settings(stored.config);
 
   const rows = await env.DB.prepare(
-    `SELECT id, merchant_reference, order_id, operation, state, external_order_id, tracking_number, response_json, created_at, updated_at
+    `SELECT id, provider_key, merchant_reference, order_id, operation, state, external_order_id, tracking_number, response_json, created_at, updated_at
      FROM native_shipping_provider_orders
      WHERE provider_key IN ('kuaidi100', 'yunyang') AND operation IN ('pickup.order', 'label.order')
      ORDER BY created_at DESC
      LIMIT 50`,
   ).all<{
     id: string;
+    provider_key: string;
     merchant_reference: string;
     order_id: string;
     operation: string;
@@ -1630,6 +1683,17 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     const labelImages = meta.labelImages.length > 0
       ? meta.labelImages
       : (Array.isArray(saved.labelImages) ? saved.labelImages.map(string).filter((v): v is string => Boolean(v)) : []);
+    const logisticsStage = resolveShipmentStage(row.state, saved);
+    const rawEvents = Array.isArray(saved.trackingEvents) ? saved.trackingEvents : [];
+    const trackingEvents = rawEvents
+      .map((entry) => {
+        const rec = object(entry);
+        const time = string(rec.time) ?? '';
+        const context = string(rec.context) ?? '';
+        const location = string(rec.location);
+        return context ? { time, context, ...(location ? { location } : {}) } : null;
+      })
+      .filter((v): v is { time: string; context: string; location?: string } => Boolean(v));
     const pickupLabel = trackingNumber ? {
       orderId: row.order_id,
       carrierName,
@@ -1652,11 +1716,18 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
 
     return {
       id: row.id,
+      providerKey: row.provider_key,
       orderId: row.order_id,
       source: isManual ? 'manual' : 'order',
       operation: row.operation,
       merchantReference: row.merchant_reference,
       state: row.state,
+      logisticsStage,
+      logisticsStageLabel: logisticsStageLabel(logisticsStage),
+      latestEventText: string(saved.latestEventText) ?? (trackingEvents[0]?.context ?? null),
+      latestEventTime: string(saved.latestEventTime) ?? (trackingEvents[0]?.time ?? null),
+      trackingEvents,
+      canCancel: logisticsStage === 'AWAITING_PICKUP' || logisticsStage === 'FAILED',
       taskId: row.external_order_id ?? meta.taskId,
       trackingNumber: trackingNumber || null,
       bulkpen: meta.bulkpen,
@@ -1681,6 +1752,184 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     kuaimaiDeviceSn: settings.kuaimaiDeviceSn,
     pickupPayMode: settings.pickupPayMode,
     yunyangEnabled: isYunyangReady(stored.config),
+  });
+}
+
+async function adminCancelShipment(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
+  const match = path.match(/^\/admin\/shipments\/([^/]+)\/cancel$/);
+  if (!match || request.method !== 'POST') return null;
+  const administrator = await authenticateNativeAdmin(request, env);
+  if (!administrator) return failure(401, 'UNAUTHORIZED', 'Administrator authentication is required');
+  const stored = await getNativePluginConfig(env, 'shipping');
+  if (!stored?.enabled) return failure(404, 'PLUGIN_DISABLED', 'The shipping plugin is not enabled');
+  const shipmentId = decodeURIComponent(match[1]!);
+  const body = object(await request.json<unknown>().catch(() => null));
+  const cancelMsg = (string(body.cancelMsg) ?? '管理员手动撤销寄件').slice(0, 30);
+
+  const row = await env.DB.prepare(
+    `SELECT id, provider_key, merchant_reference, order_id, state, external_order_id, tracking_number, response_json
+     FROM native_shipping_provider_orders WHERE id = ?1 OR merchant_reference = ?1 LIMIT 1`,
+  ).bind(shipmentId).first<{
+    id: string;
+    provider_key: string;
+    merchant_reference: string;
+    order_id: string;
+    state: string;
+    external_order_id: string | null;
+    tracking_number: string | null;
+    response_json: string | null;
+  }>();
+  if (!row) return failure(404, 'SHIPMENT_NOT_FOUND', '未找到对应寄件记录');
+  if (row.state === 'CANCELLED') {
+    return success({ id: row.id, state: 'CANCELLED', logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', alreadyCancelled: true });
+  }
+
+  const resp = object(json(row.response_json));
+  const dataObj = object(resp.data);
+  const saved = object(resp._meta);
+  let providerResponse: JsonObject | null = null;
+
+  if (row.state === 'COMPLETED') {
+    try {
+      if (row.provider_key === 'kuaidi100') {
+        const taskId = string(dataObj.taskId) ?? row.external_order_id ?? '';
+        const kdOrderId = string(dataObj.orderId) ?? row.external_order_id ?? row.merchant_reference;
+        if (taskId && kdOrderId) {
+          providerResponse = await (await kuaidi100(env)).cancelPickup({ taskId, orderId: kdOrderId, cancelMsg });
+        }
+      } else if (row.provider_key === 'yunyang') {
+        const shopbill = row.external_order_id ?? string(object(resp.result).shopbill) ?? row.merchant_reference;
+        if (shopbill) {
+          providerResponse = await (await yunyang(env)).cancelBill({ shopbill });
+        }
+      }
+    } catch (error) {
+      const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError('取消寄件失败', 'CANCEL_FAILED');
+      return failure(502, normalized.code, normalized.message);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const nextResp: JsonObject = {
+    ...resp,
+    _meta: {
+      ...saved,
+      trackingStage: 'CANCELLED',
+      cancelledAt: now,
+      cancelMsg,
+      ...(providerResponse ? { cancelResponse: providerResponse } : {}),
+    },
+  };
+  await env.DB.prepare(
+    `UPDATE native_shipping_provider_orders SET state = 'CANCELLED', response_json = ?1, updated_at = ?2 WHERE id = ?3`,
+  ).bind(JSON.stringify(nextResp), now, row.id).run();
+
+  return success({
+    id: row.id,
+    state: 'CANCELLED',
+    logisticsStage: 'CANCELLED',
+    logisticsStageLabel: '已撤销',
+    providerResponse,
+  });
+}
+
+async function adminTrackShipment(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
+  const match = path.match(/^\/admin\/shipments\/([^/]+)\/track$/);
+  if (!match || request.method !== 'POST') return null;
+  const administrator = await authenticateNativeAdmin(request, env);
+  if (!administrator) return failure(401, 'UNAUTHORIZED', 'Administrator authentication is required');
+  const stored = await getNativePluginConfig(env, 'shipping');
+  if (!stored?.enabled) return failure(404, 'PLUGIN_DISABLED', 'The shipping plugin is not enabled');
+  const shipmentId = decodeURIComponent(match[1]!);
+
+  const row = await env.DB.prepare(
+    `SELECT id, provider_key, merchant_reference, order_id, state, external_order_id, tracking_number, response_json
+     FROM native_shipping_provider_orders WHERE id = ?1 OR merchant_reference = ?1 LIMIT 1`,
+  ).bind(shipmentId).first<{
+    id: string;
+    provider_key: string;
+    merchant_reference: string;
+    order_id: string;
+    state: string;
+    external_order_id: string | null;
+    tracking_number: string | null;
+    response_json: string | null;
+  }>();
+  if (!row) return failure(404, 'SHIPMENT_NOT_FOUND', '未找到对应寄件记录');
+
+  const resp = object(json(row.response_json));
+  const meta = extractKuaidi100BorderOrderMeta(resp);
+  const saved = object(resp._meta);
+  const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
+  if (!trackingNumber) return failure(400, 'NO_TRACKING_NUMBER', '该记录尚无运单号，无法查询轨迹');
+  if (row.state === 'CANCELLED') {
+    return success({ id: row.id, trackingNumber, logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', latestEventText: '寄件订单已撤销', latestEventTime: string(saved.cancelledAt), events: [] });
+  }
+
+  const carrierCode = string(saved.carrierCode) ?? 'yunda';
+  const kuaidicom = kuaidi100CodeFor(carrierCode) ?? carrierCode;
+  const recMobile = (string(saved.recMobile) ?? '').replace(/\D/g, '');
+  let stage: LogisticsStage = 'AWAITING_PICKUP';
+  let events: Array<{ time: string; context: string; location?: string }> = [];
+  let latestEventText = '快递员尚未揽收，暂无最新轨迹';
+  let latestEventTime: string | null = null;
+
+  try {
+    const queryRes = await (await kuaidi100(env)).query({
+      com: kuaidicom,
+      num: trackingNumber,
+      ...(recMobile.length >= 4 ? { phone: recMobile.slice(-4) } : {}),
+    });
+    const rawList = Array.isArray(queryRes.data) ? queryRes.data : [];
+    events = rawList
+      .map((entry) => {
+        const rec = object(entry);
+        const time = string(rec.ftime) ?? string(rec.time) ?? '';
+        const context = string(rec.context) ?? '';
+        const location = string(rec.location);
+        return context ? { time, context, ...(location ? { location } : {}) } : null;
+      })
+      .filter((v): v is { time: string; context: string; location?: string } => Boolean(v));
+    if (events.length > 0) {
+      stage = mapKuaidi100QueryState(queryRes.state);
+      if (stage === 'AWAITING_PICKUP') stage = 'IN_TRANSIT';
+      latestEventText = events[0]!.context;
+      latestEventTime = events[0]!.time || null;
+    } else if (string(queryRes.state)) {
+      stage = mapKuaidi100QueryState(queryRes.state);
+    }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : '';
+    if (!/查无结果|无轨迹|暂无|未查到|不存在/i.test(msg)) {
+      const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError(msg || '查询物流轨迹失败', 'TRACK_FAILED');
+      return failure(502, normalized.code, normalized.message);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const nextResp: JsonObject = {
+    ...resp,
+    _meta: {
+      ...saved,
+      trackingStage: stage,
+      latestEventText,
+      latestEventTime,
+      trackingEvents: events.slice(0, 30),
+      lastTrackedAt: now,
+    },
+  };
+  await env.DB.prepare(
+    `UPDATE native_shipping_provider_orders SET response_json = ?1, updated_at = ?2 WHERE id = ?3`,
+  ).bind(JSON.stringify(nextResp), now, row.id).run();
+
+  return success({
+    id: row.id,
+    trackingNumber,
+    logisticsStage: stage,
+    logisticsStageLabel: logisticsStageLabel(stage),
+    latestEventText,
+    latestEventTime,
+    events,
   });
 }
 
@@ -2256,6 +2505,10 @@ export async function tryNativeShipping(request: Request, env: NativeShippingEnv
   if (manualPickup) return manualPickup;
   const listShipments = path ? await adminListShipments(request, env, path) : null;
   if (listShipments) return listShipments;
+  const cancelShipment = path ? await adminCancelShipment(request, env, path) : null;
+  if (cancelShipment) return cancelShipment;
+  const trackShipment = path ? await adminTrackShipment(request, env, path) : null;
+  if (trackShipment) return trackShipment;
   const pickupPrint = path ? await adminOrderPickupPrint(request, env, path) : null;
   if (pickupPrint) return pickupPrint;
   const cloudPrint = path ? await adminOrderCloudPrint(request, env, path) : null;

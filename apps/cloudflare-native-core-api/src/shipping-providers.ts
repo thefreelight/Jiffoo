@@ -211,6 +211,16 @@ export class Kuaidi100NativeProvider {
     return this.signed(endpoint, 'bOrder', payload);
   }
 
+  cancelPickup(payload: { taskId: string; orderId: string; cancelMsg?: string }): Promise<JsonObject> {
+    const taskId = requiredString(payload.taskId, 'taskId');
+    const orderId = requiredString(payload.orderId, 'orderId');
+    const cancelMsg = (payload.cancelMsg?.trim() || '暂时不寄件了').slice(0, 30);
+    const endpoint = this.config.environment === 'test'
+      ? 'http://e-test.kuaidilab.com/api/order/borderapi.do'
+      : `${this.pollBase}/order/borderapi.do`;
+    return this.signed(endpoint, 'cancel', { taskId, orderId, cancelMsg });
+  }
+
   queryBorderPrice(payload: JsonObject): Promise<JsonObject> {
     for (const field of ['kuaidicom', 'sendManPrintAddr', 'recManPrintAddr']) requiredString(payload[field], field);
     const endpoint = this.config.environment === 'test'
@@ -567,6 +577,19 @@ function wrapByDisplayUnits(text: string, maxUnits: number, maxLines: number): s
   return lines;
 }
 
+export function maskChinaPhone(raw: string): string {
+  const cleaned = raw.trim();
+  if (!cleaned) return '';
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length === 11) {
+    return `${digits.slice(0, 3)}****${digits.slice(7)}`;
+  }
+  if (digits.length >= 7) {
+    return `${digits.slice(0, 3)}****${digits.slice(-4)}`;
+  }
+  return cleaned;
+}
+
 function cleanWaybillCarrierTitle(raw: string): string {
   const stripped = raw.replace(/\s*\([^)]*\)\s*/g, '').trim();
   return (stripped || raw.trim() || '快递').slice(0, 10);
@@ -624,35 +647,40 @@ export function buildKuaiMaiPickupLabelXml(
   }
   parts.push(`<bar x='${m}' y='${sy(424)}' width='${innerW}' height='3' />`);
 
-  // Row 4: Recipient Box (收)
+  // Row 4: Recipient Box (收) — Privacy-masked mobile
   const colSplit = sx(84);
+  const maskedRecMobile = maskChinaPhone(data.recipientMobile);
+  const maskedSendMobile = maskChinaPhone(data.senderMobile);
   parts.push(`<bar x='${colSplit}' y='${sy(424)}' width='2' height='${sy(192)}' />`);
   parts.push(`<t x='${sx(26)}' y='${sy(496)}' font='TSS24.BF2' xMultiple='2' yMultiple='2' bold='1'>收</t>`);
-  parts.push(`<t x='${sx(98)}' y='${sy(440)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(`${data.recipientName}  ${data.recipientMobile}`.trim().slice(0, 28))}</t>`);
+  parts.push(`<t x='${sx(98)}' y='${sy(440)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(`${data.recipientName}  ${maskedRecMobile}`.trim().slice(0, 28))}</t>`);
   wrapByDisplayUnits(data.recipientAddress, 38, 4).forEach((line, idx) => {
     parts.push(`<t x='${sx(98)}' y='${sy(478 + idx * 32)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='0'>${escapeXmlText(line)}</t>`);
   });
   parts.push(`<bar x='${m}' y='${sy(616)}' width='${innerW}' height='2' />`);
 
-  // Row 5: Sender Box (寄)
+  // Row 5: Sender Box (寄) — Privacy-masked mobile
   parts.push(`<bar x='${colSplit}' y='${sy(616)}' width='2' height='${sy(136)}' />`);
   parts.push(`<t x='${sx(38)}' y='${sy(672)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>寄</t>`);
-  parts.push(`<t x='${sx(98)}' y='${sy(628)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(`${data.senderName}  ${data.senderMobile}`.trim().slice(0, 28))}</t>`);
+  parts.push(`<t x='${sx(98)}' y='${sy(628)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>${escapeXmlText(`${data.senderName}  ${maskedSendMobile}`.trim().slice(0, 28))}</t>`);
   wrapByDisplayUnits(data.senderAddress, 54, 3).forEach((line, idx) => {
     parts.push(`<t x='${sx(98)}' y='${sy(662 + idx * 26)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>${escapeXmlText(line)}</t>`);
   });
   parts.push(`<bar x='${m}' y='${sy(752)}' width='${innerW}' height='4' />`);
 
-  // Row 6: Bottom Stub (副联 — Secondary Barcode + Cargo / Order / Signature)
+  // Row 6: Bottom Stub (副联 — Secondary Barcode + Cargo / Order / Signature + QR Code)
   if (tracking) {
     parts.push(`<bc x='${sx(56)}' y='${sy(768)}' codeType='128' height='${sy(68)}' style='2' rotate='0' narrow='2' wide='2'>${escapeXmlText(tracking)}</bc>`);
   }
   parts.push(`<bar x='${m}' y='${sy(874)}' width='${innerW}' height='2' />`);
-  parts.push(`<t x='${sx(28)}' y='${sy(886)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>品名: ${escapeXmlText((data.cargo || '日用品').slice(0, 22))}</t>`);
-  parts.push(`<t x='${sx(28)}' y='${sy(922)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>订单: ${escapeXmlText(data.orderId.slice(0, 32))}</t>`);
-  const remarkLine = data.remark ? `备注: ${data.remark.slice(0, 28)}` : '已验视  请当面开箱验货签收';
+  parts.push(`<t x='${sx(28)}' y='${sy(886)}' font='TSS24.BF2' xMultiple='1' yMultiple='1' bold='1'>品名: ${escapeXmlText((data.cargo || '日用品').slice(0, 15))}</t>`);
+  parts.push(`<t x='${sx(28)}' y='${sy(922)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>订单: ${escapeXmlText(data.orderId.slice(0, 24))}</t>`);
+  const remarkLine = data.remark ? `备注: ${data.remark.slice(0, 20)}` : '隐私面单  已验视';
   parts.push(`<t x='${sx(28)}' y='${sy(950)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>${escapeXmlText(remarkLine)}</t>`);
-  parts.push(`<t x='${sx(28)}' y='${sy(986)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>签收人: ____________    日期: ____/__/__</t>`);
+  parts.push(`<t x='${sx(28)}' y='${sy(986)}' font='TSS16.BF2' xMultiple='1' yMultiple='1' bold='0'>签收: ________  日期: ___/___</t>`);
+  if (tracking) {
+    parts.push(`<qrc x='${sx(452)}' y='${sy(884)}' eccLevel='M' cellWidth='5' mode='0' rotate='0' model='2' mask='S3'>${escapeXmlText(tracking)}</qrc>`);
+  }
 
   parts.push('</render></page>');
   return parts.join('');
@@ -674,10 +702,10 @@ export function buildKuaiMaiTemplateRenderData(
     pkgName: (data.pkgName || '').trim(),
     destName: (data.destName || '').trim(),
     recipientName: (data.recipientName || '').trim(),
-    recipientMobile: (data.recipientMobile || '').trim(),
+    recipientMobile: maskChinaPhone(data.recipientMobile || ''),
     recipientAddress: (data.recipientAddress || '').trim(),
     senderName: (data.senderName || '').trim(),
-    senderMobile: (data.senderMobile || '').trim(),
+    senderMobile: maskChinaPhone(data.senderMobile || ''),
     senderAddress: (data.senderAddress || '').trim(),
     cargo: (data.cargo || '日用品').trim(),
     orderId: (data.orderId || '').trim(),

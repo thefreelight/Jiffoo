@@ -6,7 +6,7 @@
  * persisted resource registers it with the page-level Save instead.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Cable, Globe2, Loader2, Package, Printer, RefreshCw, Send, ShieldCheck, Truck, Workflow } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, shipFormApi, unwrapApiResponse } from '@/lib/api';
@@ -997,6 +997,12 @@ export function ShippingNativeWorkspace(props: {
     orderId: string;
     source: 'manual' | 'order';
     state: string;
+    logisticsStage?: string;
+    logisticsStageLabel?: string;
+    latestEventText?: string | null;
+    latestEventTime?: string | null;
+    trackingEvents?: Array<{ time: string; context: string; location?: string }>;
+    canCancel?: boolean;
     trackingNumber: string | null;
     bulkpen: string | null;
     carrierName: string;
@@ -1008,6 +1014,9 @@ export function ShippingNativeWorkspace(props: {
     pickupLabel: PickupLabelData | null;
   }>>([]);
   const [shipmentsLoading, setShipmentsLoading] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [trackingId, setTrackingId] = useState<string | null>(null);
+  const [expandedTrackId, setExpandedTrackId] = useState<string | null>(null);
   const [labelDims, setLabelDims] = useState({ widthMm: 76, heightMm: 130 });
 
   const loadShipments = useCallback(async () => {
@@ -1165,6 +1174,88 @@ export function ShippingNativeWorkspace(props: {
       const message = error instanceof Error ? error.message : tf('shipping.failed', 'Operation failed.');
       toast.error(message);
     }
+  };
+
+  const handleCancelShipment = async (item: { id: string; orderId: string; trackingNumber: string | null }) => {
+    const label = item.trackingNumber || item.orderId;
+    if (typeof window !== 'undefined' && !window.confirm(`确认撤销寄件订单（${label}）吗？仅支持快递员未揽收前的订单。`)) {
+      return;
+    }
+    setCancellingId(item.id);
+    try {
+      const res = await shipFormApi.cancelShipment(item.id, '管理员手动撤销寄件');
+      unwrapApiResponse(res);
+      setShipments((prev) => prev.map((row) => (
+        row.id === item.id
+          ? { ...row, state: 'CANCELLED', logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', canCancel: false }
+          : row
+      )));
+      toast.success(`已撤销寄件订单：${label}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '撤销寄件失败';
+      toast.error(message);
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  const handleTrackShipment = async (item: { id: string; trackingNumber: string | null }) => {
+    if (!item.trackingNumber) return;
+    setTrackingId(item.id);
+    try {
+      const res = await shipFormApi.trackShipment(item.id);
+      const data = unwrapApiResponse(res);
+      setShipments((prev) => prev.map((row) => (
+        row.id === item.id
+          ? {
+              ...row,
+              logisticsStage: data.logisticsStage,
+              logisticsStageLabel: data.logisticsStageLabel,
+              latestEventText: data.latestEventText,
+              latestEventTime: data.latestEventTime,
+              trackingEvents: data.events,
+            }
+          : row
+      )));
+      setExpandedTrackId(item.id);
+      toast.success(`物流状态已更新：${data.logisticsStageLabel}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '查询物流轨迹失败';
+      toast.error(message);
+    } finally {
+      setTrackingId(null);
+    }
+  };
+
+  const formatStageBadge = (item: { state: string; logisticsStage?: string; logisticsStageLabel?: string }) => {
+    const stage = (item.logisticsStage || '').toUpperCase();
+    const raw = (item.state || '').toUpperCase();
+    const resolvedStage = stage || (raw === 'CANCELLED' ? 'CANCELLED' : raw === 'COMPLETED' ? 'AWAITING_PICKUP' : 'FAILED');
+    const labelMap: Record<string, string> = {
+      AWAITING_PICKUP: '待揽收',
+      PICKED_UP: '已揽收',
+      IN_TRANSIT: '运输中',
+      OUT_FOR_DELIVERY: '派送中',
+      DELIVERED: '已签收',
+      EXCEPTION: '物流异常',
+      CANCELLED: '已撤销',
+      FAILED: '下单失败',
+    };
+    const classMap: Record<string, string> = {
+      AWAITING_PICKUP: 'border-amber-200 bg-amber-50 text-amber-700',
+      PICKED_UP: 'border-cyan-200 bg-cyan-50 text-cyan-700',
+      IN_TRANSIT: 'border-blue-200 bg-blue-50 text-blue-700',
+      OUT_FOR_DELIVERY: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+      DELIVERED: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      EXCEPTION: 'border-red-200 bg-red-50 text-red-700',
+      CANCELLED: 'border-slate-200 bg-slate-100 text-slate-500',
+      FAILED: 'border-rose-200 bg-rose-50 text-rose-600',
+    };
+    return {
+      label: item.logisticsStageLabel || labelMap[resolvedStage] || '处理中',
+      className: classMap[resolvedStage] || 'border-slate-200 bg-slate-50 text-slate-600',
+      stage: resolvedStage,
+    };
   };
 
   const availableActions = shippingProviderActions[provider];
@@ -1665,8 +1756,13 @@ export function ShippingNativeWorkspace(props: {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {shipments.map((item) => (
-                    <tr key={item.id}>
+                  {shipments.map((item) => {
+                    const badge = formatStageBadge(item);
+                    const canCancelRow = item.canCancel ?? (badge.stage === 'AWAITING_PICKUP' || badge.stage === 'FAILED');
+                    const isExpanded = expandedTrackId === item.id;
+                    return (
+                    <Fragment key={item.id}>
+                    <tr>
                       <td className="py-2.5 pr-3">
                         <Badge variant="outline" className="mr-1.5 text-[10px]">
                           {item.source === 'manual' ? tf('shipping.sourceManual', 'Manual') : tf('shipping.sourceOrder', 'Order')}
@@ -1677,16 +1773,35 @@ export function ShippingNativeWorkspace(props: {
                         <div className="font-medium text-slate-800">{item.carrierName}</div>
                         <div className="font-mono text-slate-600">{item.trackingNumber || '—'}</div>
                         {item.bulkpen ? <div className="text-[11px] text-blue-600">{item.bulkpen}</div> : null}
+                        {item.latestEventText ? (
+                          <div className="mt-0.5 max-w-[260px] truncate text-[11px] text-slate-500" title={item.latestEventText}>
+                            {item.latestEventTime ? `${item.latestEventTime} · ` : ''}{item.latestEventText}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="py-2.5 pr-3">
                         <div className="text-slate-800">{item.recipientName || '—'} {item.recipientMobile}</div>
                         {item.remark ? <div className="text-slate-400">{item.remark}</div> : null}
                       </td>
-                      <td className="py-2.5 pr-3">
-                        <Badge variant="secondary">{item.state}</Badge>
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.className}`}>
+                          {badge.label}
+                        </span>
                       </td>
                       <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                        {item.pickupLabel ? (
+                        {item.trackingNumber && badge.stage !== 'CANCELLED' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={trackingId === item.id}
+                            onClick={() => void handleTrackShipment(item)}
+                          >
+                            {trackingId === item.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+                            查物流
+                          </Button>
+                        ) : null}
+                        {item.pickupLabel && badge.stage !== 'CANCELLED' ? (
                           <>
                             <Button type="button" variant="outline" size="sm" onClick={() => void handleReprintE31g(item.pickupLabel!)}>
                               {tf('shipping.reprintE31g', 'Reprint E31G')}
@@ -1701,9 +1816,53 @@ export function ShippingNativeWorkspace(props: {
                             </Button>
                           </>
                         ) : null}
+                        {canCancelRow ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={cancellingId === item.id}
+                            className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                            onClick={() => void handleCancelShipment(item)}
+                          >
+                            {cancellingId === item.id ? '撤销中...' : '撤销订单'}
+                          </Button>
+                        ) : null}
                       </td>
                     </tr>
-                  ))}
+                    {isExpanded ? (
+                      <tr className="bg-slate-50/70">
+                        <td colSpan={5} className="px-4 py-3">
+                          <div className="flex items-center justify-between pb-2">
+                            <span className="text-xs font-semibold text-slate-700">
+                              物流轨迹（{item.carrierName} · {item.trackingNumber}）
+                            </span>
+                            <button
+                              type="button"
+                              className="text-xs text-slate-400 hover:text-slate-600"
+                              onClick={() => setExpandedTrackId(null)}
+                            >
+                              收起
+                            </button>
+                          </div>
+                          {item.trackingEvents && item.trackingEvents.length > 0 ? (
+                            <ol className="space-y-1.5 border-l-2 border-blue-200 pl-3">
+                              {item.trackingEvents.map((ev, idx) => (
+                                <li key={`${item.id}_ev_${idx}`} className="text-xs">
+                                  <span className="mr-2 font-mono text-[11px] text-slate-400">{ev.time}</span>
+                                  <span className={idx === 0 ? 'font-medium text-slate-900' : 'text-slate-600'}>{ev.context}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          ) : (
+                            <p className="text-xs text-slate-500">{item.latestEventText || '快递员尚未揽收，暂无物流节点'}</p>
+                          )}
+                        </td>
+                      </tr>
+                    ) : null}
+                    </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

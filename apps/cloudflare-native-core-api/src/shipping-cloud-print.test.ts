@@ -759,6 +759,10 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     expect(xml).toContain('集包地: 深圳-同城-省内件');
     expect(xml).toContain("codeType='128' height='112' style='2'");
     expect(xml).toContain('>韵达快递</t>');
+    expect(xml).toContain('138****8000');
+    expect(xml).toContain('139****9000');
+    expect(xml).not.toContain('13800138000');
+    expect(xml).toContain("<qrc x='452' y='884'");
   });
 
   it('dispatches via KuaiMai tsplTemplatePrint when kuaimaiTemplateId is configured', async () => {
@@ -902,5 +906,91 @@ describe('Cloudflare-native E31G cloud print routes', () => {
     expect(borderParam.tempid).toBe('60d48922c7cbaa001441d3ab');
     expect(String(borderParam.callBackUrl)).toContain('/admin/webhooks/kuaidi100-border?ref=');
     expect(kmXml).toContain("<img x='0' y='0'>");
+  });
+
+  it('tracks live logistics trajectory and cancels Kuaidi100 pickup order', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key-1',
+        kuaidi100Secret: 'kd-sec-1',
+        kuaidi100Customer: 'kd-cust-1',
+      },
+    });
+
+    const storedRow = {
+      id: 'ship-row-1',
+      provider_key: 'kuaidi100',
+      merchant_reference: 'ADHOC-TEST1',
+      order_id: 'ADHOC-TEST1',
+      state: 'COMPLETED',
+      external_order_id: 'TASK-YD-1',
+      tracking_number: '313149891659073',
+      response_json: JSON.stringify({
+        data: { orderId: '464298108', taskId: 'TASK-YD-1', kuaidinum: '313149891659073' },
+        _meta: { carrierCode: 'yunda', carrierName: '韵达快递', recMobile: '15013707538' },
+      }),
+    };
+    const db = {
+      prepare: vi.fn(() => ({
+        bind: () => ({
+          first: async () => storedRow,
+          run: async () => ({ meta: { changes: 1 } }),
+        }),
+      })),
+    };
+
+    let cancelParam: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/poll/query.do')) {
+        return new Response(JSON.stringify({
+          message: 'ok',
+          status: '200',
+          state: '0',
+          data: [
+            { ftime: '2026-12-20 12:30:00', context: '【深圳市】快件已到达 深圳南山分拨中心' },
+            { ftime: '2026-12-20 09:10:00', context: '【深圳市】韵达快递员已揽收' },
+          ],
+        }), { status: 200 });
+      }
+      if (url.includes('borderapi.do')) {
+        const form = new URLSearchParams(String(init?.body ?? ''));
+        cancelParam = JSON.parse(form.get('param') ?? '{}') as Record<string, unknown>;
+        return new Response(JSON.stringify({ result: true, returnCode: '200', message: '取消成功' }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+
+    const trackRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/shipments/ship-row-1/track', {
+      method: 'POST',
+      body: '{}',
+    }), { DB: db } as never);
+    expect(trackRes?.status).toBe(200);
+    await expect(trackRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        logisticsStage: 'IN_TRANSIT',
+        logisticsStageLabel: '运输中',
+        latestEventText: '【深圳市】快件已到达 深圳南山分拨中心',
+      },
+    });
+
+    const cancelRes = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/shipments/ship-row-1/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ cancelMsg: '客户取消' }),
+    }), { DB: db } as never);
+    expect(cancelRes?.status).toBe(200);
+    await expect(cancelRes?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        state: 'CANCELLED',
+        logisticsStage: 'CANCELLED',
+        logisticsStageLabel: '已撤销',
+      },
+    });
+    expect(cancelParam).toMatchObject({ taskId: 'TASK-YD-1', orderId: '464298108', cancelMsg: '客户取消' });
   });
 });

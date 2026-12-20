@@ -80,6 +80,13 @@ function escapeHtml(value: string): string {
   }[ch] ?? ch));
 }
 
+function maskMobile(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 11) return `${digits.slice(0, 3)}****${digits.slice(7)}`;
+  if (digits.length >= 7) return `${digits.slice(0, 3)}****${digits.slice(-4)}`;
+  return raw;
+}
+
 export function openPickupLabelPrintWindow(
   label: {
     orderId: string;
@@ -145,11 +152,11 @@ export function openPickupLabelPrintWindow(
     <div class="routing">${escapeHtml(routing)}</div>
     <div class="tracking">${escapeHtml(label.trackingNumber || '待分配单号')}</div>
     <div class="block">
-      <div><strong>收：${escapeHtml(label.recipientName)} ${escapeHtml(label.recipientMobile)}</strong></div>
+      <div><strong>收：${escapeHtml(label.recipientName)} ${escapeHtml(maskMobile(label.recipientMobile))}</strong></div>
       <div>${escapeHtml(label.recipientAddress)}</div>
     </div>
     <div class="block">
-      <div>寄：${escapeHtml(label.senderName)} ${escapeHtml(label.senderMobile)}</div>
+      <div>寄：${escapeHtml(label.senderName)} ${escapeHtml(maskMobile(label.senderMobile))}</div>
       <div>${escapeHtml(label.senderAddress)}</div>
     </div>
     <div class="meta">
