@@ -1159,4 +1159,74 @@ describe('Cloudflare-native E31G cloud print routes', () => {
       latestEventText: '【深圳市】韵达快递已揽收',
     });
   });
+
+  it('reverts mall order status from SHIPPED back to pre-ship status when its only shipment is cancelled', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: { kuaidi100Enabled: true, kuaidi100Key: 'kd-key-1', kuaidi100Secret: 'kd-sec-1' },
+    });
+
+    const providerRow = {
+      id: 'ship-ord-cancel-1',
+      provider_key: 'kuaidi100',
+      merchant_reference: 'bo_ord_test_1',
+      order_id: 'ord_test_1',
+      state: 'COMPLETED',
+      external_order_id: 'TASK-ORD-1',
+      tracking_number: '313150213790813',
+      response_json: JSON.stringify({
+        data: { orderId: '464999999', taskId: 'TASK-ORD-1', kuaidinum: '313150213790813' },
+        _meta: { carrierCode: 'yunda' },
+      }),
+    };
+    let updatedOrderStatus = 'SHIPPED';
+    let updatedOrderPayload = '';
+    const db = {
+      batch: vi.fn(async (stmts: Array<{ sql: string; args: unknown[] }>) => {
+        for (const s of stmts) {
+          if (s.sql.includes('UPDATE native_order_snapshots')) {
+            updatedOrderStatus = String(s.args[0]);
+            updatedOrderPayload = String(s.args[1]);
+          }
+        }
+        return stmts.map(() => ({ success: true, meta: { changes: 1 } }));
+      }),
+      prepare: vi.fn((sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          sql,
+          args,
+          first: async () => {
+            if (sql.includes('FROM native_shipping_provider_orders')) return providerRow;
+            if (sql.includes('COUNT(*) AS cnt FROM native_shipments')) return { cnt: 0 };
+            if (sql.includes('FROM native_order_snapshots')) {
+              return { status: 'SHIPPED', payload: JSON.stringify({ id: 'ord_test_1', status: 'SHIPPED', paymentStatus: 'PENDING' }) };
+            }
+            if (sql.includes('FROM native_order_audit')) return { from_status: 'PENDING' };
+            return null;
+          },
+          run: async () => ({ meta: { changes: 1 } }),
+        }),
+      })),
+    };
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: true, returnCode: '200', message: '取消成功' }), { status: 200 })));
+
+    const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/shipments/ship-ord-cancel-1/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ cancelMsg: '测试撤单' }),
+    }), { DB: db } as never);
+    expect(res?.status).toBe(200);
+    await expect(res?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        state: 'CANCELLED',
+        logisticsStage: 'CANCELLED',
+        orderReverted: true,
+        orderStatus: 'PENDING',
+      },
+    });
+    expect(updatedOrderStatus).toBe('PENDING');
+    expect(JSON.parse(updatedOrderPayload).status).toBe('PENDING');
+  });
 });
