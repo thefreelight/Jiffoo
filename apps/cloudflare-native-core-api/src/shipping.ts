@@ -307,8 +307,11 @@ async function providerCreate(
       existing = await env.DB.prepare(
         'SELECT request_hash, state, response_json FROM native_shipping_provider_orders WHERE provider_key = ?1 AND operation = ?2 AND merchant_reference = ?3',
       ).bind(provider, operation, reference).first<ProviderOrderRow>();
-      if (existing?.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
-      if (existing?.state === 'COMPLETED') return { replayed: true, response: json(existing.response_json) };
+      if (!existing) {
+        throw new ShippingProviderError(`Unable to record shipping order for provider "${provider}" (ensure D1 migration 0097 is applied)`, 'PROVIDER_CLAIM_FAILED');
+      }
+      if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
+      if (existing.state === 'COMPLETED') return { replayed: true, response: json(existing.response_json) };
       throw new ShippingProviderError('The provider request is already processing', 'PROVIDER_REQUEST_PENDING', true);
     }
   }
