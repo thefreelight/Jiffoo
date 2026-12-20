@@ -1961,6 +1961,74 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
   });
 }
 
+async function revertOrderStatusIfNoActiveShipments(
+  env: NativeShippingEnv,
+  orderId: string,
+  actorId: string,
+  cancelMsg: string,
+  now: string,
+): Promise<{ orderReverted: boolean; orderStatus: string | null }> {
+  if (!orderId || orderId.startsWith('ADHOC-')) {
+    return { orderReverted: false, orderStatus: null };
+  }
+  try {
+    const activeShip = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM native_shipments WHERE order_id = ?1 AND UPPER(COALESCE(status, '')) != 'CANCELLED'`,
+    ).bind(orderId).first<{ cnt: number }>();
+    if ((activeShip?.cnt ?? 0) > 0) {
+      return { orderReverted: false, orderStatus: null };
+    }
+    const orderRow = await env.DB.prepare(
+      'SELECT payload, status FROM native_order_snapshots WHERE id = ?1',
+    ).bind(orderId).first<{ payload: string; status: string }>();
+    if (!orderRow) return { orderReverted: false, orderStatus: null };
+    const order = object(json(orderRow.payload));
+    const currentStatus = (string(order.status) ?? orderRow.status ?? '').toUpperCase();
+    if (currentStatus !== 'SHIPPED') {
+      return { orderReverted: false, orderStatus: currentStatus || null };
+    }
+
+    let restoredStatus: string | null = null;
+    try {
+      const prevAudit = await env.DB.prepare(
+        `SELECT from_status FROM native_order_audit
+         WHERE order_id = ?1 AND action IN ('order.pickup_print_ship', 'order.cloud_print_ship', 'order.fulfill')
+         ORDER BY created_at DESC LIMIT 1`,
+      ).bind(orderId).first<{ from_status: string | null }>();
+      const candidate = (prevAudit?.from_status ?? '').trim().toUpperCase();
+      if (candidate === 'PENDING' || candidate === 'PAID' || candidate === 'PROCESSING') {
+        restoredStatus = candidate;
+      }
+    } catch {
+      // Best-effort lookup; fall back to paymentStatus below.
+    }
+    if (!restoredStatus) {
+      const paymentStatus = (string(order.paymentStatus) ?? '').toUpperCase();
+      restoredStatus = (paymentStatus === 'PAID' || paymentStatus === 'PARTIALLY_REFUNDED') ? 'PAID' : 'PENDING';
+    }
+
+    Object.assign(order, { status: restoredStatus, updatedAt: now });
+    await env.DB.batch([
+      env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
+        .bind(restoredStatus, JSON.stringify(order), now, orderId),
+      env.DB.prepare(
+        `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+         VALUES (?1, ?2, ?3, 'order.shipment_cancelled', 'SHIPPED', ?4, ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(),
+        orderId,
+        actorId,
+        restoredStatus,
+        JSON.stringify({ cancelMsg }),
+        now,
+      ),
+    ]);
+    return { orderReverted: true, orderStatus: restoredStatus };
+  } catch {
+    return { orderReverted: false, orderStatus: null };
+  }
+}
+
 async function adminCancelShipment(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
   const match = path.match(/^\/admin\/shipments\/([^/]+)\/cancel$/);
   if (!match || request.method !== 'POST') return null;
@@ -1991,7 +2059,15 @@ async function adminCancelShipment(request: Request, env: NativeShippingEnv, pat
   const dataObj = object(resp.data);
   const saved = object(resp._meta);
   if (row.state === 'CANCELLED' || saved.cancelled === true || string(saved.trackingStage)?.toUpperCase() === 'CANCELLED') {
-    return success({ id: row.id, state: 'CANCELLED', logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', alreadyCancelled: true });
+    const healed = await revertOrderStatusIfNoActiveShipments(env, row.order_id, administrator.id, cancelMsg, new Date().toISOString());
+    return success({
+      id: row.id,
+      state: 'CANCELLED',
+      logisticsStage: 'CANCELLED',
+      logisticsStageLabel: '已撤销',
+      alreadyCancelled: true,
+      ...healed,
+    });
   }
   let providerResponse: JsonObject | null = null;
 
@@ -2052,11 +2128,14 @@ async function adminCancelShipment(request: Request, env: NativeShippingEnv, pat
     }
   }
 
+  const orderRollback = await revertOrderStatusIfNoActiveShipments(env, row.order_id, administrator.id, cancelMsg, now);
+
   return success({
     id: row.id,
     state: 'CANCELLED',
     logisticsStage: 'CANCELLED',
     logisticsStageLabel: '已撤销',
+    ...orderRollback,
     providerResponse,
   });
 }
