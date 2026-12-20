@@ -150,7 +150,7 @@ function ThreadRow(props: { entry: ThreadEntry; text: InboxText; locale: string 
   const last = messages[messages.length - 1]!;
   const senderLabel = fromVisitor
     ? tf('roleVisitor', 'Visitor')
-    : sender === 'agent' ? tf('roleAgent', 'Support agent') : tf('roleAi', 'AI assistant');
+    : sender === 'system' ? (locale.startsWith('zh') ? '系统提示' : 'System') : sender === 'agent' ? tf('roleAgent', 'Support agent') : tf('roleAi', 'AI assistant');
   const SenderIcon = fromVisitor ? UserRound : sender === 'agent' ? Headset : Bot;
 
   return (
@@ -243,6 +243,11 @@ export function ConversationThread(props: {
   }
 
   const takenOver = conversation.status === 'agent';
+  const info = transcript?.followUp;
+  const zh = locale.startsWith('zh');
+  const delivery = info?.mailStatus === 'SENT' ? (zh ? '邮件已发送' : 'Email sent')
+    : info?.mailStatus === 'FAILED' ? (zh ? '邮件发送失败' : 'Email failed')
+    : info?.subscribed ? (zh ? '已开启邮件提醒' : 'Email alerts on') : (zh ? '未开启提醒' : 'Email alerts off');
   const messageCount = Math.max(conversation.messageCount, transcript?.messages.length ?? 0);
 
   return (
@@ -270,6 +275,10 @@ export function ConversationThread(props: {
               time: formatRelativeTime(conversation.createdAt, locale),
             })}
           </p>
+          {takenOver && info && <p className="text-xs text-blue-600" role="status">
+            {info.hasReply ? (info.readAt ? (zh ? '访客已读' : 'Read') : (zh ? '访客未读' : 'Unread')) : (zh ? '等待人工回复' : 'Waiting for support')}
+            {' · '}{delivery}
+          </p>}
         </div>
         <span
           className={cn(

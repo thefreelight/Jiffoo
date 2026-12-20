@@ -31,7 +31,7 @@ export interface SupportConversationMessage {
   content: string;
   actions?: SupportChannel[];
   /** 'ai' | 'agent' for assistant messages (plugin 0.0.5+). */
-  sender?: 'ai' | 'agent';
+  sender?: 'ai' | 'agent' | 'system';
   createdAt: string;
 }
 
@@ -39,10 +39,11 @@ export interface ConversationTranscript {
   conversationId: string;
   visitorToken: string;
   messages: SupportConversationMessage[];
+  followUp?: { subscribed:boolean; hasReply:boolean; readAt?:string|null; mailStatus?:string|null };
 }
 
 export type InboxFilter = 'all' | 'unread' | 'agent';
-export type MessageSender = 'visitor' | 'ai' | 'agent';
+export type MessageSender = 'visitor' | 'ai' | 'agent' | 'system';
 
 /** The plugin returns at most this many messages of a conversation. */
 export const SUPPORT_TRANSCRIPT_LIMIT = 200;
@@ -268,7 +269,7 @@ export type ThreadEntry =
 
 export function messageSender(message: SupportConversationMessage): MessageSender {
   if (message.role === 'visitor') return 'visitor';
-  return message.sender === 'agent' ? 'agent' : 'ai';
+  return message.sender === 'system' ? 'system' : message.sender === 'agent' ? 'agent' : 'ai';
 }
 
 /** Day separators, then runs of messages from one sender. */

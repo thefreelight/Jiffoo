@@ -493,7 +493,14 @@ async function routeNativeRequest(request: Request, env: WorkerEnv, ctx: Executi
  */
 export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'checkout', run: (env) => processCheckoutOutbox(env) },
-  { name: 'email', run: (env) => processNativeEmailOutbox(env) },
+  { name: 'email', run: async (env) => {
+    const result = await processNativeEmailOutbox(env);
+    if (new Date().getUTCMinutes() === 0) {
+      await env.DB.prepare(`UPDATE native_support_hub_conversations SET notify_email=NULL,notify_until=NULL WHERE notify_until <= ?1`).bind(new Date().toISOString()).run();
+      await env.DB.prepare(`DELETE FROM native_email_outbox WHERE message_type='SUPPORT_REPLY' AND created_at < ?1`).bind(new Date(Date.now()-7*86400000).toISOString()).run();
+    }
+    return result;
+  } },
   { name: 'odooCatalog', run: (env) => processScheduledOdooCatalogSync(env) },
   { name: 'bossCatalog', run: (env) => processScheduledBossCatalogSync(env) },
   { name: 'odooShipments', run: (env) => processNativeOdooShipmentPoll(env) },
