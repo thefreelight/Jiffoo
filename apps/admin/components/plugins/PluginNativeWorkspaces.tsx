@@ -1017,11 +1017,12 @@ export function ShippingNativeWorkspace(props: {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [trackingId, setTrackingId] = useState<string | null>(null);
   const [expandedTrackId, setExpandedTrackId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [labelDims, setLabelDims] = useState({ widthMm: 76, heightMm: 130 });
 
-  const loadShipments = useCallback(async () => {
+  const loadShipments = useCallback(async (silent = false) => {
     if (!enabled) return;
-    setShipmentsLoading(true);
+    if (!silent) setShipmentsLoading(true);
     try {
       const res = await shipFormApi.listShipments();
       const data = unwrapApiResponse<any>(res);
@@ -1038,13 +1039,18 @@ export function ShippingNativeWorkspace(props: {
     } catch {
       // silent when plugin not yet configured
     } finally {
-      setShipmentsLoading(false);
+      if (!silent) setShipmentsLoading(false);
     }
   }, [enabled, qsKuaiMaiSn]);
 
   useEffect(() => {
     void loadShipments();
-  }, [loadShipments]);
+    if (!enabled) return;
+    const timer = setInterval(() => {
+      void loadShipments(true);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [enabled, loadShipments]);
 
   const submitQuickShip = async () => {
     if (!enabled) {
@@ -1178,9 +1184,7 @@ export function ShippingNativeWorkspace(props: {
 
   const handleCancelShipment = async (item: { id: string; orderId: string; trackingNumber: string | null }) => {
     const label = item.trackingNumber || item.orderId;
-    if (typeof window !== 'undefined' && !window.confirm(`确认撤销寄件订单（${label}）吗？仅支持快递员未揽收前的订单。`)) {
-      return;
-    }
+    setConfirmCancelId(null);
     setCancellingId(item.id);
     try {
       const res = await shipFormApi.cancelShipment(item.id, '管理员手动撤销寄件');
@@ -1214,6 +1218,7 @@ export function ShippingNativeWorkspace(props: {
               latestEventText: data.latestEventText,
               latestEventTime: data.latestEventTime,
               trackingEvents: data.events,
+              canCancel: data.logisticsStage === 'AWAITING_PICKUP' || data.logisticsStage === 'FAILED',
             }
           : row
       )));
@@ -1750,7 +1755,8 @@ export function ShippingNativeWorkspace(props: {
         description=""
       >
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-slate-400">系统后台每 10 分钟自动同步最新物流状态（页面每分钟自动刷新）</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void loadShipments()} disabled={shipmentsLoading} className={workspaceOutlineButtonClass}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${shipmentsLoading ? 'animate-spin' : ''}`} />
               {tf('shipping.shipmentsRefresh', 'Refresh')}
@@ -1810,10 +1816,18 @@ export function ShippingNativeWorkspace(props: {
                             variant="outline"
                             size="sm"
                             disabled={trackingId === item.id}
-                            onClick={() => void handleTrackShipment(item)}
+                            onClick={() => {
+                              if (isExpanded) {
+                                setExpandedTrackId(null);
+                              } else if (item.trackingEvents && item.trackingEvents.length > 0) {
+                                setExpandedTrackId(item.id);
+                              } else {
+                                void handleTrackShipment(item);
+                              }
+                            }}
                           >
                             {trackingId === item.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-                            查物流
+                            {isExpanded ? '收起轨迹' : (item.trackingEvents && item.trackingEvents.length > 0 ? '查看轨迹' : '查物流')}
                           </Button>
                         ) : null}
                         {item.pickupLabel && badge.stage !== 'CANCELLED' ? (
@@ -1832,16 +1846,39 @@ export function ShippingNativeWorkspace(props: {
                           </>
                         ) : null}
                         {canCancelRow ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={cancellingId === item.id}
-                            className="text-red-500 hover:bg-red-50 hover:text-red-600"
-                            onClick={() => void handleCancelShipment(item)}
-                          >
-                            {cancellingId === item.id ? '撤销中...' : '撤销订单'}
-                          </Button>
+                          confirmCancelId === item.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                disabled={cancellingId === item.id}
+                                onClick={() => void handleCancelShipment(item)}
+                              >
+                                {cancellingId === item.id ? '撤销中...' : '确认撤销'}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={cancellingId === item.id}
+                                onClick={() => setConfirmCancelId(null)}
+                              >
+                                取消
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={cancellingId === item.id}
+                              className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                              onClick={() => setConfirmCancelId(item.id)}
+                            >
+                              {cancellingId === item.id ? '撤销中...' : '撤销订单'}
+                            </Button>
+                          )
                         ) : null}
                       </td>
                     </tr>
@@ -1852,13 +1889,23 @@ export function ShippingNativeWorkspace(props: {
                             <span className="text-xs font-semibold text-slate-700">
                               物流轨迹（{item.carrierName} · {item.trackingNumber}）
                             </span>
-                            <button
-                              type="button"
-                              className="text-xs text-slate-400 hover:text-slate-600"
-                              onClick={() => setExpandedTrackId(null)}
-                            >
-                              收起
-                            </button>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                disabled={trackingId === item.id}
+                                className="text-xs text-blue-600 hover:text-blue-700 disabled:opacity-50"
+                                onClick={() => void handleTrackShipment(item)}
+                              >
+                                {trackingId === item.id ? '同步中...' : '立即同步'}
+                              </button>
+                              <button
+                                type="button"
+                                className="text-xs text-slate-400 hover:text-slate-600"
+                                onClick={() => setExpandedTrackId(null)}
+                              >
+                                收起
+                              </button>
+                            </div>
                           </div>
                           {item.trackingEvents && item.trackingEvents.length > 0 ? (
                             <ol className="space-y-1.5 border-l-2 border-blue-200 pl-3">

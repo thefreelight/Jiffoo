@@ -32,10 +32,10 @@ describe('runNamedScheduledJobs', () => {
     await expect(runNamedScheduledJobs(jobs, {})).rejects.toThrow('Duplicate scheduled job name: dup');
   });
 
-  it('binds all 19 production scheduled jobs with unique names and matching handlers', () => {
+  it('binds all 20 production scheduled jobs with unique names and matching handlers', () => {
     const names = NATIVE_SCHEDULED_JOBS.map((job) => job.name);
-    expect(names).toHaveLength(19);
-    expect(new Set(names).size).toBe(19);
+    expect(names).toHaveLength(20);
+    expect(new Set(names).size).toBe(20);
 
     // Regression guard: previously positional destructuring shifted 14/18 keys
     // (e.g. bossCatalog was logged under odooShipments). Verify each key points
@@ -46,6 +46,7 @@ describe('runNamedScheduledJobs', () => {
     expect(byName.get('odooCatalog')).toContain('processScheduledOdooCatalogSync');
     expect(byName.get('bossCatalog')).toContain('processScheduledBossCatalogSync');
     expect(byName.get('odooShipments')).toContain('processNativeOdooShipmentPoll');
+    expect(byName.get('domesticShipments')).toContain('processNativeDomesticShipmentTracking');
     expect(byName.get('odooHandOvers')).toContain('processNativeExternalOrderRetries');
     expect(byName.get('refundFollowUps')).toContain('processNativePendingRefunds');
     expect(byName.get('jobs')).toContain('processNativeJobsSync');

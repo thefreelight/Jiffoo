@@ -7,7 +7,7 @@ import { tryNativeAdminWrites, processNativePendingRefunds } from './admin-write
 import { tryNativeAdminWebhooks } from './admin-webhooks';
 import { tryNativeAdminUsers } from './admin-users';
 import { tryNativeAdminStaff } from './admin-staff';
-import { tryNativeShipping } from './shipping';
+import { processNativeDomesticShipmentTracking, tryNativeShipping } from './shipping';
 import { tryNativeShipmentRead } from './shipments';
 import { releaseStaleInventoryReservations, tryNativeCheckout } from './checkout';
 import { tryNativeAddressBook } from './address-book';
@@ -504,6 +504,7 @@ export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'odooCatalog', run: (env) => processScheduledOdooCatalogSync(env) },
   { name: 'bossCatalog', run: (env) => processScheduledBossCatalogSync(env) },
   { name: 'odooShipments', run: (env) => processNativeOdooShipmentPoll(env) },
+  { name: 'domesticShipments', run: (env) => processNativeDomesticShipmentTracking(env) },
   { name: 'odooHandOvers', run: (env) => processNativeExternalOrderRetries(env) },
   { name: 'refundFollowUps', run: (env) => processNativePendingRefunds(env) },
   { name: 'jobs', run: (env) => processNativeJobsSync(env) },
