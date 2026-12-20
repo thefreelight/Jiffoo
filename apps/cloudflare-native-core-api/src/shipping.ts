@@ -1728,14 +1728,77 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     updated_at: string;
   }>();
 
-  const items = (rows.results ?? []).map((row) => {
+  const rawRows = rows.results ?? [];
+  const enrichOrderIds = Array.from(new Set(
+    rawRows
+      .filter((row) => !row.order_id.startsWith('ADHOC-'))
+      .map((row) => row.order_id),
+  ));
+
+  const shipmentByOrder = new Map<string, { carrierCode: string | null; carrierName: string | null }>();
+  const orderById = new Map<string, JsonObject>();
+  if (enrichOrderIds.length > 0) {
+    const placeholders = enrichOrderIds.map((_, idx) => `?${idx + 1}`).join(', ');
+    try {
+      const shipRows = await env.DB.prepare(
+        `SELECT order_id, tracking_number, carrier_code, carrier_name, carrier
+         FROM native_shipments
+         WHERE order_id IN (${placeholders})
+         ORDER BY created_at DESC`,
+      ).bind(...enrichOrderIds).all<{
+        order_id: string;
+        tracking_number: string | null;
+        carrier_code: string | null;
+        carrier_name: string | null;
+        carrier: string | null;
+      }>();
+      for (const s of shipRows.results ?? []) {
+        if (!shipmentByOrder.has(s.order_id)) {
+          shipmentByOrder.set(s.order_id, {
+            carrierCode: s.carrier_code ?? null,
+            carrierName: s.carrier_name ?? s.carrier ?? null,
+          });
+        }
+      }
+    } catch {
+      // Best-effort enrichment when native_shipments is unavailable in minimal test fixtures.
+    }
+    try {
+      const orderRows = await env.DB.prepare(
+        `SELECT id, payload FROM native_order_snapshots WHERE id IN (${placeholders})`,
+      ).bind(...enrichOrderIds).all<{ id: string; payload: string }>();
+      for (const o of orderRows.results ?? []) {
+        orderById.set(o.id, object(json(o.payload)));
+      }
+    } catch {
+      // Best-effort enrichment.
+    }
+  }
+
+  const items = rawRows.map((row) => {
     const resp = object(json(row.response_json));
     const meta = extractKuaidi100BorderOrderMeta(resp);
     const saved = object(resp._meta);
     const isManual = row.order_id.startsWith('ADHOC-');
     const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
-    const carrierCode = string(saved.carrierCode) ?? 'sf';
-    const carrierName = string(saved.carrierName) ?? carrierCode;
+    const fallbackShip = shipmentByOrder.get(row.order_id);
+    const fallbackOrder = orderById.get(row.order_id);
+    const fallbackRec = fallbackOrder ? formatShippingAddress(fallbackOrder.shippingAddress) : null;
+    const detectedCarrier = trackingNumber ? detectCarriers(trackingNumber)[0] : undefined;
+    const carrierCode = string(saved.carrierCode)
+      ?? string(fallbackShip?.carrierCode)
+      ?? detectedCarrier?.code
+      ?? '';
+    const matchedCarrier = carrierCode ? (getCarrier(carrierCode.toLowerCase()) ?? matchCarrierByName(carrierCode)) : null;
+    const carrierName = string(saved.carrierName)
+      ?? (matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : matchedCarrier?.name)
+      ?? string(fallbackShip?.carrierName)
+      ?? (carrierCode || '未知快递');
+    const recName = string(saved.recName) ?? (fallbackRec?.name || '');
+    const recMobile = string(saved.recMobile) ?? (fallbackRec?.mobile || '');
+    const recAddr = string(saved.recAddr) ?? (fallbackRec?.printAddr || '');
+    const cargo = string(saved.cargo) ?? (fallbackOrder ? deriveOrderCargo(fallbackOrder, settings.defaultCargo) : '');
+    const remark = string(saved.remark) ?? (fallbackOrder ? string(fallbackOrder.adminNote) : null);
     const labelUrl = meta.labelUrl ?? string(saved.labelUrl);
     const labelImages = meta.labelImages.length > 0
       ? meta.labelImages
@@ -1758,14 +1821,14 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
       bulkpen: meta.bulkpen,
       destName: meta.destName,
       pkgName: meta.pkgName,
-      recipientName: string(saved.recName) ?? '',
-      recipientMobile: string(saved.recMobile) ?? '',
-      recipientAddress: string(saved.recAddr) ?? '',
+      recipientName: recName,
+      recipientMobile: recMobile,
+      recipientAddress: recAddr,
       senderName: string(saved.sendName) ?? settings.senderName ?? '',
       senderMobile: string(saved.sendMobile) ?? settings.senderMobile ?? '',
       senderAddress: string(saved.sendAddr) ?? settings.senderAddress ?? '',
-      cargo: string(saved.cargo) ?? settings.defaultCargo ?? 'Goods',
-      remark: string(saved.remark),
+      cargo: cargo || settings.defaultCargo || 'Goods',
+      remark,
       payMode: string(saved.payMode) === 'online' ? 'online' : 'offline',
       ...(labelUrl ? { labelUrl } : {}),
       ...(labelImages.length > 0 ? { labelImages } : {}),
@@ -1790,11 +1853,11 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
       bulkpen: meta.bulkpen,
       carrierCode,
       carrierName,
-      recipientName: string(saved.recName) ?? '',
-      recipientMobile: string(saved.recMobile) ?? '',
-      recipientAddress: string(saved.recAddr) ?? '',
-      cargo: string(saved.cargo) ?? '',
-      remark: string(saved.remark) ?? '',
+      recipientName: recName,
+      recipientMobile: recMobile,
+      recipientAddress: recAddr,
+      cargo,
+      remark: remark ?? '',
       payMode: string(saved.payMode) ?? settings.pickupPayMode,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -1923,9 +1986,37 @@ async function adminTrackShipment(request: Request, env: NativeShippingEnv, path
     return success({ id: row.id, trackingNumber, logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', latestEventText: '寄件订单已撤销', latestEventTime: string(saved.cancelledAt), events: [] });
   }
 
-  const carrierCode = string(saved.carrierCode) ?? 'yunda';
+  let carrierCode = string(saved.carrierCode) ?? '';
+  let recMobileRaw = string(saved.recMobile) ?? '';
+  if ((!carrierCode || !recMobileRaw) && !row.order_id.startsWith('ADHOC-')) {
+    if (!carrierCode) {
+      try {
+        const shipRow = await env.DB.prepare(
+          'SELECT carrier_code FROM native_shipments WHERE order_id = ?1 ORDER BY created_at DESC LIMIT 1',
+        ).bind(row.order_id).first<{ carrier_code: string | null }>();
+        carrierCode = string(shipRow?.carrier_code) ?? '';
+      } catch {
+        // Best-effort.
+      }
+    }
+    if (!recMobileRaw) {
+      try {
+        const orderRow = await env.DB.prepare(
+          'SELECT payload FROM native_order_snapshots WHERE id = ?1',
+        ).bind(row.order_id).first<{ payload: string }>();
+        if (orderRow) {
+          recMobileRaw = formatShippingAddress(object(json(orderRow.payload)).shippingAddress).mobile;
+        }
+      } catch {
+        // Best-effort.
+      }
+    }
+  }
+  if (!carrierCode) {
+    carrierCode = detectCarriers(trackingNumber)[0]?.code ?? 'yunda';
+  }
   const kuaidicom = kuaidi100CodeFor(carrierCode) ?? carrierCode;
-  const recMobile = (string(saved.recMobile) ?? '').replace(/\D/g, '');
+  const recMobile = recMobileRaw.replace(/\D/g, '');
   let stage: LogisticsStage = 'AWAITING_PICKUP';
   let events: Array<{ time: string; context: string; location?: string }> = [];
   let latestEventText = '快递员尚未揽收，暂无最新轨迹';
