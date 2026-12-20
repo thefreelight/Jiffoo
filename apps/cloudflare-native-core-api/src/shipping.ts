@@ -31,7 +31,7 @@ interface ProviderOrderRow {
   merchant_reference?: string;
   order_id?: string;
   request_hash: string;
-  state: 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+  state: 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN' | 'CANCELLED';
   response_json: string | null;
 }
 
@@ -241,15 +241,23 @@ async function providerCreate(
 ): Promise<{ replayed: boolean; response: unknown }> {
   const requestHash = await sha256Hex(JSON.stringify(payload));
   let existing = await env.DB.prepare(
-    'SELECT request_hash, state, response_json FROM native_shipping_provider_orders WHERE provider_key = ?1 AND operation = ?2 AND merchant_reference = ?3',
-  ).bind(provider, operation, reference).first<ProviderOrderRow>();
+    'SELECT request_hash, state, response_json, error_code FROM native_shipping_provider_orders WHERE provider_key = ?1 AND operation = ?2 AND merchant_reference = ?3',
+  ).bind(provider, operation, reference).first<ProviderOrderRow & { error_code?: string | null }>();
   if (existing) {
-    if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
-    if (existing.state === 'COMPLETED') return { replayed: true, response: json(existing.response_json) };
-    if (existing.state !== 'FAILED') throw new ShippingProviderError('The provider request is processing or needs reconciliation', 'PROVIDER_REQUEST_PENDING', true);
+    const canReclaim = existing.state === 'FAILED'
+      || existing.state === 'CANCELLED'
+      || (existing.state === 'UNKNOWN' && Boolean(existing.error_code) && existing.error_code !== 'TIMEOUT' && existing.error_code !== 'NETWORK_ERROR');
+    if (existing.state === 'COMPLETED') {
+      if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
+      return { replayed: true, response: json(existing.response_json) };
+    }
+    if (!canReclaim) {
+      if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
+      throw new ShippingProviderError('The provider request is processing or needs reconciliation', 'PROVIDER_REQUEST_PENDING', true);
+    }
     const reclaimed = await env.DB.prepare(
-      "UPDATE native_shipping_provider_orders SET state = 'PROCESSING', error_code = NULL, error_message = NULL, updated_at = ?1 WHERE provider_key = ?2 AND operation = ?3 AND merchant_reference = ?4 AND state = 'FAILED'",
-    ).bind(new Date().toISOString(), provider, operation, reference).run();
+      "UPDATE native_shipping_provider_orders SET request_hash = ?1, state = 'PROCESSING', error_code = NULL, error_message = NULL, updated_at = ?2 WHERE provider_key = ?3 AND operation = ?4 AND merchant_reference = ?5 AND state IN ('FAILED', 'CANCELLED', 'UNKNOWN')",
+    ).bind(requestHash, new Date().toISOString(), provider, operation, reference).run();
     if ((reclaimed.meta.changes ?? 0) !== 1) throw new ShippingProviderError('The provider request is already processing', 'PROVIDER_REQUEST_PENDING', true);
   } else {
     const now = new Date().toISOString();

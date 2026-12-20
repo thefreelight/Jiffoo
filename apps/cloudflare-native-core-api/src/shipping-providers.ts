@@ -124,9 +124,11 @@ function kuaidi100Code(result: JsonObject): string {
 function assertKuaidi100Success(result: JsonObject, mutation: boolean): JsonObject {
   const code = kuaidi100Code(result);
   if (result.success === true || result.result === true || code === '200') return result;
-  const retryable = code === '500' || code.startsWith('5');
+  const message = String(result.message ?? 'Kuaidi100 request failed');
+  const definiteRejection = result.result === false || result.success === false || /失败|不可达|无运力|不可用|不支持|余额不足|签名|参数/.test(message);
+  const retryable = !definiteRejection && (code === '500' || code.startsWith('5'));
   throw new ShippingProviderError(
-    String(result.message ?? 'Kuaidi100 request failed'),
+    message,
     code || 'PROVIDER_ERROR',
     retryable,
     mutation && retryable,
