@@ -311,11 +311,18 @@ export const shipFormApi = {
   listShipments: (): Promise<ApiResponse<{
     items: Array<{
       id: string;
+      providerKey?: string;
       orderId: string;
       source: 'manual' | 'order';
       operation: string;
       merchantReference: string;
       state: string;
+      logisticsStage?: string;
+      logisticsStageLabel?: string;
+      latestEventText?: string | null;
+      latestEventTime?: string | null;
+      trackingEvents?: Array<{ time: string; context: string; location?: string }>;
+      canCancel?: boolean;
       taskId: string | null;
       trackingNumber: string | null;
       bulkpen: string | null;
@@ -335,8 +342,31 @@ export const shipFormApi = {
     labelHeightMm: number;
     kuaimaiDeviceSn: string | null;
     pickupPayMode: 'online' | 'offline';
+    yunyangEnabled?: boolean;
   }>> =>
     apiClient.get('/extensions/plugin/shipping/api/admin/shipments'),
+
+  cancelShipment: (id: string, cancelMsg?: string): Promise<ApiResponse<{
+    id: string;
+    state: string;
+    logisticsStage: string;
+    logisticsStageLabel: string;
+    alreadyCancelled?: boolean;
+  }>> =>
+    apiClient.post(`/extensions/plugin/shipping/api/admin/shipments/${encodeURIComponent(id)}/cancel`, {
+      ...(cancelMsg ? { cancelMsg } : {}),
+    }),
+
+  trackShipment: (id: string): Promise<ApiResponse<{
+    id: string;
+    trackingNumber: string;
+    logisticsStage: string;
+    logisticsStageLabel: string;
+    latestEventText: string | null;
+    latestEventTime: string | null;
+    events: Array<{ time: string; context: string; location?: string }>;
+  }>> =>
+    apiClient.post(`/extensions/plugin/shipping/api/admin/shipments/${encodeURIComponent(id)}/track`, {}),
 
   reprintPickupLabel: (data: { sn?: string; pickupLabel: import('@/lib/types').PickupLabelData }): Promise<ApiResponse<Record<string, unknown>>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/providers/kuaimai/print-pickup-label', data),
