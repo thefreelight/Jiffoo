@@ -4,7 +4,7 @@ import { PRIVATE_PAGE_METADATA } from '@/lib/seo/indexing';
 
 export const metadata = PRIVATE_PAGE_METADATA;
 
-export default function PagesPreviewNotFound() {
+export default function PagesNotFound() {
   return (
     <html lang="en">
       <body><GlobalNotFound /></body>

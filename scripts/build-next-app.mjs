@@ -27,16 +27,15 @@ if (!Object.hasOwn(edgeEntries, app)) throw new Error('Choose admin or shop for 
 const appRoot = fileURLToPath(new URL(`../apps/${app}/`, import.meta.url));
 const require = createRequire(join(appRoot, 'package.json'));
 const next = require.resolve('next/dist/bin/next');
-const branch = process.env.CF_PAGES_BRANCH;
-const preview = process.env.CF_PAGES === '1' && Boolean(branch) && branch !== 'main';
+const pages = process.env.CF_PAGES === '1';
 const originals = new Map();
 let stagedGlobal404;
 
 try {
-  if (preview) {
+  if (pages) {
     if (app === 'shop') {
       const destination = join(appRoot, 'app/global-not-found.tsx');
-      copyFileSync(join(appRoot, 'components/pages-preview-not-found.tsx'), destination, constants.COPYFILE_EXCL);
+      copyFileSync(join(appRoot, 'components/pages-not-found.tsx'), destination, constants.COPYFILE_EXCL);
       stagedGlobal404 = destination;
     }
     for (const entry of edgeEntries[app]) {
@@ -52,9 +51,9 @@ try {
     }
   }
 
-  const build = spawnSync(process.execPath, [next, 'build', ...(preview ? ['--webpack'] : []), ...args], {
+  const build = spawnSync(process.execPath, [next, 'build', ...(pages ? ['--webpack'] : []), ...args], {
     cwd: appRoot,
-    env: preview ? { ...process.env, JIFFOO_PAGES_PREVIEW_BUILD: '1' } : process.env,
+    env: pages ? { ...process.env, JIFFOO_PAGES_BUILD: '1' } : process.env,
     stdio: 'inherit',
   });
   if (build.error) throw build.error;
