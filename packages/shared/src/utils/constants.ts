@@ -107,6 +107,8 @@ export const CURRENCIES = {
   KRW: { code: 'KRW', symbol: '₩', name: 'Korean Won' },
 } as const;
 
+export const STORE_CURRENCIES = ['USD', 'EUR', 'GBP', 'CNY', 'HKD', 'TWD', 'JPY', 'KRW'] as const;
+
 export const LANGUAGES = {
   EN: { code: 'en-US', name: 'English', nativeName: 'English' },
   ZH: { code: 'zh-CN', name: 'Chinese', nativeName: 'Simplified Chinese' },

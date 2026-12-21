@@ -1,0 +1,89 @@
+{
+  "admin": {
+    "core": {
+      "ground": "#FFFFFF",
+      "raised": "#FAFAFA",
+      "foreground": "#171717",
+      "muted": "#5C5C5C",
+      "faint": "#737373",
+      "border": "#00000017",
+      "active": "#0000000D",
+      "attention": "#B4470E",
+      "attention-soft": "#FFF6F0",
+      "attention-line": "#B4470E38",
+      "destructive": "#B91C1C",
+      "destructive-soft": "#FEF2F2",
+      "destructive-line": "#B91C1C38",
+      "radius-control": "7px",
+      "radius-panel": "10px",
+      "font-body": "geist",
+      "font-heading": "geist",
+      "font-mono": "geist-mono"
+    },
+    "extras": {
+      "primary-foreground": "#FFFFFF",
+      "focus-ring": "#171717",
+      "hover": "#80808012",
+      "overlay": "#00000080",
+      "sidebar-background": "#FFFFFF",
+      "sidebar-foreground": "#5C5C5C",
+      "sidebar-active": "#0000000D"
+    }
+  },
+  "shop": {
+    "core": {
+      "ground": "#FFFFFF",
+      "raised": "#FAFAFA",
+      "foreground": "#171717",
+      "muted": "#5C5C5C",
+      "faint": "#737373",
+      "border": "#00000017",
+      "active": "#0000000B",
+      "attention": "#A15C07",
+      "attention-soft": "#FDF6E9",
+      "attention-line": "#F1DCB4",
+      "destructive": "#C4281C",
+      "destructive-soft": "#FDEEEC",
+      "destructive-line": "#F5C7C2",
+      "radius-control": "8px",
+      "radius-panel": "12px",
+      "font-body": "system-sans",
+      "font-heading": "system-sans",
+      "font-mono": "system-mono"
+    },
+    "extras": {
+      "primary": "#171717",
+      "primary-foreground": "#FFFFFF",
+      "secondary": "#F4F4F5",
+      "secondary-foreground": "#171717",
+      "accent": "#F4F4F5",
+      "success": "#1A7F4B",
+      "warning": "#A15C07",
+      "header-bg": "#FFFFFF",
+      "header-text": "#171717",
+      "footer-bg": "#FFFFFF",
+      "footer-text": "#171717",
+      "announcement-bg": "#171717",
+      "announcement-text": "#FFFFFF",
+      "price": "#171717",
+      "sale-price": "#C4281C",
+      "font-size-base": "0.875rem",
+      "radius-sm": "6px",
+      "radius-lg": "12px",
+      "button-radius": "8px",
+      "card-radius": "12px",
+      "section-spacing": "3rem",
+      "container-width": "1280px",
+      "type-scale": 1,
+      "heading-weight": 600,
+      "button-style": "solid",
+      "card-shadow": {
+        "x": "0px",
+        "y": "8px",
+        "blur": "24px",
+        "spread": "0px",
+        "color": "#0000000F"
+      }
+    }
+  }
+}

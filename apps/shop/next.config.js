@@ -1,7 +1,5 @@
 const { createNextConfig } = require('../../packages/shared/config/next.config.base');
 const path = require('path');
-const withPWA = require('@ducanh2912/next-pwa').default;
-const { buildContentSecurityPolicy } = require('./config/content-security-policy');
 
 /** @type {import('next').NextConfig} */
 const nextConfig = createNextConfig({
@@ -123,6 +121,7 @@ const nextConfig = createNextConfig({
     ];
   },
   async headers() {
+    const { buildContentSecurityPolicy } = require('./config/content-security-policy');
     // Deployments that embed third-party content (an ad network, an iframe
     // game host) declare the extra origins at build time; see
     // config/content-security-policy.js.
@@ -167,8 +166,34 @@ const nextConfig = createNextConfig({
   },
 });
 
-// Wrap with PWA configuration
-module.exports = withPWA({
+function createSelfHostedConfig() {
+  const { localPatterns } = require('./lib/image-policy');
+  const base = createNextConfig({
+    appName: 'Shop',
+    port: 3003,
+    apiRouteHandler: true,
+    turbopack: { root: path.resolve(__dirname, '../..') },
+    images: { remotePatterns: [], localPatterns, maximumRedirects: 0 },
+    experimental: { globalNotFound: true },
+  });
+  return {
+    ...base,
+    output: undefined,
+    async rewrites() {
+      const apiServiceUrl = process.env.API_SERVICE_URL || 'http://localhost:3001';
+      const coreAssets = new Set(['/extensions/:path*', '/plugins/:path*', '/uploads/:path*']);
+      return {
+        afterFiles: (await base.rewrites()).filter(rule => coreAssets.has(rule.source)),
+        fallback: [{ source: '/api/v1/:path*', destination: `${apiServiceUrl}/api/v1/:path*` }],
+      };
+    },
+  };
+}
+
+// Keep the existing OpenNext/PWA configuration for Cloudflare builds.
+module.exports = process.env.JIFFOO_DEPLOYMENT === 'self-hosted'
+  ? createSelfHostedConfig()
+  : require('@ducanh2912/next-pwa').default({
   dest: 'public',
   // Disable PWA on Cloudflare Pages (SSR via next-on-pages has friction with SW generation)
   disable: process.env.NODE_ENV === 'development' || process.env.CF_PAGES === '1',

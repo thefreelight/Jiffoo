@@ -1,26 +1,32 @@
+import { sendMappedError } from '@/utils/api-errors';
 import { FastifyInstance } from 'fastify';
 import { AccountService } from './service';
 import { UpdateEmailSchema, UpdateProfileSchema } from './types';
 import { authMiddleware } from '@/core/auth/middleware';
-import { protectedRoute } from '@/core/auth/openapi';
 import { sendSuccess, sendError } from '@/utils/response';
-import { UploadService } from '@/core/upload/service';
-import { mapAccountRouteError } from '@/utils/route-error-mapper';
+import { UploadService, UploadValidationError } from '@/core/upload/service';
 import { prisma } from '@/config/database';
+import { PasswordUtils } from '@/utils/password';
+import { StaffManagementError } from '@/core/admin/staff-management/service';
 import {
   uploadResultSchema,
+  createSuccessResponseSchema,
   createTypedCrudResponses,
   createTypedReadResponses,
   createTypedUpdateResponses,
+  errorResponseSchema,
 } from '@/types/common-dto';
+import { readUploadContent } from '@/routes/multipart-content';
 
 const userProfileSchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
+    hasPassword: { type: 'boolean' },
     email: { type: 'string' },
     username: { type: 'string' },
     avatar: { type: ['string', 'null'] },
+    locale: { type: ['string', 'null'], enum: ['en', 'zh-Hans', 'zh-Hant', null] },
     role: { type: 'string' },
     isActive: { type: 'boolean' },
     emailVerified: { type: 'boolean' },
@@ -43,8 +49,29 @@ const userProfileSchema = {
       additionalProperties: false,
     },
   },
-  required: ['id', 'email', 'username', 'avatar', 'role', 'isActive', 'emailVerified', 'orderCount', 'totalOrders', 'totalSpent', 'createdAt', 'updatedAt'],
+  required: ['id', 'email', 'username', 'avatar', 'locale', 'role', 'isActive', 'emailVerified', 'orderCount', 'totalOrders', 'totalSpent', 'createdAt', 'updatedAt'],
   additionalProperties: false,
+} as const;
+
+/**
+ * The account summary the account route answers with.
+ *
+ * The route sends the same summary as `account` and as `profile`, so the two
+ * properties share one schema.
+ */
+const accountSummarySchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    displayName: { type: 'string' },
+    email: { type: 'string', format: 'email' },
+    phone: { type: ['string', 'null'] },
+    membership: { type: 'string', enum: ['Admin', 'Member'] },
+    accountType: { type: 'string', enum: ['customer'] },
+    hasPassword: { type: 'boolean' },
+  },
+  required: ['id', 'name', 'displayName', 'email', 'phone', 'membership', 'accountType'],
 } as const;
 
 /**
@@ -57,49 +84,66 @@ export async function accountRoutes(fastify: FastifyInstance) {
   // Apply auth middleware to all account routes (before schema validation)
   fastify.addHook('onRequest', authMiddleware);
 
-  fastify.get('', protectedRoute(), async (request, reply) => {
+  fastify.get('', {
+    schema: {
+      security: [{ bearerAuth: [] }],
+      response: {
+        200: createSuccessResponseSchema({
+          type: 'object',
+          properties: { account: accountSummarySchema, profile: accountSummarySchema },
+          required: ['account', 'profile'],
+        }),
+      },
+    },
+  }, async (request, reply) => {
     try {
       const profile = await AccountService.getProfile(request.user!.id);
-      const isGuest = profile.role === 'GUEST' || profile.email.endsWith('@guest.bokmoo.invalid');
       const account = {
         id: profile.id,
+        hasPassword: profile.hasPassword,
         name: profile.username,
         displayName: profile.username,
-        email: isGuest ? '' : profile.email,
+        email: profile.email,
         phone: null,
-        membership: isGuest ? 'Guest' : (profile.role === 'ADMIN' ? 'Admin' : 'Member'),
-        accountType: isGuest ? 'guest' : 'customer',
-        ...(isGuest ? { guestId: profile.username } : {}),
+        membership: profile.role === 'ADMIN' ? 'Admin' : 'Member',
+        accountType: 'customer',
       };
       return sendSuccess(reply, { account, profile: account });
-    } catch (error: unknown) {
-      const mapped = mapAccountRouteError(error, {
-        defaultStatus: 404,
-        defaultCode: 'ACCOUNT_NOT_FOUND',
-        defaultMessage: 'Account not found',
-      });
-      return sendError(reply, mapped.status, mapped.code, mapped.message, mapped.details);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
-  fastify.delete('', protectedRoute(), async (request, reply) => {
+  fastify.delete('', {
+    schema: {
+      tags: ['account'],
+      summary: 'Delete account after password confirmation',
+      security: [{ bearerAuth: [] }],
+      body: {
+        type: 'object',
+        required: ['currentPassword'],
+        additionalProperties: false,
+        properties: { currentPassword: { type: 'string', minLength: 1 } },
+      },
+      response: { ...createTypedUpdateResponses({
+        type: 'object',
+        properties: {
+          deleted: { type: 'boolean' }, userId: { type: 'string' },
+          unboundCardIds: { type: 'array', items: { type: 'string' } },
+          message: { type: 'string' },
+        },
+        required: ['deleted', 'userId', 'unboundCardIds', 'message'],
+      }), 409: errorResponseSchema },
+    },
+  }, async (request, reply) => {
     try {
       const userId = request.user!.id;
-      await prisma.user.update({ where: { id: userId }, data: { isActive: false } });
+      await AccountService.deleteAccount(userId, (request.body as { currentPassword: string }).currentPassword);
       return sendSuccess(reply, {
         deleted: true,
         userId,
         unboundCardIds: [],
-        message: 'Your BOKMOO account deletion request was completed.',
+        message: 'Your account deletion request was completed.',
       });
-    } catch (error: unknown) {
-      const mapped = mapAccountRouteError(error, {
-        defaultStatus: 400,
-        defaultCode: 'ACCOUNT_DELETE_FAILED',
-        defaultMessage: 'Failed to delete account',
-      });
-      return sendError(reply, mapped.status, mapped.code, mapped.message, mapped.details);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
@@ -112,20 +156,13 @@ export async function accountRoutes(fastify: FastifyInstance) {
       summary: 'Get User Profile',
       description: 'Get current user profile information',
       security: [{ bearerAuth: [] }],
-      response: createTypedReadResponses(userProfileSchema),
+      response: { ...createTypedReadResponses(userProfileSchema), 429: errorResponseSchema, 503: errorResponseSchema },
     }
   }, async (request, reply) => {
     try {
       const profile = await AccountService.getProfile(request.user!.id);
       return sendSuccess(reply, profile);
-    } catch (error: unknown) {
-      const mapped = mapAccountRouteError(error, {
-        defaultStatus: 500,
-        defaultCode: 'INTERNAL_SERVER_ERROR',
-        defaultMessage: 'Failed to get profile',
-      });
-      return sendError(reply, mapped.status, mapped.code, mapped.message, mapped.details);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
@@ -142,10 +179,11 @@ export async function accountRoutes(fastify: FastifyInstance) {
         type: 'object',
         properties: {
           username: { type: 'string', minLength: 3, maxLength: 50 },
-          avatar: { type: 'string' }
+          avatar: { type: 'string' },
+          locale: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'] },
         }
       },
-      response: createTypedUpdateResponses(userProfileSchema),
+      response: { ...createTypedUpdateResponses(userProfileSchema), 409: errorResponseSchema, 429: errorResponseSchema, 503: errorResponseSchema },
     }
   }, async (request, reply) => {
     try {
@@ -155,14 +193,7 @@ export async function accountRoutes(fastify: FastifyInstance) {
         updateData
       );
       return sendSuccess(reply, updatedProfile, 'Profile updated successfully');
-    } catch (error: unknown) {
-      const mapped = mapAccountRouteError(error, {
-        defaultStatus: 500,
-        defaultCode: 'INTERNAL_SERVER_ERROR',
-        defaultMessage: 'Failed to update profile',
-      });
-      return sendError(reply, mapped.status, mapped.code, mapped.message, mapped.details);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
@@ -183,21 +214,14 @@ export async function accountRoutes(fastify: FastifyInstance) {
           currentPassword: { type: 'string', minLength: 1 },
         },
       },
-      response: createTypedUpdateResponses(userProfileSchema),
+      response: { ...createTypedUpdateResponses(userProfileSchema), 409: errorResponseSchema, 429: errorResponseSchema, 503: errorResponseSchema },
     }
   }, async (request, reply) => {
     try {
       const updateData = UpdateEmailSchema.parse(request.body);
       const updatedProfile = await AccountService.updateEmail(request.user!.id, updateData);
-      return sendSuccess(reply, updatedProfile, 'Email updated. Verify the code sent to your new address.');
-    } catch (error: unknown) {
-      const mapped = mapAccountRouteError(error, {
-        defaultStatus: 500,
-        defaultCode: 'INTERNAL_SERVER_ERROR',
-        defaultMessage: 'Failed to update email',
-      });
-      return sendError(reply, mapped.status, mapped.code, mapped.message, mapped.details);
-    }
+      return sendSuccess(reply, updatedProfile, 'Email updated. Verify your new address using the verification instructions.');
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
@@ -205,36 +229,43 @@ export async function accountRoutes(fastify: FastifyInstance) {
    * POST /api/account/avatar
    */
   fastify.post('/avatar', {
-    preHandler: [authMiddleware],
+    onRequest: [authMiddleware],
     schema: {
       tags: ['account'],
       summary: 'Upload Avatar',
       description: 'Upload user avatar image, supports JPEG, PNG, WebP formats, max 5MB',
       security: [{ bearerAuth: [] }],
       consumes: ['multipart/form-data'],
-      response: createTypedCrudResponses(uploadResultSchema),
+      response: { ...createTypedCrudResponses(uploadResultSchema), 413: errorResponseSchema, 429: errorResponseSchema, 503: errorResponseSchema },
     }
   }, async (request, reply) => {
     try {
-      const data = await request.file();
+      // The part carries its own cap: the body is never buffered beyond the
+      // business cap of the upload service.
+      const data = await request.file({ limits: { fileSize: UploadService.MAX_FILE_SIZE, files: 1 }, throwFileSizeLimit: true });
 
       if (!data) {
         return sendError(reply, 400, 'BAD_REQUEST', 'No file uploaded');
       }
 
-      const result = await UploadService.uploadProductImage(data);
+      UploadService.assertAllowedType(data.mimetype);
+      const content = await readUploadContent(request, data, UploadService.MAX_FILE_SIZE);
+      const result = await UploadService.uploadAvatar({ filename: data.filename, mimetype: data.mimetype, content });
+      await AccountService.updateProfile(request.user!.id, { avatar: result.url });
       return sendSuccess(reply, result);
-    } catch (error: unknown) {
-      const mapped = mapAccountRouteError(error, {
-        defaultStatus: 500,
-        defaultCode: 'INTERNAL_SERVER_ERROR',
-        defaultMessage: 'Upload failed',
-      });
-      return sendError(reply, mapped.status, mapped.code, mapped.message, mapped.details);
+    } catch (error) {
+      if (error instanceof UploadValidationError) {
+        // Every upload route answers an oversized part with the same contract.
+        if (error.reason === 'TOO_LARGE') return sendError(reply, 413, 'PAYLOAD_TOO_LARGE', error.message, error.details);
+        return sendError(reply, 400, 'VALIDATION_ERROR', error.message, error.details);
+      }
+      return sendMappedError(reply, error);
     }
   });
-
-
-
-
+  fastify.delete('/avatar', {
+    schema: { tags: ['account'], summary: 'Remove the current account avatar', security: [{ bearerAuth: [] }], response: { ...createTypedUpdateResponses(userProfileSchema), 429: errorResponseSchema, 503: errorResponseSchema } },
+  }, async (request, reply) => {
+    try { return sendSuccess(reply, await AccountService.removeAvatar(request.user!.id)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
 }

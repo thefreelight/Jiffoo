@@ -1,5 +1,8 @@
 import { FastifyInstance } from 'fastify';
 import { InstallService } from './service';
+import { ApiError, sendMappedError } from '@/utils/api-errors';
+import { sendSuccess } from '@/utils/response';
+import { createSuccessResponseSchema, errorResponseSchema } from '@/types/common-dto';
 
 export async function installRoutes(fastify: FastifyInstance) {
   /**
@@ -11,19 +14,22 @@ export async function installRoutes(fastify: FastifyInstance) {
       tags: ['Install'],
       summary: 'Check installation status',
       response: {
-        200: {
+        200: createSuccessResponseSchema({
           type: 'object',
           properties: {
             isInstalled: { type: 'boolean' },
             version: { type: 'string' },
-            siteName: { type: 'string' }
-          }
-        }
+            installedAt: { type: 'string', format: 'date-time' },
+            siteName: { type: 'string' },
+          },
+          required: ['isInstalled'],
+        }),
+        500: errorResponseSchema,
       }
     }
   }, async (request, reply) => {
     const status = await InstallService.checkInstallationStatus();
-    return reply.send(status);
+    return sendSuccess(reply, status);
   });
 
   /**
@@ -35,18 +41,22 @@ export async function installRoutes(fastify: FastifyInstance) {
       tags: ['Install'],
       summary: 'Check database connection',
       response: {
-        200: {
+        200: createSuccessResponseSchema({
           type: 'object',
           properties: {
             connected: { type: 'boolean' },
-            error: { type: 'string' }
-          }
-        }
+          },
+          required: ['connected'],
+        }),
+        404: errorResponseSchema,
+        500: errorResponseSchema,
       }
     }
   }, async (request, reply) => {
+    const status = await InstallService.checkInstallationStatus();
+    if (status.isInstalled) return reply.code(404).send();
     const result = await InstallService.checkDatabaseConnection();
-    return reply.send(result);
+    return sendSuccess(reply, result);
   });
 
   /**
@@ -64,25 +74,26 @@ export async function installRoutes(fastify: FastifyInstance) {
           siteName: { type: 'string', minLength: 1 },
           siteDescription: { type: 'string' },
           adminEmail: { type: 'string', format: 'email' },
-          adminPassword: { type: 'string', minLength: 6 },
-          adminUsername: { type: 'string' }
+          adminPassword: { type: 'string', minLength: 8 },
+          adminUsername: { type: 'string', minLength: 2, maxLength: 64, pattern: '^[A-Za-z0-9._-]+$' }
         }
       },
       response: {
-        200: {
+        200: createSuccessResponseSchema({
           type: 'object',
           properties: {
-            success: { type: 'boolean' },
-            error: { type: 'string' }
-          }
-        },
-        400: {
-          type: 'object',
-          properties: {
-            success: { type: 'boolean' },
-            error: { type: 'string' }
-          }
-        }
+            success: { type: 'boolean', enum: [true] },
+            siteName: { type: 'string' },
+            adminUsername: { type: 'string' },
+            adminEmail: { type: 'string', format: 'email' },
+            timezone: { type: 'string' },
+          },
+          required: ['success', 'siteName', 'adminUsername', 'adminEmail', 'timezone']
+        }),
+        400: errorResponseSchema,
+        409: errorResponseSchema,
+        500: errorResponseSchema,
+        503: errorResponseSchema
       }
     }
   }, async (request, reply) => {
@@ -91,10 +102,7 @@ export async function installRoutes(fastify: FastifyInstance) {
     // Check if already installed
     const status = await InstallService.checkInstallationStatus();
     if (status.isInstalled) {
-      return reply.code(400).send({
-        success: false,
-        error: 'System is already installed'
-      });
+      return sendMappedError(reply, new ApiError('INSTALL_ALREADY_COMPLETED'));
     }
 
     const result = await InstallService.completeInstallation({
@@ -105,11 +113,7 @@ export async function installRoutes(fastify: FastifyInstance) {
       adminUsername: body.adminUsername
     });
 
-    if (!result.success) {
-      return reply.code(400).send(result);
-    }
-
-    return reply.send(result);
+    return sendSuccess(reply, result);
   });
 }
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const LoginSchema = z.object({
+  surface: z.enum(['admin', 'storefront']).optional(),
   identifier: z.string().trim().min(1, 'Email or username is required').optional(),
   email: z.string().email('Invalid email format').optional(),
   password: z.string().min(6, 'Password must be at least 6 characters'),
@@ -14,6 +15,7 @@ export const RegisterSchema = z.object({
   username: z.string().min(3, 'Username must be at least 3 characters'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
   avatar: z.string().url().optional(),
+  locale: z.enum(['en', 'zh-Hans', 'zh-Hant']).optional(),
 });
 
 export type LoginRequest = z.infer<typeof LoginSchema>;

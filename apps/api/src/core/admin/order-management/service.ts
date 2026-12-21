@@ -1,22 +1,29 @@
+import { ApiError, knownPrismaOperation } from '@/utils/api-errors';
 /**
  * Admin Order Service
  * Handles order management operations including shipping, refunds, and cancellations
  */
 
 import { prisma } from '@/config/database';
-import { OrderPaymentStatus as PrismaOrderPaymentStatus, OrderStatus as PrismaOrderStatus, Prisma } from '@prisma/client';
-import { systemSettingsService } from '../system-settings/service';
+import { OrderStatus as PrismaOrderStatus, type Prisma } from '@prisma/client';
+import { systemSettingsService } from '@/core/settings/service';
 import { CacheService } from '@/core/cache/service';
 import { getTodayAndYesterdayRangeUtc } from '@/utils/timezone';
-import { ExternalOrderService } from '@/core/external-orders/service';
-import { OrderStatus, OrderStatusType, PaymentStatus } from '@/core/order/types';
-import { recordOrderStatusHistory } from '@/core/order/status-history';
+import { OrderStatus, PaymentStatus, canRefundOrder, closedOrderStatuses, restocksInventoryOnRefund } from '@/core/order/policy';
+import { AuditService } from '@/core/audit/service';
+import { OrderService } from '@/core/order/service';
 import { InventoryService } from '@/core/inventory/service';
-import { OutboxService } from '@/infra/outbox';
-import type { OrderCreatedRange, OrderStatusName } from 'shared/domain/orders';
+import { emitEvent } from '@/infra/events/emit';
+import { recordPaymentNotCharged, recordPaymentSucceeded } from '@/core/payment/reconciliation';
+import { PaymentService } from '@/core/payment/service';
+import { lockOrder, lockPayment } from '@/core/shared/locks';
+import { callContract } from '@/core/extensions/runtime/plugin-runtime';
+import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
+import { orderWhere, orderSort, type OrderFilter, type OrderSort } from './list-query';
 
-const isUniqueConstraintError = (error: unknown): error is Prisma.PrismaClientKnownRequestError =>
-  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+function codedError(code: import('@/utils/api-errors').ErrorCode, _message: string): ApiError {
+  return new ApiError(code);
+}
 
 function calculateTrendPercent(current: number, previous: number): number {
   if (previous === 0) {
@@ -25,12 +32,87 @@ function calculateTrendPercent(current: number, previous: number): number {
   return Number((((current - previous) / previous) * 100).toFixed(2));
 }
 
+// Match unresolved attempts accepted by the existing manual payment-review operation.
+export function paymentReviewWhere(): Prisma.PaymentWhereInput {
+  return { status: 'REQUIRES_REVIEW', reviewResolution: null };
+}
+
+type OrderStatsResult = {
+  statusCounts: Record<string, number>;
+  paymentReviewCount: number;
+  metrics: {
+    totalOrders: number;
+    paidOrders: number;
+    shippedOrders: number;
+    refundedOrders: number;
+    totalRevenue: number;
+    currency: string;
+    totalOrdersTrend: number;
+    paidOrdersTrend: number;
+    shippedOrdersTrend: number;
+    refundedOrdersTrend: number;
+    totalRevenueTrend: number;
+  };
+};
+
 export class AdminOrderService {
-  static async getOrderStats() {
-    const [currency, timezone] = await Promise.all([
+  static async resolvePaymentReview(orderId: string, paymentId: string, actorId: string, outcome: 'PAID' | 'NOT_CHARGED', reference: string) {
+    reference = reference?.trim();
+    if (!reference) throw new ApiError('PAYMENT_REFERENCE_REQUIRED');
+    await prisma.$transaction(async tx => {
+      await lockOrder(tx, orderId);
+      await lockPayment(tx, paymentId);
+      const payment = await tx.payment.findUnique({ where: { id: paymentId } });
+      if (!payment || payment.orderId !== orderId) throw new ApiError('NOT_FOUND');
+      const paidResolution = await tx.adminAuditEvent.findFirst({ where: {
+        targetType: 'payment', targetId: paymentId, action: 'PAYMENT_REVIEW_CONFIRMED_PAID',
+      } });
+      if (payment.reviewResolution || paidResolution || payment.status !== 'REQUIRES_REVIEW') {
+        const summary = paidResolution?.summary as { reference?: string } | undefined;
+        if ((outcome === 'NOT_CHARGED' && payment.reviewResolution === 'NOT_CHARGED' && payment.reviewReference === reference)
+          || (outcome === 'PAID' && paidResolution && summary?.reference === reference)) return;
+        throw new ApiError('PAYMENT_REVIEW_ALREADY_RESOLVED');
+      }
+      if (outcome === 'PAID') {
+        const changed = await recordPaymentSucceeded({ paymentId, providerPaymentId: reference,
+          providerEventId: `review:${paymentId}`, actorType: 'admin', actorId, manualReference: reference,
+          reason: 'admin_review_confirmed_paid', reviewConfirmation: true,
+        }, tx);
+        if (!changed) throw new ApiError('PAYMENT_REVIEW_ALREADY_RESOLVED');
+      } else {
+        await recordPaymentNotCharged({ paymentId, actorId, reference }, tx);
+      }
+      await AuditService.write(tx, { actorId,
+        action: outcome === 'PAID' ? 'PAYMENT_REVIEW_CONFIRMED_PAID' : 'PAYMENT_REVIEW_CLOSED_NOT_CHARGED',
+        targetType: 'payment', targetId: paymentId, summary: { paymentId, orderId, reference, outcome },
+      });
+    });
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
+    return this.getOrderById(orderId);
+  }
+
+  static async getOrderStats(): Promise<OrderStatsResult> {
+    // The statistics aggregate the whole orders table, so the result is
+    // cached. The key carries the order cache version, so a write that bumps
+    // the version changes the key and the statistics are recomputed. The
+    // store currency and timezone are part of the key because the reported
+    // totals and the day boundaries follow them. The TTL is the backstop for
+    // a write that does not bump the version.
+    const [currency, timezone, cacheVersion] = await Promise.all([
       systemSettingsService.getShopCurrency(),
       systemSettingsService.getTimezone(),
+      CacheService.getOrderVersion(),
     ]);
+    const cacheKey = `stats:admin-order-stats:v1:order-v${cacheVersion}:${currency}:${timezone}`;
+    const cached = await CacheService.get<OrderStatsResult>(cacheKey);
+    if (cached) return cached;
+
+    const [statusGroups, paymentReviewCount] = await Promise.all([
+      prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.order.count({ where: { payments: { some: paymentReviewWhere() } } }),
+    ]);
+    const statusCounts = Object.fromEntries(Object.values(PrismaOrderStatus).map(status => [status, 0]));
+    for (const group of statusGroups) statusCounts[group.status] = group._count._all;
     const { startOfTodayUtc, startOfYesterdayUtc } = getTodayAndYesterdayRangeUtc(timezone);
 
     const [
@@ -54,40 +136,42 @@ export class AdminOrderService {
       prisma.order.aggregate({
         _sum: { totalAmount: true },
         where: {
-          paymentStatus: 'PAID',
-          status: { notIn: ['CANCELLED', 'REFUNDED'] },
+          paymentStatus: PaymentStatus.PAID,
+          status: { notIn: closedOrderStatuses() },
         },
       }),
-      prisma.order.count({ where: { paymentStatus: 'PAID' } }),
-      prisma.order.count({ where: { status: 'SHIPPED' } }),
-      prisma.order.count({ where: { status: 'REFUNDED' } }),
+      prisma.order.count({ where: { paymentStatus: PaymentStatus.PAID } }),
+      prisma.order.count({ where: { status: OrderStatus.SHIPPED } }),
+      prisma.order.count({ where: { status: OrderStatus.REFUNDED } }),
       prisma.order.count({ where: { createdAt: { gte: startOfTodayUtc } } }),
       prisma.order.count({ where: { createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
-      prisma.order.count({ where: { paymentStatus: 'PAID', createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { paymentStatus: 'PAID', createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: 'SHIPPED', createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: 'SHIPPED', createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: 'REFUNDED', createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: 'REFUNDED', createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
+      prisma.order.count({ where: { paymentStatus: PaymentStatus.PAID, createdAt: { gte: startOfTodayUtc } } }),
+      prisma.order.count({ where: { paymentStatus: PaymentStatus.PAID, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
+      prisma.order.count({ where: { status: OrderStatus.SHIPPED, createdAt: { gte: startOfTodayUtc } } }),
+      prisma.order.count({ where: { status: OrderStatus.SHIPPED, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
+      prisma.order.count({ where: { status: OrderStatus.REFUNDED, createdAt: { gte: startOfTodayUtc } } }),
+      prisma.order.count({ where: { status: OrderStatus.REFUNDED, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
       prisma.order.aggregate({
         _sum: { totalAmount: true },
         where: {
-          paymentStatus: 'PAID',
-          status: { notIn: ['CANCELLED', 'REFUNDED'] },
+          paymentStatus: PaymentStatus.PAID,
+          status: { notIn: closedOrderStatuses() },
           createdAt: { gte: startOfTodayUtc },
         },
       }),
       prisma.order.aggregate({
         _sum: { totalAmount: true },
         where: {
-          paymentStatus: 'PAID',
-          status: { notIn: ['CANCELLED', 'REFUNDED'] },
+          paymentStatus: PaymentStatus.PAID,
+          status: { notIn: closedOrderStatuses() },
           createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc },
         },
       }),
     ]);
 
-    return {
+    const result: OrderStatsResult = {
+      statusCounts,
+      paymentReviewCount,
       metrics: {
         totalOrders,
         paidOrders,
@@ -105,82 +189,44 @@ export class AdminOrderService {
         ),
       }
     };
+    await CacheService.set(cacheKey, result, { ttl: 30 });
+    return result;
   }
 
   /**
    * Get orders list - flattened response for UI display
    * Returns: { items: [...], pagination: {...} }
-   * `created`, when given, narrows the list to orders created between its two bounds, both included.
-   * `statuses`, when given, narrows it to orders in any of those statuses — a figure's group of them.
    */
-  static async getOrders(page = 1, limit = 10, status?: string, search?: string, storeId?: string, created?: OrderCreatedRange | null, statuses?: OrderStatusName[] | null) {
+  static async getOrders(page = 1, limit = 20, status?: string, search?: string, paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED', paymentReview?: 'required', options: OrderSort & Pick<OrderFilter, 'createdFrom' | 'createdTo' | 'customerId'> = {}) {
     const skip = (page - 1) * limit;
-    const where: any = {};
+    const where = orderWhere({ status, search, paymentStatus, paymentReview, ...options });
     const searchText = search?.trim();
 
-    if (status) {
-      where.status = status;
-    } else if (statuses?.length) {
-      where.status = { in: statuses };
-    }
-
-    if (searchText) {
-      where.OR = [
-        {
-          id: {
-            contains: searchText,
-            mode: 'insensitive',
-          },
-        },
-        {
-          user: {
-            email: {
-              contains: searchText,
-              mode: 'insensitive',
-            },
-          },
-        },
-        {
-          user: {
-            username: {
-              contains: searchText,
-              mode: 'insensitive',
-            },
-          },
-        },
-      ];
-    }
-
-    if (storeId) {
-      where.storeId = storeId;
-    }
-
-    if (created) {
-      where.createdAt = { gte: new Date(created.createdFrom), lte: new Date(created.createdTo) };
-    }
-
-    // A page of one range is not a page of another: the bounds are part of the cache key. So is a group of statuses.
-    const createdFilter = created ? { createdFrom: created.createdFrom, createdTo: created.createdTo } : undefined;
-    const statusesFilter = statuses?.length ? { statuses: [...statuses].sort().join(',') } : {};
 
     // Try cache
-    const cached = await CacheService.getOrderList(page, limit, { status, search: searchText || undefined, storeId, ...createdFilter, ...statusesFilter });
+    const filters = { status, search: searchText || undefined, paymentStatus: paymentStatus ?? null, paymentReview: paymentReview ?? null, ...options };
+    // The cache version is captured once, before the query, and the entry is
+    // stored under that same version. A write that commits while the query
+    // runs bumps the version, so the stored entry lands under the old key,
+    // which no reader asks for any more, instead of poisoning the new key
+    // with the pre-write list.
+    const cacheVersion = await CacheService.getOrderVersion();
+    const cached = await CacheService.getOrderList(page, limit, filters, cacheVersion);
     if (cached) return cached;
-
-    // Fetch currency once for all items (same store = same currency, cached)
-    const currency = await systemSettingsService.getShopCurrency();
 
     const [orders, total] = await Promise.all([
       prisma.order.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: orderSort(options),
         select: {
           id: true,
+          orderNumber: true,
           status: true,
           paymentStatus: true,
           totalAmount: true,
+          currency: true,
           createdAt: true,
           userId: true,
           user: {
@@ -192,7 +238,9 @@ export class AdminOrderService {
           },
           _count: {
             select: { items: true }
-          }
+          },
+          items: { select: { quantity: true } },
+          payments: { where: paymentReviewWhere(), select: { id: true }, take: 1 },
         }
       }),
       prisma.order.count({ where })
@@ -201,12 +249,18 @@ export class AdminOrderService {
     const result = {
       items: orders.map(order => ({
         id: order.id,
+        orderNumber: order.orderNumber,
         status: order.status,
         paymentStatus: order.paymentStatus,
         totalAmount: Number(order.totalAmount),
-        currency,
+        // Every order keeps the currency it was placed in, so a store that
+        // serves more than one currency reports the amount of each order in
+        // the currency of that order.
+        currency: order.currency,
         createdAt: order.createdAt.toISOString(),
         itemsCount: order._count.items,
+        itemQuantitySum: order.items.reduce((sum, item) => sum + item.quantity, 0),
+        requiresPaymentReview: order.payments.length > 0,
         customer: {
           id: order.user?.id || null,
           email: order.user?.email || null,
@@ -220,9 +274,29 @@ export class AdminOrderService {
     };
 
     // Save to cache (30s TTL for admin orders)
-    await CacheService.setOrderList(page, limit, result, { status, search: searchText || undefined, ...createdFilter, ...statusesFilter }, 30);
+    await CacheService.setOrderList(page, limit, result, filters, 30, cacheVersion);
 
     return result;
+  }
+
+  static async getOrderNeighbors(orderId: string, filter: OrderFilter & OrderSort = {}) {
+    const where = orderWhere(filter);
+    const anchor = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, createdAt: true, totalAmount: true } });
+    if (!anchor) throw new ApiError('NOT_FOUND');
+    const field = filter.sortBy ?? 'createdAt', direction = filter.sortOrder ?? 'desc';
+    const side = (before: boolean): Prisma.OrderWhereInput => {
+      const comparison = before === (direction === 'asc') ? 'lt' : 'gt';
+      return { OR: [{ [field]: { [comparison]: anchor[field] } }, { [field]: anchor[field], id: { [comparison]: anchor.id } }] };
+    };
+    // Range comparisons and LIMIT 1 keep neighbour lookup in the database.
+    const [total, matched, preceding, previous, next] = await prisma.$transaction([
+      prisma.order.count({ where }),
+      prisma.order.count({ where: { AND: [where, { id: orderId }] } }),
+      prisma.order.count({ where: { AND: [where, side(true)] } }),
+      prisma.order.findFirst({ where: { AND: [where, side(true)] }, orderBy: orderSort({ sortBy: field, sortOrder: direction === 'asc' ? 'desc' : 'asc' }), select: { id: true } }),
+      prisma.order.findFirst({ where: { AND: [where, side(false)] }, orderBy: orderSort({ sortBy: field, sortOrder: direction }), select: { id: true } }),
+    ], { isolationLevel: 'RepeatableRead' });
+    return { position: matched ? preceding + 1 : null, total, previousId: previous?.id ?? null, nextId: next?.id ?? null };
   }
 
   /**
@@ -233,13 +307,24 @@ export class AdminOrderService {
       where: { id: orderId },
       select: {
         id: true,
+        orderNumber: true,
         status: true,
         paymentStatus: true,
         totalAmount: true,
+        subtotalAmount: true,
+        shippingAmount: true,
+        taxAmount: true,
+        taxInclusive: true,
+        customerEmail: true,
+        statusHistory: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { createdAt: true, fromStatus: true, toStatus: true, fromPaymentStatus: true, toPaymentStatus: true, actorType: true },
+        },
         expiresAt: true,
         lastPaymentAttemptAt: true,
         paymentAttempts: true,
         lastPaymentMethod: true,
+        paymentMethod: true,
         cancelReason: true,
         cancelledAt: true,
         createdAt: true,
@@ -248,7 +333,8 @@ export class AdminOrderService {
           select: {
             id: true,
             email: true,
-            username: true
+            username: true,
+            locale: true
           }
         },
         shippingAddress: {
@@ -270,20 +356,11 @@ export class AdminOrderService {
             id: true,
             quantity: true,
             unitPrice: true,
+            lineTotal: true,
+            catalogSnapshot: true,
+            productId: true,
+            variantId: true,
             fulfillmentStatus: true,
-            product: {
-              select: {
-                id: true,
-                name: true
-              }
-            },
-            variant: {
-              select: {
-                id: true,
-                skuCode: true,
-                name: true
-              }
-            }
           }
         },
         shipments: {
@@ -293,7 +370,9 @@ export class AdminOrderService {
             trackingNumber: true,
             status: true,
             shippedAt: true,
-            deliveredAt: true
+            deliveredAt: true,
+            fulfillmentId: true,
+            fulfillmentStatus: true
           }
         }
       }
@@ -303,6 +382,34 @@ export class AdminOrderService {
       return null;
     }
 
+    // The detail reads are independent of each other, so they run concurrently
+    // instead of one after the other.
+    const [
+      customerOrderCount,
+      customerOrderNumber,
+      payments,
+      refundRequiredPayments,
+      refundablePaymentCount,
+      currency,
+    ] = await Promise.all([
+      prisma.order.count({ where: { userId: order.user!.id } }),
+      prisma.order.count({ where: { userId: order.user!.id, OR: [
+        { createdAt: { lt: order.createdAt } }, { createdAt: order.createdAt, id: { lte: order.id } },
+      ] } }),
+      // The payments of the order are read once. The latest attempt is the
+      // first row of the descending result and the review list is the same
+      // result in ascending order.
+      prisma.payment.findMany({ where: { orderId }, orderBy: { attemptNumber: 'desc' } }),
+      prisma.paymentLedger.findMany({
+        where: { orderId, eventType: 'SUCCEEDED', refundRequired: true },
+        include: { refunds: { where: { status: 'COMPLETED' }, select: { reference: true } } },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.paymentLedger.count({ where: { orderId, eventType: 'SUCCEEDED', refundRequired: false, refunds: { none: { status: 'COMPLETED' } } } }),
+      systemSettingsService.getShopCurrency(),
+    ]);
+    const latestPayment = payments.length > 0 ? payments[0] : null;
+    const paymentReviews = [...payments].reverse();
     const shippingAddr = order.shippingAddress ? {
       recipientName: `${order.shippingAddress.firstName} ${order.shippingAddress.lastName}`.trim(),
       phone: order.shippingAddress.phone,
@@ -314,14 +421,44 @@ export class AdminOrderService {
       country: order.shippingAddress.country
     } : null;
 
+    // The plugin contract call stays outside any transaction.
+    const canRecordManualPayment = !['UNKNOWN', 'REQUIRES_REVIEW'].includes(latestPayment?.status || '') && (order.status === OrderStatus.PENDING || order.status === OrderStatus.CANCELLED) && order.paymentStatus !== PaymentStatus.PAID && order.paymentMethod
+      ? await callContract(order.paymentMethod, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', {
+        storeCurrency: currency,
+      }).then((description: { requiresManualConfirmation: boolean }) => description.requiresManualConfirmation).catch(() => false)
+      : false;
+
+    const refundResolutions = refundRequiredPayments.map(row => ({
+      paymentId: row.paymentId, providerPaymentId: row.providerPaymentId!, amount: Number(row.amount), currency: row.currency,
+      status: row.refunds.length ? 'resolved' as const : 'pending' as const,
+      reference: row.refunds[0]?.reference ?? null,
+    }));
+    const refundRequired = refundResolutions.some(row => row.status === 'pending');
     return {
       id: order.id,
+      orderNumber: order.orderNumber,
+      customerOrderNumber,
+      customerOrderCount,
       status: order.status,
       paymentStatus: order.paymentStatus,
+      refundRequired,
+      refundResolutions,
+      canRefundOrder: refundablePaymentCount > 0,
+      paymentAttemptState: latestPayment?.status ?? null,
+      paymentReviews: paymentReviews.map(payment => ({
+        paymentId: payment.id, attemptNumber: payment.attemptNumber, status: payment.status, amount: Number(payment.amount), currency: payment.currency,
+        failureReason: payment.failureReason, reviewResolution: payment.reviewResolution,
+        reviewResolvedAt: payment.reviewResolvedAt?.toISOString() ?? null,
+        reviewResolvedBy: payment.reviewResolvedBy, reviewReference: payment.reviewReference,
+      })),
       totalAmount: Number(order.totalAmount),
-      currency: await systemSettingsService.getShopCurrency(),
+      amounts: { subtotal: Number(order.subtotalAmount), shipping: Number(order.shippingAmount), tax: Number(order.taxAmount), taxInclusive: order.taxInclusive, total: Number(order.totalAmount) },
+      timeline: order.statusHistory.map(row => ({ at: row.createdAt.toISOString(), fromStatus: row.fromStatus, toStatus: row.toStatus,
+        fromPaymentStatus: row.fromPaymentStatus, toPaymentStatus: row.toPaymentStatus, actorType: row.actorType })),
+      currency,
       notes: null,
-      paymentMethod: order.lastPaymentMethod,
+      paymentMethod: order.paymentMethod,
+      canRecordManualPayment,
       paymentAttempts: order.paymentAttempts,
       lastPaymentAttemptAt: order.lastPaymentAttemptAt ? order.lastPaymentAttemptAt.toISOString() : null,
       expiresAt: order.expiresAt ? order.expiresAt.toISOString() : null,
@@ -331,125 +468,139 @@ export class AdminOrderService {
       updatedAt: order.updatedAt.toISOString(),
       customer: {
         id: order.user?.id || null,
-        email: order.user?.email || null,
+        email: order.user?.email || order.customerEmail || null,
         username: order.user?.username || null
       },
       shippingAddress: shippingAddr,
-      items: order.items.map(item => ({
-        id: item.id,
-        quantity: item.quantity,
-        unitPrice: Number(item.unitPrice),
-        totalPrice: Number(item.unitPrice) * item.quantity,
-        productId: item.product?.id || null,
-        productName: item.product?.name || null,
-        variantId: item.variant?.id || null,
-        skuCode: item.variant?.skuCode || null,
-        variantName: item.variant?.name || null,
-        fulfillmentStatus: item.fulfillmentStatus
-      })),
+      items: order.items.map(item => {
+        const snapshot = OrderService.catalogSnapshotView(item.catalogSnapshot, order.user?.locale);
+        return {
+          id: item.id,
+          quantity: item.quantity,
+          unitPrice: Number(item.unitPrice),
+          totalPrice: Number(item.lineTotal),
+          productId: item.productId,
+          productName: snapshot.productName,
+          productImages: snapshot.productImages,
+          variantId: item.variantId,
+          skuCode: snapshot.skuCode,
+          variantName: snapshot.variantName,
+          fulfillmentStatus: item.fulfillmentStatus
+        };
+      }),
       shipments: order.shipments.map(s => ({
         id: s.id,
         carrier: s.carrier || '',
         trackingNumber: s.trackingNumber || '',
         status: s.status,
         shippedAt: s.shippedAt ? s.shippedAt.toISOString() : null,
-        deliveredAt: s.deliveredAt ? s.deliveredAt.toISOString() : null
+        deliveredAt: s.deliveredAt ? s.deliveredAt.toISOString() : null,
+        fulfillmentId: s.fulfillmentId ?? null,
+        fulfillmentStatus: s.fulfillmentStatus ?? null
       }))
     };
   }
 
-  static async updateOrderStatus(orderId: string, status: OrderStatusType) {
-    const existing = await prisma.order.findUnique({
+  static async recordManualPayment(orderId: string, actorId: string, reference: string) {
+    reference = reference?.trim();
+    if (!reference) throw new ApiError('PAYMENT_REFERENCE_REQUIRED');
+    const order = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { status: true, paymentStatus: true },
+      select: { id: true, paymentStatus: true, paymentMethod: true },
     });
+    if (!order) {
+      throw new ApiError('NOT_FOUND');
+    }
+    const recorded = await prisma.paymentLedger.findFirst({ where: { orderId, eventType: 'SUCCEEDED', actorType: 'admin', manualReference: reference } });
+    if (recorded) return this.getOrderById(orderId);
 
-    if (!existing) {
-      throw new Error('Order not found');
+    if (!order.paymentMethod) {
+      throw codedError('MANUAL_CONFIRMATION_NOT_SUPPORTED', 'Manual confirmation is not supported for this order.');
+    }
+    const installation = await prisma.pluginInstallation.findUnique({
+      where: { pluginSlug_instanceKey: { pluginSlug: order.paymentMethod, instanceKey: 'default' } },
+      include: { plugin: { select: { deletedAt: true } } },
+    });
+    if (installation && (!installation.enabled || installation.deletedAt || installation.plugin.deletedAt)) {
+      throw codedError('PAYMENT_PROVIDER_DISABLED', 'Payment provider is disabled; manual confirmation is unavailable.');
+    }
+    const description = await callContract(order.paymentMethod, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', {
+      storeCurrency: await systemSettingsService.getShopCurrency(),
+    }) as { requiresManualConfirmation: boolean };
+    if (!description.requiresManualConfirmation) {
+      throw codedError('MANUAL_CONFIRMATION_NOT_SUPPORTED', 'Manual confirmation is not supported for this order.');
     }
 
-    await prisma.$transaction(async (tx) => {
-      const updated = await tx.order.update({
-        where: { id: orderId },
-        data: { status }
-      });
-
-      await recordOrderStatusHistory(tx, {
-        orderId: updated.id,
-        fromStatus: existing.status as PrismaOrderStatus,
-        toStatus: updated.status as PrismaOrderStatus,
-        fromPaymentStatus: existing.paymentStatus as PrismaOrderPaymentStatus,
-        toPaymentStatus: updated.paymentStatus as PrismaOrderPaymentStatus,
-        reason: 'admin_update_status',
-        actorType: 'admin',
-      });
+    const payment = await prisma.payment.findFirst({
+      where: {
+        orderId,
+        paymentMethod: order.paymentMethod,
+        status: { in: ['PENDING','CANCELLED','FAILED','EXPIRED'] },
+        sessionId: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
     });
+    if (!payment) {
+      if (await prisma.payment.findFirst({ where: { orderId, status: 'CREATING' } })) throw new ApiError('PAYMENT_ATTEMPT_OPEN');
+      throw new ApiError('VALIDATION_ERROR');
+    }
 
-    // Invalidate list cache
-    await CacheService.incrementOrderVersion();
+    const paymentRecorded = await knownPrismaOperation(() => recordPaymentSucceeded({
+      paymentId: payment.id,
+      providerEventId: `manual:${payment.id}`,
+      providerPaymentId: `manual:${reference}`,
+      reason: 'manual_payment_recorded',
+      actorType: 'admin',
+      actorId,
+      manualReference: reference,
+    }), { notFound: 'NOT_FOUND' });
+    if (!paymentRecorded) {
+      // The capture was already bound to another payment, so the manual
+      // payment was not recorded and the attempt needs review. The
+      // administrator must see that conflict instead of a success that did
+      // not happen.
+      await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
+      throw new ApiError('PAYMENT_REVIEW_ALREADY_RESOLVED');
+    }
 
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
     return this.getOrderById(orderId);
   }
 
   /**
    * Ship order - create shipment record with tracking info
+   *
+   * The fulfilment of the order is asked from the order module before the
+   * transaction opens, so the provider never holds a transaction open and a
+   * failing provider never blocks the shipment.
    */
   static async shipOrder(orderId: string, data: {
     carrier: string;
     trackingNumber: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
   }) {
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: { items: true },
-    });
-
-    if (!order) {
-      throw new Error('Order not found');
-    }
-
-    if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
-      throw new Error(`Cannot ship order with status: ${order.status}`);
-    }
-
+    const fulfillment = await OrderService.requestFulfilment(orderId);
     await prisma.$transaction(async (tx) => {
-      // Create shipment record
-      await tx.shipment.create({
-        data: {
-          orderId,
-          carrier: data.carrier,
-          trackingNumber: data.trackingNumber,
-          status: 'SHIPPED',
-          shippedAt: new Date(),
-          items: data.items ? {
-            create: data.items.map(item => ({
-              orderItemId: item.orderItemId,
-              quantity: item.quantity,
-            })),
-          } : undefined,
-        }
-      });
-
-      // Update order status to SHIPPED
-      const updated = await tx.order.update({
-        where: { id: orderId },
-        data: { status: OrderStatus.SHIPPED }
-      });
-
-      await recordOrderStatusHistory(tx, {
-        orderId: updated.id,
-        fromStatus: order.status as PrismaOrderStatus,
-        toStatus: updated.status as PrismaOrderStatus,
-        fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
-        toPaymentStatus: updated.paymentStatus as PrismaOrderPaymentStatus,
-        reason: 'admin_ship_order',
-        actorType: 'admin',
+      await OrderService.shipOrder(tx, {
+        orderId,
+        carrier: data.carrier,
+        trackingNumber: data.trackingNumber,
+        items: data.items,
+        fulfillment,
       });
     });
 
     // Invalidate list cache
-    await CacheService.incrementOrderVersion();
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
 
+    return this.getOrderById(orderId);
+  }
+
+  static async deliverOrder(orderId: string) {
+    await prisma.$transaction(async (tx) => {
+      await OrderService.deliverOrder(tx, { orderId });
+    });
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
     return this.getOrderById(orderId);
   }
 
@@ -459,130 +610,74 @@ export class AdminOrderService {
   static async refundOrder(orderId: string, data: {
     reason?: string;
     idempotencyKey: string;
+    reference: string;
+    actorId: string;
   }) {
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        payments: {
-          where: { status: 'SUCCEEDED' },
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-        },
-        items: true,
-      },
-    });
-
-    if (!order) {
-      throw new Error('Order not found');
-    }
-
-    if (order.paymentStatus !== 'PAID') {
-      throw new Error('Order is not paid, cannot refund');
-    }
-
-    const payment = order.payments[0];
-    if (!payment) {
-      throw new Error('No successful payment found for this order');
-    }
-
-    const refundAmount = Number(order.totalAmount);
-
-    // Check if refund already exists
-    const existingRefund = await prisma.refund.findUnique({
-      where: { idempotencyKey: data.idempotencyKey },
-    });
-
-    if (existingRefund) {
-      return this.getOrderById(orderId);
-    }
-
-    await ExternalOrderService.requestRefundForOrder(orderId);
-
-    try {
-      await prisma.$transaction(async (tx) => {
-        const refund = await tx.refund.create({
-          data: {
-            paymentId: payment.id,
-            orderId,
-            amount: refundAmount,
-            currency: payment.currency,
-            status: 'COMPLETED',
-            reason: data.reason,
-            provider: payment.paymentMethod.toUpperCase(),
-            idempotencyKey: data.idempotencyKey,
-          },
-        });
-
-        await tx.refundLedger.create({
-          data: {
-            refundId: refund.id,
-            paymentId: payment.id,
-            orderId,
-            eventType: 'SUCCEEDED',
-            amount: refundAmount,
-            currency: payment.currency,
-            provider: payment.paymentMethod,
-            idempotencyKey: data.idempotencyKey,
-          },
-        });
-
-        await tx.paymentLedger.create({
-          data: {
-            paymentId: payment.id,
-            orderId,
-            eventType: 'REFUNDED',
-            amount: refundAmount,
-            currency: payment.currency,
-            provider: payment.paymentMethod,
-            providerEventId: `refund:${refund.id}`,
-            idempotencyKey: data.idempotencyKey,
-          },
-        });
-
-        await OutboxService.emit(tx, 'order.refunded', order.id, {
-          id: order.id,
-          orderId: order.id,
-          refundId: refund.id,
-          userId: order.userId,
-          paymentId: payment.id,
-          amount: Number(refund.amount),
-          currency: refund.currency,
-          fullyRefunded: true,
-          reason: refund.reason ?? undefined,
-          items: order.items.map((item) => ({ orderItemId: item.id, quantity: item.quantity })),
-        });
-
-        const updated = await tx.order.update({
-          where: { id: orderId },
-          data: {
-            paymentStatus: PaymentStatus.REFUNDED,
-            status: OrderStatus.REFUNDED,
-          },
-        });
-
-        await recordOrderStatusHistory(tx, {
-          orderId: updated.id,
-          fromStatus: order.status as PrismaOrderStatus,
-          toStatus: updated.status as PrismaOrderStatus,
-          fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
-          toPaymentStatus: updated.paymentStatus as PrismaOrderPaymentStatus,
-          reason: data.reason ?? 'admin_refund',
-          actorType: 'admin',
-        });
-
-        for (const item of order.items) {
-          await InventoryService.incrementStock(tx, item.variantId, item.quantity);
-        }
+    const reference = data.reference?.trim();
+    if (!reference) throw new ApiError('PAYMENT_REFERENCE_REQUIRED');
+    await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await OrderService.getOrderProjection(tx, orderId);
+      if (!order) throw new ApiError('NOT_FOUND');
+      if (!canRefundOrder(order.status, order.paymentStatus, { allowAlreadyRefunded: true })) throw new ApiError('INVALID_ORDER_TRANSITION');
+      const payment = await tx.payment.findFirst({
+        where: { orderId, ledger: { some: { eventType: 'SUCCEEDED', refundRequired: false } } },
+        orderBy: { createdAt: 'asc' },
       });
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        return this.getOrderById(orderId);
+      if (!payment) throw new ApiError('VALIDATION_ERROR');
+      await lockPayment(tx, payment.id);
+      const refund = await PaymentService.refundOrder(tx, {
+        orderId,
+        paymentId: payment.id,
+        amount: String(order.totalAmount),
+        currency: payment.currency,
+        provider: payment.paymentMethod,
+        reason: data.reason,
+        reference,
+        idempotencyKey: data.idempotencyKey,
+      });
+      if (!refund.created) return;
+
+      const paidSnapshot = await OrderService.getOrderPaidPayload(tx, order.id);
+      if (!paidSnapshot) throw new ApiError('NOT_FOUND');
+
+      await emitEvent(tx, 'order.refunded', 1, order.id, {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        orderId: order.id,
+        refundId: refund.refundId,
+        userId: order.userId,
+        paymentId: payment.id,
+        amount: order.totalAmount,
+        currency: payment.currency,
+        fullyRefunded: true,
+        merchandiseAllocation: 'allocated',
+        reason: data.reason ?? undefined,
+        items: paidSnapshot.items.map((item) => ({ orderItemId: item.id, quantity: item.quantity, merchandiseAmount: item.merchandiseAmount })),
+      });
+
+      await OrderService.markRefunded(tx, {
+        orderId,
+        reason: data.reason,
+        actorId: data.actorId,
+        metadata: { refundId: refund.refundId },
+      });
+
+      if (restocksInventoryOnRefund(order.status)) {
+        for (const item of order.items) {
+          await knownPrismaOperation(() => InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+            type: 'return',
+            reason: 'order_refunded',
+            referenceId: order.id,
+            userId: data.actorId,
+            metadata: { orderNumber: order.orderNumber, refundId: refund.refundId },
+          }), { notFound: 'NOT_FOUND' });
+        }
       }
-      throw error;
-    }
+    });
 
     // Invalidate list cache
-    await CacheService.incrementOrderVersion();
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
 
     return this.getOrderById(orderId);
   }
@@ -590,53 +685,51 @@ export class AdminOrderService {
   /**
    * Cancel order
    */
+  static async resolveRefundRequiredPayment(orderId: string, data: {
+    paymentId: string; providerPaymentId: string; reference: string; idempotencyKey: string; actorId: string;
+  }) {
+    const reference = data.reference?.trim();
+    if (!reference) throw new ApiError('PAYMENT_REFERENCE_REQUIRED');
+    await prisma.$transaction(async tx => {
+      await lockOrder(tx, orderId);
+      const order = await OrderService.getOrderProjection(tx, orderId);
+      if (!order) throw new ApiError('NOT_FOUND');
+      await lockPayment(tx, data.paymentId);
+      await PaymentService.resolveRefundRequiredPayment(tx, {
+        orderId,
+        paymentId: data.paymentId,
+        providerPaymentId: data.providerPaymentId,
+        reference,
+        idempotencyKey: data.idempotencyKey,
+        actorId: data.actorId,
+      });
+    });
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
+    return this.getOrderById(orderId);
+  }
+
   static async cancelOrder(orderId: string, data: {
     cancelReason: string;
   }) {
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: { items: true },
-    });
-
-    if (!order) {
-      throw new Error('Order not found');
-    }
-
-    if (order.status === 'SHIPPED' || order.status === 'DELIVERED') {
-      throw new Error(`Cannot cancel order with status: ${order.status}`);
-    }
-
-    if (order.status === 'CANCELLED') {
-      throw new Error('Order is already cancelled');
-    }
-
     await prisma.$transaction(async (tx) => {
-      const updated = await tx.order.update({
-        where: { id: orderId },
-        data: {
-          status: OrderStatus.CANCELLED,
-          cancelReason: data.cancelReason,
-          cancelledAt: new Date(),
-        }
-      });
-
-      await recordOrderStatusHistory(tx, {
-        orderId: updated.id,
-        fromStatus: order.status as PrismaOrderStatus,
-        toStatus: updated.status as PrismaOrderStatus,
-        fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
-        toPaymentStatus: updated.paymentStatus as PrismaOrderPaymentStatus,
-        reason: data.cancelReason,
-        actorType: 'admin',
-      });
+      await lockOrder(tx, orderId);
+      const order = await OrderService.getOrderProjection(tx, orderId);
+      if (!order) throw new ApiError('NOT_FOUND');
+      await PaymentService.cancelPendingForOrder(tx, orderId);
+      await OrderService.cancelOrderByAdmin(tx, { orderId, cancelReason: data.cancelReason });
 
       for (const item of order.items) {
-        await InventoryService.incrementStock(tx, item.variantId, item.quantity);
+        await knownPrismaOperation(() => InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+          type: 'return',
+          reason: 'order_cancelled',
+          referenceId: order.id,
+          metadata: { orderNumber: order.orderNumber },
+        }), { notFound: 'NOT_FOUND' });
       }
     });
 
     // Invalidate list cache
-    await CacheService.incrementOrderVersion();
+    await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
 
     return this.getOrderById(orderId);
   }

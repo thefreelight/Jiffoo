@@ -23,8 +23,8 @@ import {
   getCompatibilityReport,
   checkMultiplePlugins,
   PluginLoaderError,
-} from '@/plugins/loader';
-import type { PluginManifest } from '@/core/admin/extension-installer/types';
+} from '@/core/admin/extension-installer/plugin-compatibility';
+import type { PluginManifest } from '@/core/extensions/shared/types';
 
 describe('Plugin Compatibility Integration', () => {
   let app: FastifyInstance;
@@ -543,10 +543,10 @@ describe('Plugin Compatibility Integration', () => {
     it('should handle payment gateway plugin scenario', () => {
       const manifest: PluginManifest = {
         schemaVersion: 1,
-        slug: 'stripe-payment-gateway',
-        name: 'Stripe Payment Gateway',
+        slug: 'test-payment-gateway',
+        name: 'Test Payment Gateway',
         version: '3.2.1',
-        description: 'Stripe integration for payments',
+        description: 'Payment integration',
         runtimeType: 'internal-fastify',
         permissions: ['payments.process', 'webhooks.receive'],
         minApiVersion: 'v1',
@@ -566,8 +566,9 @@ describe('Plugin Compatibility Integration', () => {
         name: 'Google Analytics Integration',
         version: '1.0.0',
         description: 'Google Analytics tracking',
-        runtimeType: 'external-http',
-        externalBaseUrl: 'https://analytics.example.com',
+        runtimeType: 'internal-fastify',
+        hostProtocol: 'internal-fastify-v1',
+        entryModule: 'dist/index.js',
         permissions: ['analytics.track'],
       };
 
@@ -577,15 +578,16 @@ describe('Plugin Compatibility Integration', () => {
       expect(report).toContain('Required API Version: None specified');
     });
 
-    it('should handle external plugin with version requirement', () => {
+    it('should handle third-party in-process plugin with version requirement', () => {
       const manifest: PluginManifest = {
         schemaVersion: 1,
-        slug: 'external-crm',
-        name: 'External CRM Integration',
+        slug: 'crm-integration',
+        name: 'CRM Integration',
         version: '2.0.0',
-        description: 'CRM integration service',
-        runtimeType: 'external-http',
-        externalBaseUrl: 'https://crm.example.com',
+        description: 'CRM integration package',
+        runtimeType: 'internal-fastify',
+        hostProtocol: 'internal-fastify-v1',
+        entryModule: 'dist/index.js',
         permissions: ['customers.read', 'customers.write'],
         minApiVersion: 'v1',
       };

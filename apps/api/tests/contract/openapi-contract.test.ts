@@ -12,6 +12,7 @@ import type { FastifyInstance } from 'fastify';
 import { createTestApp } from '../helpers/create-test-app';
 import {
   loadOpenApiSpec,
+  setOpenApiSpec,
   getAllOperations,
   getAuthenticatedOperations,
   getPublicOperations,
@@ -20,14 +21,46 @@ import {
 } from '../helpers/openapi';
 import { createUserWithToken, createAdminWithToken, deleteAllTestUsers } from '../helpers/auth';
 
+const app: FastifyInstance = await createTestApp({ enableSwagger: true });
+setOpenApiSpec(app.swagger() as ReturnType<typeof loadOpenApiSpec> & {});
+
 describe('OpenAPI Contract Tests', () => {
-  let app: FastifyInstance;
+  it('publishes no browser route for the paid-order read of the plugin service contract', () => {
+    // The paid-order read is a plugin context capability: it is reachable from
+    // the server context of a plugin with the commerce permission and from no
+    // browser route of Core.
+    const paths = Object.keys(loadOpenApiSpec().paths);
+    expect(paths.some(path => /commerce|paid[-_]?order/i.test(path))).toBe(false);
+  });
+
+  it('publishes product availability filters, counts and price ranges and accepts partial updates', () => {
+    const paths = loadOpenApiSpec().paths;
+    const list = paths['/api/v1/admin/products/'].get!;
+    expect(list.parameters?.find((parameter: any) => parameter.name === 'status')?.schema.enum).toEqual(['active', 'inactive', 'outOfStock']);
+    const item = list.responses['200'].content!['application/json'].schema.properties.data.properties.items.items;
+    for (const key of ['variantsActiveCount', 'priceMin', 'priceMax', 'images']) expect(item.properties).toHaveProperty(key);
+    const stats = paths['/api/v1/admin/products/stats'].get!.responses['200'].content!['application/json'].schema.properties.data;
+    expect(stats.properties.statusCounts.required).toEqual(['all', 'active', 'inactive', 'outOfStock']);
+    const update = paths['/api/v1/admin/products/{id}'].put!.requestBody!.content['application/json'].schema;
+    expect(update.required ?? []).not.toContain('variants');
+  });
+  it('publishes additive detail amounts and a timeline without private audit fields', () => {
+    const schema = loadOpenApiSpec().paths['/api/v1/admin/orders/{id}'].get!.responses['200'].content!['application/json'].schema.properties.data;
+    expect(schema.required).toEqual(expect.arrayContaining(['amounts', 'timeline', 'totalAmount']));
+    expect(schema.properties.amounts.required).toEqual(['subtotal', 'shipping', 'tax', 'taxInclusive', 'total']);
+    expect(Object.keys(schema.properties.timeline.items.properties)).toEqual(['at', 'fromStatus', 'toStatus', 'fromPaymentStatus', 'toPaymentStatus', 'actorType']);
+  });
+  it('publishes required overview calendar metrics and review state in OpenAPI', () => {
+    const response = loadOpenApiSpec().paths['/api/v1/admin/dashboard'].get!.responses['200'].content!['application/json'].schema;
+    const schema = response.properties.data;
+    expect(schema.required).toEqual(expect.arrayContaining(['today', 'yesterday', 'attention', 'dailySales', 'metrics', 'recentOrders', 'ordersByStatus']));
+    expect(schema.properties.dailySales).toMatchObject({ type: 'array', minItems: 14, maxItems: 14 });
+    expect(schema.properties.recentOrders.items.properties.requiresPaymentReview.type).toBe('boolean');
+  });
   let userToken: string;
   let adminToken: string;
 
   beforeAll(async () => {
-    app = await createTestApp();
-
     // Create test users
     const { token: uToken } = await createUserWithToken();
     const { token: aToken } = await createAdminWithToken();
@@ -56,7 +89,7 @@ describe('OpenAPI Contract Tests', () => {
      */
     function replacePathParams(path: string): string {
       return path
-        // Extensions kind parameter (must be plugin|theme-shop|theme-admin)
+        // Extensions kind parameter
         .replace(/\/extensions\/\{kind\}/g, '/extensions/plugin')
         // Generic ID parameters
         .replace(/\{id\}/g, 'test-id')
@@ -64,7 +97,6 @@ describe('OpenAPI Contract Tests', () => {
         .replace(/\{userId\}/g, 'test-user-id')
         .replace(/\{productId\}/g, 'test-product-id')
         .replace(/\{orderId\}/g, 'test-order-id')
-        .replace(/\{themeId\}/g, 'test-theme-id')
         .replace(/\{pluginId\}/g, 'test-plugin-id')
         // Any remaining parameters
         .replace(/\{[^}]+\}/g, 'test-param');
@@ -82,11 +114,6 @@ describe('OpenAPI Contract Tests', () => {
       // Payment endpoints
       if (path.includes('/payments/create-session')) {
         return { paymentMethod: 'mock', orderId: 'test-order-id' };
-      }
-
-      // Upgrade endpoints
-      if (path.includes('/upgrade/check') || path.includes('/upgrade/perform')) {
-        return { targetVersion: '1.0.0' };
       }
 
       // Default minimal payload
@@ -120,10 +147,10 @@ describe('OpenAPI Contract Tests', () => {
       // Skip endpoints that need request body
       op.method === 'GET' &&
       // Skip endpoints with complex path params that need real data
-      !op.path.includes('/api/products/{id}') &&
-      !op.path.includes('/api/extensions/') &&
+      !op.path.includes('/api/v1/products/{id}') &&
+      !op.path.includes('/api/v1/extensions/') &&
       // Skip all admin endpoints (they all require auth)
-      !op.path.includes('/api/admin/')
+      !op.path.includes('/api/v1/admin/')
     );
 
     it.each(
@@ -178,10 +205,10 @@ describe('OpenAPI Contract Tests', () => {
     });
 
     describe('Products Endpoints', () => {
-      it('GET /api/products/ should return valid response', async () => {
+      it('GET /api/v1/products/ should return valid response', async () => {
         const response = await app.inject({
           method: 'GET',
-          url: '/api/products/'
+          url: '/api/v1/products/'
         });
 
         expect(response.statusCode).toBe(200);
@@ -198,19 +225,19 @@ describe('OpenAPI Contract Tests', () => {
         expect(Array.isArray(body.data.items)).toBe(true);
       });
 
-      it('GET /api/products/categories should return valid response', async () => {
+      it('GET /api/v1/products/categories should return valid response', async () => {
         const response = await app.inject({
           method: 'GET',
-          url: '/api/products/categories'
+          url: '/api/v1/products/categories'
         });
 
         expect(response.statusCode).toBe(200);
       });
 
-      it('GET /api/products/search should require query param', async () => {
+      it('GET /api/v1/products/search should require query param', async () => {
         const response = await app.inject({
           method: 'GET',
-          url: '/api/products/search'
+          url: '/api/v1/products/search'
         });
 
         // Should fail validation without required 'q' param
@@ -219,16 +246,16 @@ describe('OpenAPI Contract Tests', () => {
     });
 
     describe('Store Endpoints', () => {
-      it('GET /api/store/context should return valid schema', async () => {
+      it('GET /api/v1/store/context should return valid schema', async () => {
         const response = await app.inject({
           method: 'GET',
-          url: '/api/store/context'
+          url: '/api/v1/store/context'
         });
 
         expect([200, 500]).toContain(response.statusCode);
 
         if (response.statusCode === 200) {
-          const validation = validateResponse('/api/store/context', 'GET', 200, response.json());
+          const validation = validateResponse('/api/v1/store/context', 'GET', 200, response.json());
           expect(validation.valid).toBe(true);
         }
       });
@@ -237,16 +264,15 @@ describe('OpenAPI Contract Tests', () => {
 
   describe('Admin Endpoints - Role Check', () => {
     const adminOperations = getAllOperations().filter(op =>
-      op.path.includes('/api/admin/')
+      op.path.includes('/api/v1/admin/')
     );
 
     describe('Should return 403 for non-admin user', () => {
       // Test a few key admin endpoints
       const adminEndpointsToTest = [
-        { path: '/api/admin/users/', method: 'GET' },
-        { path: '/api/admin/products/', method: 'GET' },
-        { path: '/api/admin/orders/', method: 'GET' },
-        { path: '/api/admin/themes/', method: 'GET' },
+        { path: '/api/v1/admin/users/', method: 'GET' },
+        { path: '/api/v1/admin/products/', method: 'GET' },
+        { path: '/api/v1/admin/orders/', method: 'GET' },
       ];
 
       it.each(adminEndpointsToTest)(
@@ -265,9 +291,9 @@ describe('OpenAPI Contract Tests', () => {
 
     describe('Should be accessible for admin user', () => {
       const adminEndpointsToTest = [
-        { path: '/api/admin/users/', method: 'GET' },
-        { path: '/api/admin/products/', method: 'GET' },
-        { path: '/api/admin/orders/', method: 'GET' },
+        { path: '/api/v1/admin/users/', method: 'GET' },
+        { path: '/api/v1/admin/products/', method: 'GET' },
+        { path: '/api/v1/admin/orders/', method: 'GET' },
       ];
 
       it.each(adminEndpointsToTest)(
@@ -286,11 +312,11 @@ describe('OpenAPI Contract Tests', () => {
   });
 
   describe('Security Verification - Previously Identified Issues (Now Fixed)', () => {
-    describe('/api/account/profile - Requires auth', () => {
+    describe('/api/v1/account/profile - Requires auth', () => {
       it('GET should return 401 without token', async () => {
         const response = await app.inject({
           method: 'GET',
-          url: '/api/account/profile',
+          url: '/api/v1/account/profile',
         });
 
         expect(response.statusCode).toBe(401);
@@ -299,7 +325,7 @@ describe('OpenAPI Contract Tests', () => {
       it('PUT should return 401 without token', async () => {
         const response = await app.inject({
           method: 'PUT',
-          url: '/api/account/profile',
+          url: '/api/v1/account/profile',
           payload: { username: 'test' },
         });
 
@@ -307,49 +333,10 @@ describe('OpenAPI Contract Tests', () => {
       });
     });
 
-    describe('/api/upgrade/* - Requires admin auth', () => {
-      const upgradeEndpoints = [
-        { path: '/api/upgrade/version', method: 'GET' },
-        { path: '/api/upgrade/status', method: 'GET' },
-        { path: '/api/upgrade/check', method: 'POST', body: { targetVersion: '1.0.0' } },
-        { path: '/api/upgrade/backup', method: 'POST' },
-        { path: '/api/upgrade/perform', method: 'POST', body: { targetVersion: '1.0.0' } },
-      ];
-
-      it.each(upgradeEndpoints)(
-        '$method $path should return 401 without token',
-        async ({ path, method, body }) => {
-          const response = await app.inject({
-            method: method as any,
-            url: path,
-            payload: body,
-          });
-
-          expect(response.statusCode).toBe(401);
-        }
-      );
-
-      it.each(upgradeEndpoints)(
-        '$method $path should return 403 for regular user',
-        async ({ path, method, body }) => {
-          const response = await app.inject({
-            method: method as any,
-            url: path,
-            payload: body,
-            headers: { authorization: `Bearer ${userToken}` },
-          });
-
-          expect(response.statusCode).toBe(403);
-        }
-      );
-    });
-
-    describe('/api/extensions/* - Requires admin auth', () => {
+    describe('/api/v1/extensions/* - Requires admin auth', () => {
       const extensionEndpoints = [
-        { path: '/api/extensions/plugin', method: 'GET' },
-        { path: '/api/extensions/plugin/test-slug', method: 'GET' },
-        { path: '/api/extensions/plugin/install', method: 'POST' },
-        { path: '/api/extensions/plugin/test-slug', method: 'DELETE' },
+        { path: '/api/v1/extensions/plugin/install', method: 'POST' },
+        { path: '/api/v1/extensions/plugin/test-slug', method: 'DELETE' },
       ];
 
       it.each(extensionEndpoints)(
@@ -383,12 +370,6 @@ describe('OpenAPI Contract Tests', () => {
     it('should have expected number of operations', () => {
       const stats = getOperationStats();
 
-      // If OpenAPI spec is not available (no openapi.json generated), skip the count check
-      if (stats.total === 0) {
-        console.log('OpenAPI spec not found (openapi.json missing). Skipping operation count check.');
-        return; // skip
-      }
-
       // Based on OpenAPI analysis: 92 operations / 81 paths
       expect(stats.total).toBeGreaterThanOrEqual(90);
 
@@ -398,12 +379,6 @@ describe('OpenAPI Contract Tests', () => {
 
     it('should have operations tagged by module', () => {
       const stats = getOperationStats();
-
-      // If OpenAPI spec is not available, skip
-      if (stats.total === 0 || !stats.byTag) {
-        console.log('OpenAPI spec not found (openapi.json missing). Skipping tag verification.');
-        return; // skip
-      }
 
       // Expected tags based on OpenAPI
       const expectedTags = [
@@ -417,7 +392,6 @@ describe('OpenAPI Contract Tests', () => {
         'admin-users',
         'admin-products',
         'admin-orders',
-        'admin-themes',
         'admin-plugins',
       ];
 

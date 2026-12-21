@@ -1,5 +1,5 @@
 import { logger } from '@/core/logger/unified-logger';
-import { reconcilePendingPayments, type PaymentReconciliationOptions } from '@/core/payment/reconciliation';
+import { reconcilePendingPayments, type PaymentReconciliationOptions, type PaymentReconciliationResult } from '@/core/payment/reconciliation';
 
 type PaymentReconciliationJobOptions = PaymentReconciliationOptions & {
   intervalMs?: number;
@@ -15,6 +15,17 @@ export class PaymentReconciliationJob {
   private static isRunning = false;
   private static updateInterval: NodeJS.Timeout | null = null;
   private static options: PaymentReconciliationJobOptions = {};
+  private static pending = new Set<Promise<void>>();
+
+  static async drain(): Promise<void> {
+    await Promise.all(this.pending);
+  }
+
+  private static run(): void {
+    const operation = this.reconcileNow().then(() => undefined);
+    this.pending.add(operation);
+    void operation.finally(() => this.pending.delete(operation));
+  }
 
   /**
    * Start the reconciliation cron job
@@ -27,10 +38,10 @@ export class PaymentReconciliationJob {
     const intervalMs = options.intervalMs ?? 600_000;
     logger.info(`Payment reconciliation job started (every ${Math.round(intervalMs / 1000)}s)`);
 
-    this.reconcileNow();
+    this.run();
 
-    this.updateInterval = setInterval(async () => {
-      await this.reconcileNow();
+    this.updateInterval = setInterval(() => {
+      this.run();
     }, intervalMs);
   }
 
@@ -49,13 +60,12 @@ export class PaymentReconciliationJob {
   /**
    * Run reconciliation once
    */
-  static async reconcileNow(): Promise<void> {
+  static async reconcileNow(): Promise<PaymentReconciliationResult | undefined> {
     const startTime = Date.now();
     try {
-      const { limit, maxAgeMinutes, minAgeMinutes } = this.options;
-      const { scanned, updated, failed } = await reconcilePendingPayments({
+      const { limit, minAgeMinutes } = this.options;
+      const { scanned, updated, failed, skipped } = await reconcilePendingPayments({
         limit,
-        maxAgeMinutes,
         minAgeMinutes,
       });
       const duration = Date.now() - startTime;
@@ -63,8 +73,10 @@ export class PaymentReconciliationJob {
         scanned,
         updated,
         failed,
+        skipped,
         durationMs: duration,
       });
+      return { scanned, updated, failed, skipped };
     } catch (error) {
       logger.error('Payment reconciliation failed', { error });
     }
@@ -76,6 +88,7 @@ export class PaymentReconciliationJob {
   static getStatus() {
     return {
       isRunning: this.isRunning,
+      inFlight: this.pending.size,
       hasScheduledUpdates: this.updateInterval !== null,
       options: this.options,
     };

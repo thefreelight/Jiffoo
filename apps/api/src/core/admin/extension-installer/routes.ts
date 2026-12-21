@@ -1,77 +1,66 @@
+import { mapApiError, sendMappedError } from '@/utils/api-errors';
 /**
  * Extension Installer Routes
  * 
- * API Routes: Support ZIP upload and installation of themes and plugins
+ * API Routes: Support ZIP upload and installation of plugins.
  */
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { Readable, PassThrough } from 'stream';
-import { authMiddleware, adminMiddleware, optionalAuthMiddleware } from '@/core/auth/middleware';
+import { Readable } from 'stream';
+import { authMiddleware, requireAdmin, optionalAuthMiddleware } from '@/core/auth/middleware';
 import { extensionInstaller, type ExtensionKind } from './index';
 import { sendSuccess, sendError } from '@/utils/response';
-import { extensionInstallerSchemas } from './schemas';
+import { extensionInstallerSchemas, repairBootstrapBodySchema, repairBootstrapValidator } from './schemas';
 import { errorResponseSchema } from '@/utils/schema-helpers';
-import { PluginManagementService } from '@/core/admin/plugin-management/service';
-import { handlePluginGateway, PluginGatewayError, warmPluginRuntime } from './plugin-runtime';
-import { bundleInstaller } from './bundle-installer';
-import { PluginTokenService } from '@/core/admin/plugin-management/token-service';
-import { ThemeExtensionsService } from '@/core/admin/plugin-management/theme-extensions-service';
-import { isOfficialMarketOnly } from './official-only';
+import { PluginManagementService, INSTANCE_UPDATE_TRANSACTION_TIMEOUT_MS, TRANSACTION_MAX_WAIT_MS } from '@/core/admin/plugin-management/service';
+import { recordRepairBootstrapRejection, repairBootstrap } from './repair-bootstrap';
+import { declaredServicePermissions, getDefaultInstance, grantedPermissionDigest, serviceDisableConfirmation } from '@/core/extensions/registry';
+import { handlePluginGateway, PluginGatewayError } from '@/core/extensions/runtime/plugin-runtime';
 import { sanitizePluginConfigForAdmin } from '@/core/admin/plugin-management/config-secrets';
+import { InvalidStoredManifestError, readStoredPluginManifest } from './stored-manifest';
+import { ExtensionInstallerError } from '@/core/extensions/shared/errors';
+import { themeManagementRoutes } from './theme-routes';
+import { prisma } from '@/config/database';
+import { env } from '@/config/env';
+import { Prisma } from '@prisma/client';
+import { PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
+import { PLUGIN_MAX_ZIP_SIZE } from 'shared/plugin-signing';
+import { fetchMarketplaceCatalog, marketplaceUrl, MarketplaceError } from './marketplace-catalog';
+import { checkPluginApiCompatibility, PluginLoaderError } from './plugin-compatibility';
+import { compareVersions } from '@/core/extensions/shared/version-utils';
+import { listPluginRecovery } from './plugin-recovery';
+import { pluginStorage } from '@/core/plugin-storage/service';
+import { pluginDatabaseAuditRoutes } from './plugin-database-audit-routes';
+import { installMarketplacePlugin, previewMarketplacePlugin } from './marketplace-install';
+import { previewPluginUpload, PluginUploadError } from './plugin-upload';
+import { writePluginAudit } from './plugin-audit';
+import { startPluginInstallOperation, getPluginInstallOperation, retryPluginInstallOperation } from './plugin-migration-operation';
+import { sendKnownError } from '@/utils/api-errors';
 
-// Per spec (EXTENSIONS_IMPLEMENTATION.md) size limits for offline ZIP installs
-const ZIP_SIZE_LIMITS: Record<ExtensionKind, number> = {
-  'theme-shop': 10 * 1024 * 1024, // 10MB
-  'theme-admin': 10 * 1024 * 1024, // 10MB
-  'theme-app-shop': 200 * 1024 * 1024, // 200MB
-  'theme-app-admin': 200 * 1024 * 1024, // 200MB
-  'plugin': 50 * 1024 * 1024, // 50MB
-  'bundle': 500 * 1024 * 1024, // 500MB
+const packageUnavailableResponse = {
+  ...errorResponseSchema,
+  description: 'PLUGIN_PACKAGE_UNAVAILABLE or PLUGIN_PACKAGE_MATERIALIZATION_TIMEOUT',
+};
+const repairBootstrapErrors = new WeakMap<FastifyRequest, string>();
+const packageCorruptResponse = {
+  ...errorResponseSchema,
+  description: 'Includes PLUGIN_PACKAGE_CORRUPT',
 };
 
-function rejectLocalInstall(reply: FastifyReply) {
-  return sendError(
-    reply,
-    403,
-    'OFFICIAL_MARKET_ONLY',
-    'Local ZIP installation is disabled. Please install extensions from the official market.'
-  );
-}
-
-function formatBytes(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex++;
+function sendReadDependencyError(reply: FastifyReply, error: unknown) {
+  if (error instanceof InvalidStoredManifestError || error instanceof ExtensionInstallerError
+    || error instanceof PluginLoaderError || error instanceof PluginUploadError) {
+    return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', 'Internal server error');
   }
-  return `${Math.round(value * 100) / 100}${units[unitIndex]}`;
+  return sendMappedError(reply, error);
 }
 
-function enforceZipSizeLimit(stream: Readable, kind: ExtensionKind): { stream: Readable; getTotalBytes: () => number } {
-  const maxBytes = ZIP_SIZE_LIMITS[kind] ?? (10 * 1024 * 1024);
-  const pass = new PassThrough();
-  let total = 0;
-
-  stream.on('data', (chunk: Buffer) => {
-    total += chunk.length;
-    if (total > maxBytes) {
-      const err: any = new Error(
-        `ZIP file too large for ${kind}: ${formatBytes(total)} (max ${formatBytes(maxBytes)})`
-      );
-      err.statusCode = 413;
-      err.code = 'PAYLOAD_TOO_LARGE';
-      stream.destroy(err);
-    }
-  });
-
-  stream.on('error', (err) => pass.destroy(err));
-  stream.pipe(pass);
-  return {
-    stream: pass,
-    getTotalBytes: () => total,
-  };
+function sendMarketplaceInstallError(reply: FastifyReply, error: unknown) {
+  if (error instanceof PluginLoaderError || ((error instanceof ExtensionInstallerError || error instanceof PluginUploadError)
+    && ![409, 413, 422].includes(mapApiError(error).status))) {
+    return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', 'Internal server error');
+  }
+  return sendMappedError(reply, error);
 }
 
 // Plugin categories (hardcoded)
@@ -80,7 +69,6 @@ const PLUGIN_CATEGORIES = [
   { id: 'shipping', name: 'Shipping', count: 0 },
   { id: 'marketing', name: 'Marketing', count: 0 },
   { id: 'analytics', name: 'Analytics', count: 0 },
-  { id: 'seo', name: 'SEO', count: 0 },
   { id: 'social', name: 'Social', count: 0 },
 ];
 
@@ -100,6 +88,7 @@ interface ListParams {
 interface PaginationQuery {
   page?: number;
   limit?: number;
+  state?: 'active' | 'removed';
 }
 
 interface GetParams {
@@ -149,13 +138,12 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
    *
    * Makes plugins usable immediately after ZIP installation without restarting the main API server.
    * - internal-fastify: isolated Fastify instance + inject forwarding
-   * - external-http: proxy forwarding to externalBaseUrl
    *
    * This gateway is intentionally NOT admin-protected because it may be called by Shop/Admin runtime.
    * Individual plugins should implement their own auth as needed.
    */
   fastify.all<{ Params: { slug: string } }>('/plugin/:slug/api', {
-    preHandler: optionalAuthMiddleware,
+    onRequest: optionalAuthMiddleware,
     schema: {
       tags: ['plugin-gateway'],
       summary: 'Plugin Gateway (root)',
@@ -171,23 +159,18 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         200: { type: 'string' },
         400: errorResponseSchema,
         404: errorResponseSchema,
-        500: errorResponseSchema,
+        503: packageUnavailableResponse,
+        500: packageCorruptResponse,
       },
     }
   }, async (request, reply) => {
     try {
       await handlePluginGateway(request, reply, '/', fastify);
-    } catch (error: any) {
-      if (error instanceof PluginGatewayError) {
-        return sendError(reply, error.statusCode, error.code, error.message);
-      }
-      fastify.log.error({ err: error }, 'Plugin gateway failed');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error?.message || 'Plugin gateway failed');
-    }
+    } catch (error) { return sendReadDependencyError(reply, error); }
   });
 
   fastify.all<{ Params: { slug: string; '*': string } }>('/plugin/:slug/api/*', {
-    preHandler: optionalAuthMiddleware,
+    onRequest: optionalAuthMiddleware,
     schema: {
       tags: ['plugin-gateway'],
       summary: 'Plugin Gateway (wildcard)',
@@ -204,24 +187,19 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         200: { type: 'string' },
         400: errorResponseSchema,
         404: errorResponseSchema,
-        500: errorResponseSchema,
+        503: packageUnavailableResponse,
+        500: packageCorruptResponse,
       },
     }
   }, async (request, reply) => {
     try {
       const targetPath = (request.params as any)['*'] || '';
       await handlePluginGateway(request, reply, `/${targetPath}`, fastify);
-    } catch (error: any) {
-      if (error instanceof PluginGatewayError) {
-        return sendError(reply, error.statusCode, error.code, error.message);
-      }
-      fastify.log.error({ err: error }, 'Plugin gateway failed');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error?.message || 'Plugin gateway failed');
-    }
+    } catch (error) { return sendReadDependencyError(reply, error); }
   });
 
   fastify.get<{ Params: { slug: string } }>('/plugin/:slug/health', {
-    preHandler: optionalAuthMiddleware,
+    onRequest: optionalAuthMiddleware,
     schema: {
       tags: ['plugin-gateway'],
       summary: 'Plugin Health',
@@ -237,23 +215,24 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         200: { type: 'string' },
         400: errorResponseSchema,
         404: errorResponseSchema,
-        500: errorResponseSchema,
+        503: packageUnavailableResponse,
+        500: packageCorruptResponse,
       },
     }
   }, async (request, reply) => {
     try {
-      await handlePluginGateway(request, reply, '/health', fastify, { requireEnabled: false });
-    } catch (error: any) {
-      if (error instanceof PluginGatewayError) {
-        return sendError(reply, error.statusCode, error.code, error.message);
+      const { slug } = request.params;
+      const installation = await getDefaultInstance(slug);
+      const plugin = await prisma.pluginInstall.findUnique({ where: { slug } });
+      if (plugin && installation && (plugin.deletedAt || installation.deletedAt || !installation.enabled)) {
+        return reply.send('disabled');
       }
-      fastify.log.error({ err: error }, 'Plugin health gateway failed');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error?.message || 'Plugin health gateway failed');
-    }
+      await handlePluginGateway(request, reply, '/health', fastify, { requireEnabled: false });
+    } catch (error) { return sendReadDependencyError(reply, error); }
   });
 
   fastify.get<{ Params: { slug: string } }>('/plugin/:slug/manifest', {
-    preHandler: optionalAuthMiddleware,
+    onRequest: optionalAuthMiddleware,
     schema: {
       tags: ['plugin-gateway'],
       summary: 'Plugin Manifest',
@@ -269,22 +248,246 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         200: { type: 'string' },
         400: errorResponseSchema,
         404: errorResponseSchema,
-        500: errorResponseSchema,
+        503: packageUnavailableResponse,
+        500: packageCorruptResponse,
       },
     }
   }, async (request, reply) => {
     try {
-      await handlePluginGateway(request, reply, '/manifest', fastify, { requireEnabled: false });
-    } catch (error: any) {
-      if (error instanceof PluginGatewayError) {
-        return sendError(reply, error.statusCode, error.code, error.message);
+      const { slug } = request.params;
+      const installation = await getDefaultInstance(slug);
+      const plugin = await prisma.pluginInstall.findUnique({ where: { slug } });
+      if (plugin && installation && (plugin.deletedAt || installation.deletedAt || !installation.enabled)) {
+        return reply.send(JSON.stringify(readStoredPluginManifest(plugin)));
       }
-      fastify.log.error({ err: error }, 'Plugin manifest gateway failed');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error?.message || 'Plugin manifest gateway failed');
-    }
+      await handlePluginGateway(request, reply, '/manifest', fastify, { requireEnabled: false });
+    } catch (error) { return sendReadDependencyError(reply, error); }
   });
 
   // Slug-level routes removed - use instance-level API only
+  await fastify.register(async (admin) => {
+    admin.addHook('onRequest', authMiddleware);
+    admin.addHook('onRequest', requireAdmin);
+    admin.post<{ Params: { slug: string; installationId: string } }>('/plugin/:slug/instances/:installationId/repair-bootstrap', {
+      validatorCompiler: repairBootstrapValidator,
+onSend: async (request, reply, payload) => {
+        if (typeof payload === 'string') {
+          try {
+            const code = JSON.parse(payload)?.error?.code;
+            if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)) repairBootstrapErrors.set(request, code);
+          } catch { /* Non-JSON replies carry only their HTTP outcome. */ }
+        }
+// The rejection audit is written before the reply leaves the process: a
+        // response that is already on the wire cannot be audited afterwards.
+        if (reply.statusCode >= 400) {
+          try { await recordRepairBootstrapRejection(request, request.params.installationId, repairBootstrapErrors.get(request) ?? `HTTP_${reply.statusCode}`); }
+          catch (error) { request.log.error({ err: error }, 'Repair bootstrap rejection audit failed'); }
+        }
+        return payload;
+      },
+      schema: { tags: ['admin-plugins'], summary: 'Authorize an unbound repair task', security: [{ bearerAuth: [] }], body: repairBootstrapBodySchema,
+        params: { type: 'object', additionalProperties: false, required: ['slug', 'installationId'], properties: { slug: { type: 'string', minLength: 1, maxLength: 128 }, installationId: { type: 'string', minLength: 1, maxLength: 128 } } },
+        querystring: { type: 'object', additionalProperties: false, properties: {} },
+        response: { 200: { type: 'object', additionalProperties: false, required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data: { type: 'object', additionalProperties: true, required: ['id', 'status', 'paused', 'attempt'], properties: { id: { type: 'string' }, status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'cancelled'] }, paused: { type: 'boolean' }, attempt: { type: 'integer' } } } } },
+          400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 409: errorResponseSchema, 422: errorResponseSchema, 500: errorResponseSchema, 503: errorResponseSchema, 504: errorResponseSchema } },
+}, async (request, reply) => {
+      try { return sendSuccess(reply, await repairBootstrap(request.params.slug, request.params.installationId, request.body, request)); }
+      catch (error) { repairBootstrapErrors.set(request, mapApiError(error).body.error.code); return sendMappedError(reply, error); }
+    });
+    await admin.register(themeManagementRoutes);
+
+    admin.get('/marketplace/status', {
+      schema: {
+        tags: ['admin-plugins'], summary: 'Get marketplace configuration status',
+        security: [{ bearerAuth: [] }],
+        querystring: { type: 'object', additionalProperties: false, properties: {} },
+        response: {
+          200: { type: 'object', required: ['success', 'data'], properties: {
+            success: { type: 'boolean', enum: [true] },
+            data: { type: 'object', required: ['configured', 'testSigningMode'], properties: {
+              configured: { type: 'boolean' }, testSigningMode: { type: 'boolean' },
+            } },
+          } },
+          401: errorResponseSchema, 403: errorResponseSchema,
+        },
+      },
+    }, async (_request, reply) => sendSuccess(reply, {
+      configured: Boolean(marketplaceUrl()), testSigningMode: env.EXTENSION_TEST_SIGNING_MODE,
+    }));
+
+    admin.get('/marketplace/catalog', {
+      schema: {
+        tags: ['admin-plugins'], summary: 'List marketplace plugins',
+        security: [{ bearerAuth: [] }],
+        querystring: { type: 'object', additionalProperties: false, properties: {} },
+        response: {
+          200: { type: 'object', required: ['success', 'data'], properties: {
+            success: { type: 'boolean', enum: [true] },
+            data: { type: 'object', required: ['schemaVersion', 'items'], properties: {
+              schemaVersion: { type: 'integer', enum: [1] },
+              items: { type: 'array', items: { type: 'object', required: ['id', 'slug', 'name', 'description', 'publisherId', 'versions', 'installedVersion', 'installedPublisherId', 'updateAvailable'], properties: {
+                id: { type: 'string' }, slug: { type: 'string' }, name: { type: 'string' },
+                description: { type: 'string' }, publisherId: { type: 'string' },
+                declaredCapabilities: { type: 'array', items: { type: 'string' } },
+                declaredCapabilitiesVerified: { type: 'boolean', const: false },
+                capabilities: { type: 'array', items: { type: 'string' } },
+                capabilitiesSource: { type: 'string', enum: ['package', 'declared'] },
+                signingRoot: { type: 'string', enum: ['official', 'test'], nullable: true },
+                installedVersion: { type: 'string', nullable: true },
+                installedPublisherId: { type: 'string', nullable: true },
+                updateAvailable: { type: 'boolean' },
+                versions: { type: 'array', items: { type: 'object', required: ['version', 'minApiVersion', 'sha256', 'size', 'downloadUrl', 'compatible'], properties: {
+                  version: { type: 'string' }, minApiVersion: { type: 'string' }, sha256: { type: 'string' },
+                  size: { type: 'integer' }, downloadUrl: { type: 'string' }, compatible: { type: 'boolean' },
+                } } },
+              } } },
+            } },
+          } },
+          401: errorResponseSchema, 403: errorResponseSchema, 502: errorResponseSchema,
+          503: errorResponseSchema, 504: errorResponseSchema, 500: errorResponseSchema,
+        },
+      },
+    }, async (_request, reply) => {
+      try {
+        const catalog = await fetchMarketplaceCatalog();
+        const installed = await prisma.pluginInstall.findMany({
+          where: { deletedAt: null, slug: { in: catalog.plugins.map((plugin) => plugin.slug) } },
+        });
+        const bySlug = new Map(installed.map((record) => [record.slug, record]));
+        const items = catalog.plugins.map((plugin) => {
+          const current = bySlug.get(plugin.slug);
+          const versions = plugin.versions.map((entry) => ({
+            ...entry,
+            compatible: checkPluginApiCompatibility({ minApiVersion: entry.minApiVersion } as Parameters<typeof checkPluginApiCompatibility>[0]).compatible,
+          }));
+          return {
+            ...plugin, versions,
+            ...(plugin.declaredCapabilities !== undefined ? { declaredCapabilitiesVerified: false } : {}),
+            capabilities: current
+              ? [...new Set(readStoredPluginManifest(current).contracts?.map((contract) => contract.name) ?? [])]
+              : plugin.declaredCapabilities ?? [],
+            capabilitiesSource: current ? 'package' : 'declared',
+            ...(current ? { signingRoot: current.signingRoot } : {}),
+            installedVersion: current?.version ?? null,
+            installedPublisherId: current?.publisherId ?? null,
+            updateAvailable: Boolean(current && current.publisherId === plugin.publisherId &&
+              versions.some((entry) => entry.compatible && compareVersions(entry.version, current.version) > 0)),
+          };
+        });
+        return sendSuccess(reply, { schemaVersion: 1, items });
+      } catch (error) { return sendReadDependencyError(reply, error); }
+    });
+
+    admin.post<{ Body: { pluginId: string; version: string } }>('/marketplace/preview', {
+      schema: { tags: ['admin-plugins'], summary: 'Preview a verified marketplace artifact without loading its entry', security: [{ bearerAuth: [] }],
+        body: { type: 'object', required: ['pluginId', 'version'], additionalProperties: false, properties: { pluginId: { type: 'string' }, version: { type: 'string' } } },
+        response: { ...extensionInstallerSchemas.previewPlugin.response, 404: errorResponseSchema, 502: errorResponseSchema, 504: errorResponseSchema },
+      },
+    }, async (request, reply) => {
+      try { return sendSuccess(reply, await previewMarketplacePlugin(request.body.pluginId, request.body.version, request.user!.id)); }
+      catch (error) { return sendMarketplaceInstallError(reply, error); }
+    });
+
+    admin.post<{ Body: { pluginId: string; version: string; previewToken: string; confirmMigrations: boolean } }>('/marketplace/install', {
+      preValidation: (request, reply, done) => {
+        if (request.body && typeof request.body === 'object' && !Array.isArray(request.body) &&
+          Object.keys(request.body).some((key) => !['pluginId', 'version', 'previewToken', 'confirmMigrations'].includes(key))) {
+          void sendError(reply, 400, 'BAD_REQUEST', 'Unexpected marketplace install field');
+          return;
+        }
+        done();
+      },
+      schema: {
+        tags: ['admin-plugins'], summary: 'Install a marketplace plugin',
+        security: [{ bearerAuth: [] }],
+        body: {
+          type: 'object', required: ['pluginId', 'version', 'previewToken', 'confirmMigrations'], additionalProperties: false,
+          properties: {
+            pluginId: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,30}[a-z0-9]$' },
+            version: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
+            previewToken: { type: 'string', maxLength: 8192 }, confirmMigrations: { type: 'boolean' },
+          },
+        },
+        response: {
+          202: extensionInstallerSchemas.installExtension.response[202],
+          400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema,
+          404: errorResponseSchema, 409: errorResponseSchema, 413: errorResponseSchema,
+          422: errorResponseSchema, 500: errorResponseSchema, 502: errorResponseSchema,
+          503: errorResponseSchema, 504: errorResponseSchema,
+        },
+      },
+    }, async (request, reply) => {
+      try {
+        return sendSuccess(reply, await installMarketplacePlugin(request.body.pluginId, request.body.version, request.user!.id, request.body.previewToken, request.body.confirmMigrations), undefined, 202);
+      } catch (error) { return sendMarketplaceInstallError(reply, error); }
+    });
+
+    admin.get<{ Params: { slug: string } }>('/plugin/:slug/disable-impact', {
+      schema: {
+        tags: ['admin-plugins'],
+        summary: 'Get plugin disable impact',
+        security: [{ bearerAuth: [] }],
+        params: {
+          type: 'object',
+          required: ['slug'],
+          properties: { slug: { type: 'string' } },
+        },
+        response: {
+          200: {
+            type: 'object',
+            required: ['success', 'data'],
+            properties: {
+              success: { type: 'boolean', enum: [true] },
+              data: {
+                type: 'object',
+                required: ['pendingPaymentOrders', 'serviceDependents', 'graphRevision', 'disableConfirmation'],
+                properties: {
+                  pendingPaymentOrders: { type: 'integer' },
+                  serviceDependents: { type: 'array', items: { type: 'string' } },
+                  graphRevision: { type: 'string' },
+                  disableConfirmation: { type: 'string' },
+                },
+              },
+            },
+          },
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          500: errorResponseSchema,
+        },
+      },
+    }, async (request, reply) => {
+      const plugin = await prisma.pluginInstall.findUnique({ where: { slug: request.params.slug } });
+      if (!plugin || plugin.deletedAt) {
+        return sendError(reply, 404, 'NOT_FOUND', 'Plugin not found');
+      }
+      let manifest: ReturnType<typeof readStoredPluginManifest>;
+      try {
+        manifest = readStoredPluginManifest(plugin);
+      } catch (error) {
+        return sendReadDependencyError(reply, error);
+      }
+      const pendingPaymentOrders = manifest.contracts?.some((contract) => contract.name === 'payment')
+        ? await prisma.order.count({
+          where: {
+            status: 'PENDING',
+            paymentStatus: 'PENDING',
+            OR: [{ unpaidExpiresAt: null }, { unpaidExpiresAt: { gt: new Date() } }],
+            payments: { some: { paymentMethod: plugin.slug, status: 'PENDING', sessionId: { not: null } } },
+          },
+        })
+        : 0;
+      // The service dependents are the plugins that lose a service when this
+      // provider is disabled. The confirmation binds that set and the revision
+      // of the graph, so a confirmation of another state is refused.
+      const confirmation = await serviceDisableConfirmation(plugin.slug);
+      return sendSuccess(reply, {
+        pendingPaymentOrders,
+        serviceDependents: confirmation.affected,
+        graphRevision: confirmation.revision,
+        disableConfirmation: confirmation.digest,
+      });
+    });
 
   // ============================================================================
   // Plugin Instance Management API (Multi-instance support)
@@ -294,8 +497,7 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
    * GET /api/extensions/plugin/:slug/instances
    * List all instances for a plugin
    */
-  fastify.get<{ Params: { slug: string }; Querystring: PaginationQuery }>('/plugin/:slug/instances', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.get<{ Params: { slug: string }; Querystring: PaginationQuery }>('/plugin/:slug/instances', {
     schema: {
       tags: ['admin-plugins'],
       summary: 'List plugin instances',
@@ -319,7 +521,7 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
 
       // Transform to API response format
       const items = instances.map((inst) => {
-        const adminConfig = sanitizePluginConfigForAdmin(pluginPackage.manifestJson, parseJsonObject(inst.configJson));
+        const adminConfig = sanitizePluginConfigForAdmin(readStoredPluginManifest(pluginPackage), parseJsonObject(inst.configJson));
         return {
           installationId: inst.id,
           pluginSlug: inst.pluginSlug,
@@ -328,6 +530,8 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
           config: adminConfig.config,
           configMeta: adminConfig.configMeta,
           grantedPermissions: parseJsonArray(inst.grantedPermissions),
+          lastFailureAt: inst.lastFailureAt?.toISOString() ?? null,
+          lastFailureMessage: inst.lastFailureMessage,
           createdAt: inst.createdAt.toISOString(),
           updatedAt: inst.updatedAt.toISOString(),
         };
@@ -343,94 +547,22 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         total,
         totalPages: Math.ceil(total / safeLimit),
       });
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
-  });
-
-  /**
-   * POST /api/extensions/plugin/:slug/instances
-   * Create a new plugin instance
-   */
-  fastify.post<{
-    Params: { slug: string };
-    Body: {
-      instanceKey: string;
-      enabled?: boolean;
-      config?: Record<string, unknown>;
-      grantedPermissions?: string[];
-    };
-  }>('/plugin/:slug/instances', {
-    onRequest: [authMiddleware, adminMiddleware],
-    schema: {
-      tags: ['admin-plugins'],
-      summary: 'Create plugin instance',
-      description: 'Create a new instance for a plugin with unique instanceKey',
-      security: [{ bearerAuth: [] }],
-      ...extensionInstallerSchemas.createInstance,
-    }
-  }, async (request: FastifyRequest<{
-    Params: { slug: string };
-    Body: {
-      instanceKey: string;
-      enabled?: boolean;
-      config?: Record<string, unknown>;
-      grantedPermissions?: string[];
-    };
-  }>, reply: FastifyReply) => {
-    try {
-      const { slug } = request.params;
-      const { instanceKey, enabled, config, grantedPermissions } = request.body;
-
-      // CRITICAL: Verify plugin exists and is not soft-deleted (consistent with list route)
-      const pluginPackage = await PluginManagementService.getPluginPackage(slug);
-      if (!pluginPackage) {
-        return sendError(reply, 404, 'NOT_FOUND', `Plugin "${slug}" not found`);
-      }
-
-      const instance = await PluginManagementService.createInstance(slug, instanceKey, {
-        enabled,
-        config,
-        grantedPermissions,
-      });
-      const adminConfig = sanitizePluginConfigForAdmin(pluginPackage.manifestJson, parseJsonObject(instance.configJson));
-
-      return sendSuccess(reply, {
-        installationId: instance.id,
-        pluginSlug: instance.pluginSlug,
-        instanceKey: instance.instanceKey,
-        enabled: instance.enabled,
-        config: adminConfig.config,
-        configMeta: adminConfig.configMeta,
-        grantedPermissions: parseJsonArray(instance.grantedPermissions),
-        createdAt: instance.createdAt.toISOString(),
-        updatedAt: instance.updatedAt.toISOString(),
-      }, `Instance "${instanceKey}" created for plugin "${slug}"`);
-    } catch (error: any) {
-      const statusCode =
-        typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-          ? error.statusCode
-          : error?.message?.includes('not found')
-            ? 404
-            : 400;
-      const code = typeof error?.code === 'string' ? error.code : 'CREATE_ERROR';
-      return sendError(reply, statusCode, code, error.message, error?.details);
-    }
+    } catch (error) { return sendReadDependencyError(reply, error); }
   });
 
   /**
    * PATCH /api/extensions/plugin/:slug/instances/:installationId
    * Update a plugin instance (enable/disable, config, permissions)
    */
-  fastify.patch<{
+  admin.patch<{
     Params: { slug: string; installationId: string };
     Body: {
       enabled?: boolean;
       config?: Record<string, unknown>;
       grantedPermissions?: string[];
+      confirmation?: string;
     };
   }>('/plugin/:slug/instances/:installationId', {
-    onRequest: [authMiddleware, adminMiddleware],
     schema: {
       tags: ['admin-plugins'],
       summary: 'Update plugin instance',
@@ -444,11 +576,12 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
       enabled?: boolean;
       config?: Record<string, unknown>;
       grantedPermissions?: string[];
+      confirmation?: string;
     };
   }>, reply: FastifyReply) => {
     try {
       const { slug, installationId } = request.params;
-      const { enabled, config, grantedPermissions } = request.body;
+      const { enabled, config, grantedPermissions, confirmation } = request.body;
 
       // Verify the installation belongs to this plugin
       const existing = await PluginManagementService.getInstanceById(installationId);
@@ -463,12 +596,36 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         return sendError(reply, 404, 'NOT_FOUND', `Plugin "${slug}" not found`);
       }
 
-      const instance = await PluginManagementService.updateInstance(installationId, {
+      // The update runs in three phases, so the audit of the granted
+      // declaration is written in the same transaction as the row it describes.
+      const plan = await PluginManagementService.planInstanceUpdate(installationId, {
         enabled,
         config,
         grantedPermissions,
-      });
-      const adminConfig = sanitizePluginConfigForAdmin(pluginPackage.manifestJson, parseJsonObject(instance.configJson));
+        confirmation,
+      }, { callerOwnsTransaction: false });
+      await plan.prepare();
+      const instance = await prisma.$transaction(async (tx) => {
+        const updated = await plan.commit(tx);
+        if (enabled !== undefined) {
+          const granted = parseJsonArray(updated.grantedPermissions);
+          await writePluginAudit(tx, request.user!.id, enabled ? 'PLUGIN_ENABLED' : 'PLUGIN_DISABLED', slug, {
+            slug,
+            version: pluginPackage.version,
+            installationId,
+            grantedPermissions: granted,
+            grantedPermissionDigest: grantedPermissionDigest(granted),
+            servicePermissions: declaredServicePermissions(pluginPackage.manifestJson),
+            // The impact the merchant confirmed: the dependents that lose a
+            // service, and the revision of the graph they were read from.
+            affectedDependents: plan.serviceImpact?.affected ?? [],
+            graphRevision: plan.serviceImpact?.revision ?? null,
+          });
+        }
+        return updated;
+      }, { maxWait: TRANSACTION_MAX_WAIT_MS, timeout: INSTANCE_UPDATE_TRANSACTION_TIMEOUT_MS });
+      await plan.finalize();
+      const adminConfig = sanitizePluginConfigForAdmin(readStoredPluginManifest(pluginPackage), parseJsonObject(instance.configJson));
 
       return sendSuccess(reply, {
         installationId: instance.id,
@@ -478,180 +635,58 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         config: adminConfig.config,
         configMeta: adminConfig.configMeta,
         grantedPermissions: parseJsonArray(instance.grantedPermissions),
+        lastFailureAt: instance.lastFailureAt?.toISOString() ?? null,
+        lastFailureMessage: instance.lastFailureMessage,
         createdAt: instance.createdAt.toISOString(),
         updatedAt: instance.updatedAt.toISOString(),
+        replacedPlugins: instance.replacedPlugins,
       });
-    } catch (error: any) {
-      const statusCode =
-        typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-          ? error.statusCode
-          : 400;
-      const code = typeof error?.code === 'string' ? error.code : 'UPDATE_ERROR';
-      return sendError(reply, statusCode, code, error.message, error?.details);
-    }
-  });
-
-  /**
-   * DELETE /api/extensions/plugin/:slug/instances/:installationId
-   * Soft-delete a plugin instance (installationId cannot be reused)
-   */
-  fastify.delete<{ Params: { slug: string; installationId: string } }>('/plugin/:slug/instances/:installationId', {
-    onRequest: [authMiddleware, adminMiddleware],
-    schema: {
-      tags: ['admin-plugins'],
-      summary: 'Delete plugin instance',
-      description: 'Soft-delete an instance (installationId cannot be reused). Default instance cannot be deleted.',
-      security: [{ bearerAuth: [] }],
-      ...extensionInstallerSchemas.deleteInstance,
-    }
-  }, async (request: FastifyRequest<{ Params: { slug: string; installationId: string } }>, reply: FastifyReply) => {
-    try {
-      const { slug, installationId } = request.params;
-
-      // Verify the installation belongs to this plugin
-      const existing = await PluginManagementService.getInstanceById(installationId);
-      if (!existing) {
-        return sendError(reply, 404, 'NOT_FOUND', `Installation "${installationId}" not found`);
-      }
-      if (existing.pluginSlug !== slug) {
-        return sendError(reply, 400, 'BAD_REQUEST', `Installation "${installationId}" does not belong to plugin "${slug}"`);
-      }
-
-      await PluginManagementService.deleteInstance(installationId);
-
-      return sendSuccess(reply, {
-        pluginSlug: slug,
-        installationId,
-        instanceKey: existing.instanceKey,
-        deleted: true,
-      }, `Instance "${existing.instanceKey}" deleted (soft)`);
-    } catch (error: any) {
-      const statusCode = error.message.includes('default') ? 400 : 500;
-      return sendError(reply, statusCode, 'DELETE_ERROR', error.message);
-    }
-  });
-
-  // ============================================================================
-  // Bundle Installation
-  // ============================================================================
-
-  /**
-   * POST /api/extensions/bundle/install
-   * Install bundle from ZIP
-   *
-   * Bundle format:
-   * - bundle.json (manifest)
-   * - extensions/ (directory containing extension ZIPs)
-   */
-  fastify.post('/bundle/install', {
-    onRequest: [authMiddleware, adminMiddleware],
-    schema: {
-      tags: ['admin-plugins'],
-      summary: 'Install bundle from ZIP',
-      description: 'Upload and install a bundle containing multiple extensions (Admin only)',
-      security: [{ bearerAuth: [] }],
-      consumes: ['multipart/form-data'],
-      ...extensionInstallerSchemas.installBundle,
-    }
-  }, async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      if (isOfficialMarketOnly()) {
-        return rejectLocalInstall(reply);
-      }
-      // Get uploaded file
-      const data = await request.file();
-      if (!data) {
-        return sendError(reply, 400, 'BAD_REQUEST', 'No file uploaded');
-      }
-
-      // Validate file type
-      if (!data.filename.toLowerCase().endsWith('.zip')) {
-        return sendError(reply, 400, 'BAD_REQUEST', 'File must be a ZIP archive');
-      }
-
-      // Install bundle
-      const { stream: limitedStream, getTotalBytes } = enforceZipSizeLimit(data.file as Readable, 'bundle');
-      const result = await bundleInstaller.install(limitedStream);
-
-      // Count successes and failures
-      const successCount = result.installed.filter(i => i.success).length;
-      const failureCount = result.installed.filter(i => !i.success).length;
-
-      let message = `Bundle "${result.manifest.name}" v${result.manifest.version} installed: ${successCount} extensions`;
-      if (failureCount > 0) {
-        message += ` (${failureCount} optional extensions failed)`;
-      }
-      if (result.themeActivated) {
-        message += `. Theme "${result.themeActivated.slug}" activated for ${result.themeActivated.target}.`;
-      }
-
-      return sendSuccess(reply, {
-        filename: data.filename || 'bundle.zip',
-        originalName: data.filename || 'bundle.zip',
-        size: getTotalBytes(),
-        mimetype: data.mimetype || 'application/zip',
-        url: '/api/extensions/bundle/install',
-        name: result.manifest.name,
-        version: result.manifest.version,
-        bundleHash: result.bundleHash,
-        installed: result.installed,
-        themeActivated: result.themeActivated,
-      }, message);
-    } catch (error: any) {
-      const statusCode =
-        typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-          ? error.statusCode
-          : 500;
-      const code =
-        statusCode === 413
-          ? 'PAYLOAD_TOO_LARGE'
-          : typeof error?.code === 'string'
-            ? error.code
-          : statusCode >= 500
-            ? 'INTERNAL_SERVER_ERROR'
-            : 'BAD_REQUEST';
-
-      if (statusCode >= 500) {
-        fastify.log.error({ err: error }, 'Failed to install bundle');
-      } else {
-        fastify.log.warn({ err: error }, 'Bundle install rejected');
-      }
-
-      return sendError(reply, statusCode, code, error?.message || 'Failed to install bundle');
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
    * POST /api/extensions/:kind/install
    * Install extension from ZIP
    *
-   * kind: 'theme-shop' | 'theme-admin' | 'plugin'
+   * kind: 'plugin'
    */
-  fastify.post<{ Params: InstallParams }>('/:kind/install', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.post('/plugin/preview', {
+    // Multipart fields are validated after consuming the bounded file stream.
+    validatorCompiler: () => (value: unknown) => ({ value }),
+    schema: { tags: ['admin-plugins'], summary: 'Preview a local plugin ZIP without executing it', security: [{ bearerAuth: [] }],
+      consumes: ['multipart/form-data'], ...extensionInstallerSchemas.previewPlugin },
+  }, async (request, reply) => {
+    try {
+      if (!request.isMultipart()) return sendError(reply, 400, 'BAD_REQUEST', 'A multipart plugin ZIP is required');
+      const data = await request.file({ limits: { fileSize: PLUGIN_MAX_ZIP_SIZE }, throwFileSizeLimit: true });
+      if (!data || !data.filename.toLowerCase().endsWith('.zip')) return sendError(reply, 400, 'BAD_REQUEST', 'A plugin ZIP is required');
+      const bytes = await data.toBuffer();
+      if (data.fieldname !== 'file' || Object.keys(data.fields).some(name => name !== 'file')) return sendError(reply, 400, 'BAD_REQUEST', 'Preview accepts only one file field');
+      if (data.file.truncated || bytes.length > PLUGIN_MAX_ZIP_SIZE) return sendError(reply, 413, 'PAYLOAD_TOO_LARGE', 'Plugin ZIP exceeds 10 MiB');
+      return sendSuccess(reply, await previewPluginUpload(bytes, request.user!.id));
+    } catch (error) {
+      if (error instanceof fastify.multipartErrors.RequestFileTooLargeError) return sendError(reply, 413, 'PAYLOAD_TOO_LARGE', 'Plugin ZIP exceeds 10 MiB');
+      return sendMappedError(reply, error);
+    }
+  });
+
+  admin.post('/plugin/install', {
+    validatorCompiler: () => (value: unknown) => ({ value }),
     schema: {
       tags: ['admin-plugins'],
       summary: 'Install extension from ZIP',
-      description: 'Upload and install a theme or plugin from a ZIP file (Admin only)',
+      description: 'Upload and install a plugin from a ZIP file (Admin only)',
       security: [{ bearerAuth: [] }],
       consumes: ['multipart/form-data'],
       ...extensionInstallerSchemas.installExtension,
     }
-  }, async (request: FastifyRequest<{ Params: InstallParams }>, reply: FastifyReply) => {
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
-      const { kind } = request.params;
-
-      // Validate kind
-      if (!['theme-shop', 'theme-admin', 'theme-app-shop', 'theme-app-admin', 'plugin'].includes(kind)) {
-        return sendError(reply, 400, 'BAD_REQUEST', 'Invalid extension kind. Must be: theme-shop, theme-admin, theme-app-shop, theme-app-admin, or plugin');
-      }
-
-      if (isOfficialMarketOnly()) {
-        return rejectLocalInstall(reply);
-      }
+      const kind = 'plugin' as const;
+      if (!request.isMultipart()) return sendError(reply, 400, 'BAD_REQUEST', 'A multipart plugin ZIP is required');
 
       // Get uploaded file
-      const data = await request.file();
+      const data = await request.file({ limits: { fileSize: PLUGIN_MAX_ZIP_SIZE }, throwFileSizeLimit: true });
       if (!data) {
         return sendError(reply, 400, 'BAD_REQUEST', 'No file uploaded');
       }
@@ -662,103 +697,108 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
       }
 
       // Install extension
-      const { stream: limitedStream, getTotalBytes } = enforceZipSizeLimit(data.file as Readable, kind);
-      const result = await extensionInstaller.installFromZip(kind, limitedStream);
-
-      // Plugins: ensure default instance exists
-      if (kind === 'plugin') {
-        try {
-          // Create default instance if not exists
-          const defaultInstance = await PluginManagementService.getDefaultInstance(result.slug);
-          if (!defaultInstance) {
-            await PluginManagementService.createInstance(result.slug, 'default', { enabled: false });
-          }
-          // Warm up runtime (hot upgrade supported, no restart needed)
-          await warmPluginRuntime(result.slug);
-          return sendSuccess(reply, {
-            filename: data.filename || `${result.slug}.zip`,
-            originalName: data.filename || `${result.slug}.zip`,
-            size: getTotalBytes(),
-            mimetype: data.mimetype || 'application/zip',
-            url: `/api/extensions/${kind}/install`,
-            ...result,
-          }, `${kind} "${result.slug}" v${result.version} installed successfully`);
-        } catch (e: any) {
-          // If runtime warm fails, disable the default instance
-          const defaultInstance = await PluginManagementService.getDefaultInstance(result.slug);
-          if (defaultInstance) {
-            await PluginManagementService.updateInstance(defaultInstance.id, { enabled: false });
-          }
-          throw e;
-        }
+      const zipBytes = await data.toBuffer();
+      if (data.fieldname !== 'file' || Object.keys(data.fields).some(name => !['file', 'previewToken', 'confirmUnsigned', 'confirmationSlug', 'confirmMigrations'].includes(name)))
+        return sendError(reply, 400, 'BAD_REQUEST', 'Unexpected plugin upload field');
+      if (data.file.truncated || zipBytes.length > PLUGIN_MAX_ZIP_SIZE) {
+        return sendError(reply, 413, 'PAYLOAD_TOO_LARGE', 'Plugin ZIP exceeds 10 MiB');
       }
-
-      return sendSuccess(reply, {
-        filename: data.filename || `${result.slug}.zip`,
-        originalName: data.filename || `${result.slug}.zip`,
-        size: getTotalBytes(),
-        mimetype: data.mimetype || 'application/zip',
-        url: `/api/extensions/${kind}/install`,
-        ...result,
-      }, `${kind} "${result.slug}" v${result.version} installed successfully`);
-    } catch (error: any) {
-      const statusCode =
-        typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-          ? error.statusCode
-          : 500;
-      const code =
-        statusCode === 413
-          ? 'PAYLOAD_TOO_LARGE'
-          : typeof error?.code === 'string'
-            ? error.code
-          : statusCode >= 500
-            ? 'INTERNAL_SERVER_ERROR'
-            : 'BAD_REQUEST';
-
-      if (statusCode >= 500) {
-        fastify.log.error({ err: error }, 'Failed to install extension');
-      } else {
-        fastify.log.warn({ err: error }, 'Extension install rejected');
-      }
-
-      return sendError(reply, statusCode, code, error?.message || 'Failed to install extension');
+      const confirmationField = data.fields?.confirmUnsigned;
+      const confirmUnsigned = !Array.isArray(confirmationField)
+        && confirmationField?.type === 'field'
+        && confirmationField.value === 'true';
+      const field = (name: string) => {
+        const value = data.fields?.[name];
+        return !Array.isArray(value) && value?.type === 'field' && typeof value.value === 'string' ? value.value : undefined;
+      };
+      const operation = await startPluginInstallOperation(zipBytes, {
+        confirmUnsigned,
+        confirmMigrations: field('confirmMigrations') === 'true',
+        actorUserId: request.user!.id,
+        previewToken: field('previewToken'), confirmationSlug: field('confirmationSlug'),
+        uploadMetadata: { filename: data.filename, size: zipBytes.length, mimetype: data.mimetype },
+      });
+      return sendSuccess(reply, operation, undefined, 202);
+    } catch (error) {
+      if (error instanceof fastify.multipartErrors.RequestFileTooLargeError) return sendError(reply, 413, 'PAYLOAD_TOO_LARGE', 'Plugin ZIP exceeds 10 MiB');
+      return sendMappedError(reply, error);
     }
+  });
+
+  await pluginDatabaseAuditRoutes(admin);
+  admin.get<{ Querystring: { deadCleanupLimit?: number; deadCleanupOffset?: number } }>('/plugin/recovery', {
+    schema: { tags: ['admin-plugins'], summary: 'List persistent plugin recovery and maintenance requirements', security: [{ bearerAuth: [] }],
+      querystring: { type: 'object', properties: { deadCleanupLimit: { type: 'integer', minimum: 1, maximum: 500 }, deadCleanupOffset: { type: 'integer', minimum: 0 } } },
+      response: { 200: { type: 'object', required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data: { type: 'object', required: ['items', 'deadCleanupTotal', 'orphanedDeadCleanupTotal', 'deadCleanupPage'], properties: { deadCleanupTotal: { type: 'integer' }, orphanedDeadCleanupTotal: { type: 'integer' }, deadCleanupPage: { type: 'object', required: ['limit', 'offset', 'returned', 'hasMore'], properties: { limit: { type: 'integer' }, offset: { type: 'integer' }, returned: { type: 'integer' }, hasMore: { type: 'boolean' } } }, orphanedDeadCleanups: { type: 'array', items: { type: 'object', properties: { objectKey: { type: 'string' }, fileId: { type: ['string', 'null'] }, attempts: { type: 'integer' }, lastError: { type: ['string', 'null'] }, sizeBytes: { type: ['integer', 'null'] } } } }, items: { type: 'array', items: { type: 'object', required: ['slug', 'markerCount', 'maintenanceRequired', 'operations'], properties: { slug: { type: 'string' }, markerCount: { type: 'integer' }, maintenanceRequired: { type: 'boolean' }, deadCleanupCount: { type: 'integer' }, deadCleanupsTruncated: { type: 'boolean' }, deadCleanups: { type: 'array', items: { type: 'object', properties: { objectKey: { type: 'string' }, fileId: { type: ['string', 'null'] }, attempts: { type: 'integer' }, lastError: { type: ['string', 'null'] }, sizeBytes: { type: ['integer', 'null'] } } } }, operations: { type: 'array', items: { type: 'object', required: ['operationId', 'slug', 'version', 'phase', 'committedPrefix', 'retryAvailable', 'publicationWarning'], properties: { operationId: { type: 'string' }, slug: { type: 'string' }, version: { type: 'string' }, phase: { type: 'string' }, committedPrefix: { type: 'integer' }, retryAvailable: { type: 'boolean' }, publicationWarning: { type: 'boolean' } } } } } } } } } } } } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try { return sendSuccess(reply, await listPluginRecovery({ deadCleanupLimit: request.query.deadCleanupLimit, deadCleanupOffset: request.query.deadCleanupOffset })); } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  admin.post<{ Body: { objectKey: string; action: 'retry' | 'release' } }>('/plugin/recovery/dead-cleanups/resolve', {
+    schema: { tags: ['admin-plugins'], summary: 'Retry or release a dead plugin file cleanup', security: [{ bearerAuth: [] }],
+      body: { type: 'object', additionalProperties: false, required: ['objectKey', 'action'], properties: {
+        objectKey: { type: 'string', minLength: 1, maxLength: 512 },
+        action: { type: 'string', enum: ['retry', 'release'] },
+      } },
+      response: { 200: { type: 'object', required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data: { type: 'object', additionalProperties: false, required: ['objectKey', 'action', 'status'], properties: {
+        objectKey: { type: 'string' }, action: { type: 'string', enum: ['retry', 'release'] }, status: { type: 'string', enum: ['PENDING', 'RELEASED'] },
+      } } } },
+        400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema,
+        409: errorResponseSchema, 500: errorResponseSchema, 503: errorResponseSchema } },
+  }, async (request, reply) => {
+    try {
+      const { objectKey, action } = request.body;
+      return sendSuccess(reply, action === 'retry'
+        ? await pluginStorage.retryDeadCleanup(request.user!.id, objectKey)
+        : await pluginStorage.releaseDeadCleanup(request.user!.id, objectKey));
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  admin.get<{ Params: { operationId: string }; Querystring: { wait?: boolean; phase?: string; committedPrefix?: number } }>('/plugin/operations/:operationId', {
+    schema: { tags: ['admin-plugins'], summary: 'Read a durable plugin installation operation', security: [{ bearerAuth: [] }], ...extensionInstallerSchemas.pluginOperation },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try { return sendSuccess(reply, await getPluginInstallOperation(request.params.operationId, request.query.wait === true, request.query.phase !== undefined && request.query.committedPrefix !== undefined ? { phase: request.query.phase, committedPrefix: request.query.committedPrefix } : undefined)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+
+  admin.post<{ Params: { operationId: string }; Body: { confirmMigrations: boolean } }>('/plugin/operations/:operationId/retry', {
+    schema: { tags: ['admin-plugins'], summary: 'Retry the retained plugin artifact without undoing migrations', security: [{ bearerAuth: [] }], ...extensionInstallerSchemas.retryPluginOperation },
+  }, async (request, reply) => {
+    try { return sendSuccess(reply, await retryPluginInstallOperation(request.params.operationId, request.user!.id, request.body.confirmMigrations), undefined, 202); }
+    catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
    * DELETE /api/extensions/plugin/:slug
    * Uninstall plugin package (removes all instances)
    */
-  fastify.delete<{ Params: { slug: string } }>('/plugin/:slug', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.delete<{ Params: { slug: string } }>('/plugin/:slug', {
     schema: {
       tags: ['admin-plugins'],
       summary: 'Uninstall plugin package',
-      description: 'Uninstall a plugin by slug, removes all instances (Admin only)',
+      description: 'Stop new plugin work while retaining the package, configuration, credentials and plugin data (Admin only)',
       security: [{ bearerAuth: [] }],
       ...extensionInstallerSchemas.uninstallPlugin,
     }
   }, async (request: FastifyRequest<{ Params: { slug: string } }>, reply: FastifyReply) => {
     try {
       const { slug } = request.params;
-      await PluginManagementService.uninstallPlugin(slug);
+      await PluginManagementService.uninstallPlugin(slug, request.user!.id);
       return sendSuccess(reply, {
         kind: 'plugin',
         slug,
         uninstalled: true,
       }, `plugin "${slug}" uninstalled successfully`);
-    } catch (error: any) {
-      fastify.log.error({ err: error }, 'Failed to uninstall plugin');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message || 'Failed to uninstall plugin');
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
    * POST /api/extensions/plugin/:slug/restore
    * Restore a soft-uninstalled plugin package
    */
-  fastify.post<{ Params: { slug: string } }>('/plugin/:slug/restore', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.post<{ Params: { slug: string } }>('/plugin/:slug/restore', {
     schema: {
       tags: ['admin-plugins'],
       summary: 'Restore plugin package',
@@ -769,103 +809,64 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest<{ Params: { slug: string } }>, reply: FastifyReply) => {
     try {
       const { slug } = request.params;
-      await PluginManagementService.restorePlugin(slug);
+      await PluginManagementService.restorePlugin(slug, request.user!.id);
       return sendSuccess(reply, {
         kind: 'plugin',
         slug,
         restored: true,
       }, `plugin "${slug}" restored successfully`);
-    } catch (error: any) {
-      const message = error?.message || 'Failed to restore plugin';
-      const statusCode = message.includes('not found') ? 404 : 400;
-      return sendError(reply, statusCode, 'RESTORE_ERROR', message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
    * DELETE /api/extensions/plugin/:slug/purge
    * Permanently purge plugin package and files
    */
-  fastify.delete<{ Params: { slug: string } }>('/plugin/:slug/purge', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.delete<{ Params: { slug: string }; Body: { confirmationSlug?: string } }>('/plugin/:slug/purge', {
+    preValidation: async (request, reply) => {
+      const body = request.body as unknown;
+      if (body !== undefined && body !== null && (typeof body !== 'object' || Array.isArray(body)
+        || ('confirmationSlug' in body && typeof body.confirmationSlug !== 'string'))) {
+        return sendError(reply, 400, 'PLUGIN_PURGE_CONFIRMATION_REQUIRED', 'Type the plugin slug to confirm deletion');
+      }
+      request.body ??= {};
+    },
     schema: {
       tags: ['admin-plugins'],
       summary: 'Purge plugin package',
-      description: 'Permanently remove plugin records and files (Admin only)',
+      description: 'Delete Core installation records, configuration, credentials and blob; preserve plugin data and order history (Admin only)',
       security: [{ bearerAuth: [] }],
       ...extensionInstallerSchemas.purgePlugin,
     }
-  }, async (request: FastifyRequest<{ Params: { slug: string } }>, reply: FastifyReply) => {
+  }, async (request, reply: FastifyReply) => {
     try {
       const { slug } = request.params;
-      await PluginManagementService.purgePlugin(slug);
+      await PluginManagementService.purgePlugin(slug, request.body?.confirmationSlug, request.user!.id);
       return sendSuccess(reply, {
         kind: 'plugin',
         slug,
         purged: true,
       }, `plugin "${slug}" purged permanently`);
-    } catch (error: any) {
-      const statusCode = error?.message?.includes('not found') ? 404 : 400;
-      return sendError(reply, statusCode, 'PURGE_ERROR', error.message || 'Failed to purge plugin');
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
-   * DELETE /api/extensions/:kind/:slug
-   * Uninstall extension
+   * GET /api/extensions/plugin
+   * List installed plugin packages.
    */
-  fastify.delete<{ Params: UninstallParams }>('/:kind/:slug', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.get<{ Params: ListParams; Querystring: PaginationQuery }>('/:kind', {
     schema: {
       tags: ['admin-plugins'],
-      summary: 'Uninstall extension',
-      description: 'Uninstall a theme or plugin by slug (Admin only)',
+      summary: 'List installed plugins',
+      description: 'Get the installed plugin packages (Admin only)',
       security: [{ bearerAuth: [] }],
-      ...extensionInstallerSchemas.uninstallExtension,
-    }
-  }, async (request: FastifyRequest<{ Params: UninstallParams }>, reply: FastifyReply) => {
+      ...extensionInstallerSchemas.listPlugins,
+    },
+  }, async (request, reply) => {
     try {
-      const { kind, slug } = request.params;
-      if (kind === 'plugin') {
-        await PluginManagementService.uninstallPlugin(slug);
-        return sendSuccess(reply, {
-          kind,
-          slug,
-          uninstalled: true,
-        }, `${kind} "${slug}" uninstalled successfully`);
-      }
-
-      await extensionInstaller.uninstall(kind, slug);
-      return sendSuccess(reply, {
-        kind,
-        slug,
-        uninstalled: true,
-      }, `${kind} "${slug}" uninstalled successfully`);
-    } catch (error: any) {
-      fastify.log.error({ err: error }, 'Failed to uninstall extension');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message || 'Failed to uninstall extension');
-    }
-  });
-
-  /**
-   * GET /api/extensions/:kind
-   * List installed extensions
-   */
-  fastify.get<{ Params: ListParams; Querystring: PaginationQuery }>('/:kind', {
-    onRequest: [authMiddleware, adminMiddleware],
-    schema: {
-      tags: ['admin-plugins'],
-      summary: 'List installed extensions',
-      description: 'Get list of installed themes or plugins (Admin only)',
-      security: [{ bearerAuth: [] }],
-      ...extensionInstallerSchemas.listExtensions,
-    }
-  }, async (request: FastifyRequest<{ Params: ListParams; Querystring: PaginationQuery }>, reply: FastifyReply) => {
-    try {
-      const { kind } = request.params;
       const safePage = Math.max(1, Number(request.query?.page) || 1);
       const safeLimit = Math.min(100, Math.max(1, Number(request.query?.limit) || 20));
-      const extensions = await extensionInstaller.listInstalled(kind);
+      const extensions = await extensionInstaller.listInstalled(request.params.kind, request.query.state);
       const total = extensions.length;
       const items = extensions.slice((safePage - 1) * safeLimit, safePage * safeLimit);
       return sendSuccess(reply, {
@@ -875,570 +876,30 @@ export async function extensionInstallerRoutes(fastify: FastifyInstance) {
         total,
         totalPages: Math.ceil(total / safeLimit),
       });
-    } catch (error: any) {
-      fastify.log.error({ err: error }, 'Failed to list extensions');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message || 'Failed to list extensions');
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   /**
-   * GET /api/extensions/:kind/:slug
-   * Get extension details
+   * GET /api/extensions/plugin/:slug
+   * Get an installed plugin package.
    */
-  fastify.get<{ Params: GetParams }>('/:kind/:slug', {
-    onRequest: [authMiddleware, adminMiddleware],
+  admin.get<{ Params: GetParams }>('/:kind/:slug', {
     schema: {
       tags: ['admin-plugins'],
-      summary: 'Get extension details',
-      description: 'Get details of an installed theme or plugin (Admin only)',
+      summary: 'Get installed plugin',
+      description: 'Get an installed plugin package (Admin only)',
       security: [{ bearerAuth: [] }],
-      ...extensionInstallerSchemas.getExtension,
-    }
-  }, async (request: FastifyRequest<{ Params: GetParams }>, reply: FastifyReply) => {
-    try {
-      const { kind, slug } = request.params;
-      const extension = await extensionInstaller.getInstalled(kind, slug);
-
-      if (!extension) {
-        return sendError(reply, 404, 'NOT_FOUND', `${kind} "${slug}" not found`);
-      }
-
-      return sendSuccess(reply, extension);
-    } catch (error: any) {
-      fastify.log.error({ err: error }, 'Failed to get extension');
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message || 'Failed to get extension');
-    }
-  });
-
-  // ============================================================================
-  // Plugin Service Token Management API (Phase 2, Section 4.6)
-  // ============================================================================
-
-  /**
-   * POST /api/extensions/plugin/:slug/instances/:installationId/token
-   * Issue a new service token for a plugin instance (revokes any existing active token).
-   */
-  fastify.post<{ Params: { slug: string; installationId: string } }>(
-    '/plugin/:slug/instances/:installationId/token',
-    {
-      onRequest: [authMiddleware, adminMiddleware],
-      schema: {
-        tags: ['admin-plugins'],
-        summary: 'Issue plugin service token',
-        description: 'Issue or re-issue a JWT service token for a plugin instance. Revokes any previously active token. (Admin only)',
-        security: [{ bearerAuth: [] }],
-        params: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string' },
-            installationId: { type: 'string' },
-          },
-          required: ['slug', 'installationId'],
-        },
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              data: {
-                type: 'object',
-                properties: {
-                  token: { type: 'string' },
-                  installationId: { type: 'string' },
-                  pluginSlug: { type: 'string' },
-                },
-              },
-              message: { type: 'string' },
-            },
-          },
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          500: errorResponseSchema,
-        },
-      },
-    },
-    async (request, reply) => {
-      try {
-        const { slug, installationId } = request.params;
-
-        // Verify installation exists and belongs to this plugin
-        const existing = await PluginManagementService.getInstanceById(installationId);
-        if (!existing) {
-          return sendError(reply, 404, 'NOT_FOUND', `Installation "${installationId}" not found`);
-        }
-        if (existing.pluginSlug !== slug) {
-          return sendError(reply, 400, 'BAD_REQUEST', `Installation "${installationId}" does not belong to plugin "${slug}"`);
-        }
-        if (existing.deletedAt) {
-          return sendError(reply, 400, 'INSTALLATION_DELETED', `Installation "${installationId}" has been deleted`);
-        }
-
-        const token = await PluginTokenService.issueToken(installationId);
-
-        return sendSuccess(reply, {
-          token,
-          installationId,
-          pluginSlug: slug,
-        }, `Service token issued for plugin "${slug}" instance "${existing.instanceKey}"`);
-      } catch (error: any) {
-        const statusCode =
-          typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-            ? error.statusCode
-            : 500;
-        const code = typeof error?.code === 'string' ? error.code : 'TOKEN_ISSUE_ERROR';
-        return sendError(reply, statusCode, code, error.message || 'Failed to issue service token');
-      }
-    },
-  );
-
-  /**
-   * POST /api/extensions/plugin/:slug/instances/:installationId/token/refresh
-   * Refresh (rotate) the service token for a plugin instance.
-   */
-  fastify.post<{ Params: { slug: string; installationId: string } }>(
-    '/plugin/:slug/instances/:installationId/token/refresh',
-    {
-      onRequest: [authMiddleware, adminMiddleware],
-      schema: {
-        tags: ['admin-plugins'],
-        summary: 'Refresh plugin service token',
-        description: 'Rotate the active service token: revoke old, issue new. (Admin only)',
-        security: [{ bearerAuth: [] }],
-        params: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string' },
-            installationId: { type: 'string' },
-          },
-          required: ['slug', 'installationId'],
-        },
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              data: {
-                type: 'object',
-                properties: {
-                  token: { type: 'string' },
-                  installationId: { type: 'string' },
-                  pluginSlug: { type: 'string' },
-                },
-              },
-              message: { type: 'string' },
-            },
-          },
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          500: errorResponseSchema,
-        },
-      },
-    },
-    async (request, reply) => {
-      try {
-        const { slug, installationId } = request.params;
-
-        // Verify installation exists and belongs to this plugin
-        const existing = await PluginManagementService.getInstanceById(installationId);
-        if (!existing) {
-          return sendError(reply, 404, 'NOT_FOUND', `Installation "${installationId}" not found`);
-        }
-        if (existing.pluginSlug !== slug) {
-          return sendError(reply, 400, 'BAD_REQUEST', `Installation "${installationId}" does not belong to plugin "${slug}"`);
-        }
-
-        const token = await PluginTokenService.refreshToken(installationId);
-
-        return sendSuccess(reply, {
-          token,
-          installationId,
-          pluginSlug: slug,
-        }, `Service token refreshed for plugin "${slug}" instance "${existing.instanceKey}"`);
-      } catch (error: any) {
-        const statusCode =
-          typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-            ? error.statusCode
-            : 500;
-        const code = typeof error?.code === 'string' ? error.code : 'TOKEN_REFRESH_ERROR';
-        return sendError(reply, statusCode, code, error.message || 'Failed to refresh service token');
-      }
-    },
-  );
-
-  /**
-   * DELETE /api/extensions/plugin/:slug/instances/:installationId/token
-   * Permanently revoke the service token for a plugin instance.
-   */
-  fastify.delete<{ Params: { slug: string; installationId: string } }>(
-    '/plugin/:slug/instances/:installationId/token',
-    {
-      onRequest: [authMiddleware, adminMiddleware],
-      schema: {
-        tags: ['admin-plugins'],
-        summary: 'Revoke plugin service token',
-        description: 'Permanently revoke the service token for a plugin instance. Cannot be undone. (Admin only)',
-        security: [{ bearerAuth: [] }],
-        params: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string' },
-            installationId: { type: 'string' },
-          },
-          required: ['slug', 'installationId'],
-        },
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              data: {
-                type: 'object',
-                properties: {
-                  installationId: { type: 'string' },
-                  pluginSlug: { type: 'string' },
-                  revoked: { type: 'boolean' },
-                },
-              },
-              message: { type: 'string' },
-            },
-          },
-          404: errorResponseSchema,
-          500: errorResponseSchema,
-        },
-      },
-    },
-    async (request, reply) => {
-      try {
-        const { slug, installationId } = request.params;
-
-        // Verify installation exists and belongs to this plugin
-        const existing = await PluginManagementService.getInstanceById(installationId);
-        if (!existing) {
-          return sendError(reply, 404, 'NOT_FOUND', `Installation "${installationId}" not found`);
-        }
-        if (existing.pluginSlug !== slug) {
-          return sendError(reply, 400, 'BAD_REQUEST', `Installation "${installationId}" does not belong to plugin "${slug}"`);
-        }
-
-        await PluginTokenService.revokeToken(installationId);
-
-        return sendSuccess(reply, {
-          installationId,
-          pluginSlug: slug,
-          revoked: true,
-        }, `Service token revoked for plugin "${slug}" instance "${existing.instanceKey}"`);
-      } catch (error: any) {
-        const statusCode =
-          typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-            ? error.statusCode
-            : 500;
-        const code = typeof error?.code === 'string' ? error.code : 'TOKEN_REVOKE_ERROR';
-        return sendError(reply, statusCode, code, error.message || 'Failed to revoke service token');
-      }
-    },
-  );
-
-  /**
-   * POST /api/extensions/plugin/:slug/instances/:installationId/token/suspend
-   * Temporarily suspend the service token (can be resumed later).
-   */
-  fastify.post<{ Params: { slug: string; installationId: string } }>(
-    '/plugin/:slug/instances/:installationId/token/suspend',
-    {
-      onRequest: [authMiddleware, adminMiddleware],
-      schema: {
-        tags: ['admin-plugins'],
-        summary: 'Suspend plugin service token',
-        description: 'Temporarily suspend the active service token. Can be resumed later. (Admin only)',
-        security: [{ bearerAuth: [] }],
-        params: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string' },
-            installationId: { type: 'string' },
-          },
-          required: ['slug', 'installationId'],
-        },
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              data: {
-                type: 'object',
-                properties: {
-                  installationId: { type: 'string' },
-                  pluginSlug: { type: 'string' },
-                  suspended: { type: 'boolean' },
-                },
-              },
-              message: { type: 'string' },
-            },
-          },
-          404: errorResponseSchema,
-          500: errorResponseSchema,
-        },
-      },
-    },
-    async (request, reply) => {
-      try {
-        const { slug, installationId } = request.params;
-
-        // Verify installation exists and belongs to this plugin
-        const existing = await PluginManagementService.getInstanceById(installationId);
-        if (!existing) {
-          return sendError(reply, 404, 'NOT_FOUND', `Installation "${installationId}" not found`);
-        }
-        if (existing.pluginSlug !== slug) {
-          return sendError(reply, 400, 'BAD_REQUEST', `Installation "${installationId}" does not belong to plugin "${slug}"`);
-        }
-
-        await PluginTokenService.suspendToken(installationId);
-
-        return sendSuccess(reply, {
-          installationId,
-          pluginSlug: slug,
-          suspended: true,
-        }, `Service token suspended for plugin "${slug}" instance "${existing.instanceKey}"`);
-      } catch (error: any) {
-        const statusCode =
-          typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-            ? error.statusCode
-            : 500;
-        const code = typeof error?.code === 'string' ? error.code : 'TOKEN_SUSPEND_ERROR';
-        return sendError(reply, statusCode, code, error.message || 'Failed to suspend service token');
-      }
-    },
-  );
-
-  /**
-   * POST /api/extensions/plugin/:slug/instances/:installationId/token/resume
-   * Resume a previously suspended service token.
-   */
-  fastify.post<{ Params: { slug: string; installationId: string } }>(
-    '/plugin/:slug/instances/:installationId/token/resume',
-    {
-      onRequest: [authMiddleware, adminMiddleware],
-      schema: {
-        tags: ['admin-plugins'],
-        summary: 'Resume plugin service token',
-        description: 'Resume a previously suspended service token back to active state. (Admin only)',
-        security: [{ bearerAuth: [] }],
-        params: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string' },
-            installationId: { type: 'string' },
-          },
-          required: ['slug', 'installationId'],
-        },
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              success: { type: 'boolean' },
-              data: {
-                type: 'object',
-                properties: {
-                  installationId: { type: 'string' },
-                  pluginSlug: { type: 'string' },
-                  resumed: { type: 'boolean' },
-                },
-              },
-              message: { type: 'string' },
-            },
-          },
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          500: errorResponseSchema,
-        },
-      },
-    },
-    async (request, reply) => {
-      try {
-        const { slug, installationId } = request.params;
-
-        // Verify installation exists and belongs to this plugin
-        const existing = await PluginManagementService.getInstanceById(installationId);
-        if (!existing) {
-          return sendError(reply, 404, 'NOT_FOUND', `Installation "${installationId}" not found`);
-        }
-        if (existing.pluginSlug !== slug) {
-          return sendError(reply, 400, 'BAD_REQUEST', `Installation "${installationId}" does not belong to plugin "${slug}"`);
-        }
-
-        await PluginTokenService.resumeToken(installationId);
-
-        return sendSuccess(reply, {
-          installationId,
-          pluginSlug: slug,
-          resumed: true,
-        }, `Service token resumed for plugin "${slug}" instance "${existing.instanceKey}"`);
-      } catch (error: any) {
-        const statusCode =
-          typeof error?.statusCode === 'number' && Number.isFinite(error.statusCode)
-            ? error.statusCode
-            : 500;
-        const code = typeof error?.code === 'string' ? error.code : 'TOKEN_RESUME_ERROR';
-        return sendError(reply, statusCode, code, error.message || 'Failed to resume service token');
-      }
-    },
-  );
-
-  // ============================================================================
-  // Theme Extension API (Section 10 - Phase 7)
-  // ============================================================================
-
-  /**
-   * GET /api/extensions/theme-extensions/blocks
-   * List all active app blocks (filtered to enabled installations)
-   */
-  fastify.get('/theme-extensions/blocks', {
-    schema: {
-      tags: ['theme-extensions'],
-      summary: 'List active app blocks',
-      response: {
-        200: {
-          type: 'object',
-          properties: {
-            success: { type: 'boolean' },
-            data: {
-              type: 'object',
-              properties: {
-                items: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      id: { type: 'string' },
-                      extensionId: { type: 'string' },
-                      name: { type: 'string' },
-                      pluginSlug: { type: 'string' },
-                      schema: {},
-                      dataEndpoint: { type: 'string', nullable: true },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  }, async (_request, reply) => {
-    const blocks = await ThemeExtensionsService.getActiveBlocks();
-    const filtered = blocks.filter(b => b.installation.enabled);
-    return sendSuccess(reply, {
-      items: filtered.map(b => ({
-        id: b.id,
-        extensionId: b.extensionId,
-        name: b.name,
-        pluginSlug: b.installation.pluginSlug,
-        schema: b.schema,
-        dataEndpoint: b.dataEndpoint,
-      })),
-    });
-  });
-
-  /**
-   * GET /api/extensions/theme-extensions/embeds
-   * List all active app embeds (filtered to enabled installations)
-   */
-  fastify.get('/theme-extensions/embeds', {
-    schema: {
-      tags: ['theme-extensions'],
-      summary: 'List active app embeds',
-      response: {
-        200: {
-          type: 'object',
-          properties: {
-            success: { type: 'boolean' },
-            data: {
-              type: 'object',
-              properties: {
-                items: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      id: { type: 'string' },
-                      extensionId: { type: 'string' },
-                      name: { type: 'string' },
-                      pluginSlug: { type: 'string' },
-                      targetPosition: { type: 'string' },
-                      schema: {},
-                      dataEndpoint: { type: 'string', nullable: true },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  }, async (_request, reply) => {
-    const embeds = await ThemeExtensionsService.getActiveEmbeds();
-    const filtered = embeds.filter(e => e.installation.enabled);
-    return sendSuccess(reply, {
-      items: filtered.map(e => ({
-        id: e.id,
-        extensionId: e.extensionId,
-        name: e.name,
-        pluginSlug: e.installation.pluginSlug,
-        targetPosition: e.targetPosition,
-        schema: e.schema,
-        dataEndpoint: e.dataEndpoint,
-      })),
-    });
-  });
-
-  /**
-   * PATCH /api/extensions/theme-extensions/:id
-   * Toggle theme extension active state (admin only)
-   */
-  fastify.patch<{ Params: { id: string }; Body: { active?: boolean } }>('/theme-extensions/:id', {
-    onRequest: [authMiddleware, adminMiddleware],
-    schema: {
-      tags: ['theme-extensions'],
-      summary: 'Toggle theme extension active state',
-      security: [{ bearerAuth: [] }],
-      params: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-        },
-        required: ['id'],
-      },
-      body: {
-        type: 'object',
-        properties: {
-          active: { type: 'boolean' },
-        },
-        required: ['active'],
-      },
-      response: {
-        200: {
-          type: 'object',
-          properties: {
-            success: { type: 'boolean' },
-            data: { type: 'object' },
-          },
-        },
-        400: errorResponseSchema,
-      },
+      ...extensionInstallerSchemas.getPlugin,
     },
   }, async (request, reply) => {
-    const { id } = request.params;
-    const { active } = request.body;
-    if (active === undefined) {
-      return sendError(reply, 400, 'BAD_REQUEST', 'active field is required');
-    }
     try {
-      const updated = await ThemeExtensionsService.setActive(id, active);
-      return sendSuccess(reply, updated);
-    } catch (error: any) {
-      return sendError(reply, 400, 'BAD_REQUEST', error.message || 'Failed to update theme extension');
-    }
+      const extension = await extensionInstaller.getInstalled(request.params.kind, request.params.slug);
+      if (!extension) {
+        return sendError(reply, 404, 'NOT_FOUND', `plugin "${request.params.slug}" not found`);
+      }
+      return sendSuccess(reply, extension);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
   });
 };

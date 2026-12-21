@@ -1,11 +1,10 @@
 import { prisma } from '@/config/database';
 import { redisCache } from '@/core/cache/redis';
 import { env } from '@/config/env';
+import { getRuntimeBuildInfo } from './runtime-build-info';
 
 // Build info injected at build time via environment variables
-const BUILD_SHA = process.env.BUILD_SHA || 'development';
 const BUILD_TIME = process.env.BUILD_TIME || new Date().toISOString();
-const APP_VERSION = process.env.APP_VERSION || '1.0.0';
 
 export interface HealthCheckResult {
   status: 'ok' | 'degraded' | 'unhealthy';
@@ -125,8 +124,8 @@ export async function performHealthCheck(fastify?: any): Promise<HealthCheckResu
 
   return {
     status,
-    version: APP_VERSION,
-    git_sha: BUILD_SHA,
+    version: getRuntimeBuildInfo().appVersion,
+    git_sha: getRuntimeBuildInfo().gitSha,
     build_time: BUILD_TIME,
     environment: env.NODE_ENV,
     timestamp: new Date().toISOString(),
@@ -141,7 +140,7 @@ export async function performHealthCheck(fastify?: any): Promise<HealthCheckResu
 
 /**
  * Liveness check - only checks if process is alive
- * Used for K8s liveness probe
+ * Used by the liveness endpoint.
  */
 export function livenessCheck(): { status: 'ok'; timestamp: string } {
   return {
@@ -152,7 +151,7 @@ export function livenessCheck(): { status: 'ok'; timestamp: string } {
 
 /**
  * Readiness check - checks if app can serve traffic
- * Used for K8s readiness probe  
+ * Used by the readiness endpoint.
  */
 export async function readinessCheck(): Promise<{
   status: 'ok' | 'not_ready';

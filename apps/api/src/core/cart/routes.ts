@@ -1,18 +1,18 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
- * Cart Routes (Multi-Store Version)
+ * Cart Routes
  */
 
 import { FastifyInstance } from 'fastify';
-import { CartService } from './service';
+import { CartService, InsufficientCartStockError } from './service';
 import { dualAuthMiddleware } from '@/core/auth/middleware';
-import { storeContextMiddleware } from '@/middleware/store-context';
 import { sendSuccess, sendError } from '@/utils/response';
 import { cartSchemas } from './schemas';
+import { sendKnownError } from '@/utils/api-errors';
 
 export async function cartRoutes(fastify: FastifyInstance) {
-  // Apply dual auth (JWT or API token with cart:write scope) and store context
+  // Apply dual auth (JWT or API token with cart:write scope)
   fastify.addHook('onRequest', dualAuthMiddleware('cart:write'));
-  fastify.addHook('onRequest', storeContextMiddleware);
 
   // Get cart
   fastify.get('/', {
@@ -27,9 +27,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
     try {
       const cart = await CartService.getCart(request.user!.id);
       return sendSuccess(reply, cart);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Add to cart
@@ -52,19 +50,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
         fulfillmentData
       );
       return sendSuccess(reply, cart);
-    } catch (error: any) {
-      const message = error.message;
-      if (message === 'Product or variant not found') {
-        return sendError(reply, 404, 'NOT_FOUND', message);
-      }
-      if (message === 'Product is not available' || message === 'Product is no longer available from source') {
-        return sendError(reply, 400, 'BAD_REQUEST', message);
-      }
-      if (message === 'Supplier product requires cardUid' || message === 'Supplier card product requires shippingAddress') {
-        return sendError(reply, 400, 'BAD_REQUEST', message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Batch add to cart
@@ -81,13 +67,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
       const { items } = request.body as any;
       const cart = await (CartService as any).batchAddToCart(request.user!.id, items);
       return sendSuccess(reply, cart);
-    } catch (error: any) {
-      const message = error.message;
-      if (message.includes('Product or variant not found')) {
-        return sendError(reply, 404, 'NOT_FOUND', message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Update cart item
@@ -109,13 +89,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
         quantity
       );
       return sendSuccess(reply, cart);
-    } catch (error: any) {
-      const message = error.message;
-      if (message === 'Cart not found' || message === 'Cart item not found') {
-        return sendError(reply, 404, 'NOT_FOUND', message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Remove from cart
@@ -132,12 +106,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
       const { itemId } = request.params as any;
       const cart = await CartService.removeFromCart(request.user!.id, itemId);
       return sendSuccess(reply, cart);
-    } catch (error: any) {
-      if (error.code === 'P2025' || error.message === 'Cart item not found') {
-        return sendError(reply, 404, 'NOT_FOUND', 'Cart item not found');
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Clear cart
@@ -153,52 +122,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
     try {
       const cart = await CartService.clearCart(request.user!.id);
       return sendSuccess(reply, cart);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
-  // Apply discount code
-  fastify.post('/apply-discount', {
-    schema: {
-      tags: ['cart'],
-      summary: 'Apply discount code to cart',
-      security: [{ bearerAuth: [] }],
-      body: {
-        type: 'object',
-        required: ['code'],
-        properties: {
-          code: { type: 'string' }
-        }
-      }
-    }
-  }, async (request, reply) => {
-    try {
-      const { code } = request.body as any;
-      const cart = await (CartService as any).applyDiscount(request.user!.id, code);
-      return sendSuccess(reply, cart);
-    } catch (error: any) {
-      return reply.code(400).send({
-        success: false,
-        error: error.message,
-      });
-    }
-  });
-
-  // Remove discount code
-  fastify.delete('/discount/:code', {
-    schema: {
-      tags: ['cart'],
-      summary: 'Remove discount code from cart',
-      security: [{ bearerAuth: [] }]
-    }
-  }, async (request, reply) => {
-    try {
-      const { code } = request.params as any;
-      const cart = await (CartService as any).removeDiscount(request.user!.id, code);
-      return sendSuccess(reply, cart);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
-  });
 }

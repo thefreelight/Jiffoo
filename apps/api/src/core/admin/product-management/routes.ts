@@ -1,20 +1,40 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
  * Admin Product Routes
  */
 
 import { FastifyInstance } from 'fastify';
-import { AdminProductService } from './service';
-import { authMiddleware, requireAdmin } from '@/core/auth/middleware';
-import { storeContextMiddleware } from '@/middleware/store-context';
+import { AdminProductService, CatalogConflictError } from './service';
 import { sendSuccess, sendError } from '@/utils/response';
-import { UploadService } from '@/core/upload/service';
+import { UploadService, UploadValidationError } from '@/core/upload/service';
 import { adminProductSchemas } from './schemas';
+import { sendKnownError } from '@/utils/api-errors';
+import { bulkProducts, createProductExport, type ProductBulkRequest } from './batch';
+import { bulkPrices, type ProductBulkPricesRequest } from './bulk-prices';
+import { productNeighbors, type ProductSelection, type ProductSort, type ProductListFilter } from './list-query';
+import { getLocaleFromRequest } from '@/utils/i18n';
+import { readUploadContent } from '@/routes/multipart-content';
 
 export async function adminProductRoutes(fastify: FastifyInstance) {
+  fastify.get('/:id/neighbors', { schema: { tags: ['admin-products'], summary: 'Get adjacent products in list order', security: [{ bearerAuth: [] }], ...adminProductSchemas.neighbors } }, async (request, reply) => {
+    try { return sendSuccess(reply, await productNeighbors((request.params as { id: string }).id, request.query as ProductListFilter & ProductSort)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+  fastify.post('/bulk', { schema: { tags: ['admin-products'], summary: 'Apply a bounded product bulk action', security: [{ bearerAuth: [] }], ...adminProductSchemas.bulkProducts } }, async (request, reply) => {
+    try { return sendSuccess(reply, await bulkProducts(request.body as ProductBulkRequest)); } catch (error) { return sendMappedError(reply, error); }
+  });
+  fastify.post('/bulk-prices', { schema: { tags: ['admin-products'], summary: 'Apply a bounded bulk price edit to the variants of the selected products', security: [{ bearerAuth: [] }], ...adminProductSchemas.bulkPrices } }, async (request, reply) => {
+    try { return sendSuccess(reply, await bulkPrices(request.body as ProductBulkPricesRequest)); } catch (error) { return sendMappedError(reply, error); }
+  });
+  fastify.post('/export', { schema: { tags: ['admin-products'], summary: 'Export product variants as CSV', security: [{ bearerAuth: [] }], ...adminProductSchemas.exportProducts } }, async (request, reply) => {
+    try {
+      const body = request.body as ProductSort & { selection: ProductSelection };
+      const result = await createProductExport(body.selection, body, getLocaleFromRequest(undefined, request.headers['accept-language']));
+      return reply.type('text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="${result.filename}"`)
+        .header('X-Product-Count', String(result.matched)).header('X-Product-Skipped', String(result.skipped)).send(result.stream);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
   // Apply auth middleware to all admin product routes (before schema validation)
-  fastify.addHook('onRequest', authMiddleware);
-  fastify.addHook('onRequest', requireAdmin);
-  fastify.addHook('onRequest', storeContextMiddleware);
 
   // Get products list
   fastify.get('/', {
@@ -28,12 +48,9 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const { page, limit, ...filters } = request.query as any;
-      const storeId = request.storeContext?.id;
-      const result = await AdminProductService.getProducts(page, limit, filters, storeId);
+      const result = await AdminProductService.getProducts(page, limit, filters);
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get global product stats
@@ -49,73 +66,7 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
     try {
       const result = await AdminProductService.getProductStats();
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
-  });
-
-  // Get single product
-  fastify.get('/:id/external-source', {
-    schema: {
-      tags: ['admin-products'],
-      summary: 'Get product external source details',
-      description: 'Get external source snapshot and pending change details for a product (admin only)',
-      security: [{ bearerAuth: [] }],
-      ...adminProductSchemas.getExternalSource,
-    }
-  }, async (request, reply) => {
-    try {
-      const { id } = request.params as any;
-      const details = await AdminProductService.getExternalSourceByProductId(id);
-      if (!details) {
-        return sendError(reply, 404, 'NOT_FOUND', 'Product not found');
-      }
-      return sendSuccess(reply, details);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
-  });
-
-  fastify.post('/:id/ack-source-change', {
-    schema: {
-      tags: ['admin-products'],
-      summary: 'Acknowledge pending external source changes',
-      description: 'Clear pending external source change markers for a product and its variants (admin only)',
-      security: [{ bearerAuth: [] }],
-      ...adminProductSchemas.acknowledgeExternalSource,
-    }
-  }, async (request, reply) => {
-    try {
-      const { id } = request.params as any;
-      const result = await AdminProductService.acknowledgeExternalSourceChanges(id);
-      if (!result) {
-        return sendError(reply, 404, 'NOT_FOUND', 'Product not found');
-      }
-      return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
-  });
-
-  fastify.post('/:id/variants/:variantId/ack-source-change', {
-    schema: {
-      tags: ['admin-products'],
-      summary: 'Acknowledge pending external source changes for a single variant',
-      description: 'Clear pending external source change markers for a single product variant (admin only)',
-      security: [{ bearerAuth: [] }],
-      ...adminProductSchemas.acknowledgeExternalSourceVariant,
-    }
-  }, async (request, reply) => {
-    try {
-      const { id, variantId } = request.params as any;
-      const result = await AdminProductService.acknowledgeExternalSourceVariantChange(id, variantId);
-      if (!result) {
-        return sendError(reply, 404, 'NOT_FOUND', 'Variant not found');
-      }
-      return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get single product
@@ -135,9 +86,7 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
         return sendError(reply, 404, 'NOT_FOUND', 'Product not found');
       }
       return sendSuccess(reply, product);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Create product
@@ -151,18 +100,9 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const storeId = request.storeContext?.id;
-      if (!storeId) {
-        return sendError(reply, 400, 'STORE_REQUIRED', 'Store context is required');
-      }
-      const product = await AdminProductService.createProduct(request.body as any, storeId);
+      const product = await AdminProductService.createProduct(request.body as any);
       return sendSuccess(reply, product, undefined, 201);
-    } catch (error: any) {
-      if (error.message.includes('variants') || error.message.includes('at least 1')) {
-        return sendError(reply, 400, 'VALIDATION_ERROR', error.message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Update product
@@ -179,12 +119,7 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
       const { id } = request.params as any;
       const product = await AdminProductService.updateProduct(id, request.body as any);
       return sendSuccess(reply, product);
-    } catch (error: any) {
-      if (error.code === 'P2025' || error.message === 'Product not found') {
-        return sendError(reply, 404, 'NOT_FOUND', 'Product not found');
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Delete product
@@ -204,17 +139,11 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
         productId: id,
         deleted: true,
       }, 'Product deleted');
-    } catch (error: any) {
-      if (error.code === 'P2025' || error.message === 'Product not found') {
-        return sendError(reply, 404, 'NOT_FOUND', 'Product not found');
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Upload product image
   fastify.post('/upload-image', {
-    preHandler: [authMiddleware, requireAdmin],
     schema: {
       tags: ['admin-products'],
       summary: 'Upload Product Image',
@@ -225,16 +154,25 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const data = await request.file();
+      // The part carries its own cap: the body is never buffered beyond the
+      // business cap of the upload service.
+      const data = await request.file({ limits: { fileSize: UploadService.MAX_FILE_SIZE, files: 1 }, throwFileSizeLimit: true });
 
       if (!data) {
         return sendError(reply, 400, 'BAD_REQUEST', 'No file uploaded');
       }
 
-      const result = await UploadService.uploadProductImage(data);
+      UploadService.assertAllowedType(data.mimetype);
+      const content = await readUploadContent(request, data, UploadService.MAX_FILE_SIZE);
+      const result = await UploadService.uploadProductImage({ filename: data.filename, mimetype: data.mimetype, content });
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 400, 'UPLOAD_FAILED', error.message || 'Upload failed');
+    } catch (error) {
+      if (error instanceof UploadValidationError) {
+        // Every upload route answers an oversized part with the same contract.
+        if (error.reason === 'TOO_LARGE') return sendError(reply, 413, 'PAYLOAD_TOO_LARGE', error.message, error.details);
+        return sendError(reply, 400, 'UPLOAD_FAILED', error.message, error.details);
+      }
+      return sendMappedError(reply, error);
     }
   });
 
@@ -249,76 +187,59 @@ export async function adminProductRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit } = request.query as { page?: number; limit?: number };
-      const categories = await AdminProductService.getCategories(page, limit);
+      const { page, limit, search } = request.query as { page?: number; limit?: number; search?: string };
+      const categories = await AdminProductService.getCategories(page, limit, search);
       return sendSuccess(reply, categories);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
-  // Set currency-specific price for variant
-  fastify.post('/:id/variants/:variantId/prices', {
+  fastify.get('/categories/:id', {
     schema: {
-      tags: ['admin-products'],
-      summary: 'Set currency-specific price for variant',
-      security: [{ bearerAuth: [] }],
-      params: {
-        type: 'object',
-        required: ['id', 'variantId'],
-        properties: {
-          id: { type: 'string' },
-          variantId: { type: 'string' }
-        }
-      },
-      body: {
-        type: 'object',
-        required: ['currency', 'price'],
-        properties: {
-          currency: { type: 'string', minLength: 3, maxLength: 3 },
-          price: { type: 'number', minimum: 0 }
-        }
-      }
-    }
+      tags: ['admin-products'], summary: 'Get category by ID',
+      security: [{ bearerAuth: [] }], ...adminProductSchemas.getCategory,
+    },
   }, async (request, reply) => {
-    try {
-      const { id, variantId } = request.params as any;
-      const { currency, price } = request.body as any;
-      const result = await AdminProductService.setCurrencyPrice(id, variantId, currency, price);
-      return sendSuccess(reply, result, 'Currency price set successfully', 201);
-    } catch (error: any) {
-      if (error.message.includes('not found')) {
-        return sendError(reply, 404, 'NOT_FOUND', error.message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    const { id } = request.params as { id: string };
+    const category = await AdminProductService.getCategoryById(id);
+    return category ? sendSuccess(reply, category) : sendError(reply, 404, 'NOT_FOUND', 'Category not found');
   });
 
-  // Get all currency prices for variant
-  fastify.get('/:id/variants/:variantId/prices', {
+  fastify.post('/categories', {
     schema: {
-      tags: ['admin-products'],
-      summary: 'Get currency-specific prices for variant',
-      security: [{ bearerAuth: [] }],
-      params: {
-        type: 'object',
-        required: ['id', 'variantId'],
-        properties: {
-          id: { type: 'string' },
-          variantId: { type: 'string' }
-        }
-      }
-    }
+      tags: ['admin-products'], summary: 'Create category',
+      security: [{ bearerAuth: [] }], ...adminProductSchemas.createCategory,
+    },
   }, async (request, reply) => {
     try {
-      const { id, variantId } = request.params as any;
-      const prices = await AdminProductService.getVariantCurrencyPrices(id, variantId);
-      return sendSuccess(reply, { items: prices, total: prices.length });
-    } catch (error: any) {
-      if (error.message.includes('not found')) {
-        return sendError(reply, 404, 'NOT_FOUND', error.message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+      const category = await AdminProductService.createCategory(request.body as any);
+      return sendSuccess(reply, category, undefined, 201);
+    } catch (error) { return sendMappedError(reply, error); }
   });
+
+  fastify.put('/categories/:id', {
+    schema: {
+      tags: ['admin-products'], summary: 'Update category',
+      security: [{ bearerAuth: [] }], ...adminProductSchemas.updateCategory,
+    },
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      const category = await AdminProductService.updateCategory(id, request.body as any);
+      return sendSuccess(reply, category);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.delete('/categories/:id', {
+    schema: {
+      tags: ['admin-products'], summary: 'Delete category',
+      security: [{ bearerAuth: [] }], ...adminProductSchemas.deleteCategory,
+    },
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      await AdminProductService.deleteCategory(id);
+      return sendSuccess(reply, { categoryId: id, deleted: true });
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
 }

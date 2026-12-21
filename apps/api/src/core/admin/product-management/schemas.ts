@@ -10,7 +10,25 @@ import {
   createTypedDeleteResponses,
   createPageResultSchema,
   uploadResultSchema,
+  errorResponseSchema,
+  createSuccessResponseSchema,
 } from '@/types/common-dto';
+
+// Require the true end of input: JavaScript's $ also matches before a final newline.
+export const CATEGORY_SLUG_PATTERN = '^[a-z0-9-]+$(?![\\s\\S])';
+
+const translationSchema = {
+  type: 'object',
+  required: ['locale', 'name'],
+  properties: {
+    locale: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'] },
+    name: { type: 'string', minLength: 1 },
+    description: { type: 'string', nullable: true },
+  },
+  additionalProperties: false,
+} as const;
+
+const translationsSchema = { type: 'array', items: translationSchema, maxItems: 3, uniqueItems: true } as const;
 
 // ============================================================================
 // Product Variant Schema
@@ -23,15 +41,14 @@ const productVariantSchema = {
     name: { type: 'string', description: 'Variant name' },
     salePrice: { type: 'number', description: 'Sale price' },
     costPrice: { type: 'number', nullable: true, description: 'Source cost price' },
-    baseStock: { type: 'number', description: 'Base stock quantity' },
-    skuCode: { type: 'string', nullable: true, description: 'SKU code' },
+    compareAtPrice: { type: 'number', nullable: true, description: 'Compare-at price; it is never below the sale price' },
+    stock: { type: 'number', description: 'Stock quantity' },
+    skuCode: { type: 'string', description: 'SKU code' },
     isActive: { type: 'boolean', description: 'Is active' },
-    sourceIsActive: { type: 'boolean', nullable: true, description: 'Source active state' },
-    hasPendingChange: { type: 'boolean', description: 'Whether source changes are pending review' },
-    pendingChangeSummary: { type: 'object', nullable: true, additionalProperties: true, description: 'Source change summary' },
+    hasOrders: { type: 'boolean' },
     attributes: { type: 'object', additionalProperties: true, description: 'Variant attributes' },
   },
-  required: ['id', 'name', 'salePrice', 'baseStock'],
+  required: ['id', 'name', 'skuCode', 'salePrice', 'stock', 'hasOrders'],
 } as const;
 
 // ============================================================================
@@ -43,23 +60,28 @@ const adminProductListItemSchema = {
   properties: {
     id: { type: 'string', description: 'Product ID' },
     name: { type: 'string', description: 'Product name' },
+    spuCode: { type: 'string', description: 'SPU code' },
     description: { type: 'string', nullable: true, description: 'Product description' },
     categoryId: { type: 'string', nullable: true, description: 'Category ID' },
     categoryName: { type: 'string', nullable: true, description: 'Category name' },
     skuCode: { type: 'string', nullable: true, description: 'Lowest-price SKU code' },
     price: { type: 'number', description: 'Lowest active SKU price' },
     stock: { type: 'number', description: 'Total stock across active SKUs' },
-    isActive: { type: 'boolean', description: 'Whether this product has any active SKUs' },
-    sourceProvider: { type: 'string', nullable: true, description: 'External source provider' },
-    sourceIsActive: { type: 'boolean', nullable: true, description: 'Source active state' },
-    hasPendingChange: { type: 'boolean', description: 'Whether source changes are pending review' },
-    requiresShippingLocked: { type: 'boolean', description: 'Whether requiresShipping is source-locked' },
+    isActive: { type: 'boolean', description: 'Product is enabled and has at least one active variant' },
     variantsCount: { type: 'integer', description: 'Number of variants' },
+    variantsActiveCount: { type: 'integer' },
+    priceMin: { type: 'number' },
+    priceMax: { type: 'number' },
+    images: { type: 'array', items: { type: 'string' } },
     createdAt: { type: 'string', format: 'date-time', description: 'Creation time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+    hasOrders: { type: 'boolean' },
+    currency: { type: 'string' },
   },
   required: [
     'id',
     'name',
+    'spuCode',
     'description',
     'categoryId',
     'categoryName',
@@ -67,12 +89,13 @@ const adminProductListItemSchema = {
     'price',
     'stock',
     'isActive',
-    'sourceProvider',
-    'sourceIsActive',
-    'hasPendingChange',
-    'requiresShippingLocked',
     'variantsCount',
+    'variantsActiveCount',
+    'priceMin',
+    'priceMax',
+    'images',
     'createdAt',
+    'updatedAt', 'hasOrders', 'currency',
   ],
 } as const;
 
@@ -80,114 +103,23 @@ const adminProductSchema = {
   type: 'object',
   properties: {
     id: { type: 'string', description: 'Product ID' },
+    slug: { type: 'string' },
+    currency: { type: 'string' },
     name: { type: 'string', description: 'Product name' },
+    spuCode: { type: 'string', description: 'SPU code' },
     description: { type: 'string', nullable: true, description: 'Product description' },
     images: { type: 'array', items: { type: 'string' }, description: 'Product image URLs' },
+    translations: translationsSchema,
     isActive: { type: 'boolean', description: 'Whether the product is active' },
     categoryId: { type: 'string', nullable: true, description: 'Category ID' },
     requiresShipping: { type: 'boolean', description: 'Whether this product requires shipping address' },
-    sourceProvider: { type: 'string', nullable: true, description: 'External source provider' },
-    sourceIsActive: { type: 'boolean', nullable: true, description: 'Source active state' },
-    hasPendingChange: { type: 'boolean', description: 'Whether source changes are pending review' },
-    pendingChangeSummary: { type: 'object', nullable: true, additionalProperties: true, description: 'Source change summary' },
-    requiresShippingLocked: { type: 'boolean', description: 'Whether requiresShipping is source-locked' },
     variants: { type: 'array', items: productVariantSchema, description: 'Product variants' },
     status: { type: 'string', description: 'Product status' },
     createdAt: { type: 'string', format: 'date-time', description: 'Creation time' },
     updatedAt: { type: 'string', format: 'date-time', description: 'Last update time' },
   },
-  required: ['id', 'name', 'variants', 'createdAt', 'updatedAt'],
+  required: ['id', 'name', 'spuCode', 'slug', 'currency', 'variants', 'createdAt', 'updatedAt'],
 } as const;
-
-const externalSourceProductSchema = {
-  type: 'object',
-  nullable: true,
-  properties: {
-    provider: { type: 'string' },
-    installationId: { type: 'string' },
-    storeId: { type: 'string' },
-    externalProductCode: { type: 'string' },
-    externalName: { type: 'string', nullable: true },
-    externalHash: { type: 'string', nullable: true },
-    sourceName: { type: 'string', nullable: true },
-    sourceDescription: { type: 'string', nullable: true },
-    sourceCategoryCode: { type: 'string', nullable: true },
-    sourceIsActive: { type: 'boolean', nullable: true },
-    sourcePayloadJson: { type: 'object', nullable: true, additionalProperties: true },
-    sourcePayloadHash: { type: 'string', nullable: true },
-    syncStatus: { type: 'string' },
-    sourceUpdatedAt: { type: 'string', nullable: true, format: 'date-time' },
-    lastSyncedAt: { type: 'string', nullable: true, format: 'date-time' },
-    lastComparedAt: { type: 'string', nullable: true, format: 'date-time' },
-    lastApprovedAt: { type: 'string', nullable: true, format: 'date-time' },
-    hasPendingChange: { type: 'boolean' },
-    pendingChangeSummary: { type: 'object', nullable: true, additionalProperties: true },
-  },
-} as const;
-
-const externalSourceVariantSchema = {
-  type: 'object',
-  properties: {
-    coreVariantId: { type: 'string' },
-    coreSkuCode: { type: 'string', nullable: true },
-    externalVariantCode: { type: 'string' },
-    externalProductCode: { type: 'string' },
-    externalHash: { type: 'string', nullable: true },
-    sourceVariantName: { type: 'string', nullable: true },
-    sourceSkuCode: { type: 'string', nullable: true },
-    sourceCostPrice: { type: 'number', nullable: true },
-    sourceIsActive: { type: 'boolean', nullable: true },
-    sourceAttributesJson: { type: 'object', nullable: true, additionalProperties: true },
-    sourcePayloadHash: { type: 'string', nullable: true },
-    syncStatus: { type: 'string' },
-    sourceUpdatedAt: { type: 'string', nullable: true, format: 'date-time' },
-    lastSyncedAt: { type: 'string', nullable: true, format: 'date-time' },
-    lastComparedAt: { type: 'string', nullable: true, format: 'date-time' },
-    lastApprovedAt: { type: 'string', nullable: true, format: 'date-time' },
-    hasPendingChange: { type: 'boolean' },
-    pendingChangeSummary: { type: 'object', nullable: true, additionalProperties: true },
-  },
-  required: ['coreVariantId', 'externalVariantCode', 'externalProductCode', 'syncStatus', 'hasPendingChange'],
-} as const;
-
-const externalSourceDetailsSchema = {
-  type: 'object',
-  properties: {
-    productId: { type: 'string' },
-    productName: { type: 'string' },
-    sourceProvider: { type: 'string', nullable: true },
-    linked: { type: 'boolean' },
-    product: externalSourceProductSchema,
-    variants: { type: 'array', items: externalSourceVariantSchema },
-  },
-  required: ['productId', 'productName', 'sourceProvider', 'linked', 'product', 'variants'],
-} as const;
-
-const externalSourceAckSchema = {
-  type: 'object',
-  properties: {
-    productId: { type: 'string' },
-    acknowledgedAt: { type: 'string', format: 'date-time' },
-    productLinksUpdated: { type: 'integer' },
-    variantLinksUpdated: { type: 'integer' },
-  },
-  required: ['productId', 'acknowledgedAt', 'productLinksUpdated', 'variantLinksUpdated'],
-} as const;
-
-const externalSourceVariantAckSchema = {
-  type: 'object',
-  properties: {
-    productId: { type: 'string' },
-    variantId: { type: 'string' },
-    acknowledgedAt: { type: 'string', format: 'date-time' },
-    variantLinksUpdated: { type: 'integer' },
-  },
-  required: ['productId', 'variantId', 'acknowledgedAt', 'variantLinksUpdated'],
-} as const;
-
-// ============================================================================
-// Category Schema
-// ============================================================================
 
 const categorySchema = {
   type: 'object',
@@ -196,6 +128,9 @@ const categorySchema = {
     name: { type: 'string', description: 'Category name' },
     description: { type: 'string', nullable: true, description: 'Category description' },
     parentId: { type: 'string', nullable: true, description: 'Parent category ID' },
+    slug: { type: 'string' },
+    translations: translationsSchema,
+    productCount: { type: 'integer' }, childCount: { type: 'integer' },
   },
   required: ['id', 'name'],
 } as const;
@@ -212,57 +147,149 @@ const deleteProductResultSchema = {
 const productStatsSchema = {
   type: 'object',
   properties: {
+    statusCounts: {
+      type: 'object',
+      properties: { all: { type: 'integer' }, active: { type: 'integer' }, inactive: { type: 'integer' }, outOfStock: { type: 'integer' } },
+      required: ['all', 'active', 'inactive', 'outOfStock'],
+    },
     metrics: {
       type: 'object',
       properties: {
         totalProducts: { type: 'integer' },
         activeProducts: { type: 'integer' },
-        lowStockProducts: { type: 'integer' },
         outOfStockProducts: { type: 'integer' },
         totalProductsTrend: { type: 'number' },
         activeProductsTrend: { type: 'number' },
-        lowStockProductsTrend: { type: 'number' },
         outOfStockProductsTrend: { type: 'number' },
       },
       required: [
         'totalProducts',
         'activeProducts',
-        'lowStockProducts',
         'outOfStockProducts',
         'totalProductsTrend',
         'activeProductsTrend',
-        'lowStockProductsTrend',
         'outOfStockProductsTrend',
       ],
     },
   },
-  required: ['metrics'],
+  required: ['metrics', 'statusCounts'],
 } as const;
 
-// ============================================================================
-// Endpoint Schemas
-// ============================================================================
+export const productFilterProperties = {
+  search: { type: 'string' }, categoryId: { type: 'string', description: 'Category ID or none for uncategorized products' },
+  status: { type: 'string', enum: ['active', 'inactive', 'outOfStock'] }, productType: { type: 'string' },
+  minPrice: { type: 'number' }, maxPrice: { type: 'number' }, inStock: { type: 'boolean' },
+} as const;
+export const productSortProperties = {
+  sortBy: { type: 'string', enum: ['name', 'createdAt', 'updatedAt', 'price', 'stock'] },
+  sortOrder: { type: 'string', enum: ['asc', 'desc'] },
+} as const;
+export const productSelectionSchema = {
+  type: 'object', additionalProperties: false, required: ['mode'], properties: {
+    mode: { type: 'string', enum: ['ids', 'filter'] },
+    ids: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', minLength: 1 } },
+    filter: { type: 'object', additionalProperties: false, properties: productFilterProperties },
+    excludeIds: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1 } },
+  }, oneOf: [
+    { properties: { mode: { const: 'ids' } }, required: ['ids'], not: { anyOf: [{ required: ['filter'] }, { required: ['excludeIds'] }] } },
+    { properties: { mode: { const: 'filter' } }, required: ['filter'], not: { required: ['ids'] } },
+  ],
+} as const;
+const bulkResultSchema = { type: 'object', required: ['matched', 'processed', 'skipped', 'skippedCount', 'processedPreview'], properties: {
+  matched: { type: 'integer' }, processed: { type: 'integer' }, skippedCount: { type: 'integer' },
+  skipped: { type: 'array', maxItems: 20, items: { type: 'object', required: ['id', 'name', 'reason'], properties: {
+    id: { type: 'string' }, name: { type: 'string' }, reason: { type: 'string', enum: ['HAS_ORDERS', 'NOT_FOUND'] },
+  } } },
+  processedPreview: { type: 'array', maxItems: 20, description: 'First processed product names for delete confirmation', items: {
+    type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } },
+  } },
+} } as const;
 
 export const adminProductSchemas = {
+  neighbors: {
+    params: { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1 } } },
+    querystring: { type: 'object', additionalProperties: false, properties: { search: productFilterProperties.search, categoryId: productFilterProperties.categoryId, status: productFilterProperties.status, ...productSortProperties } },
+    response: { ...createTypedReadResponses({ type: 'object', required: ['position', 'total', 'previousId', 'nextId'], properties: {
+      position: { type: 'integer', nullable: true }, total: { type: 'integer' }, previousId: { type: 'string', nullable: true }, nextId: { type: 'string', nullable: true },
+    } }), 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema },
+  },
+  bulkProducts: {
+    body: { type: 'object', additionalProperties: false, required: ['action', 'selection'], properties: {
+      action: { type: 'string', enum: ['activate', 'deactivate', 'setCategory', 'delete'] },
+      categoryId: { type: 'string', nullable: true }, selection: productSelectionSchema, dryRun: { type: 'boolean' },
+    }, allOf: [{ if: { properties: { action: { const: 'setCategory' } } }, then: { required: ['categoryId'] } }] },
+    response: { 200: createSuccessResponseSchema(bulkResultSchema), 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 500: errorResponseSchema },
+  },
+  // POST /api/admin/products/bulk-prices
+  bulkPrices: {
+    body: { type: 'object', additionalProperties: false, required: ['selection'], properties: {
+      selection: productSelectionSchema,
+      salePrice: { type: 'object', additionalProperties: false, required: ['mode', 'value'], properties: {
+        mode: { type: 'string', enum: ['amount', 'percentage'] },
+        value: { type: 'string', pattern: '^-?\\d+(?:\\.\\d+)?$', description: 'The absolute price, or the change of the price, as a decimal string' },
+      } },
+      compareAtPrice: { type: 'object', additionalProperties: false, required: ['mode', 'value'], properties: {
+        mode: { type: 'string', enum: ['amount', 'percentage'] },
+        value: { type: 'string', pattern: '^-?\\d+(?:\\.\\d+)?$', description: 'The absolute price, or the change of the price, as a decimal string' },
+      } },
+      clearCompareAtPrice: { type: 'boolean', description: 'Remove the compare-at price of every selected variant' },
+      dryRun: { type: 'boolean' },
+    }, anyOf: [
+      { required: ['salePrice'] },
+      { required: ['compareAtPrice'] },
+      { required: ['clearCompareAtPrice'] },
+    ], not: { required: ['compareAtPrice', 'clearCompareAtPrice'] } },
+    response: { 200: createSuccessResponseSchema({
+      type: 'object',
+      required: ['matched', 'processed', 'skippedCount', 'skipped', 'variantsProcessed', 'variantsSkippedCount', 'variantsSkipped', 'changes'],
+      properties: {
+        matched: { type: 'integer', description: 'Products the selection matched' },
+        processed: { type: 'integer', description: 'Products whose variants were written' },
+        skippedCount: { type: 'integer', description: 'Products that were not written' },
+        skipped: { type: 'array', maxItems: 20, items: { type: 'object', required: ['id', 'name', 'reason'], properties: {
+          id: { type: 'string' }, name: { type: 'string' }, reason: { type: 'string', enum: ['NOT_FOUND'] },
+        } } },
+        variantsProcessed: { type: 'integer', description: 'Variants whose prices were written' },
+        variantsSkippedCount: { type: 'integer', description: 'Variants that were not written' },
+        variantsSkipped: { type: 'array', maxItems: 20, items: { type: 'object', required: ['variantId', 'productId', 'productName', 'reason'], properties: {
+          variantId: { type: 'string' }, productId: { type: 'string' }, productName: { type: 'string' },
+          reason: { type: 'string', enum: ['PRICE_NOT_REPRESENTABLE', 'NEGATIVE_PRICE', 'COMPARE_AT_BELOW_SALE', 'COMPARE_AT_MISSING', 'CHANGED_CONCURRENTLY'] },
+        } } },
+        changes: { type: 'array', maxItems: 20, description: 'The written prices of the first written variants', items: {
+          type: 'object', required: ['variantId', 'productId', 'productName', 'previousSalePrice', 'salePrice', 'previousCompareAtPrice', 'compareAtPrice'], properties: {
+            variantId: { type: 'string' }, productId: { type: 'string' }, productName: { type: 'string' },
+            previousSalePrice: { type: 'number' }, salePrice: { type: 'number' },
+            previousCompareAtPrice: { type: 'number', nullable: true }, compareAtPrice: { type: 'number', nullable: true },
+          },
+        } },
+      },
+    }), 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 500: errorResponseSchema },
+  },
+  exportProducts: {
+    body: { type: 'object', additionalProperties: false, required: ['selection'], properties: { selection: productSelectionSchema, ...productSortProperties } },
+    response: { 200: { description: 'UTF-8 CSV with BOM', headers: {
+      'Content-Disposition': { type: 'string' }, 'X-Product-Count': { type: 'integer', description: 'Matching products at export start' }, 'X-Product-Skipped': { type: 'integer' },
+    }, content: { 'text/csv': { schema: { type: 'string' } } } },
+      400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 500: errorResponseSchema },
+  },
   // GET /api/admin/products/ (paginated)
   listProducts: {
     querystring: {
       type: 'object',
       properties: {
         page: { type: 'integer', default: 1, minimum: 1, description: 'Page number' },
-        limit: { type: 'integer', default: 10, minimum: 1, maximum: 100, description: 'Items per page' },
+        limit: { type: 'integer', default: 20, minimum: 1, maximum: 100, description: 'Items per page' },
         search: { type: 'string', description: 'Search term' },
         categoryId: { type: 'string', description: 'Filter by category ID' },
+        status: { type: 'string', enum: ['active', 'inactive', 'outOfStock'] },
         minPrice: { type: 'number', description: 'Minimum variant price filter' },
         maxPrice: { type: 'number', description: 'Maximum variant price filter' },
         inStock: { type: 'boolean', description: 'Filter by in-stock variants' },
-        lowStock: { type: 'boolean', description: 'Filter by low stock variants' },
-        lowStockThreshold: { type: 'integer', minimum: 1, description: 'Low stock threshold (default: 10)' },
-        sortBy: { type: 'string', enum: ['name', 'createdAt', 'updatedAt'], description: 'Sort field' },
-        sortOrder: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order' },
+        ...productSortProperties,
+        productType: { type: 'string' },
       },
     },
-    response: createTypedReadResponses(createPageResultSchema(adminProductListItemSchema)),
+    response: { ...createTypedReadResponses(createPageResultSchema(adminProductListItemSchema)), 400: errorResponseSchema },
   },
 
   // GET /api/admin/products/stats
@@ -282,67 +309,37 @@ export const adminProductSchemas = {
     response: createTypedReadResponses(adminProductSchema),
   },
 
-  getExternalSource: {
-    params: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'Product ID' },
-      },
-    },
-    response: createTypedReadResponses(externalSourceDetailsSchema),
-  },
-
-  acknowledgeExternalSource: {
-    params: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'Product ID' },
-      },
-    },
-    response: createTypedUpdateResponses(externalSourceAckSchema),
-  },
-
-  acknowledgeExternalSourceVariant: {
-    params: {
-      type: 'object',
-      required: ['id', 'variantId'],
-      properties: {
-        id: { type: 'string', description: 'Product ID' },
-        variantId: { type: 'string', description: 'Variant ID' },
-      },
-    },
-    response: createTypedUpdateResponses(externalSourceVariantAckSchema),
-  },
-
   // POST /api/admin/products/
   createProduct: {
     body: {
       type: 'object',
       required: ['name', 'variants'],
       properties: {
+        isActive: { type: 'boolean' },
         name: { type: 'string', description: 'Product name' },
+        spuCode: { type: 'string', description: 'SPU code; blank generates a code' },
         description: { type: 'string', description: 'Product description' },
         categoryId: { type: 'string', nullable: true, description: 'Category ID' },
         requiresShipping: { type: 'boolean', description: 'Whether this product requires shipping address' },
         images: { type: 'array', items: { type: 'string' }, description: 'Image URLs' },
+        translations: translationsSchema,
         variants: {
           type: 'array',
           minItems: 1,
           items: {
             type: 'object',
-            required: ['name', 'baseStock'],
+            required: ['name', 'stock'],
             anyOf: [
               { required: ['salePrice'] },
               { required: ['basePrice'] },
             ],
             properties: {
               name: { type: 'string' },
-              salePrice: { type: 'number' },
-              basePrice: { type: 'number', description: 'Legacy alias of salePrice' },
-              costPrice: { type: 'number', nullable: true },
-              baseStock: { type: 'integer' },
+              salePrice: { type: 'number', minimum: 0 },
+              basePrice: { type: 'number', minimum: 0, description: 'Legacy alias of salePrice' },
+              costPrice: { type: 'number', minimum: 0, nullable: true },
+              compareAtPrice: { type: 'number', minimum: 0, nullable: true, description: 'Compare-at price; it is never below the sale price' },
+              stock: { type: 'integer' },
               skuCode: { type: 'string' },
               isActive: { type: 'boolean' },
               attributes: { type: 'object', additionalProperties: true },
@@ -352,7 +349,7 @@ export const adminProductSchemas = {
         },
       },
     },
-    response: createTypedCreateResponses(adminProductSchema),
+    response: { ...createTypedCreateResponses(adminProductSchema), 409: errorResponseSchema },
   },
 
   // PUT /api/admin/products/:id
@@ -366,19 +363,21 @@ export const adminProductSchemas = {
     },
     body: {
       type: 'object',
-      required: ['variants'],
       properties: {
+        isActive: { type: 'boolean', description: 'Whether the product is active' },
         name: { type: 'string', description: 'Product name' },
+        spuCode: { type: 'string', description: 'SPU code; blank generates a code' },
         description: { type: 'string', description: 'Product description' },
         categoryId: { type: 'string', nullable: true, description: 'Category ID' },
         requiresShipping: { type: 'boolean', description: 'Whether this product requires shipping address' },
         images: { type: 'array', items: { type: 'string' }, description: 'Image URLs' },
+        translations: translationsSchema,
         variants: {
           type: 'array',
           minItems: 1,
           items: {
             type: 'object',
-            required: ['name', 'baseStock'],
+            required: ['name', 'stock'],
             anyOf: [
               { required: ['salePrice'] },
               { required: ['basePrice'] },
@@ -386,10 +385,12 @@ export const adminProductSchemas = {
             properties: {
               id: { type: 'string' },
               name: { type: 'string' },
-              salePrice: { type: 'number' },
-              basePrice: { type: 'number', description: 'Legacy alias of salePrice' },
-              costPrice: { type: 'number', nullable: true },
-              baseStock: { type: 'integer' },
+              salePrice: { type: 'number', minimum: 0 },
+              basePrice: { type: 'number', minimum: 0, description: 'Legacy alias of salePrice' },
+              costPrice: { type: 'number', minimum: 0, nullable: true },
+              compareAtPrice: { type: 'number', minimum: 0, nullable: true, description: 'Compare-at price; it is never below the sale price' },
+              stock: { type: 'integer' },
+              expectedStock: { type: 'integer', minimum: 0, description: 'Stock level the editor saw; the write is rejected when the stored level differs' },
               skuCode: { type: 'string' },
               isActive: { type: 'boolean' },
               attributes: { type: 'object', additionalProperties: true },
@@ -398,7 +399,7 @@ export const adminProductSchemas = {
         },
       },
     },
-    response: createTypedUpdateResponses(adminProductSchema),
+    response: { ...createTypedUpdateResponses(adminProductSchema), 409: errorResponseSchema },
   },
 
   // DELETE /api/admin/products/:id
@@ -410,7 +411,7 @@ export const adminProductSchemas = {
         id: { type: 'string', description: 'Product ID' },
       },
     },
-    response: createTypedDeleteResponses(deleteProductResultSchema),
+    response: { ...createTypedDeleteResponses(deleteProductResultSchema), 409: errorResponseSchema },
   },
 
   // POST /api/admin/products/upload-image
@@ -423,10 +424,49 @@ export const adminProductSchemas = {
     querystring: {
       type: 'object',
       properties: {
+        search: { type: 'string', maxLength: 200, description: 'Search category name or slug' },
         page: { type: 'integer', default: 1, minimum: 1, description: 'Page number' },
         limit: { type: 'integer', default: 20, minimum: 1, maximum: 100, description: 'Items per page' },
       },
     },
     response: createTypedReadResponses(createPageResultSchema(categorySchema)),
+  },
+  getCategory: {
+    params: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    response: createTypedReadResponses(categorySchema),
+  },
+  createCategory: {
+    body: {
+      type: 'object',
+      required: ['name', 'slug'],
+      properties: {
+        name: { type: 'string', minLength: 1 },
+        slug: { type: 'string', minLength: 1, pattern: CATEGORY_SLUG_PATTERN },
+        description: { type: 'string', nullable: true },
+        translations: translationsSchema,
+      },
+    },
+    response: createTypedCreateResponses(categorySchema),
+  },
+  updateCategory: {
+    params: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    body: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1 },
+        slug: { type: 'string', minLength: 1, pattern: CATEGORY_SLUG_PATTERN },
+        description: { type: 'string', nullable: true },
+        translations: translationsSchema,
+      },
+    },
+    response: createTypedUpdateResponses(categorySchema),
+  },
+  deleteCategory: {
+    params: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    response: { ...createTypedDeleteResponses({
+      type: 'object',
+      properties: { categoryId: { type: 'string' }, deleted: { type: 'boolean' } },
+      required: ['categoryId', 'deleted'],
+    }), 409: errorResponseSchema },
   },
 } as const;

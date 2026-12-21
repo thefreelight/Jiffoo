@@ -17,6 +17,42 @@
       "types": "./dist/shared/src/*.d.ts",
       "default": "./dist/shared/src/*.js"
     },
+    "./error-codes": {
+      "types": "./dist/shared/src/error-codes.d.ts",
+      "default": "./dist/shared/src/error-codes.js"
+    },
+    "./extensions/*": {
+      "types": "./dist/shared/src/extensions/*.d.ts",
+      "default": "./dist/shared/src/extensions/*.js"
+    },
+    "./api/*": {
+      "types": "./dist/shared/api/*.d.ts",
+      "default": "./dist/shared/api/*.js"
+    },
+    "./utils/constants": {
+      "types": "./dist/shared/src/utils/constants.d.ts",
+      "default": "./dist/shared/src/utils/constants.js"
+    },
+    "./utils/validation": {
+      "types": "./dist/shared/src/utils/validation.d.ts",
+      "default": "./dist/shared/src/utils/validation.js"
+    },
+    "./store-time": {
+      "types": "./dist/shared/src/store-time.d.ts",
+      "default": "./dist/shared/src/store-time.js"
+    },
+    "./src/plugin-pages/*": {
+      "types": "./dist/shared/src/plugin-pages/*.d.ts",
+      "default": "./dist/shared/src/plugin-pages/*.js"
+    },
+    "./trusted-proxies": {
+      "types": "./dist/shared/src/trusted-proxies.d.ts",
+      "default": "./dist/shared/src/trusted-proxies.js"
+    },
+    "./plugin-signing": {
+      "types": "./dist/shared/src/plugin-signing.d.ts",
+      "default": "./dist/shared/src/plugin-signing.js"
+    },
     "./logger": {
       "types": "./dist/shared/src/logger/index.d.ts",
       "default": "./dist/shared/src/logger/index.js"
@@ -138,6 +174,7 @@
     "next": "^15.0.0 || ^16.0.0"
   },
   "dependencies": {
+    "@fastify/proxy-addr": "5.1.0",
     "axios": "^1.11.0",
     "zod": "^3.22.4"
   }

@@ -66,7 +66,7 @@ export async function createTestUser(options: CreateUserOptions = {}): Promise<T
     email: user.email,
     username: user.username,
     password: plainPassword, // Return plain password for login tests
-    hashedPassword: user.password,
+    hashedPassword,
     role: user.role as TestUser['role'],
   };
 }
@@ -77,9 +77,6 @@ export async function createTestUser(options: CreateUserOptions = {}): Promise<T
 export async function createAdminUser(options: Omit<CreateUserOptions, 'role'> = {}): Promise<TestUser> {
   return createTestUser({ ...options, role: 'ADMIN' });
 }
-
-// createSuperAdminUser removed - All privileged operations now use ADMIN role
-
 
 /**
  * Sign a JWT token for a user
@@ -99,6 +96,7 @@ export function signJwt(
       userId: user.id,
       email: user.email,
       role: user.role,
+      sv: 0,
     },
     TEST_JWT_SECRET,
     {
@@ -117,6 +115,7 @@ export function signExpiredJwt(user: Pick<TestUser, 'id' | 'email' | 'role'>): s
       userId: user.id,
       email: user.email,
       role: user.role,
+      sv: 0,
     },
     TEST_JWT_SECRET,
     {
@@ -134,6 +133,7 @@ export function signRefreshToken(userId: string): string {
     {
       userId,
       type: 'refresh',
+      sv: 0,
     },
     TEST_JWT_SECRET,
     {
@@ -159,6 +159,7 @@ export function signInvalidJwt(user: Pick<TestUser, 'id' | 'email' | 'role'>): s
       userId: user.id,
       email: user.email,
       role: user.role,
+      sv: 0,
     },
     'wrong-secret-key',
     {
@@ -235,6 +236,7 @@ export async function deleteAllTestUsers(): Promise<void> {
   if (users.length === 0) return;
 
   const userIds = users.map(u => u.id);
+  await prisma.adminAuditEvent.deleteMany({ where: { actorId: { in: userIds } } });
 
   const carts = await prisma.cart.findMany({
     where: { userId: { in: userIds } },
@@ -259,7 +261,6 @@ export async function deleteAllTestUsers(): Promise<void> {
     prisma.shipment.deleteMany({ where: { id: { in: shipmentIds } } }),
     prisma.refund.deleteMany({ where: { orderId: { in: orderIds } } }),
     prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } }),
-    prisma.inventoryReservation.deleteMany({ where: { orderId: { in: orderIds } } }),
     prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } }),
     prisma.orderShippingAddress.deleteMany({ where: { orderId: { in: orderIds } } }),
     prisma.order.deleteMany({ where: { id: { in: orderIds } } }),

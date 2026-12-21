@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import type { EventPayload } from '@jiffoo/shared';
+import {
+  OrderItemFulfillmentStatus as PrismaOrderItemFulfillmentStatus,
+  OrderPaymentStatus as PrismaOrderPaymentStatus,
+  OrderStatus as PrismaOrderStatus,
+  ShipmentStatus as PrismaShipmentStatus,
+} from '@prisma/client';
 
 // Order Item
 export const OrderItemSchema = z.object({
@@ -42,54 +49,36 @@ export const ShippingAddressSchema = z.object({
 export const CreateOrderSchema = z.object({
   items: z.array(OrderItemSchema).min(1, 'Order must have at least one item'),
   shippingAddress: ShippingAddressSchema.optional(),
+  taxAddress: z.object({ country: z.string().trim().regex(/^[A-Za-z]{2}$/).transform(value => value.toUpperCase()), state: z.string().trim().optional(), city: z.string().trim().optional(), postalCode: z.string().trim().optional(), addressLine1: z.string().trim().optional(), addressLine2: z.string().trim().optional() }).optional(),
   customerEmail: z.string().email('Valid email is required').optional(),
-  currency: z.string().optional().default('USD'),
-  discountCodes: z.array(z.string()).optional(),
+  currency: z.string().optional(),
   paymentTermId: z.string().optional(), // B2B payment terms
+  shippingOptionId: z.string().min(1),
+  paymentMethod: z.string().min(1),
+  expectedTotal: z.string().regex(/^\d+(?:\.\d+)?$/),
+  idempotencyKey: z.string().trim().min(1).max(200),
+  pluginPurchaseOriginId: z.string().uuid().optional(),
+  attributionToken: z.string().max(4096).optional(),
 });
 
-// Order Status Enum
-export const OrderStatus = {
-  PENDING: 'PENDING',
-  PAID: 'PAID',
-  PROCESSING: 'PROCESSING',
-  COMPLETED: 'COMPLETED',  // Order completed
-  SHIPPED: 'SHIPPED',
-  DELIVERED: 'DELIVERED',
-  CANCELLED: 'CANCELLED',
-  REFUNDED: 'REFUNDED'     // Refunded
-} as const;
+// Order Status Enum, derived from the Prisma `OrderStatus` enum.
+export const OrderStatus = PrismaOrderStatus;
 
 export type OrderStatusType = typeof OrderStatus[keyof typeof OrderStatus];
 
-// Payment Status Enum
-export const PaymentStatus = {
-  PENDING: 'PENDING',
-  PAID: 'PAID',
-  FAILED: 'FAILED',
-  REFUNDED: 'REFUNDED'
-} as const;
+// Payment Status Enum, derived from the Prisma `OrderPaymentStatus` enum.
+export const PaymentStatus = PrismaOrderPaymentStatus;
 
 export type PaymentStatusType = typeof PaymentStatus[keyof typeof PaymentStatus];
 
-export const OrderItemFulfillmentStatus = {
-  pending: 'pending',
-  processing: 'processing',
-  shipped: 'shipped',
-  delivered: 'delivered',
-  failed: 'failed',
-} as const;
+// Item fulfillment status, derived from the Prisma `OrderItemFulfillmentStatus` enum.
+export const OrderItemFulfillmentStatus = PrismaOrderItemFulfillmentStatus;
 
 export type OrderItemFulfillmentStatusType =
   typeof OrderItemFulfillmentStatus[keyof typeof OrderItemFulfillmentStatus];
 
-export const ShipmentStatus = {
-  PENDING: 'PENDING',
-  SHIPPED: 'SHIPPED',
-  DELIVERED: 'DELIVERED',
-  FAILED: 'FAILED',
-  CANCELLED: 'CANCELLED',
-} as const;
+// Shipment status, derived from the Prisma `ShipmentStatus` enum.
+export const ShipmentStatus = PrismaShipmentStatus;
 
 export type ShipmentStatusType = typeof ShipmentStatus[keyof typeof ShipmentStatus];
 
@@ -97,6 +86,61 @@ export type ShipmentStatusType = typeof ShipmentStatus[keyof typeof ShipmentStat
 export type OrderItemRequest = z.infer<typeof OrderItemSchema>;
 export type ShippingAddressRequest = z.infer<typeof ShippingAddressSchema>;
 export type CreateOrderRequest = z.infer<typeof CreateOrderSchema>;
+
+/** Result of an order creation attempt. A replay returns the original order. */
+export type OrderCreationResult = { order: OrderResponse; replayed: boolean };
+
+/**
+ * Read projection of an order. Other modules consume the order through this
+ * projection instead of reading the order table themselves.
+ */
+export interface OrderProjectionItem {
+  id: string;
+  productId: string;
+  variantId: string;
+  quantity: number;
+  unitPrice: number;
+  fulfillmentData: unknown;
+  catalogSnapshot: unknown;
+}
+
+export interface OrderProjection {
+  id: string;
+  orderNumber: string;
+  userId: string;
+  customerEmail: string | null;
+  status: OrderStatusType;
+  paymentStatus: PaymentStatusType;
+  totalAmount: number;
+  currency: string;
+  subtotalAmount: number;
+  shippingAmount: number;
+  taxAmount: number;
+  items: OrderProjectionItem[];
+}
+
+/** The order body of the order.paid event payload. */
+/**
+ * The published line item of a paid order.
+ *
+ * The shape is the one the `order.paid` event publishes, so the event item and
+ * the item of a paid-order read are the same value.
+ */
+export type OrderPaidPayloadItem = EventPayload<'order.paid'>['order']['items'][number];
+
+export interface OrderPaidPayload {
+  attribution: { installationId: string; pluginSlug: string; reference: string; capturedAt: string } | null;
+  subtotalAmount: string;
+  shippingAmount: string;
+  taxAmount: string;
+  id: string;
+  orderNumber: string;
+  userId: string;
+  customerEmail: string | null;
+  totalAmount: number;
+  currency: string;
+  items: OrderPaidPayloadItem[];
+}
 
 
 // Shipping Address Response
@@ -129,18 +173,29 @@ export interface ShipmentResponse {
 
 // Order Response Interface
 export interface OrderResponse {
+  pluginReturnTarget?: { path: string; title: { en: string; 'zh-Hans': string; 'zh-Hant': string } };
+  orderNumber: string;
   id: string;
   userId: string;
   status: OrderStatusType;
   paymentStatus: PaymentStatusType;
   subtotalAmount?: number;
+  shippingAmount: number;
+  shippingMethod: { providerSlug: string; optionId: string; label: string; amountMinor: number } | null;
+  taxAmount: number;
+  taxInclusive: boolean;
   totalAmount: number;
+  paymentMethod: string | null;
+  paymentInstructions?: string | null;
+  paymentSessionId?: string | null;
+  paymentId?: string | null;
+  paymentAttemptState?: string | null;
+  refundRequired?: boolean;
+  unpaidExpiresAt: string | null;
   currency: string;
   shippingAddress: ShippingAddressResponse | null;
   items: OrderItemResponse[];
   shipments?: ShipmentResponse[];
-  discountAmount?: number;
-  appliedDiscounts?: AppliedDiscountInfo[];
   createdAt: string;
   updatedAt: string;
   cancelReason?: string | null;
@@ -149,23 +204,18 @@ export interface OrderResponse {
   paymentDueDate?: string | null; // B2B payment due date
 }
 
-// Applied Discount Info for Order Response
-export interface AppliedDiscountInfo {
-  id: string;
-  code: string;
-  discountAmount: number;
-}
-
 // Order Item Response Interface
 export interface OrderItemResponse {
   id: string;
   productId: string;
   productName: string;
+  productImages: string[];
   variantId: string;
   variantName?: string;
   variantAttributes?: Record<string, unknown> | null;
   quantity: number;
   unitPrice: number;
+  taxAmount: number;
   totalPrice: number;
   /**
    * Fulfillment status for this order item.

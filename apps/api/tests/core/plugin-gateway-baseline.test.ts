@@ -14,21 +14,22 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import path from 'path';
+import os from 'os';
 import { promises as fs } from 'fs';
 import { createTestApp } from '../helpers/create-test-app';
-import { createAdminWithToken, deleteAllTestUsers } from '../helpers/auth';
+import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { getTestPrisma } from '../helpers/db';
-import { getPluginDir } from '@/core/admin/extension-installer/utils';
+import { pluginPackageStore } from '@/core/storage/plugin-package-store';
+import { publishTestPlugin, clearTestPluginCache } from '../helpers/plugin-cache';
 
 describe('Plugin Gateway — Baseline (Task 2.1.2)', () => {
   let app: FastifyInstance;
   let adminToken: string;
   let adminUserId: string;
-  let workspaceId: string;
 
   const prisma = getTestPrisma();
   const slug = `baselinegw${Date.now().toString(36).slice(-6)}`.slice(0, 20);
-  const pluginDir = getPluginDir(slug);
+  let pluginDir = '';
   const entryModule = 'server/index.js';
 
   beforeAll(async () => {
@@ -36,32 +37,26 @@ describe('Plugin Gateway — Baseline (Task 2.1.2)', () => {
     const { token, user } = await createAdminWithToken();
     adminToken = token;
     adminUserId = user.id;
-    const store = await prisma.store.create({
-      data: {
-        name: 'Gateway Workspace',
-        slug: `gateway-workspace-${slug}`,
-      },
-    });
-    workspaceId = store.id;
-    await prisma.user.update({ where: { id: user.id }, data: { storeId: workspaceId } });
 
     // Create a minimal internal-fastify plugin for gateway testing
+    pluginDir = await fs.mkdtemp(path.join(os.tmpdir(), '.plugin-gateway-'));
     await fs.mkdir(path.join(pluginDir, 'server'), { recursive: true });
+    const manifest = {
+      schemaVersion: 1,
+      slug,
+      name: 'Baseline Gateway Test Plugin',
+      version: '1.0.0',
+      description: 'Plugin gateway baseline tests',
+      author: 'test-suite',
+      runtimeType: 'internal-fastify',
+      hostProtocol: 'internal-fastify-v1',
+      entryModule,
+      permissions: [], category: 'integration', contracts: [],
+    };
     await fs.writeFile(
       path.join(pluginDir, 'manifest.json'),
       JSON.stringify(
-        {
-          schemaVersion: 1,
-          slug,
-          name: 'Baseline Gateway Test Plugin',
-          version: '1.0.0',
-          description: 'Plugin gateway baseline tests',
-          author: 'test-suite',
-          runtimeType: 'internal-fastify',
-          trustLevel: 'builtin',
-          entryModule,
-          permissions: [],
-        },
+        manifest,
         null,
         2,
       ),
@@ -71,32 +66,41 @@ describe('Plugin Gateway — Baseline (Task 2.1.2)', () => {
     await fs.writeFile(
       path.join(pluginDir, entryModule),
       `
-module.exports = async function plugin(fastify) {
-  fastify.get('/health', async () => ({ status: 'ok', slug: '${slug}' }));
-  fastify.post('/echo', async (request) => ({ received: request.body }));
-  fastify.get('/headers', async (request) => ({
+module.exports = { register(ctx) {
+  ctx.http.route({ method: 'GET', path: '/health', handler: async () => ({ status: 'ok', slug: '${slug}' }) });
+  ctx.http.route({ method: 'POST', path: '/echo', handler: async (request) => ({ received: request.body }) });
+  ctx.http.route({ method: 'GET', path: '/headers', handler: async (request) => ({
     caller: request.headers['x-caller'] || null,
     userId: request.headers['x-user-id'] || null,
     userRole: request.headers['x-user-role'] || null,
-    workspaceId: request.headers['x-workspace-id'] || null,
-    platformId: request.headers['x-platform-id'] || null
-  }));
-};
+    platformId: request.headers['x-platform-id'] || null,
+    platformVersion: request.headers['x-platform-version'] || null,
+    apiBaseUrl: request.headers['x-platform-api-base-url'] || null,
+    installationId: request.headers['x-installation-id'] || null,
+    installationKey: request.headers['x-installation-key'] || null,
+    pluginSlug: request.headers['x-plugin-slug'] || null,
+    pluginConfig: request.headers['x-plugin-config'] || null,
+    requestId: request.headers['x-request-id'] || null,
+    locale: request.headers['x-locale'] || null
+  }) });
+} };
       `.trim(),
       'utf-8',
     );
 
+    const zipHash = await publishTestPlugin(slug, pluginDir);
     await prisma.pluginInstall.create({
       data: {
         slug,
         name: 'Baseline Gateway Test Plugin',
         version: '1.0.0',
         description: 'Plugin gateway baseline tests',
-        category: 'general',
+        category: 'integration',
         runtimeType: 'internal-fastify',
         entryModule,
         source: 'local-zip',
-        installPath: `extensions/plugins/${slug}`,
+        zipHash,
+        manifestJson: manifest,
         permissions: JSON.stringify([]),
       },
     });
@@ -114,11 +118,8 @@ module.exports = async function plugin(fastify) {
   afterAll(async () => {
     await prisma.pluginInstallation.deleteMany({ where: { pluginSlug: slug } });
     await prisma.pluginInstall.deleteMany({ where: { slug } });
-    await fs.rm(pluginDir, { recursive: true, force: true });
+    await clearTestPluginCache(slug);
     await deleteAllTestUsers();
-    if (workspaceId) {
-      await prisma.store.delete({ where: { id: workspaceId } });
-    }
     await app.close();
   });
 
@@ -127,7 +128,7 @@ module.exports = async function plugin(fastify) {
   it('routes GET to internal-fastify plugin and returns 200', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/${slug}/api/health`,
+      url: `/api/v1/extensions/plugin/${slug}/api/health`,
     });
 
     expect(response.statusCode).toBe(200);
@@ -139,7 +140,7 @@ module.exports = async function plugin(fastify) {
   it('routes POST to internal-fastify plugin with body', async () => {
     const response = await app.inject({
       method: 'POST',
-      url: `/api/extensions/plugin/${slug}/api/echo`,
+      url: `/api/v1/extensions/plugin/${slug}/api/echo`,
       payload: { message: 'hello' },
     });
 
@@ -151,7 +152,7 @@ module.exports = async function plugin(fastify) {
   it('allows anonymous public plugin routes and strips spoofed platform headers', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/${slug}/api/headers`,
+      url: `/api/v1/extensions/plugin/${slug}/api/headers`,
       headers: {
         'x-caller': 'admin',
         'x-user-id': 'spoofed-user',
@@ -169,7 +170,7 @@ module.exports = async function plugin(fastify) {
   it('injects authenticated user context when a bearer token is present', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/${slug}/api/headers`,
+      url: `/api/v1/extensions/plugin/${slug}/api/headers`,
       headers: { authorization: `Bearer ${adminToken}` },
     });
 
@@ -177,15 +178,59 @@ module.exports = async function plugin(fastify) {
     const body = response.json();
     expect(body.userId).toBe(adminUserId);
     expect(body.userRole).toBe('ADMIN');
-    expect(body.workspaceId).toBe(workspaceId);
   });
+
+  it.each(['customer', 'anonymous'] as const)(
+    'J gateway replaces spoofed identity headers from a %s caller',
+    async (caller) => {
+      const customer = caller === 'customer' ? await createUserWithToken() : null;
+      const response = await app.inject({
+        method: 'GET', url: `/api/v1/extensions/plugin/${slug}/api/headers`,
+        headers: {
+          ...(customer ? { authorization: `Bearer ${customer.token}` } : {}),
+          'x-user-role': 'ADMIN', 'x-user-id': 'spoofed-user',
+          'x-caller': 'admin', 'x-plugin-slug': 'spoofed-plugin',
+          'x-plugin-config': 'spoofed-config', 'x-installation-id': 'spoofed-installation',
+          'x-installation-key': 'spoofed-key', 'x-request-id': 'spoofed-request',
+          'x-locale': 'spoofed-locale', 'x-platform-id': 'spoofed-platform',
+          'x-platform-version': 'spoofed-version',
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        userId: customer?.user.id || null,
+        userRole: customer ? 'USER' : 'guest',
+        pluginSlug: slug, installationKey: 'default',
+        platformId: process.env.PLATFORM_ID || 'single-store',
+        platformVersion: process.env.PLATFORM_VERSION || '1.0.0',
+      });
+      for (const value of Object.values(response.json())) expect(String(value)).not.toMatch(/^spoofed-/);
+    },
+  );
+
+  it.each(['customer', 'anonymous'] as const)(
+    'K gateway uses server API base URL despite a %s caller spoofing it',
+    async (caller) => {
+      const customer = caller === 'customer' ? await createUserWithToken() : null;
+      const response = await app.inject({
+        method: 'GET', url: `/api/v1/extensions/plugin/${slug}/api/headers`,
+        headers: {
+          ...(customer ? { authorization: `Bearer ${customer.token}` } : {}),
+          'x-platform-api-base-url': 'https://attacker.example/api/v1',
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().apiBaseUrl).toBe(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1');
+      expect(response.json().apiBaseUrl).not.toBe('https://attacker.example/api/v1');
+    },
+  );
 
   // --- Plugin 404 ---
 
   it('returns 404 for non-existent plugin slug', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/non-existent-plugin-slug/api/health`,
+      url: `/api/v1/extensions/plugin/non-existent-plugin-slug/api/health`,
     });
 
     expect(response.statusCode).toBe(404);
@@ -196,7 +241,7 @@ module.exports = async function plugin(fastify) {
   it('rejects invalid slug format (uppercase)', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/InvalidSlug/api/health`,
+      url: `/api/v1/extensions/plugin/InvalidSlug/api/health`,
     });
 
     // Gateway should reject or 404 — either is acceptable baseline behavior
@@ -206,7 +251,7 @@ module.exports = async function plugin(fastify) {
   it('rejects invalid slug format (special chars)', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/invalid_slug/api/health`,
+      url: `/api/v1/extensions/plugin/invalid_slug/api/health`,
     });
 
     expect([400, 404]).toContain(response.statusCode);
@@ -214,10 +259,10 @@ module.exports = async function plugin(fastify) {
 
   // --- Admin endpoints baseline ---
 
-  it('GET /api/extensions/plugin lists installed plugins (admin only)', async () => {
+  it('GET /api/v1/extensions/plugin lists installed plugins (admin only)', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: '/api/extensions/plugin',
+      url: '/api/v1/extensions/plugin',
       headers: { authorization: `Bearer ${adminToken}` },
     });
 
@@ -227,10 +272,10 @@ module.exports = async function plugin(fastify) {
     expect(Array.isArray(body.data.items)).toBe(true);
   });
 
-  it('GET /api/extensions/plugin/:slug returns plugin detail', async () => {
+  it('GET /api/v1/extensions/plugin/:slug returns plugin detail', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/extensions/plugin/${slug}`,
+      url: `/api/v1/extensions/plugin/${slug}`,
       headers: { authorization: `Bearer ${adminToken}` },
     });
 

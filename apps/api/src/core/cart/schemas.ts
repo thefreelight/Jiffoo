@@ -10,6 +10,25 @@ import {
   createTypedUpdateResponses,
   createTypedDeleteResponses,
 } from '@/types/common-dto';
+import { errorResponseSchema } from '@/types/common-dto';
+
+const stockErrorSchema = {
+  ...errorResponseSchema,
+  properties: {
+    ...errorResponseSchema.properties,
+    error: {
+      ...errorResponseSchema.properties.error,
+      properties: {
+        ...errorResponseSchema.properties.error.properties,
+        details: {
+          type: 'object',
+          properties: { availableQuantity: { type: 'integer' } },
+          required: ['availableQuantity'],
+        },
+      },
+    },
+  },
+} as const;
 
 // ============================================================================
 // Cart Item Schema (Matches CartService output)
@@ -22,14 +41,14 @@ const cartItemSchema = {
     productId: { type: 'string', description: 'Product ID' },
     productName: { type: 'string', description: 'Product name' },
     productImage: { type: 'string', description: 'Primary product image URL' },
-    price: { type: 'number', description: 'Unit price at the time of adding to cart' },
+    price: { type: 'string', description: 'Exact unit price at the time of adding to cart, as a decimal string that carries the scale of the currency of the store (the number of decimal places of its exponent)' },
     quantity: { type: 'integer', description: 'Quantity of this item' },
     variantId: { type: 'string', description: 'Variant ID' },
     variantName: { type: 'string', nullable: true, description: 'Variant name' },
     variantAttributes: { type: 'object', nullable: true, additionalProperties: true, description: 'Variant attributes snapshot' },
     requiresShipping: { type: 'boolean', description: 'Whether this item requires shipping address' },
     maxQuantity: { type: 'integer', description: 'Maximum quantity allowed (based on stock)' },
-    subtotal: { type: 'number', description: 'Item subtotal (price * quantity)' },
+    subtotal: { type: 'string', description: 'Exact item subtotal (price * quantity) as a decimal string that carries the scale of the currency of the store (the number of decimal places of its exponent)' },
     fulfillmentData: { type: 'object', nullable: true, additionalProperties: true, description: 'Supplier fulfillment payload' },
   },
   required: [
@@ -60,27 +79,11 @@ const cartSchema = {
       items: cartItemSchema,
       description: 'List of items in the cart',
     },
-    total: { type: 'number', description: 'Total amount' },
+    total: { type: 'string', description: 'Exact total amount as a decimal string that carries the scale of the currency of the store (the number of decimal places of its exponent)' },
     itemCount: { type: 'integer', description: 'Total quantity across items' },
-    subtotal: { type: 'number', description: 'Subtotal before tax/shipping' },
+    subtotal: { type: 'string', description: 'Exact subtotal before tax/shipping as a decimal string that carries the scale of the currency of the store (the number of decimal places of its exponent)' },
     tax: { type: 'number', description: 'Tax amount' },
     shipping: { type: 'number', description: 'Shipping amount' },
-    discount: { type: 'number', description: 'Discount amount' },
-    discountAmount: { type: 'number', description: 'Discount amount alias for compatibility' },
-    appliedDiscounts: {
-      type: 'array',
-      description: 'Applied discount list',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          code: { type: 'string' },
-          type: { type: 'string' },
-          value: { type: 'number' },
-          amount: { type: 'number' },
-        },
-      },
-    },
     status: { type: 'string', description: 'Cart status' },
     createdAt: { type: 'string', format: 'date-time', description: 'Cart creation timestamp' },
     updatedAt: { type: 'string', format: 'date-time', description: 'Last update timestamp' },
@@ -94,9 +97,6 @@ const cartSchema = {
     'subtotal',
     'tax',
     'shipping',
-    'discount',
-    'discountAmount',
-    'appliedDiscounts',
     'status',
     'createdAt',
     'updatedAt',
@@ -130,7 +130,7 @@ export const cartSchemas = {
         },
       },
     },
-    response: createTypedCrudResponses(cartSchema),
+    response: { ...createTypedCrudResponses(cartSchema), 409: stockErrorSchema },
   },
 
   // POST /api/cart/items/batch
@@ -155,7 +155,7 @@ export const cartSchemas = {
         },
       },
     },
-    response: createTypedCrudResponses(cartSchema),
+    response: { ...createTypedCrudResponses(cartSchema), 409: stockErrorSchema },
   },
 
   // PUT /api/cart/items/:itemId
@@ -174,7 +174,7 @@ export const cartSchemas = {
         quantity: { type: 'integer', minimum: 1, description: 'New quantity for the cart item' },
       },
     },
-    response: createTypedUpdateResponses(cartSchema),
+    response: { ...createTypedUpdateResponses(cartSchema), 409: stockErrorSchema },
   },
 
   // DELETE /api/cart/items/:itemId
