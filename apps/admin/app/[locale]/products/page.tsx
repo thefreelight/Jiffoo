@@ -7,6 +7,10 @@
 'use client'
 
 import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { productsApi, unwrapApiResponse } from '@/lib/api'
+import { CoreProductActions } from '@/components/products/CoreProductActions'
+import type { CoreProductFilter, ProductSelection } from '@/lib/api/core-products'
 import Link from 'next/link'
 import {
   MoreHorizontal,
@@ -78,17 +82,51 @@ export default function ProductsPage() {
   const [selectedStatus, setSelectedStatus] = useState('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
+  const selfHosted = process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted'
+  const client = useQueryClient()
+  const [selection, setSelection] = useState<ProductSelection>({ mode: 'ids', ids: [] })
+  const clearSelection = () => setSelection({ mode: 'ids', ids: [] })
+  const filter: CoreProductFilter = {
+    search: searchTerm || undefined,
+    categoryId: selectedCategory === 'all' ? undefined : selectedCategory,
+    status: selectedStatus === 'on' ? 'active' : selectedStatus === 'off' ? 'inactive' : undefined,
+  }
+  const categoriesQuery = useQuery({
+    queryKey: ['categories', 'product-list'],
+    enabled: selfHosted,
+    queryFn: async () => {
+      const categories: { id: string; name: string }[] = []
+      for (let page = 1; ; page++) {
+        const result = unwrapApiResponse(await productsApi.getCategories(page, 100))
+        categories.push(...result.items)
+        if (page >= result.totalPages || !result.items.length) return categories
+      }
+    },
+  })
 
   const { data: productsData, isLoading, refetch } = useProducts({
     page: currentPage,
     limit: pageSize,
     search: searchTerm,
-  })
+  }, selfHosted ? { categoryId: filter.categoryId, status: filter.status } : undefined)
   const { data: productStats } = useProductStats()
   const deleteProductMutation = useDeleteProduct()
 
   const products: ApiProduct[] = productsData?.data || []
   const pagination = productsData?.pagination
+  const checked = (id: string) => selection.mode === 'ids' ? selection.ids.includes(id) : !selection.excludeIds?.includes(id)
+  const pageIds = products.map(product => product.id)
+  const pageChecked = pageIds.length > 0 && pageIds.every(checked)
+  function toggle(ids: string[], select: boolean) {
+    setSelection(previous => {
+      const set = new Set(previous.mode === 'ids' ? previous.ids : previous.excludeIds)
+      for (const id of ids) {
+        if (select === (previous.mode === 'ids')) set.add(id)
+        else set.delete(id)
+      }
+      return previous.mode === 'ids' ? { mode: 'ids', ids: [...set] } : { ...previous, excludeIds: [...set] }
+    })
+  }
 
   // Sample rows fill the list on the demonstration instance only; a real store with no products sees an empty state.
   const demoInstance = useDemoInstance()
@@ -104,6 +142,7 @@ export default function ProductsPage() {
   )
 
   const visibleRows = rows.filter((product) => {
+    if (selfHosted) return true
     const categoryName = (product.categoryName as string | undefined) || ''
     const matchesCategory = selectedCategory === 'all' || categoryName === selectedCategory
     const matchesStatus =
@@ -195,23 +234,26 @@ export default function ProductsPage() {
               onChange={(event) => {
                 setSearchTerm(event.target.value)
                 setCurrentPage(1)
+                clearSelection()
               }}
               placeholder={getText('merchant.pages.searchProducts', '搜索商品名称、SKU、分类...')}
               className="h-9 w-full rounded-lg border border-[#eef1f6] bg-white pl-9 pr-3 text-sm text-slate-700 placeholder-slate-400 outline-none transition-colors focus:border-blue-300"
             />
           </div>
-          <Select value={selectedCategory} onValueChange={(value) => { setSelectedCategory(value); setCurrentPage(1) }}>
+          <Select value={selectedCategory} onValueChange={(value) => { setSelectedCategory(value); setCurrentPage(1); clearSelection() }}>
             <SelectTrigger className="h-9 w-[130px] rounded-lg border-[#eef1f6] bg-white text-sm text-slate-600 shadow-none focus:ring-0">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{getText('merchant.pages.allCategories', '全部分类')}</SelectItem>
-              {categories.map((category) => (
+              {selfHosted && <SelectItem value="none">{t('merchant.catalog.uncategorized')}</SelectItem>}
+              {selfHosted && categoriesQuery.data?.map(category => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}
+              {!selfHosted && categories.map((category) => (
                 <SelectItem key={category} value={category}>{category}</SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+          <Select value={selectedStatus} onValueChange={value => { setSelectedStatus(value); if (selfHosted) { setCurrentPage(1); clearSelection() } }}>
             <SelectTrigger className="h-9 w-[120px] rounded-lg border-[#eef1f6] bg-white text-sm text-slate-600 shadow-none focus:ring-0">
               <SelectValue />
             </SelectTrigger>
@@ -232,6 +274,12 @@ export default function ProductsPage() {
           </div>
         </div>
 
+        {selfHosted && <CoreProductActions filter={filter} selection={selection}
+          count={selection.mode === 'ids' ? selection.ids.length : Math.max(0, total - (selection.excludeIds?.length ?? 0))}
+          total={pagination?.total ?? 0} categories={categoriesQuery.data ?? []}
+          selectAll={() => setSelection({ mode: 'filter', filter })} clear={clearSelection}
+          refresh={() => Promise.all(['products', 'product-stats', 'categories'].map(key => client.invalidateQueries({ queryKey: [key] })))} />}
+
         {/* Table */}
         <div className="overflow-hidden rounded-xl border border-[#eef1f6] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
           <div className="overflow-x-auto">
@@ -239,7 +287,7 @@ export default function ProductsPage() {
               <thead>
                 <tr className="border-b border-[#f4f6fa]">
                   <th className="w-10 px-4 py-3">
-                    <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-blue-600" aria-label={getText('merchant.products.listPage.selectAll', 'Select all')} disabled={usingDemoRows} />
+                    <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-blue-600" aria-label={getText('merchant.products.listPage.selectAll', 'Select all')} disabled={usingDemoRows || (selfHosted && !pageIds.length)} checked={selfHosted ? pageChecked : undefined} onChange={selfHosted ? () => toggle(pageIds, !pageChecked) : undefined} />
                   </th>
                   <SortableTh label={getText('merchant.pages.colProduct', '商品')} />
                   <SortableTh label={getText('merchant.pages.colSku', 'SKU')} />
@@ -263,7 +311,7 @@ export default function ProductsPage() {
                   return (
                     <tr key={product.id ?? `${name}-${index}`} className="group transition-colors hover:bg-[#f8fafc]">
                       <td className="px-4 py-3">
-                        <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-blue-600" aria-label={`Select ${name}`} disabled={usingDemoRows} />
+                        <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-blue-600" aria-label={`Select ${name}`} disabled={usingDemoRows} checked={selfHosted ? checked(product.id) : undefined} onChange={selfHosted ? () => toggle([product.id], !checked(product.id)) : undefined} />
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3">

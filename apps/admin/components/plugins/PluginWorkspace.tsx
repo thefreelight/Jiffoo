@@ -57,6 +57,7 @@ import {
   workspacePrimaryButtonClass,
 } from '@/components/plugins/plugin-workspace-ui';
 import { useWorkspaceText } from '@/components/plugins/use-workspace-text';
+import { DeclaredPluginNavigation } from '@/components/plugins/DeclaredPluginNavigation';
 
 // Support Hub renders its AI/chat controls and contact channels in dedicated
 // sections; keep those fields out of the generic schema form.
@@ -536,6 +537,7 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
 
   return renderShell(
     <>
+      {process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' && <DeclaredPluginNavigation slug={slug} locale={locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en'} enabled={instances.some(instance => instance.enabled)} />}
       {draftReadiness.configRequired && !draftReadiness.configReady ? (
         <WorkspaceNotice tone="warning">
           {tf(

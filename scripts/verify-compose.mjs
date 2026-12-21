@@ -28,6 +28,11 @@ export function validateWorkerLogs(outputs, proof) {
 
 async function verify() {
   guardComposeDatabase(process.env.DATABASE_URL_TEST);
+  const networkPrefix = process.env.COMPOSE_ACCEPTANCE_NETWORK_PREFIX || '172.30.65';
+  if (!/^172\.(?:1[6-9]|2[0-9]|3[01])\.(?:[0-9]{1,2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/.test(networkPrefix)) {
+    throw new Error('COMPOSE_ACCEPTANCE_NETWORK_PREFIX must identify a private 172.16/12 subnet.');
+  }
+  const subnet = networkPrefix + '.0/24';
   const started = new Date().toISOString(); const start = performance.now();
   const project = 'jiffoo-compose-' + randomUUID();
   const certificateDirectory = await mkdtemp(join(tmpdir(), project + '-'));
@@ -49,6 +54,37 @@ async function verify() {
     TLS_CERT_FILE: join(certificateDirectory, 'cert.pem'), TLS_KEY_FILE: join(certificateDirectory, 'key.pem'),
   };
   const args = ['compose', '--project-name', project, '-f', 'deploy/compose/compose.yml', '-f', 'deploy/compose/compose.acceptance.yml'];
+  if (networkPrefix !== '172.30.65') {
+    const override = join(certificateDirectory, 'network.yml');
+    await writeFile(override, `services:
+  api-1:
+    environment:
+      TRUSTED_PROXIES: ${networkPrefix}.10,${networkPrefix}.11
+  api-2:
+    environment:
+      TRUSTED_PROXIES: ${networkPrefix}.10,${networkPrefix}.11
+  api-lb:
+    networks:
+      core: { ipv4_address: ${networkPrefix}.11 }
+  shop:
+    environment:
+      TRUSTED_PROXIES: ${networkPrefix}.10
+  edge:
+    networks:
+      core: { ipv4_address: ${networkPrefix}.10 }
+  client-a:
+    networks:
+      core: { ipv4_address: ${networkPrefix}.21 }
+  client-b:
+    networks:
+      core: { ipv4_address: ${networkPrefix}.22 }
+networks:
+  core:
+    ipam:
+      config: !override [{ subnet: ${subnet}, ip_range: ${networkPrefix}.128/25 }]
+`);
+    args.push('-f', override);
+  }
   const commands = [];
   const docker = (arguments_, { capture = false, allowFailure = false } = {}) => new Promise((done, reject) => {
     const child = spawn('docker', arguments_, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -91,11 +127,16 @@ async function verify() {
       const networks = (await docker(['network', 'ls', '-q'], { capture: true })).trim().split(/\s+/).filter(Boolean);
       if (networks.length) {
         const existing = JSON.parse(await docker(['network', 'inspect', ...networks], { capture: true }));
-        if (existing.some(network => network.IPAM?.Config?.some(config => config.Subnet === '172.30.65.0/24'))) throw new Error('Fixed Compose proxy subnet 172.30.65.0/24 is already in use; existing networks were not modified.');
+        if (existing.some(network => network.IPAM?.Config?.some(config => config.Subnet === subnet))) throw new Error(`Compose acceptance subnet ${subnet} is already in use; existing networks were not modified.`);
       }
       await compose(['config', '--quiet']);
     });
     await checks.run('Build application images', ['Docker preflight'], () => compose(['build', '--build-arg', 'RELEASE_VERSION=' + JSON.parse(readFileSync('package.json')).version.replace(/-opensource$/, ''), 'api-1', 'admin', 'shop']));
+    await checks.run('Record image identities', ['Build application images'], async () => {
+      const identities = await docker(['image', 'inspect', '--format', '{{json .Id}} {{json .RepoDigests}} {{json .RepoTags}}', ...['backend', 'admin', 'shop'].map(image => project + '-' + image)], { capture: true });
+      await writeFile(join(evidence, 'images.txt'), identities);
+      process.stdout.write(identities);
+    });
     await checks.run('Generate disposable TLS certificate', ['Build application images'], () => docker(['run', '--rm', '--name', project + '-certificate', '--label', `com.docker.compose.project=${project}`, '--user', '1000:1000',
       '--mount', `type=bind,source=${certificateDirectory},target=/tls`, '--entrypoint', 'openssl', project + '-backend',
       'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', '/tls/key.pem', '-out', '/tls/cert.pem', '-subj', `/CN=${new URL(env.STOREFRONT_URL).hostname}`, '-addext', `subjectAltName=DNS:${new URL(env.STOREFRONT_URL).hostname},DNS:${new URL(env.ADMIN_URL).hostname}`], { capture: true }));
