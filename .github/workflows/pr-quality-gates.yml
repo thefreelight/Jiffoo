@@ -2,7 +2,7 @@
 #
 # Five parallel jobs gate every PR into main:
 #   static-checks          — repo-wide type-check + ESLint + architecture guards
-#   api-tests              — Core route contracts against disposable postgres + redis services
+#   api-tests              — Core API suite in four shards against disposable postgres + redis services
 #   cloudflare-native-tests — full Cloudflare Native Worker type-check + vitest suite
 #   drift-gate             — Prisma schema vs migrations
 #   theme-gate             — theme matrix type-check/validate
@@ -68,7 +68,11 @@ jobs:
 
   api-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:18.2
@@ -120,14 +124,10 @@ jobs:
         run: pnpm --filter api exec prisma migrate deploy
       - name: Verify the migrated database before tests
         run: pnpm --filter api exec prisma migrate diff --from-url "$DATABASE_URL_TEST" --to-schema-datamodel prisma/schema --exit-code
-      - name: Run Core commerce and extension contracts
-        run: >-
-          pnpm --filter api exec vitest run
-          tests/routes/product-list-bulk-export.test.ts
-          tests/routes/admin-product-bulk-prices.test.ts
-          tests/routes/marketplace-install.test.ts
-          tests/routes/marketplace-catalog.test.ts
-          tests/routes/external-identity-routes.test.ts
+      - name: Export OpenAPI spec for contract tests
+        run: pnpm --filter api export:openapi
+      - name: Run Core API test suite
+        run: pnpm --filter api exec vitest run tests/ --shard=${{ matrix.shard }}/4
 
   drift-gate:
     runs-on: ubuntu-latest
