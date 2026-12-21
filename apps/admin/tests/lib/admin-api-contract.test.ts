@@ -33,6 +33,33 @@ describe('Admin API productization contracts', () => {
     vi.clearAllMocks();
   });
 
+  it('uses the Core actor contract and keeps its rotated session after a password change', async () => {
+    vi.stubEnv('NEXT_PUBLIC_JIFFOO_DEPLOYMENT', 'self-hosted');
+    try {
+      mocks.apiClient.post
+        .mockResolvedValueOnce({ success: true, data: { access_token: 'core-access', refresh_token: 'core-refresh' } })
+        .mockResolvedValueOnce({ success: true, data: { access_token: 'new-access', refresh_token: 'new-refresh', passwordChanged: true } })
+        .mockResolvedValueOnce({ success: true });
+      mocks.apiClient.get.mockResolvedValueOnce({ success: true, data: { id: 'admin-1' } });
+
+      await authApi.login('admin@example.test', 'fixture-password');
+      await authApi.me();
+      await authApi.changePassword('fixture-password', 'new-fixture-password');
+      await authApi.logout();
+
+      expect(mocks.apiClient.post).toHaveBeenNthCalledWith(1,
+        '/auth/login', { identifier: 'admin@example.test', password: 'fixture-password', surface: 'admin' }, { withCredentials: true });
+      expect(mocks.apiClient.get).toHaveBeenCalledWith('/auth/me');
+      expect(mocks.apiClient.post).toHaveBeenNthCalledWith(2,
+        '/auth/change-password', { currentPassword: 'fixture-password', newPassword: 'new-fixture-password' });
+      expect(mocks.apiClient.setToken).toHaveBeenLastCalledWith('new-access');
+      expect(mocks.apiClient.setRefreshToken).toHaveBeenLastCalledWith('new-refresh');
+      expect(mocks.apiClient.post).toHaveBeenLastCalledWith('/auth/logout', {}, { withCredentials: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps Admin authentication on the admin audience endpoints', async () => {
     mocks.apiClient.post.mockResolvedValue({
       success: true,

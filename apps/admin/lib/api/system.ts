@@ -24,6 +24,11 @@ export interface AccountProfile {
 }
 
 
+const isSelfHostedAdmin = () => process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted';
+const adminAuthPath = (operation: string) => isSelfHostedAdmin()
+  ? `/auth/${operation}`
+  : `/admin/auth/${operation}`;
+
 // Auth API
 export const authApi = {
   forgotPassword: (email: string): Promise<ApiResponse<void>> =>
@@ -38,7 +43,9 @@ export const authApi = {
       token_type: string;
       expires_in: number;
       refresh_token?: string;
-    }>('/admin/auth/login', { identifier, password }, { withCredentials: true });
+    }>(adminAuthPath('login'), {
+      identifier, password, ...(isSelfHostedAdmin() ? { surface: 'admin' } : {}),
+    }, { withCredentials: true });
     if (response.success && response.data?.access_token) {
       apiClient.setToken(response.data.access_token);
       if (response.data.refresh_token) {
@@ -58,25 +65,35 @@ export const authApi = {
   }>> =>
     apiClient.get('/auth/login-config'),
 
-  me: (): Promise<ApiResponse<UserProfile>> => apiClient.get('/admin/auth/me'),
+  me: (): Promise<ApiResponse<UserProfile>> => apiClient.get(adminAuthPath('me')),
 
   bootstrapStatus: (): Promise<ApiResponse<AuthBootstrapStatus>> =>
     apiClient.get('/auth/bootstrap-status'),
 
   logout: async () => {
     try {
-      return await apiClient.post<void>('/admin/auth/logout', {}, { withCredentials: true });
+      return await apiClient.post<void>(adminAuthPath('logout'), {}, { withCredentials: true });
     } finally {
       apiClient.clearAuth();
     }
   },
 
-  refreshToken: () => apiClient.post('/admin/auth/refresh', {
+  refreshToken: () => apiClient.post(adminAuthPath('refresh'), {
     refresh_token: apiClient.getRefreshToken(),
   }, { withCredentials: true }),
 
-  changePassword: (currentPassword: string, newPassword: string): Promise<ApiResponse<{ passwordChanged: boolean; changedAt: string }>> =>
-    apiClient.post('/admin/auth/change-password', { currentPassword, newPassword }),
+  changePassword: async (currentPassword: string, newPassword: string): Promise<ApiResponse<{ passwordChanged: boolean; changedAt: string }>> => {
+    const response = await apiClient.post<{
+      passwordChanged: boolean; changedAt: string; access_token?: string; refresh_token?: string;
+    }>(adminAuthPath('change-password'), { currentPassword, newPassword });
+    if (isSelfHostedAdmin() && response.success && response.data?.access_token) {
+      apiClient.setToken(response.data.access_token);
+      if (response.data.refresh_token) {
+        (apiClient as unknown as { setRefreshToken: (token: string) => void }).setRefreshToken(response.data.refresh_token);
+      }
+    }
+    return response;
+  },
 };
 
 export const accountApi = {

@@ -10,6 +10,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 API_SERVICE_URL=http://api-lb:8080 NEXT_PUBLIC_API
 RUN DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter shared build && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api build
 
 FROM build AS admin-build
+ENV JIFFOO_DEPLOYMENT=self-hosted
 RUN pnpm --filter admin build
 
 FROM build AS shop-build
