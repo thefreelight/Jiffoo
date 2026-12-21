@@ -3,8 +3,10 @@ import { persist } from 'zustand/middleware';
 import { type UserProfile } from 'shared';
 import { authApi, accountApi, apiClient } from '@/lib/api';
 import { parentDomainAuthCookieEnabled } from '@/lib/auth-cookie-policy';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
 export async function associateAffiliateVisitor(): Promise<void> {
+  if (isSelfHostedShop()) return;
   if (typeof document === 'undefined') return;
   const match = document.cookie.match(/(?:^|;\s*)bokmoo_affiliate_visitor=([^;]+)/);
   const visitorId = match?.[1] ? decodeURIComponent(match[1]) : '';
@@ -285,6 +287,21 @@ export const useAuthStore = create<AuthState & AuthActions>()(
       bootstrapSession: async () => {
         if (typeof window === 'undefined') return;
         const current = get();
+        if (isSelfHostedShop()) {
+          if (current.isLoading) return;
+          try {
+            const session = await accountApi.getProfile();
+            if (get().isLoading || get().user !== current.user || get().isAuthenticated !== current.isAuthenticated) return;
+            if (session.success && session.data) {
+              set({ user: session.data as unknown as UserProfile, isAuthenticated: true, error: null });
+            } else if (['UNAUTHORIZED', 'INVALID_TOKEN', 'SESSION_REVOKED', 'REFRESH_FAILED', 'ACCOUNT_INACTIVE'].includes(session.error?.code ?? '')) {
+              set({ user: null, isAuthenticated: false, error: null });
+            }
+          } catch {
+            // Only a Core authentication rejection proves that the session has ended.
+          }
+          return;
+        }
         const sharedCookie = parentDomainAuthCookieEnabled();
         if (!apiClient.getToken()) {
           // Signed out everywhere this host can see — here, or on the sibling whose session it had followed.

@@ -179,6 +179,7 @@ function createSelfHostedConfig() {
   return {
     ...base,
     output: undefined,
+    env: { ...base.env, NEXT_PUBLIC_JIFFOO_DEPLOYMENT: 'self-hosted' },
     async rewrites() {
       const apiServiceUrl = process.env.API_SERVICE_URL || 'http://localhost:3001';
       const coreAssets = new Set(['/extensions/:path*', '/plugins/:path*', '/uploads/:path*']);

@@ -33,6 +33,7 @@ import type {
 } from 'shared';
 
 import { parentDomainAuthCookieEnabled } from '@/lib/auth-cookie-policy';
+import { isSelfHostedShop, selfHostedCart, selfHostedRequest } from '@/lib/self-hosted-commerce';
 
 /**
  * Lazy initialize API client to avoid environment variable issues during module loading
@@ -68,11 +69,13 @@ export const apiClient = new Proxy({} as ReturnType<typeof createShopClient>, {
 // Auth API - Use unified AuthClient methods
 export const authApi = {
   login: (email: string, password: string): Promise<ApiResponse<{
-    access_token: string;
-    token_type: string;
-    expires_in: number;
+    access_token?: string;
+    token_type?: string;
+    expires_in?: number;
     refresh_token?: string;
-  }>> => apiClient.login({ email, password }),
+  }>> => isSelfHostedShop()
+    ? selfHostedRequest('POST', '/auth/login', { email, password })
+    : apiClient.login({ email, password }),
 
   register: (data: RegisterRequest): Promise<ApiResponse<{
     user?: {
@@ -82,13 +85,19 @@ export const authApi = {
       role: string;
       emailVerified?: boolean;
     };
-    access_token: string;
-    token_type: string;
-    expires_in: number;
-    refresh_token: string;
-  }>> => apiClient.register(data),
+    access_token?: string;
+    token_type?: string;
+    expires_in?: number;
+    refresh_token?: string;
+  }>> => isSelfHostedShop()
+    ? selfHostedRequest('POST', '/auth/register', {
+        email: data.email, username: data.username, password: data.password,
+      })
+    : apiClient.register(data),
 
-  logout: () => apiClient.logout(),
+  logout: () => isSelfHostedShop()
+    ? selfHostedRequest('POST', '/auth/logout')
+    : apiClient.logout(),
 
   /** Keeps a session the storefront was handed outside `login` (a sign-in finished on another page) where `login` keeps one. */
   storeSession: (accessToken: string, refreshToken?: string) => apiClient.storeSession(accessToken, refreshToken),
@@ -122,11 +131,14 @@ export const authApi = {
 
 // Account API - User profile management
 export const accountApi = {
-  getProfile: () =>
-    apiClient.get('/account/profile'),
+  getProfile: (): Promise<ApiResponse<UserProfile>> => isSelfHostedShop()
+    ? selfHostedRequest('GET', '/account/profile')
+    : apiClient.get('/account/profile'),
 
   updateProfile: (data: { username?: string; avatar?: string }) =>
-    apiClient.put('/account/profile', data),
+    isSelfHostedShop()
+      ? selfHostedRequest<UserProfile>('PUT', '/account/profile', data)
+      : apiClient.put('/account/profile', data),
 };
 
 // Products API - Use unified apiClient with DTO types
@@ -175,22 +187,30 @@ export const productsApi = {
 // Cart API - Use unified apiClient with DTO types
 export const cartApi = {
   getCart: (): Promise<ApiResponse<CartDTO>> =>
-    apiClient.get(API_ENDPOINTS.CART.GET),
+    isSelfHostedShop() ? selfHostedCart('GET', API_ENDPOINTS.CART.GET) : apiClient.get(API_ENDPOINTS.CART.GET),
 
   addToCart: (productId: string, quantity: number, variantId: string): Promise<ApiResponse<CartDTO>> =>
-    apiClient.post(API_ENDPOINTS.CART.ADD, { productId, quantity, variantId }),
+    isSelfHostedShop()
+      ? selfHostedCart('POST', API_ENDPOINTS.CART.ADD, { productId, quantity, variantId })
+      : apiClient.post(API_ENDPOINTS.CART.ADD, { productId, quantity, variantId }),
 
   batchAddToCart: (items: Array<{ productId: string; quantity: number; variantId?: string }>): Promise<ApiResponse<CartDTO>> =>
-    apiClient.post(API_ENDPOINTS.CART.BATCH, { items }),
+    isSelfHostedShop()
+      ? selfHostedCart('POST', API_ENDPOINTS.CART.BATCH, { items })
+      : apiClient.post(API_ENDPOINTS.CART.BATCH, { items }),
 
   updateCartItem: (itemId: string, quantity: number): Promise<ApiResponse<CartDTO>> =>
-    apiClient.put(API_ENDPOINTS.CART.UPDATE.replace(':id', itemId), { quantity }),
+    isSelfHostedShop()
+      ? selfHostedCart('PUT', API_ENDPOINTS.CART.UPDATE.replace(':id', itemId), { quantity })
+      : apiClient.put(API_ENDPOINTS.CART.UPDATE.replace(':id', itemId), { quantity }),
 
   removeFromCart: (itemId: string): Promise<ApiResponse<CartDTO>> =>
-    apiClient.delete(API_ENDPOINTS.CART.REMOVE.replace(':id', itemId)),
+    isSelfHostedShop()
+      ? selfHostedCart('DELETE', API_ENDPOINTS.CART.REMOVE.replace(':id', itemId))
+      : apiClient.delete(API_ENDPOINTS.CART.REMOVE.replace(':id', itemId)),
 
   clearCart: (): Promise<ApiResponse<CartDTO>> =>
-    apiClient.delete(API_ENDPOINTS.CART.CLEAR),
+    isSelfHostedShop() ? selfHostedCart('DELETE', API_ENDPOINTS.CART.CLEAR) : apiClient.delete(API_ENDPOINTS.CART.CLEAR),
 
   applyDiscount: (code: string): Promise<ApiResponse<CartDTO>> =>
     apiClient.post('/cart/apply-discount', { code }),
@@ -201,11 +221,19 @@ export const cartApi = {
 
 // Orders API - Use unified apiClient with DTO types
 export const ordersApi = {
-  getOrders: (params?: OrderFilters): Promise<ApiResponse<PageResult<ShopOrderListItemDTO>>> =>
-    apiClient.get(API_ENDPOINTS.ORDERS.LIST, { params }),
+  getOrders: (params?: OrderFilters): Promise<ApiResponse<PageResult<ShopOrderListItemDTO>>> => {
+    if (!isSelfHostedShop()) return apiClient.get(API_ENDPOINTS.ORDERS.LIST, { params });
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params ?? {})) {
+      if (value !== undefined && value !== null) query.set(key, String(value));
+    }
+    return selfHostedRequest('GET', `/orders${query.size ? `?${query}` : ''}`);
+  },
 
   getOrder: (id: string): Promise<ApiResponse<ShopOrderDetailDTO>> =>
-    apiClient.get(API_ENDPOINTS.ORDERS.DETAIL.replace(':id', id)),
+    isSelfHostedShop()
+      ? selfHostedRequest('GET', `/orders/${encodeURIComponent(id)}`)
+      : apiClient.get(API_ENDPOINTS.ORDERS.DETAIL.replace(':id', id)),
 
   /**
    * Create order

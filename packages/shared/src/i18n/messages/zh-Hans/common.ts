@@ -132,6 +132,8 @@ export const common = {
     aiAssistant: 'AI 助手',
   },
   errors: {
+    uploadStorageUnavailable: '上传存储暂时不可用，请稍后重试。',
+    uploadStorageCorrupt: '上传的媒体已损坏，请重新上传图片。',
     general: '发生错误，请重试。',
     notFound: '找不到数据',
     unauthorized: '未授权的访问',
