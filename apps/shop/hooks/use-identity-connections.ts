@@ -136,7 +136,7 @@ async function beginLink(providerSlug: string, locale: string): Promise<void> {
   window.location.assign(payload.data.authorizationUrl);
 }
 
-export function useIdentityConnections(locale: string) {
+export function useIdentityConnections(locale: string, enabled = true) {
   const [connected, setConnected] = useState<ConnectedIdentity[]>([]);
   const [linkable, setLinkable] = useState<LinkableProvider[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -161,8 +161,8 @@ export function useIdentityConnections(locale: string) {
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
 
   const unlink = useCallback(async (identityId: string) => {
     setBusyId(identityId);
@@ -192,13 +192,13 @@ export function useIdentityConnections(locale: string) {
     () => ({
       connected,
       linkable,
-      isLoading,
+      isLoading: enabled && isLoading,
       error,
       busyId,
       refresh,
       unlink,
       beginLinkProvider,
     }),
-    [beginLinkProvider, busyId, connected, error, isLoading, linkable, refresh, unlink],
+    [beginLinkProvider, busyId, connected, enabled, error, isLoading, linkable, refresh, unlink],
   );
 }

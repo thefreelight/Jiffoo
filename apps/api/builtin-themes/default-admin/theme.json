@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 2,
+  "kind": "theme",
+  "slug": "default-admin",
+  "name": "Default Admin",
+  "version": "2.0.1",
+  "description": "The Core Admin visual presentation.",
+  "author": "Jiffoo",
+  "license": "MIT",
+  "target": "admin",
+  "tokens": {
+    "core": {
+      "ground": "#FFFFFF",
+      "raised": "#FAFAFA",
+      "foreground": "#171717",
+      "muted": "#5C5C5C",
+      "faint": "#737373",
+      "border": "#00000017",
+      "active": "#0000000D",
+      "attention": "#B4470E",
+      "attention-soft": "#FFF6F0",
+      "attention-line": "#B4470E38",
+      "destructive": "#B91C1C",
+      "destructive-soft": "#FEF2F2",
+      "destructive-line": "#B91C1C38",
+      "radius-control": "7px",
+      "radius-panel": "10px",
+      "font-body": "geist",
+      "font-heading": "geist",
+      "font-mono": "geist-mono"
+    },
+    "extras": {
+      "primary-foreground": "#FFFFFF",
+      "focus-ring": "#171717",
+      "hover": "#80808012",
+      "overlay": "#00000080",
+      "sidebar-background": "#FFFFFF",
+      "sidebar-foreground": "#5C5C5C",
+      "sidebar-active": "#0000000D"
+    }
+  },
+  "fonts": [],
+  "settings": [],
+  "copy": {},
+  "assets": {},
+  "darkTokens": {
+    "core": {
+      "ground": "#000000",
+      "raised": "#0A0A0A",
+      "foreground": "#EDEDED",
+      "muted": "#A1A1A1",
+      "faint": "#7C7C7C",
+      "border": "#FFFFFF17",
+      "active": "#FFFFFF12",
+      "attention": "#F5A97F",
+      "attention-soft": "#F5A97F12",
+      "attention-line": "#F5A97F38",
+      "destructive": "#FCA5A5",
+      "destructive-soft": "#200B0B",
+      "destructive-line": "#FCA5A538"
+    },
+    "extras": {
+      "primary-foreground": "#000000",
+      "focus-ring": "#EDEDED",
+      "hover": "#80808012",
+      "overlay": "#000000B3",
+      "sidebar-background": "#000000",
+      "sidebar-foreground": "#A1A1A1",
+      "sidebar-active": "#FFFFFF12"
+    }
+  }
+}

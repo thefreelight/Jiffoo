@@ -18,6 +18,11 @@ import { buildPinnedActiveTheme, buildServerActiveTheme } from '@/lib/theme-pin'
 import { LocaleProviders } from '@/components/locale-providers';
 import type { StoreContext } from '@/lib/store-context';
 import { generateThemeDefaultMetadata } from '@/lib/seo/theme-page-copy';
+import Link from 'next/link';
+import { getSelfHostedTheme } from '@/lib/self-hosted-theme';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { coreThemeHref } from '@/lib/core-theme-layout';
+import { CoreThemeSections } from '@/components/core-theme-sections';
 
 interface Props extends Omit<LocaleLayoutProps, 'params'> {
   params: Promise<{ locale: string }>;
@@ -65,6 +70,25 @@ export default async function LocaleLayout({ children, params }: Props) {
   // the browser does not first ask which theme is active.
   const serverActiveTheme = buildServerActiveTheme(initialContext);
   const initialActiveTheme = buildPinnedActiveTheme();
+  const coreTheme = isSelfHostedShop() ? await getSelfHostedTheme(locale) : null;
+  const announcements = coreTheme?.layout.pages.home.sections.filter(section => section.type === 'announcement-bar') ?? [];
+  const columns = coreTheme?.layout.footer.columns ?? [];
+  const coreThemeShell = coreTheme ? {
+    header: coreTheme.layout.header,
+    announcement: announcements.length ? <div className="pt-20"><CoreThemeSections sections={announcements} locale={locale} /></div> : undefined,
+    footer: columns.length ? <footer className="bg-[var(--shop-extras-footer-bg)] text-[var(--shop-extras-footer-text)]">
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
+        {columns.map((column, index) => <div key={index}>
+          <h2 className="font-semibold">{column.title}</h2>
+          <p className="whitespace-pre-wrap">{column.text}</p>
+          <ul>{column.links.map((item, linkIndex) => {
+            const href = coreThemeHref(locale, item.href);
+            return href ? <li key={linkIndex}><Link href={href}>{item.label}</Link></li> : null;
+          })}</ul>
+        </div>)}
+      </div>
+    </footer> : undefined,
+  } : undefined;
 
   return (
     <LocaleProviders
@@ -72,6 +96,7 @@ export default async function LocaleLayout({ children, params }: Props) {
       initialContext={initialContext}
       initialActiveTheme={initialActiveTheme}
       serverActiveTheme={serverActiveTheme}
+      coreThemeShell={coreThemeShell}
     >
       {children}
     </LocaleProviders>

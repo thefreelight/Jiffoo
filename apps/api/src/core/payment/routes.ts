@@ -11,27 +11,29 @@ import { createHash } from 'crypto';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { authMiddleware } from '@/core/auth/middleware';
 import { prisma } from '@/config/database';
-import { PluginManagementService } from '@/core/admin/plugin-management/service';
-import { systemSettingsService } from '@/core/admin/system-settings/service';
+import { env } from '@/config/env';
+import { declaresContract, getAllPluginPackages, getDefaultInstance } from '@/core/extensions/registry';
+import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
+import { systemSettingsService } from '@/core/settings/service';
 import { sendSuccess, sendError } from '@/utils/response';
 import { paymentSchemas } from './schemas';
 import { CacheService } from '@/core/cache/service';
 import { LoggerService } from '@/core/logger/unified-logger';
 import { PaymentStatus } from '@/core/order/types';
-import { syncPaymentFromPlugin } from '@/core/payment/reconciliation';
-import { callPaymentPlugin } from '@/core/payment/plugin-gateway';
-import { Prisma } from '@prisma/client';
+import { queryPaymentByRequestKey } from '@/core/payment/reconciliation';
+import { callContract } from '@/core/extensions/runtime/plugin-runtime';
+import { SharedProtectionUnavailable, sendProtectionUnavailable, sharedProtection } from '@/infra/shared-protection';
+import { ApiError, sendKnownError, sendMappedError } from '@/utils/api-errors';
+import { createPaymentSession, resumePaymentSession } from './session';
+import { paymentWebhookRoutes } from './webhook-routes';
 
-function setHttpCache(reply: FastifyReply, data: unknown, maxAge: number, swr: number) {
+function setHttpCache(reply: FastifyReply, data: unknown) {
   const etag = `"${createHash('md5').update(JSON.stringify(data)).digest('hex')}"`;
-  reply.header('Cache-Control', `public, max-age=${maxAge}, stale-while-revalidate=${swr}`);
+  reply.header('Cache-Control', 'private, no-cache');
   reply.header('ETag', etag);
   return etag;
 }
 
-function isUniqueConstraintError(error: unknown): error is Prisma.PrismaClientKnownRequestError {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-}
 
 type PaymentMethodDescriptor = {
   pluginSlug: string;
@@ -45,31 +47,8 @@ type PaymentMethodDescriptor = {
   };
 };
 
-function parseManifestJson(manifestJson: unknown): Record<string, unknown> | null {
-  if (!manifestJson) return null;
-  if (typeof manifestJson === 'object' && !Array.isArray(manifestJson)) {
-    return manifestJson as Record<string, unknown>;
-  }
-  if (typeof manifestJson !== 'string') return null;
-  try {
-    const parsed = JSON.parse(manifestJson);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
-}
-
 function normalizeMethodKey(value: unknown): string {
   return String(value || '').trim().toLowerCase();
-}
-
-function normalizeCurrencies(manifest: Record<string, unknown> | null): string[] {
-  const raw = manifest?.supportedCurrencies;
-  if (!Array.isArray(raw)) return ['USD'];
-  const values = raw
-    .map((item: unknown) => String(item || '').toUpperCase())
-    .filter((item: string) => /^[A-Z]{3}$/.test(item));
-  return values.length > 0 ? values : ['USD'];
 }
 
 function parseConfigJson(configJson: unknown): Record<string, unknown> {
@@ -97,45 +76,32 @@ function getStringConfig(config: Record<string, unknown>, ...keys: string[]): st
 }
 
 function isLiveMode(config: Record<string, unknown>): boolean {
-  const mode = String(config?.mode || config?.environment || config?.['stripe.environment'] || '').toLowerCase();
-  if (mode === 'live') return true;
-  if (mode === 'test') return false;
-
-  const secretKey = getStringConfig(config, 'secretKey', 'secret_key', 'stripe.secretKey', 'stripe.secret_key');
-  return secretKey?.startsWith('sk_live_') ?? false;
-}
-
-function getClientConfig(pluginSlug: string, config: Record<string, unknown>): PaymentMethodDescriptor['clientConfig'] | undefined {
-  if (pluginSlug !== 'stripe') return undefined;
-
-  const publishableKey = getStringConfig(config, 'publishableKey', 'publishable_key', 'stripe.publishableKey', 'stripe.publishable_key');
-  if (!publishableKey) return undefined;
-
-  return { publishableKey };
+  return String(config.mode || config.environment || '').toLowerCase() === 'live';
 }
 
 async function getEnabledPaymentMethods(): Promise<PaymentMethodDescriptor[]> {
-  const packages = await PluginManagementService.getAllPluginPackages();
+  const packages = await getAllPluginPackages();
   const paymentPackages = packages.filter((pkg) => String(pkg.category || '').toLowerCase() === 'payment');
 
   const methods: PaymentMethodDescriptor[] = [];
   for (const pkg of paymentPackages) {
-    const defaultInstance = await PluginManagementService.getDefaultInstance(pkg.slug);
+    const defaultInstance = await getDefaultInstance(pkg.slug);
     if (!defaultInstance || !defaultInstance.enabled || defaultInstance.deletedAt) {
       continue;
     }
 
-    const manifest = parseManifestJson(pkg.manifestJson);
-    const config = parseConfigJson(defaultInstance.configJson);
+    if (!declaresContract(pkg.manifestJson, 'payment')) continue;
+    try {
+      const description = await callContract(pkg.slug, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', { storeCurrency: await systemSettingsService.getShopCurrency() }) as any;
     methods.push({
       pluginSlug: pkg.slug,
       name: pkg.slug,
-      displayName: pkg.name || pkg.slug,
-      icon: manifest?.icon ? String(manifest.icon) : `/icons/${pkg.slug}.svg`,
-      supportedCurrencies: normalizeCurrencies(manifest),
-      isLive: isLiveMode(config),
-      clientConfig: getClientConfig(pkg.slug, config),
+      displayName: description.displayName,
+      icon: `/icons/${pkg.slug}.svg`,
+      supportedCurrencies: description.supportedCurrencies,
+      isLive: description.account.environment === 'live',
     });
+    } catch (error) { if (error instanceof SharedProtectionUnavailable) throw error; continue; }
   }
 
   return methods;
@@ -178,7 +144,30 @@ function getPluginErrorMessage(pluginPayload: Record<string, unknown>, fallbackS
   return `Plugin gateway failed with status ${fallbackStatus}`;
 }
 
-// syncPaymentFromPlugin moved to core/payment/reconciliation
+/**
+ * The verification endpoint asks the payment provider for the current state of
+ * a payment, so every call is billed against the merchant's provider account.
+ * The endpoint therefore carries its own bounded budget: one per customer and
+ * one per payment. The storefront polls every five seconds, which stays well
+ * inside both budgets.
+ */
+const PAYMENT_VERIFY_USER_LIMIT = { windowMs: 60_000, maxRequests: 60 };
+const PAYMENT_VERIFY_PAYMENT_LIMIT = { windowMs: 60_000, maxRequests: 30 };
+
+function getShopOrigin(): string {
+  return env.STOREFRONT_URL;
+}
+
+function getShopLocale(successUrl?: string): string {
+  if (!successUrl) return 'en';
+  try {
+    const [locale] = new URL(successUrl).pathname.split('/').filter(Boolean);
+    return locale || 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 
 export async function paymentRoutes(fastify: FastifyInstance) {
   // Get available payment methods based on installed plugins
@@ -198,7 +187,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
     const cacheKey = `pub:payments:methods:v${pluginVersion}`;
     const cached = await CacheService.get<PaymentMethodDescriptor[]>(cacheKey);
     if (cached) {
-      const etag = setHttpCache(reply, cached, 30, 60);
+      const etag = setHttpCache(reply, cached);
       if (request.headers['if-none-match'] === etag) {
         return reply.code(304).send();
       }
@@ -208,11 +197,44 @@ export async function paymentRoutes(fastify: FastifyInstance) {
     const methods = await getEnabledPaymentMethods();
 
     await CacheService.set(cacheKey, methods, { ttl: 30 });
-    const etag = setHttpCache(reply, methods, 30, 60);
+    const etag = setHttpCache(reply, methods);
     if (request.headers['if-none-match'] === etag) {
       return reply.code(304).send();
     }
     return sendSuccess(reply, methods);
+  });
+
+  fastify.post('/resume', {
+    onRequest: [authMiddleware],
+    schema: {
+      tags: ['payments'], security: [{ bearerAuth: [] }],
+      response: paymentSchemas.createSession.response,
+      body: {
+        type: 'object', additionalProperties: false, required: ['orderId', 'returnUrl', 'cancelUrl'],
+        properties: {
+          orderId: { type: 'string', minLength: 1 },
+          returnUrl: { type: 'string', format: 'uri' },
+          cancelUrl: { type: 'string', format: 'uri' },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = request.body as { orderId: string; returnUrl: string; cancelUrl: string };
+      const origin = new URL(getShopOrigin()).origin;
+      for (const url of [input.returnUrl, input.cancelUrl]) {
+        let target: URL;
+        try { target = new URL(url); } catch {
+          return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin');
+        }
+        if (target.origin !== origin || target.username || target.password) return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin without credentials');
+      }
+      return sendSuccess(reply, await resumePaymentSession({ ...input, userId: request.user!.id, email: request.user!.email }));
+    } catch (error) {
+      const known = sendKnownError(reply, error); if (known) return known;
+      if (error instanceof SharedProtectionUnavailable) return sendProtectionUnavailable(reply);
+      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', 'Payment session recovery failed');
+    }
   });
 
   // Create payment session
@@ -228,15 +250,6 @@ export async function paymentRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const availableMethods = await getEnabledPaymentMethods();
-      if (availableMethods.length === 0) {
-        return sendError(
-          reply,
-          409,
-          'PAYMENT_PLUGIN_REQUIRED',
-          'No payment plugin is installed/enabled. Please install and enable at least one payment plugin.'
-        );
-      }
-
       const { paymentMethod, orderId, successUrl, cancelUrl, idempotencyKey: rawIdempotencyKey } = request.body as {
         paymentMethod: string;
         orderId: string;
@@ -244,8 +257,19 @@ export async function paymentRoutes(fastify: FastifyInstance) {
         cancelUrl?: string;
         idempotencyKey?: string;
       };
+      const shopOrigin = new URL(getShopOrigin()).origin;
+      for (const url of [successUrl, cancelUrl]) {
+        if (url) {
+          try {
+            if (new URL(url).origin !== shopOrigin) {
+              return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin');
+            }
+          } catch {
+            return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin');
+          }
+        }
+      }
       const pluginSlug = resolvePluginSlugByMethod(paymentMethod, availableMethods);
-
       if (!pluginSlug) {
         return sendError(
           reply,
@@ -264,224 +288,66 @@ export async function paymentRoutes(fastify: FastifyInstance) {
         );
       }
 
-      // Verify order exists and belongs to user
-      const order = await prisma.order.findFirst({
-        where: {
-          id: orderId,
-          userId: request.user!.id
-        },
-        include: {
-          items: {
-            include: {
-              product: true
-            }
-          }
-        }
+      const result = await createPaymentSession({
+        orderId, userId: request.user!.id, email: request.user!.email, pluginSlug,
+        idempotencyKey: rawIdempotencyKey, returnUrl: successUrl || `${getShopOrigin()}/payment/return`,
+        cancelUrl: cancelUrl || `${getShopOrigin()}/payment/cancel`,
       });
-
-      if (!order) {
-        return sendError(reply, 404, 'NOT_FOUND', 'Order not found');
-      }
-
-      if (order.paymentStatus === PaymentStatus.PAID) {
-        return sendError(reply, 409, 'ORDER_ALREADY_PAID', 'Order is already paid.');
-      }
-
-      const attemptNumber = (order.paymentAttempts || 0) + 1;
-      const normalizedIdempotencyKey = typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
-        ? rawIdempotencyKey.trim()
-        : undefined;
-      const idempotencyKey = normalizedIdempotencyKey || `order:${order.id}:attempt:${attemptNumber}:${pluginSlug}`;
-
-      const existingPayment = await prisma.payment.findUnique({
-        where: { idempotencyKey },
-      });
-
-      if (existingPayment) {
-        if (existingPayment.orderId !== order.id) {
-          return sendError(reply, 409, 'PAYMENT_IDEMPOTENCY_CONFLICT', 'Idempotency key already used by another order.');
-        }
-        return sendSuccess(reply, {
-          sessionId: existingPayment.sessionId,
-          url: existingPayment.sessionUrl,
-          expiresAt: existingPayment.expiresAt?.toISOString() || new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-        });
-      }
-      const currency = await systemSettingsService.getShopCurrency();
-      const pluginResult = await callPaymentPlugin({
-        pluginSlug,
-        path: '/api/payments/create-session?installation=default',
-        body: {
-          orderId: order.id,
-          amount: Number(order.totalAmount),
-          currency,
-          successUrl,
-          cancelUrl,
-          idempotencyKey,
-          metadata: {
-            userId: request.user!.id,
-            idempotencyKey,
-          },
-        },
-        headers: {
-          ...(request.headers.authorization ? { authorization: request.headers.authorization as string } : {}),
-          ...(request.headers.cookie ? { cookie: request.headers.cookie as string } : {}),
-        },
-      });
-
-      if (!pluginResult.ok) {
-        const reason = getPluginErrorMessage(pluginResult.payload, pluginResult.status);
-        if ([400, 401, 403, 404, 409, 422].includes(pluginResult.status)) {
-          return sendError(reply, pluginResult.status, 'PAYMENT_PLUGIN_FAILED', reason);
-        }
-        if (pluginResult.status === 503 && pluginResult.payload?.error === 'payment_plugin_circuit_open') {
-          return sendError(reply, 503, 'PAYMENT_PLUGIN_UNAVAILABLE', reason);
-        }
-        return sendError(reply, 502, 'PAYMENT_PLUGIN_FAILED', reason);
-      }
-
-      const session = (pluginResult.payload?.data ?? pluginResult.payload) as Record<string, unknown>;
-      if (!session?.sessionId || !session?.url) {
-        return sendError(reply, 502, 'PAYMENT_PLUGIN_INVALID_RESPONSE', 'Payment plugin returned invalid create-session response');
-      }
-
-      const expiresAt = session.expiresAt ? new Date(String(session.expiresAt)) : new Date(Date.now() + 30 * 60 * 1000);
-
-      try {
-        await prisma.$transaction(async (tx) => {
-          const payment = await tx.payment.create({
-            data: {
-              orderId: order.id,
-              paymentMethod: pluginSlug,
-              amount: Number(order.totalAmount),
-              currency,
-              status: 'PENDING',
-              sessionId: session.sessionId as string,
-              sessionUrl: session.url as string,
-              paymentIntentId: (session.paymentIntentId as string) || null,
-              attemptNumber,
-              idempotencyKey,
-              expiresAt,
-            }
-          });
-
-          await tx.paymentLedger.create({
-            data: {
-              paymentId: payment.id,
-              orderId: order.id,
-              eventType: 'CREATED',
-              amount: Number(order.totalAmount),
-              currency,
-              provider: pluginSlug,
-              idempotencyKey,
-            },
-          });
-
-          await tx.order.update({
-            where: { id: orderId },
-            data: {
-              paymentAttempts: attemptNumber,
-              lastPaymentAttemptAt: new Date(),
-              lastPaymentMethod: pluginSlug
-            }
-          });
-        });
-      } catch (error: any) {
-        if (isUniqueConstraintError(error)) {
-          const existing = await prisma.payment.findUnique({ where: { idempotencyKey } });
-          if (existing) {
-            return sendSuccess(reply, {
-              sessionId: existing.sessionId,
-              url: existing.sessionUrl,
-              expiresAt: existing.expiresAt?.toISOString() || expiresAt.toISOString(),
-            });
-          }
-
-          const existingAttempt = await prisma.payment.findFirst({
-            where: {
-              orderId: order.id,
-              attemptNumber,
-            },
-            orderBy: { createdAt: 'desc' },
-          });
-          if (existingAttempt) {
-            return sendSuccess(reply, {
-              sessionId: existingAttempt.sessionId,
-              url: existingAttempt.sessionUrl,
-              expiresAt: existingAttempt.expiresAt?.toISOString() || expiresAt.toISOString(),
-            });
-          }
-        }
-        throw error;
-      }
-
-      return sendSuccess(reply, {
-        sessionId: session.sessionId as string,
-        url: session.url as string,
-        expiresAt: expiresAt.toISOString(),
-      });
+      return sendSuccess(reply, result);
     } catch (error: any) {
       LoggerService.logPayment('create-session-error', undefined, undefined, { error: error.message });
-      return sendError(reply, 400, 'BAD_REQUEST', error.message);
+      const known = sendKnownError(reply, error); if (known) return known;
+      if (error instanceof SharedProtectionUnavailable) return sendProtectionUnavailable(reply);
+      if (error?.code === 'PLUGIN_PACKAGE_UNAVAILABLE' || error?.code === 'PLUGIN_PACKAGE_MATERIALIZATION_TIMEOUT')
+        return sendError(reply, 503, error.code, error.message);
+      if (error?.code === 'PLUGIN_PACKAGE_CORRUPT') return sendError(reply, 500, error.code, error.message);
+      if (error?.code === 'CONTRACT_CALL_FAILED' || error?.code === 'CONTRACT_RESPONSE_INVALID')
+        return sendError(reply, 502, 'CONTRACT_CALL_FAILED', 'Payment provider is temporarily unavailable');
+      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', 'Payment session creation failed');
     }
   });
 
-  // Verify payment session (for webhook/callback)
-  fastify.get('/verify/:sessionId', {
+  // Core identity remains unambiguous when PSP session identifiers overlap across accounts.
+  // The endpoint reconciles with the provider and reads the payment row, so it
+  // is reachable only for the customer who owns the order behind the payment.
+  fastify.get('/verify/:paymentId', {
+    onRequest: [authMiddleware],
     schema: {
       tags: ['payments'],
-      summary: 'Verify payment session',
-      description: 'Verify the status of a payment session',
+      summary: 'Verify a payment by its Core identity',
+      description: 'Query the provider by request key and return the current payment state',
+      security: [{ bearerAuth: [] }],
       ...paymentSchemas.verifyPayment,
     }
   }, async (request, reply) => {
-    const { sessionId } = request.params as { sessionId: string };
-
-    await syncPaymentFromPlugin(sessionId);
-    const payment = await prisma.payment.findFirst({ where: { sessionId } });
-
-    if (payment && payment.status === 'SUCCEEDED') {
-      return sendSuccess(reply, {
-        sessionId,
-        orderId: payment.orderId,
-        status: 'paid',
-        paidAt: payment.updatedAt,
-        paymentMethod: payment.paymentMethod,
-      });
-    }
-
-    return sendSuccess(reply, {
-      sessionId,
-      orderId: payment?.orderId,
-      status: payment?.status || 'pending',
-      paymentMethod: payment?.paymentMethod || 'unknown',
-    });
+    try {
+      const { paymentId } = request.params as { paymentId: string };
+      const callerId = request.user!.id;
+      // The payment belongs to an order, so one read carries the owning order
+      // and the ownership check needs no second round trip. A payment that is
+      // not the caller's is reported as missing, so the endpoint never reveals
+      // that the payment exists.
+      const owned = await prisma.payment.findUnique({ where: { id: paymentId }, select: { id: true, order: { select: { userId: true } } } });
+      if (!owned || owned.order.userId !== callerId) throw new ApiError('NOT_FOUND');
+      const userPermit = await sharedProtection.rate(`jiffoo:payment-verify:user:${callerId}`, PAYMENT_VERIFY_USER_LIMIT.windowMs, PAYMENT_VERIFY_USER_LIMIT.maxRequests);
+      if (!userPermit.allowed) throw new ApiError('RATE_LIMITED');
+      const paymentPermit = await sharedProtection.rate(`jiffoo:payment-verify:payment:${paymentId}`, PAYMENT_VERIFY_PAYMENT_LIMIT.windowMs, PAYMENT_VERIFY_PAYMENT_LIMIT.maxRequests);
+      if (!paymentPermit.allowed) throw new ApiError('RATE_LIMITED');
+      // The query holds no reconciliation claim, so it neither spends, resets
+      // nor escalates the background reconciler's attempt budget, and it
+      // cannot push a payment into a human review. It still resolves the
+      // payment from the provider evidence it carries.
+      await queryPaymentByRequestKey(paymentId);
+      const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { order: { select: { orderNumber: true } } } });
+      if (!payment) throw new ApiError('NOT_FOUND');
+      const capture = payment.status === 'SUCCEEDED' ? await prisma.paymentLedger.findFirst({
+        where: { paymentId, eventType: 'SUCCEEDED' }, orderBy: { createdAt: 'asc' }, select: { createdAt: true },
+      }) : null;
+      return sendSuccess(reply, { paymentId, sessionId: payment.sessionId, orderId: payment.orderId, orderNumber: payment.order.orderNumber,
+        status: payment.status === 'SUCCEEDED' ? 'paid' : payment.status, paidAt: capture?.createdAt ?? null,
+        paymentMethod: payment.paymentMethod });
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
-  // Payment webhooks are handled by individual plugins
-  // Core provides a generic registration for these via extension hooks
-  fastify.post('/webhook/:provider', {
-    schema: {
-      tags: ['payments'],
-      summary: 'Payment webhook endpoint',
-      description: 'Webhook endpoint for payment providers (handled by plugins)',
-      ...paymentSchemas.webhook,
-    }
-  }, async (request, reply) => {
-    const { provider } = request.params as { provider: string };
-    LoggerService.logPayment('webhook-received', undefined, undefined, { provider });
-
-    if (normalizeMethodKey(provider) === 'stripe') {
-      const payload = (request.body || {}) as Record<string, unknown>;
-      const eventType = String(payload?.type || '').toLowerCase();
-      const dataObj = (payload?.data && typeof payload.data === 'object' ? payload.data : {}) as Record<string, unknown>;
-      const sessionObj = (dataObj?.object && typeof dataObj.object === 'object' ? dataObj.object : {}) as Record<string, unknown>;
-      const objectId = String(sessionObj?.id || '').trim();
-      if (eventType === 'checkout.session.completed' && objectId) {
-        await syncPaymentFromPlugin(objectId);
-      }
-    }
-
-    return sendSuccess(reply, { received: true });
-  });
+  await fastify.register(paymentWebhookRoutes);
 }

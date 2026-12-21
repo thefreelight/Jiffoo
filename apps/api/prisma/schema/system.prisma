@@ -1,41 +1,145 @@
-// system.prisma — User, SystemSettings, ErrorLog, SeoRedirect
+// system.prisma — User, AuthToken, ApiToken, SystemSettings, Notification, AdminStaffAuditLog
+
+model PluginPolicyAuthority {
+  principalId String @id
+  createdAt DateTime @default(now())
+  @@map("plugin_policy_authorities")
+  @@schema("public")
+}
+
+model PluginActionGrant {
+  installationId String
+  principalId String
+  action String
+  grantedBy String
+  createdAt DateTime @default(now())
+  @@id([installationId, principalId, action])
+  @@map("plugin_action_grants")
+  @@schema("public")
+}
 
 // ============================================================
 // USER
 // ============================================================
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  phone     String?  @unique
-  username  String
-  password  String
-  avatar    String?
-  role      String   @default("USER")
-  isActive  Boolean  @default(true)
-  storeId   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  lastLoginAt DateTime?
-  lastLoginIp  String?
+  id             String    @id @default(cuid())
+  email          String    @unique
+  phone          String?   @unique
+  username       String
+  password       String?
+  sessionVersion Int       @default(0)
+  avatar         String?
+  locale         String?
+  role           String    @default("USER")
+  isActive       Boolean   @default(true)
+  removedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  // Email verification fields
-  emailVerified           Boolean   @default(false)
-  verificationToken       String?
-  verificationTokenExpiry DateTime?
+  emailVerified Boolean @default(false)
 
   // E-commerce relations
-  orders            Order[]
-  carts             Cart[]
-  pushSubscriptions PushSubscription[]
-  discountUsages    DiscountUsage[]
-  store             Store?             @relation(fields: [storeId], references: [id])
-  adminMembership   AdminMembership?
-  securityEvents    SecurityEvent[]
+  orders        Order[]
+  carts         Cart[]
+  notifications Notification[]
+  authTokens    AuthToken[]
+  externalIdentities ExternalIdentity[]
+  identityTransactions IdentityTransaction[]
+
+  // Admin list preferences
+  adminListViews           AdminListView[]
+  adminListColumnPreferences AdminListColumnPreference[]
 
   @@index([email])
   @@index([role])
-  @@index([storeId])
+  @@index([username])
+  @@index([role, createdAt])
+  @@index([isActive])
   @@map("users")
+  @@schema("public")
+}
+
+model ExternalIdentity {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  providerSlug String
+  issuer String
+  subject String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([issuer, subject])
+  @@index([userId])
+  @@map("external_identities")
+  @@schema("public")
+}
+
+model IdentityTransaction {
+  id String @id @default(cuid())
+  providerSlug String
+  issuer String
+  stateHash String @unique
+  bindingHash String
+  encryptedPayload String?
+  intent String
+  returnTo String
+  locale String
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionVersion Int?
+  expiresAt DateTime @db.Timestamptz(3)
+  claimedAt DateTime? @db.Timestamptz(3)
+  verifiedIdentity Json?
+  handoffHash String? @unique
+  handoffExpiresAt DateTime? @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@index([userId])
+  @@map("identity_transactions")
+  @@schema("public")
+}
+
+enum AuthTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  STAFF_INVITE
+
+  @@schema("public")
+}
+
+model AuthToken {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose    AuthTokenPurpose
+  tokenHash  String           @unique
+  codeHash   String?
+  attempts   Int              @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime         @default(now())
+
+  @@index([userId, purpose])
+  @@map("auth_tokens")
+  @@schema("public")
+}
+
+// ============================================================
+// API TOKEN
+// ============================================================
+model ApiToken {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  label      String
+  scopes     Json
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  revokedBy  String?
+
+  @@index([revokedAt])
+  @@index([createdAt])
+  @@map("api_tokens")
   @@schema("public")
 }
 
@@ -49,12 +153,11 @@ model SystemSettings {
   installedAt DateTime?
   installedBy String?
 
-  version       String    @default("1.0.0")
-  lastUpdatedAt DateTime?
+  version               String    @default("1.0.0")
+  lastUpdatedAt         DateTime?
+  pluginRegistryVersion Int       @default(0)
 
-  siteName        String  @default("Jiffoo Mall")
   siteDescription String?
-  logoUrl         String?
   faviconUrl      String?
 
   maintenanceMode          Boolean @default(false)
@@ -70,88 +173,86 @@ model SystemSettings {
   @@schema("public")
 }
 
-// ============================================================
-// ERROR LOG
-// ============================================================
-model ErrorLog {
-  id              String    @id @default(cuid())
-  errorHash       String
-  message         String
-  stack           String?
-  requestId       String?
-  userId          String?
-  storeId         String?
-  path            String
-  method          String
-  statusCode      Int
-  userAgent       String?
-  ip              String?
-  headers         String?
-  body            String?
-  query           String?
-  params          String?
-  environment     String
-  occurredAt      DateTime  @default(now())
-  firstSeenAt     DateTime  @default(now())
-  lastSeenAt      DateTime  @default(now())
-  occurrenceCount Int       @default(1)
-  severity        String    @default("error")
-  resolved        Boolean   @default(false)
-  resolvedAt      DateTime?
-  resolvedBy      String?
-  store           Store?    @relation(fields: [storeId], references: [id])
+enum NotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
 
-  @@index([errorHash])
-  @@index([occurredAt])
-  @@index([userId])
-  @@index([storeId])
-  @@index([severity])
-  @@index([resolved])
-  @@index([lastSeenAt])
-  @@map("error_logs")
   @@schema("public")
 }
 
-// ============================================================
-// SEO REDIRECT
-// ============================================================
-model SeoRedirect {
-  id         String   @id @default(cuid())
-  fromPath   String   @unique
-  toPath     String
-  statusCode Int      @default(301)
-  isActive   Boolean  @default(true)
-  hitCount   Int      @default(0)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+model Notification {
+  id                String             @id @default(cuid())
+  type              String
+  dedupKey          String?            @unique
+  channel           String             @default("email")
+  recipientUserId   String?
+  recipientUser     User?              @relation(fields: [recipientUserId], references: [id], onDelete: SetNull)
+  toAddress         String
+  locale            String
+  subject           String
+  html              String
+  text              String
+  secretJson        Json?
+  status            NotificationStatus @default(PENDING)
+  claimToken        String?            @db.Uuid
+  claimedBy         String?
+  leaseUntil        DateTime?          @db.Timestamptz(3)
+  attempts          Int                @default(0)
+  nextAttemptAt     DateTime           @default(now())
+  lastError         String?
+  providerSlug      String?
+  providerMessageId String?
+  relatedType       String?
+  relatedId         String?
+  resentFromId      String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  sentAt            DateTime?
+  deliveryStatus    NotificationDeliveryStatus @default(UNKNOWN)
+  deliveryUpdatedAt DateTime?
+  receipts          NotificationReceipt[]
 
-  @@index([isActive])
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseUntil])
   @@index([createdAt])
-  @@map("seo_redirects")
+  @@index([recipientUserId, createdAt])
+  @@index([relatedType, relatedId])
+  @@index([resentFromId, createdAt])
+  @@index([deliveryStatus, createdAt])
+  @@map("notifications")
   @@schema("public")
 }
 
-// ============================================================
-// ADMIN STAFF (RBAC)
-// ============================================================
-model AdminMembership {
-  id                 String   @id @default(cuid())
-  userId             String   @unique
-  role               String
-  status             String   @default("ACTIVE")
-  isOwner            Boolean  @default(false)
-  extraPermissions   Json?
-  revokedPermissions Json?
-  createdByUserId    String?
-  updatedByUserId    String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+enum NotificationDeliveryStatus {
+  UNKNOWN
+  DELIVERED
+  DELAYED
+  BOUNCED
+  COMPLAINED
+  FAILED
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@schema("public")
+}
 
-  @@index([role])
-  @@index([status])
-  @@map("admin_memberships")
+model NotificationReceipt {
+  id                String @id @default(cuid())
+  providerSlug      String
+  eventId           String
+  providerMessageId String
+  recipient         String
+  type              String
+  occurredAt        DateTime @db.Timestamptz(3)
+  receivedAt        DateTime @default(now()) @db.Timestamptz(3)
+  payloadHash       String
+  notificationId    String
+  notification      Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([providerSlug, eventId])
+  @@index([providerSlug, providerMessageId, recipient])
+  @@index([notificationId, occurredAt])
+  @@map("notification_receipts")
   @@schema("public")
 }
 
@@ -169,23 +270,42 @@ model AdminStaffAuditLog {
 
   @@index([staffUserId, createdAt])
   @@index([action, createdAt])
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
   @@map("admin_staff_audit_logs")
   @@schema("public")
 }
 
-model SecurityEvent {
+// ============================================================
+// ADMIN LIST PREFERENCES
+// ============================================================
+model AdminListView {
   id        String   @id @default(cuid())
-  userId    String?
-  email     String
-  action    String
-  source    String   @default("storefront")
-  ip        String?
-  metadata  Json?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listKey   String
+  name      String
+  query     Json
   createdAt DateTime @default(now())
-  user      User?    @relation(fields: [userId], references: [id])
+  updatedAt DateTime @updatedAt
 
-  @@index([userId, createdAt])
-  @@index([email, createdAt])
-  @@map("security_events")
+  @@unique([userId, listKey, name])
+  @@index([userId, listKey])
+  @@map("admin_list_views")
+  @@schema("public")
+}
+
+model AdminListColumnPreference {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listKey   String
+  columns   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, listKey])
+  @@index([userId, listKey])
+  @@map("admin_list_column_preferences")
   @@schema("public")
 }

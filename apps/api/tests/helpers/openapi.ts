@@ -12,7 +12,6 @@ import addFormats from 'ajv-formats';
 import fs from 'fs';
 import path from 'path';
 
-// Load OpenAPI spec
 const openapiPath = path.resolve(__dirname, '../../openapi.json');
 let openApiSpec: OpenAPISpec | null = null;
 
@@ -68,22 +67,22 @@ export interface Response {
  * Check if OpenAPI spec file exists
  */
 export function hasOpenApiSpec(): boolean {
-  return fs.existsSync(openapiPath);
+  return openApiSpec !== null || fs.existsSync(openapiPath);
 }
 
-/**
- * Load OpenAPI specification
- * Returns null if file doesn't exist (graceful degradation for tests)
- */
-export function loadOpenApiSpec(): OpenAPISpec | null {
+export function setOpenApiSpec(spec: OpenAPISpec): void {
+  openApiSpec = spec;
+}
+
+export function loadOpenApiSpec(): OpenAPISpec {
   if (!openApiSpec) {
-    if (!hasOpenApiSpec()) {
-      // Return null if openapi.json doesn't exist
-      // This allows tests to gracefully skip OpenAPI validation
-      return null;
+    if (!fs.existsSync(openapiPath)) {
+      throw new Error(`OpenAPI spec is missing at ${openapiPath}. Run the verification "Export OpenAPI" step before spec-dependent tests.`);
     }
-    const content = fs.readFileSync(openapiPath, 'utf-8');
-    openApiSpec = JSON.parse(content);
+    openApiSpec = JSON.parse(fs.readFileSync(openapiPath, 'utf-8')) as OpenAPISpec;
+    if (!openApiSpec || !openApiSpec.paths || typeof openApiSpec.paths !== 'object') {
+      throw new Error(`OpenAPI spec is invalid at ${openapiPath}. Regenerate it with the verification "Export OpenAPI" step.`);
+    }
   }
   return openApiSpec;
 }
@@ -98,9 +97,6 @@ export function getAllOperations(): Array<{
   operationId: string;
 }> {
   const spec = loadOpenApiSpec();
-  if (!spec) {
-    return [];
-  }
 
   const operations: Array<{
     path: string;
@@ -160,7 +156,6 @@ export function getPublicOperations(): ReturnType<typeof getAllOperations> {
  */
 export function requiresAuth(path: string, method: string): boolean {
   const spec = loadOpenApiSpec();
-  if (!spec) return false;
 
   const pathItem = spec.paths[path];
   if (!pathItem) return false;
@@ -176,7 +171,6 @@ export function requiresAuth(path: string, method: string): boolean {
  */
 export function getResponseSchema(path: string, method: string, statusCode: number | string): any {
   const spec = loadOpenApiSpec();
-  if (!spec) return null;
 
   const pathItem = spec.paths[path];
   if (!pathItem) return null;
@@ -234,7 +228,6 @@ export function validateResponse(
  */
 export function getRequestBodySchema(path: string, method: string): any {
   const spec = loadOpenApiSpec();
-  if (!spec) return null;
 
   const pathItem = spec.paths[path];
   if (!pathItem) return null;

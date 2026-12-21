@@ -1,0 +1,33 @@
+{
+  "name": "@jiffoo-core/plugin-sdk",
+  "version": "1.0.0-alpha.11",
+  "license": "GPL-2.0-or-later",
+  "types": "dist/template-types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/template-types/index.d.ts",
+      "default": "./dist/internal/core-plugin-sdk/src/index.js"
+    },
+    "./cli": "./dist/cli.js",
+    "./package.json": "./package.json"
+  },
+  "engines": { "node": ">=24.13.1 <25" },
+  "files": ["dist", "types", "README.md", "LICENSE"],
+  "bin": {
+    "jiffoo-plugin": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:standalone": "node ../../scripts/plugin-sdk-standalone.mjs",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/archiver": "^7.0.0",
+    "@types/node": "^22.9.0",
+    "typescript": "^5.8.3"
+  }
+}

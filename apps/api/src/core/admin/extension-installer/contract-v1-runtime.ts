@@ -1,264 +1,184 @@
-import { createHash } from 'crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { attributionV1Methods } from '@jiffoo/shared';
+import { ApiError } from '@/utils/api-errors';
+import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, paymentV2Methods, shippingV1Methods, taxV1Methods, isEventKey, PLUGIN_CONTRACT_VERSIONS, type PluginContext, type PluginEntryModule, type EventSubscription, type PluginEvent, type PluginEventHandler } from '@jiffoo/shared';
+import { redactPluginText } from '@/core/admin/plugin-management/config-crypto';
+import { decodePaymentWebhook, PAYMENT_WEBHOOK_WIRE_LIMIT } from './payment-webhook-wire';
+import { createPluginDatabase, withPluginDatabaseHandler } from './plugin-database';
+import { ContractCallError } from '@/core/extensions/runtime/contract-errors';
+import { getPluginTimeoutMs, PLUGIN_REGISTER_TIMEOUT_MS } from '@/core/extensions/runtime/gateway-protection';
+import { createTaskApi, withInstallationTaskHandler } from '@/core/plugins/tasks';
+import { createStorageApi } from '@/core/plugin-storage/service';
 import { prisma } from '@/config/database';
-import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
-import { cachedTrafficRules, registerTrafficCrawlerTokens, clearTrafficCrawlerTokens } from '@/core/traffic/service';
-import { classifyTraffic, type TrafficAcquisition } from 'shared/domain/traffic';
+import { assertTaskOperation } from '@/core/plugins/tasks';
+import { hostCapabilityAdapters } from '@/core/extensions/host-capabilities/service';
+import { publishServiceRegistrations, registerServiceMethod, serviceBusinessError, serviceCoreError, type ServiceMethodSchemas, type ServiceRegistrationTable } from '@/core/extensions/runtime/service-runtime';
+import type { PluginTaskDeclaration, PluginTasks, TaskHandlerOptions, PluginServiceCall, PluginServiceDeclaration, ServiceResult, PaidOrder } from '@jiffoo/shared';
 
 type JsonObject = Record<string, unknown>;
-
-type ContractMigration = {
-  id: string;
-  sql: string;
-};
-
-type ContractRoute = {
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  path: string;
-  handler(request: FastifyRequest, reply: FastifyReply): unknown;
-};
-
-type PaymentDriver = {
-  createSession?(input: JsonObject): Promise<unknown> | unknown;
-  verifySession?(sessionId: string): Promise<unknown> | unknown;
-  capture?(input: JsonObject): Promise<unknown> | unknown;
-  refund?(input: JsonObject): Promise<unknown> | unknown;
-  handleWebhook?(input: JsonObject): Promise<unknown> | unknown;
-};
-
-export type ContractV1Runtime = {
-  manifest: {
-    id: string;
-    version: string;
-    contract: 'v1';
-  };
-  migrations?: ContractMigration[];
-  register(ctx: JsonObject): void;
-};
-
 type RuntimeOptions = {
-  slug: string;
-  installationId: string;
-  config: JsonObject;
+  getVariants?: PluginContext['commerce']['products']['getVariants'];
+  customers?: PluginContext['customers'];
+  slug: string; installationId: string; generation: bigint; zipHash: string; version: string; config: JsonObject; configSchema?: unknown;
+  declaredContracts: Array<{ name: string; version: number }>; subscriptions: EventSubscription[]; tasks?: PluginTaskDeclaration[];
+  declaredServices?: PluginServiceDeclaration[];
+  serviceSchemas?: Map<string, ServiceMethodSchemas>;
+  callService?: (request: PluginServiceCall) => Promise<ServiceResult<unknown>>;
+  listPaidOrders?: (request: { from: string; to: string; cursor?: string | null; limit?: number }) => Promise<{ items: PaidOrder[]; nextCursor: string | null; from: string; to: string }>;
 };
+const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods } as const;
+const requiredMethods: Record<keyof typeof contractMethods, string[]> = { payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'] };
+const eventHandlers = new Map<string, Map<string, PluginEventHandler>>();
 
-const services = new Map<string, unknown>();
-type EventHandler = (payload: unknown) => Promise<unknown> | unknown;
-const eventHandlers = new Map<string, Map<string, Set<EventHandler>>>();
-
-/** What an installation keeps when a storefront reports a crawler's page request (see the traffic service). */
-type CrawlerTokenProvider = () => Promise<readonly string[]>;
-const crawlerTokenProviders = new Map<string, CrawlerTokenProvider>();
-const crawlerTokensOwner = (installationId: string): string => `plugin:${installationId}`;
-
-export async function dispatchContractV1Event(
-  installationId: string,
-  eventType: string,
-  payload: unknown,
-): Promise<number> {
-  const handlers = eventHandlers.get(installationId)?.get(eventType);
-  if (!handlers || handlers.size === 0) return 0;
-  await Promise.all([...handlers].map((handler) => handler(payload)));
-  return handlers.size;
+export async function invokeEventHandler(installationId: string, event: PluginEvent): Promise<void> {
+  const handler = eventHandlers.get(installationId)?.get(`${event.type}:${event.version}`);
+  if (!handler) throw new Error(`Event handler missing for ${installationId}/${event.type}:${event.version}`);
+  await handler(event);
 }
-
-export function clearContractV1EventHandlers(installationId: string): void {
-  eventHandlers.delete(installationId);
-  // What the installation kept crawlers as goes with it.
-  if (crawlerTokenProviders.delete(installationId)) clearTrafficCrawlerTokens(crawlerTokensOwner(installationId));
+export function hasEventHandler(installationId: string, eventType: string, version: number): boolean {
+  return eventHandlers.get(installationId)?.has(`${eventType}:${version}`) ?? false;
 }
-
-function checksum(sql: string): string {
-  return createHash('sha256').update(sql).digest('hex');
+export function clearContractV1EventHandlers(installationId: string): void { eventHandlers.delete(installationId); }
+export function isContractV1Runtime(value: unknown): value is PluginEntryModule { return !!value && typeof value === 'object' && typeof (value as PluginEntryModule).register === 'function'; }
+export function assertNoLegacyPluginMigrations(value: unknown): void {
+  if ((typeof value === 'object' && value !== null || typeof value === 'function') && 'migrations' in value) {
+    throw new ApiError('PLUGIN_MIGRATION_LEGACY_FORMAT');
+  }
 }
-
-function settingValue(slug: string, config: JsonObject, key: string): unknown {
-  if (Object.prototype.hasOwnProperty.call(config, key)) return config[key];
-  const prefix = `${slug}.`;
-  const unprefixed = key.startsWith(prefix) ? key.slice(prefix.length) : key;
-  return config[unprefixed];
-}
-
-export function isContractV1Runtime(value: unknown): value is ContractV1Runtime {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Partial<ContractV1Runtime>;
-  return candidate.manifest?.contract === 'v1' && typeof candidate.register === 'function';
-}
-
-async function ensureMigrationLedger(): Promise<void> {
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS plugin_runtime_migrations (
-      plugin_slug TEXT NOT NULL,
-      migration_id TEXT NOT NULL,
-      checksum TEXT NOT NULL,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      PRIMARY KEY (plugin_slug, migration_id)
-    )
-  `);
-}
-
-export async function runContractV1Migrations(
-  slug: string,
-  migrations: ContractMigration[] = [],
-): Promise<void> {
-  if (migrations.length === 0) return;
-  await ensureMigrationLedger();
-
-  for (const migration of migrations) {
-    const expectedChecksum = checksum(migration.sql);
-    await prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', slug);
-      const existing = await tx.$queryRawUnsafe<Array<{ checksum: string }>>(
-        'SELECT checksum FROM plugin_runtime_migrations WHERE plugin_slug = $1 AND migration_id = $2',
-        slug,
-        migration.id,
-      );
-      if (existing[0]) {
-        if (existing[0].checksum !== expectedChecksum) {
-          throw new Error(`PLUGIN_MIGRATION_DRIFT:${slug}:${migration.id}`);
-        }
-        return;
+export async function registerContractV1Runtime(app: FastifyInstance, runtime: PluginEntryModule, options: RuntimeOptions): Promise<{
+  publish: () => void;
+  handlers: ReadonlyMap<string, PluginEventHandler>;
+  taskHandlers: ReadonlyMap<string, { handler: Parameters<PluginTasks['handle']>[2]; options: TaskHandlerOptions }>;
+  serviceRegistrations: ServiceRegistrationTable;
+}> {
+  assertNoLegacyPluginMigrations(runtime);
+  const handlers = new Map<string, PluginEventHandler>();
+  const taskHandlers = new Map<string, { handler: Parameters<PluginTasks['handle']>[2]; options: TaskHandlerOptions }>();
+  const serviceRegistrations: ServiceRegistrationTable = new Map();
+  let registering = true;
+  const implemented = new Set<string>();
+  const redact = (value: unknown) => redactPluginText(typeof value === 'string' ? value : JSON.stringify(value) ?? String(value), options.config, options);
+  const context: PluginContext = {
+    authorization: { require: action => prisma.$transaction(async tx => {
+      const scope = await assertTaskOperation(tx, options.installationId);
+      await hostCapabilityAdapters().requirePluginAction(tx, options.installationId, scope.principal, action);
+    }) },
+    storage: createStorageApi(options.installationId),
+    plugin: { slug: options.slug, installationId: options.installationId, version: options.version }, config: Object.freeze({ ...options.config }),
+    database: createPluginDatabase(options.slug, options.installationId),
+    tasks: createTaskApi(options.installationId, (name, version, handler, policy) => {
+      const declaration = options.tasks?.find(d => d.name === name && d.version === version);
+      const key = `${name}:${version}`;
+      if (!registering || !declaration || typeof handler !== 'function' || !policy || taskHandlers.has(key)
+        || declaration.concurrency !== policy.concurrency || declaration.maxAttempts !== policy.maxAttempts || declaration.maxRuntimeSeconds !== policy.maxRuntimeSeconds
+        || !!declaration.onFinalFailure !== !!policy.onFinalFailure || declaration.onFinalFailure && (declaration.onFinalFailure.maxRuntimeSeconds !== policy.onFinalFailure?.maxRuntimeSeconds || typeof policy.onFinalFailure.handler !== 'function')
+        || policy.onFinalFailure && Object.keys(policy.onFinalFailure).some(k => !['maxRuntimeSeconds','handler'].includes(k))
+        || Object.keys(policy).some(k => !['concurrency', 'maxAttempts', 'maxRuntimeSeconds', 'onFinalFailure'].includes(k))) throw new ApiError('PLUGIN_TASK_DECLARATION_INVALID');
+      taskHandlers.set(key, { handler, options: Object.freeze({ ...policy, ...(policy.onFinalFailure ? { onFinalFailure: Object.freeze({ ...policy.onFinalFailure }) } : {}) }) });
+    }),
+    logger: { info: (message, data) => console.info(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)), warn: (message, data) => console.warn(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)), error: (message, data) => console.error(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)) },
+    http: { route: (route) => app.route({ method: route.method as any, url: route.path, handler: (request, reply) => withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => route.handler(request, reply))) }) },
+    events: { subscribe: (eventType, version, handler) => {
+      const key = `${eventType}:${version}`;
+      if (!registering || !isEventKey(eventType) || version !== 1 || typeof handler !== 'function') throw new Error(`Invalid event registration ${key}`);
+      if (!options.subscriptions.some((entry) => entry.type === eventType && entry.version === version)) throw new Error(`Undeclared event subscription ${key}`);
+      if (handlers.has(key)) throw new Error(`Duplicate event handler ${key}`);
+      handlers.set(key, event => withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => handler(event as any))));
+    } },
+    contracts: { implement: (name, version, implementation) => {
+      if (!(name in contractMethods) || version !== (PLUGIN_CONTRACT_VERSIONS as Record<string, number | undefined>)[name]) throw new Error(`Unsupported contract ${name} v${version}`);
+      if (!options.declaredContracts.some((contract) => contract.name === name && contract.version === version)) throw new Error(`Plugin implements undeclared contract ${name} v${version}`);
+      const methods = contractMethods[name as keyof typeof contractMethods];
+      for (const method of requiredMethods[name as keyof typeof contractMethods]) {
+        const label = name === 'payment' ? 'Payment' : name;
+        if (typeof implementation[method] !== 'function') throw new Error(`${label} v${version} contract requires ${method}`);
       }
-
-      await tx.$executeRawUnsafe(migration.sql);
-      await tx.$executeRawUnsafe(
-        'INSERT INTO plugin_runtime_migrations (plugin_slug, migration_id, checksum) VALUES ($1, $2, $3)',
-        slug,
-        migration.id,
-        expectedChecksum,
-      );
-    });
-  }
-}
-
-function registerPaymentDriver(app: FastifyInstance, driver: PaymentDriver, pluginSlug: string): void {
-  if (driver.createSession) {
-    app.post('/api/payments/create-session', async (request, reply) => {
-      const body = (request.body || {}) as JsonObject;
-      const amount = Number(body.amount || 0);
-      const result = await driver.createSession!({
-        orderId: String(body.orderId || ''),
-        amountMinor: Math.round(amount * 100),
-        currency: String(body.currency || 'USD'),
-        successUrl: body.successUrl,
-        cancelUrl: body.cancelUrl,
-        idempotencyKey: body.idempotencyKey,
-        metadata: body.metadata && typeof body.metadata === 'object' ? body.metadata : {},
-      });
-      return reply.send({ success: true, data: result });
-    });
-  }
-
-  if (driver.verifySession) {
-    app.get('/api/payments/verify-session', async (request, reply) => {
-      const { sessionId } = request.query as { sessionId?: string };
-      if (!sessionId) return reply.code(400).send({ success: false, error: 'sessionId is required' });
-      return reply.send({ success: true, data: await driver.verifySession!(sessionId) });
-    });
-    app.get('/api/payments/verify/:sessionId', async (request, reply) => {
-      const { sessionId } = request.params as { sessionId: string };
-      return reply.send({ success: true, data: await driver.verifySession!(sessionId) });
-    });
-  }
-
-  if (driver.handleWebhook) {
-    app.post('/api/payments/webhook', async (request, reply) => {
-      const result = await driver.handleWebhook!({
-        headers: request.headers,
-        payload: request.body || {},
-      });
-      if (result && typeof result === 'object') {
-        await applyNormalizedPluginWebhook(pluginSlug, result as Record<string, unknown>);
-      }
-      return reply.send({ success: true, data: result });
-    });
-  }
-}
-
-export async function registerContractV1Runtime(
-  app: FastifyInstance,
-  runtime: ContractV1Runtime,
-  options: RuntimeOptions,
-): Promise<void> {
-  await runContractV1Migrations(options.slug, runtime.migrations);
-  clearContractV1EventHandlers(options.installationId);
-
-  const context: JsonObject = {
-    db: {
-      execute: (sql: string) => prisma.$executeRawUnsafe(sql),
-      query: <Row extends JsonObject>(sql: string) => prisma.$queryRawUnsafe<Row[]>(sql),
-    },
-    settings: {
-      get: (key: string) => settingValue(options.slug, options.config, key),
-      set: async (key: string, value: unknown) => {
-        const prefix = `${options.slug}.`;
-        const normalizedKey = key.startsWith(prefix) ? key.slice(prefix.length) : key;
-        options.config[normalizedKey] = value;
-        await prisma.pluginInstallation.update({
-          where: { id: options.installationId },
-          data: { configJson: options.config },
+      implemented.add(`${name}:v${version}`);
+      for (const [method, handler] of Object.entries(implementation)) {
+        if (!(method in methods) || typeof handler !== 'function') throw new Error(`Unknown ${name} v${version} method ${method}`);
+        const webhook = name === 'payment' && method === 'handleWebhook';
+        app.post(`/__contracts/${name}/v${version}/${method}`, webhook ? { bodyLimit: PAYMENT_WEBHOOK_WIRE_LIMIT } : {}, async (request: FastifyRequest, reply: FastifyReply) => {
+          try {
+            return reply.send(await withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => handler(webhook ? decodePaymentWebhook(request.body) : request.body))));
+          } catch (error) {
+            return reply.code(500).send({ error: redact(error instanceof Error ? error.message : String(error)) });
+          }
         });
+      }
+    } },
+    // The core-mediated service contract of G4. A provider registers its
+    // methods here; a consumer calls another plugin's method through Core.
+    services: {
+      provide: (service, version, methods) => {
+        const declaration = options.declaredServices?.find(entry => entry.name === service && entry.version === version);
+        if (!registering || !declaration) throw new Error(`Plugin provides undeclared service ${service} v${version}`);
+        const declared = new Set(declaration.methods.map(method => method.name));
+        for (const name of Object.keys(methods)) {
+          if (!declared.has(name)) throw new Error(`Plugin provides undeclared method ${service}.v${version}.${name}`);
+        }
+        for (const name of declared) {
+          if (typeof methods[name] !== 'function') throw new Error(`Plugin declared but did not provide ${service}.v${version}.${name}`);
+          const method = declaration.methods.find(entry => entry.name === name)!;
+          const schemas = options.serviceSchemas?.get(`${service}.v${version}.${name}`);
+          if (!schemas) throw new Error(`Service ${service}.v${version}.${name} has no readable schema`);
+          registerServiceMethod(serviceRegistrations, { service, version, method: name, idempotencyRequired: method.idempotencyRequired, schemas }, methods[name]);
+        }
+      },
+      call: (request: PluginServiceCall) => {
+        if (!options.callService) return Promise.resolve(serviceCoreError('PLUGIN_SERVICE_DEPENDENCY_INVALID', 'This runtime cannot call a service'));
+        return options.callService(request);
+      },
+      businessError: (error) => serviceBusinessError(error),
+    },
+    // The permissioned commerce read of G4-R.
+    customers: {
+      lookup: async request => {
+        if (!options.customers) throw new ApiError('PLUGIN_SERVICE_DEPENDENCY_INVALID');
+        return options.customers.lookup(request);
+      },
+      search: async request => {
+        if (!options.customers) throw new ApiError('PLUGIN_SERVICE_DEPENDENCY_INVALID');
+        return options.customers.search(request);
       },
     },
-    logger: {
-      info: (message: string, data?: unknown) => console.info(`[plugin:${options.slug}] ${message}`, data || ''),
-      warn: (message: string, data?: unknown) => console.warn(`[plugin:${options.slug}] ${message}`, data || ''),
-      error: (message: string, data?: unknown) => console.error(`[plugin:${options.slug}] ${message}`, data || ''),
-    },
-    events: {
-      subscribe: (eventType: string, handler: EventHandler) => {
-        let installationHandlers = eventHandlers.get(options.installationId);
-        if (!installationHandlers) {
-          installationHandlers = new Map();
-          eventHandlers.set(options.installationId, installationHandlers);
-        }
-        let handlers = installationHandlers.get(eventType);
-        if (!handlers) {
-          handlers = new Set();
-          installationHandlers.set(eventType, handlers);
-        }
-        handlers.add(handler);
-        return () => handlers!.delete(handler);
+    commerce: {
+      products: {
+        getVariants: async request => {
+          if (!options.getVariants) throw new ApiError('PLUGIN_SERVICE_DEPENDENCY_INVALID');
+          return options.getVariants(request);
+        },
       },
-      publish: async () => undefined,
-    },
-    registerRoute: (route: ContractRoute) => {
-      app.route({
-        method: route.method,
-        url: route.path,
-        handler: route.handler,
-      });
-    },
-    registerDriver: (kind: string, driver: PaymentDriver) => {
-      if (kind === 'payment') registerPaymentDriver(app, driver, options.slug);
-    },
-    // The crawlers whose page requests the plugin wants kept when a storefront reports one; asked
-    // when a report is judged. A plugin that answers nothing, or fails, changes nothing.
-    registerCrawlerTokens: (provider: CrawlerTokenProvider) => {
-      crawlerTokenProviders.set(options.installationId, provider);
-      registerTrafficCrawlerTokens(crawlerTokensOwner(options.installationId), provider);
-    },
-    registerJob: () => undefined,
-    registerAdminUI: () => undefined,
-    registerStorefrontSlot: () => undefined,
-    exposeService: (name: string, service: unknown) => services.set(name, service),
-    useService: (name: string) => services.get(name),
-    core: {
-      // The core's own decision on which channel a visit came from, by the rules in force — the
-      // decision its traffic report makes, offered to a plugin that reports on traffic.
-      traffic: {
-        channelOf: async (visit: Partial<TrafficAcquisition>): Promise<string> =>
-          classifyTraffic({
-            referrerHost: visit.referrerHost ?? null,
-            utmSource: visit.utmSource ?? null,
-            utmMedium: visit.utmMedium ?? null,
-            utmCampaign: visit.utmCampaign ?? null,
-            clickIds: visit.clickIds ?? [],
-            ...(visit.landingPath === undefined ? {} : { landingPath: visit.landingPath }),
-          }, await cachedTrafficRules()),
+      orders: {
+        listPaid: async (request) => {
+          if (!options.listPaidOrders) throw new ApiError('PLUGIN_SERVICE_DEPENDENCY_INVALID');
+          return options.listPaidOrders(request);
+        },
       },
     },
   };
-
-  runtime.register(context);
+  // A plugin that never resolves its registration must not hold the caller forever.
+  const registerTimeoutMs = Math.min(PLUGIN_REGISTER_TIMEOUT_MS, getPluginTimeoutMs(options.config));
+  let registerTimer: NodeJS.Timeout | undefined;
+  try {
+    const registration = (async () => runtime.register(context))();
+    await Promise.race([
+      registration,
+      new Promise<never>((_, reject) => {
+        registerTimer = setTimeout(() => reject(new ContractCallError('PLUGIN_TIMEOUT', 'Plugin registration timed out')), registerTimeoutMs);
+      }),
+    ]);
+  } finally {
+    if (registerTimer) clearTimeout(registerTimer);
+    registering = false;
+  }
+  for (const contract of options.declaredContracts) if (!implemented.has(`${contract.name}:v${contract.version}`)) throw new Error(`Plugin declared but did not implement contract ${contract.name} v${contract.version}`);
+  for (const entry of options.subscriptions) if (!handlers.has(`${entry.type}:${entry.version}`)) throw new Error(`Plugin declared but did not register event ${entry.type}:${entry.version}`);
+  for (const entry of options.tasks ?? []) if (!taskHandlers.has(`${entry.name}:${entry.version}`)) throw new ApiError('PLUGIN_TASK_DECLARATION_INVALID');
+  return {
+    publish: () => {
+      eventHandlers.set(options.installationId, handlers);
+      publishServiceRegistrations(options.installationId, serviceRegistrations);
+    },
+    handlers, taskHandlers, serviceRegistrations,
+  };
 }

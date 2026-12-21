@@ -7,6 +7,7 @@
 import {
   createTypedCrudResponses,
   createTypedReadResponses,
+  errorResponseSchema,
 } from '@/types/common-dto';
 
 // ============================================================================
@@ -26,15 +27,6 @@ const paymentMethodSchema = {
       description: 'List of supported currency codes',
     },
     isLive: { type: 'boolean', description: 'Whether this is a live (real) payment method' },
-    clientConfig: {
-      type: 'object',
-      nullable: true,
-      description: 'Client-safe payment config exposed to storefronts',
-      properties: {
-        publishableKey: { type: 'string', description: 'Public key used by client SDKs such as Stripe.js' },
-      },
-      additionalProperties: false,
-    },
   },
   required: ['pluginSlug', 'name', 'displayName', 'icon', 'supportedCurrencies', 'isLive'],
 } as const;
@@ -46,11 +38,18 @@ const paymentMethodSchema = {
 const paymentSessionSchema = {
   type: 'object',
   properties: {
+    paymentId: { type: 'string' },
     sessionId: { type: 'string', description: 'Payment session ID' },
     url: { type: 'string', description: 'Redirect URL for payment' },
+    action: {
+      oneOf: [
+        { type: 'object', properties: { type: { type: 'string', const: 'redirect' }, url: { type: 'string', format: 'uri' } }, required: ['type', 'url'], additionalProperties: false },
+        { type: 'object', properties: { type: { type: 'string', const: 'instructions' }, text: { type: 'string', minLength: 1 } }, required: ['type', 'text'], additionalProperties: false },
+      ],
+    },
     expiresAt: { type: 'string', format: 'date-time', description: 'Session expiration time' },
   },
-  required: ['sessionId', 'url', 'expiresAt'],
+  required: ['sessionId', 'action', 'expiresAt'],
 } as const;
 
 // ============================================================================
@@ -60,13 +59,15 @@ const paymentSessionSchema = {
 const paymentVerificationSchema = {
   type: 'object',
   properties: {
-    sessionId: { type: 'string', description: 'Payment session ID' },
+    paymentId: { type: 'string', description: 'Core payment ID' },
+    sessionId: { type: 'string', nullable: true, description: 'PSP session ID' },
     orderId: { type: 'string', nullable: true, description: 'Associated order ID' },
+    orderNumber: { type: 'string' },
     status: { type: 'string', description: 'Payment status (completed, pending, failed)' },
     paidAt: { type: 'string', format: 'date-time', nullable: true, description: 'Payment completion time' },
     paymentMethod: { type: 'string', description: 'Payment method used' },
   },
-  required: ['sessionId', 'status', 'paymentMethod'],
+  required: ['paymentId', 'sessionId', 'orderNumber', 'status', 'paymentMethod'],
 } as const;
 
 // ============================================================================
@@ -101,23 +102,28 @@ export const paymentSchemas = {
       type: 'object',
       required: ['paymentMethod', 'orderId'],
       properties: {
-        paymentMethod: { type: 'string', description: 'Payment method to use (e.g., stripe, paypal, alipay)' },
+        paymentMethod: { type: 'string', description: 'Payment method to use' },
         orderId: { type: 'string', description: 'Order ID to pay for' },
-        successUrl: { type: 'string', description: 'URL to redirect on successful payment' },
-        cancelUrl: { type: 'string', description: 'URL to redirect on cancelled payment' },
+        successUrl: { type: 'string', format: 'uri', description: 'Storefront-origin URL to redirect on successful payment' },
+        cancelUrl: { type: 'string', format: 'uri', description: 'Storefront-origin URL to redirect on cancelled payment' },
         idempotencyKey: { type: 'string', description: 'Idempotency key to avoid duplicate payment sessions' },
       },
     },
-    response: createTypedCrudResponses(paymentSessionSchema),
+    response: {
+      ...createTypedCrudResponses(paymentSessionSchema),
+      409: errorResponseSchema,
+      500: { ...errorResponseSchema, description: 'Includes PLUGIN_PACKAGE_CORRUPT' },
+      503: { ...errorResponseSchema, description: 'PLUGIN_PACKAGE_UNAVAILABLE or PLUGIN_PACKAGE_MATERIALIZATION_TIMEOUT' },
+    },
   },
 
-  // GET /api/payments/verify/:sessionId
+  // GET /api/payments/verify/:paymentId
   verifyPayment: {
     params: {
       type: 'object',
-      required: ['sessionId'],
+      required: ['paymentId'],
       properties: {
-        sessionId: { type: 'string', description: 'Payment session ID to verify' },
+        paymentId: { type: 'string', description: 'Core payment ID to verify' },
       },
     },
     response: createTypedReadResponses(paymentVerificationSchema),
@@ -129,14 +135,15 @@ export const paymentSchemas = {
       type: 'object',
       required: ['provider'],
       properties: {
-        provider: { type: 'string', description: 'Payment provider name (e.g., stripe, paypal)' },
+        provider: { type: 'string', description: 'Payment provider name' },
       },
     },
-    body: {
-      type: 'object',
-      additionalProperties: true,
-      description: 'Webhook payload forwarded by the payment provider (provider-specific JSON structure)',
+    response: {
+      ...createTypedCrudResponses(webhookResponseSchema),
+      413: errorResponseSchema,
+      415: errorResponseSchema,
+      500: { ...errorResponseSchema, description: 'Includes PLUGIN_PACKAGE_CORRUPT' },
+      503: { ...errorResponseSchema, description: 'PLUGIN_PACKAGE_UNAVAILABLE or PLUGIN_PACKAGE_MATERIALIZATION_TIMEOUT' },
     },
-    response: createTypedCrudResponses(webhookResponseSchema),
   },
 } as const;

@@ -2,12 +2,12 @@
  * Auth Endpoints Tests
  * 
  * Coverage:
- * - POST /api/auth/register
- * - POST /api/auth/login
- * - GET /api/auth/me
- * - POST /api/auth/refresh
- * - POST /api/auth/logout
- * - POST /api/auth/change-password
+ * - POST /api/v1/auth/register
+ * - POST /api/v1/auth/login
+ * - GET /api/v1/auth/me
+ * - POST /api/v1/auth/refresh
+ * - POST /api/v1/auth/logout
+ * - POST /api/v1/auth/change-password
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -30,7 +30,7 @@ describe('Auth Endpoints', () => {
   const prisma = getTestPrisma();
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({ enableSwagger: true });
   });
 
   afterAll(async () => {
@@ -38,7 +38,7 @@ describe('Auth Endpoints', () => {
     await app.close();
   });
 
-  describe('POST /api/auth/register', () => {
+  describe('POST /api/v1/auth/register', () => {
     beforeEach(async () => {
       await deleteAllTestUsers();
     });
@@ -47,7 +47,7 @@ describe('Auth Endpoints', () => {
       const uniqueId = uuidv4().substring(0, 8);
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email: `newuser-${uniqueId}@example.com`,
           username: `newuser-${uniqueId}`,
@@ -72,18 +72,14 @@ describe('Auth Endpoints', () => {
       expect(decoded.userId).toBe(body.data.user.id);
     });
 
-    it('should allow register, login, and logout when email verification is disabled', async () => {
-      const previous = process.env.AUTH_REQUIRE_EMAIL_VERIFICATION;
-      process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = 'false';
-
-      try {
+    it('should allow unverified customers to login and logout after registration', async () => {
         const uniqueId = uuidv4().substring(0, 8);
         const email = `mvp-register-${uniqueId}@example.com`;
         const password = 'Test123456!';
 
         const register = await app.inject({
           method: 'POST',
-          url: '/api/auth/register',
+          url: '/api/v1/auth/register',
           payload: {
             email,
             username: `mvp-register-${uniqueId}`,
@@ -93,11 +89,13 @@ describe('Auth Endpoints', () => {
 
         expect(register.statusCode).toBe(201);
         const registerBody = register.json();
-        expect(registerBody.data.user.emailVerified).toBe(true);
+        expect(registerBody.data.user.emailVerified).toBe(false);
+        expect(await prisma.user.findUnique({ where: { email }, select: { emailVerified: true } }))
+          .toMatchObject({ emailVerified: false });
 
         const login = await app.inject({
           method: 'POST',
-          url: '/api/auth/login',
+          url: '/api/v1/auth/login',
           payload: {
             email,
             password,
@@ -111,7 +109,7 @@ describe('Auth Endpoints', () => {
 
         const logout = await app.inject({
           method: 'POST',
-          url: '/api/auth/logout',
+          url: '/api/v1/auth/logout',
           headers: {
             authorization: `Bearer ${loginBody.data.token}`,
           },
@@ -119,19 +117,12 @@ describe('Auth Endpoints', () => {
 
         expect(logout.statusCode).toBe(200);
         expect(logout.json().data.loggedOut).toBe(true);
-      } finally {
-        if (previous === undefined) {
-          delete process.env.AUTH_REQUIRE_EMAIL_VERIFICATION;
-        } else {
-          process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = previous;
-        }
-      }
     });
 
     it('should return 400 for missing email', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           username: 'testuser',
           password: 'Test123456!',
@@ -144,7 +135,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for missing username', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email: 'test@example.com',
           password: 'Test123456!',
@@ -157,7 +148,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for missing password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email: 'test@example.com',
           username: 'testuser',
@@ -170,7 +161,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for invalid email format', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email: 'invalid-email',
           username: 'testuser',
@@ -184,7 +175,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for short password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email: 'test@example.com',
           username: 'testuser',
@@ -198,7 +189,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for short username', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email: 'test@example.com',
           username: 'ab', // Too short (min 3)
@@ -216,7 +207,7 @@ describe('Auth Endpoints', () => {
       // Register first user
       await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email,
           username: `user1-${uniqueId}`,
@@ -227,7 +218,7 @@ describe('Auth Endpoints', () => {
       // Try to register with same email
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {
           email,
           username: `user2-${uniqueId}`,
@@ -245,7 +236,7 @@ describe('Auth Endpoints', () => {
     });
   });
 
-  describe('POST /api/auth/login', () => {
+  describe('POST /api/v1/auth/login', () => {
     let testUser: Awaited<ReturnType<typeof createTestUser>>;
 
     beforeAll(async () => {
@@ -259,7 +250,7 @@ describe('Auth Endpoints', () => {
     it('should login successfully with correct credentials', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           email: testUser.email,
           password: testUser.password,
@@ -280,7 +271,7 @@ describe('Auth Endpoints', () => {
     it('should login successfully with a username', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           identifier: testUser.username,
           password: testUser.password,
@@ -291,35 +282,34 @@ describe('Auth Endpoints', () => {
       expect(response.json().data.user.username).toBe(testUser.username);
     });
 
-    it('should return 400 for unverified email', async () => {
+    it('should allow an unverified account to log in', async () => {
       const unverifiedUser = await createTestUser({
-        email: 'unverified@example.com',
+        email: `unverified-${uuidv4().substring(0, 8)}@example.com`,
         password: 'TestPassword123!',
         emailVerified: false,
       });
 
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           email: unverifiedUser.email,
           password: unverifiedUser.password,
         },
       });
 
-      expect(response.statusCode).toBe(400);
+      expect(response.statusCode).toBe(200);
 
       const body = response.json();
-      expect(body).toHaveProperty('success', false);
-      expect(body).toHaveProperty('error');
-      expect(body.error).toHaveProperty('message');
-      expect(body.error.message).toContain('Email not verified');
+      expect(body).toHaveProperty('success', true);
+      expect(body.data.user.emailVerified).toBe(false);
+      expect(body.data.access_token).toBeTruthy();
     });
 
     it('should return 401 for wrong password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           email: testUser.email,
           password: 'WrongPassword123!',
@@ -332,7 +322,7 @@ describe('Auth Endpoints', () => {
     it('should return 401 for non-existent user', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           email: 'nonexistent@example.com',
           password: 'SomePassword123!',
@@ -342,10 +332,47 @@ describe('Auth Endpoints', () => {
       expect([400, 401]).toContain(response.statusCode);
     });
 
+    it('K: returns the generic login failure for an inactive account with a wrong password', async () => {
+      const inactiveUser = await createTestUser({
+        email: `test-inactive-${uuidv4().substring(0, 8)}@example.com`,
+        password: 'CorrectPassword123!',
+      });
+      await prisma.user.update({ where: { id: inactiveUser.id }, data: { isActive: false } });
+
+      const wrongPassword = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: inactiveUser.email, password: 'WrongPassword123!' },
+      });
+      const unknownEmail = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: `test-unknown-${uuidv4().substring(0, 8)}@example.com`, password: 'WrongPassword123!' },
+      });
+      expect(wrongPassword.statusCode).toBe(401);
+      expect(wrongPassword.statusCode).toBe(unknownEmail.statusCode);
+      expect(wrongPassword.json()).toEqual(unknownEmail.json());
+      expect(wrongPassword.json()).toMatchObject({
+        success: false,
+        error: { code: 'LOGIN_FAILED', message: 'Invalid email or password' },
+      });
+
+      const correctPassword = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: inactiveUser.email, password: inactiveUser.password },
+      });
+      expect(correctPassword.statusCode).toBe(403);
+      expect(correctPassword.json()).toMatchObject({
+        success: false,
+        error: { code: 'ACCOUNT_INACTIVE', message: 'Account is inactive' },
+      });
+    });
+
     it('should return 400 for missing email', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           password: 'SomePassword123!',
         },
@@ -357,7 +384,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for missing password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           email: 'test@example.com',
         },
@@ -367,7 +394,7 @@ describe('Auth Endpoints', () => {
     });
   });
 
-  describe('GET /api/auth/me', () => {
+  describe('GET /api/v1/auth/me', () => {
     let testUser: Awaited<ReturnType<typeof createTestUser>>;
     let validToken: string;
 
@@ -379,7 +406,7 @@ describe('Auth Endpoints', () => {
     it('should return 401 without token', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/me',
+        url: '/api/v1/auth/me',
       });
 
       expect(response.statusCode).toBe(401);
@@ -388,7 +415,7 @@ describe('Auth Endpoints', () => {
     it('should return 401 with invalid token', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/me',
+        url: '/api/v1/auth/me',
         headers: {
           authorization: 'Bearer invalid-token',
         },
@@ -402,7 +429,7 @@ describe('Auth Endpoints', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/me',
+        url: '/api/v1/auth/me',
         headers: {
           authorization: `Bearer ${expiredToken}`,
         },
@@ -416,7 +443,7 @@ describe('Auth Endpoints', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/me',
+        url: '/api/v1/auth/me',
         headers: {
           authorization: `Bearer ${invalidToken}`,
         },
@@ -428,7 +455,7 @@ describe('Auth Endpoints', () => {
     it('should return user info with valid token', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/me',
+        url: '/api/v1/auth/me',
         headers: {
           authorization: `Bearer ${validToken}`,
         },
@@ -444,13 +471,13 @@ describe('Auth Endpoints', () => {
       expect(body.data).toHaveProperty('email');
       expect(body.data.id).toBe(testUser.id);
       expect(body.data.email).toBe(testUser.email);
-      expect(body.data).toHaveProperty('requiresPasswordRotation');
+      expect(body.data).not.toHaveProperty('requiresPasswordRotation');
     });
 
     it('should not return password in response', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/me',
+        url: '/api/v1/auth/me',
         headers: {
           authorization: `Bearer ${validToken}`,
         },
@@ -462,56 +489,18 @@ describe('Auth Endpoints', () => {
     });
   });
 
-  describe('GET /api/auth/bootstrap-status', () => {
-    beforeEach(async () => {
-      await prisma.systemSettings.upsert({
-        where: { id: 'system' },
-        update: {
-          settings: {
-            'auth.bootstrap.admin': {
-              mode: 'bootstrap',
-              showDemoCredentials: true,
-              requiresPasswordRotation: true,
-              email: 'admin@jiffoo.com',
-              updatedAt: new Date().toISOString(),
-            },
-          },
-        },
-        create: {
-          id: 'system',
-          siteName: 'Test Store',
-          settings: {
-            'auth.bootstrap.admin': {
-              mode: 'bootstrap',
-              showDemoCredentials: true,
-              requiresPasswordRotation: true,
-              email: 'admin@jiffoo.com',
-              updatedAt: new Date().toISOString(),
-            },
-          },
-        },
-      });
-    });
-
-    it('should return bootstrap credentials when bootstrap mode is active', async () => {
+  describe('GET /api/v1/auth/bootstrap-status', () => {
+    it('should return 404 and be absent from the runtime OpenAPI spec', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/auth/bootstrap-status',
+        url: '/api/v1/auth/bootstrap-status',
       });
-
-      expect(response.statusCode).toBe(200);
-
-      const body = response.json();
-      expect(body.success).toBe(true);
-      expect(body.data.mode).toBe('bootstrap');
-      expect(body.data.showDemoCredentials).toBe(true);
-      expect(body.data.requiresPasswordRotation).toBe(true);
-      expect(body.data.credentials.email).toBe('admin@jiffoo.com');
-      expect(body.data.credentials.password).toBe('jiffoo');
+      expect(response.statusCode).toBe(404);
+      expect(app.swagger().paths['/api/v1/auth/bootstrap-status']).toBeUndefined();
     });
   });
 
-  describe('POST /api/auth/refresh', () => {
+  describe('POST /api/v1/auth/refresh', () => {
     let testUser: Awaited<ReturnType<typeof createTestUser>>;
     let validRefreshToken: string;
 
@@ -523,7 +512,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 without token', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/refresh',
+        url: '/api/v1/auth/refresh',
       });
 
       expect(response.statusCode).toBe(400);
@@ -532,7 +521,7 @@ describe('Auth Endpoints', () => {
     it('should return new token with valid refresh token', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/refresh',
+        url: '/api/v1/auth/refresh',
         payload: {
           refresh_token: validRefreshToken,
         },
@@ -553,11 +542,11 @@ describe('Auth Endpoints', () => {
     });
   });
 
-  describe('POST /api/auth/logout', () => {
+  describe('POST /api/v1/auth/logout', () => {
     it('should logout successfully', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/logout',
+        url: '/api/v1/auth/logout',
       });
 
       // Logout typically returns 200 regardless of auth state
@@ -565,7 +554,7 @@ describe('Auth Endpoints', () => {
     });
   });
 
-  describe('POST /api/auth/change-password', () => {
+  describe('POST /api/v1/auth/change-password', () => {
     let testUser: Awaited<ReturnType<typeof createTestUser>>;
     let validToken: string;
 
@@ -579,7 +568,7 @@ describe('Auth Endpoints', () => {
     it('should return 401 without token', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/v1/auth/change-password',
         payload: {
           currentPassword: 'OldPassword123!',
           newPassword: 'NewPassword123!',
@@ -592,7 +581,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for missing current password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/v1/auth/change-password',
         headers: {
           authorization: `Bearer ${validToken}`,
         },
@@ -607,7 +596,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for missing new password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/v1/auth/change-password',
         headers: {
           authorization: `Bearer ${validToken}`,
         },
@@ -622,7 +611,7 @@ describe('Auth Endpoints', () => {
     it('should return 400 for short new password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/v1/auth/change-password',
         headers: {
           authorization: `Bearer ${validToken}`,
         },
@@ -638,7 +627,7 @@ describe('Auth Endpoints', () => {
     it('should change password successfully', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/v1/auth/change-password',
         headers: {
           authorization: `Bearer ${validToken}`,
         },
@@ -653,7 +642,7 @@ describe('Auth Endpoints', () => {
       // Verify can login with new password
       const loginResponse = await app.inject({
         method: 'POST',
-        url: '/api/auth/login',
+        url: '/api/v1/auth/login',
         payload: {
           email: testUser.email,
           password: 'NewPassword123!',
@@ -663,73 +652,10 @@ describe('Auth Endpoints', () => {
       expect(loginResponse.statusCode).toBe(200);
     });
 
-    it('should clear bootstrap credential display after the seeded admin rotates the password', async () => {
-      const seededAdmin = await createTestUser({
-        email: 'admin@jiffoo.com',
-        username: 'admin',
-        role: 'ADMIN',
-        password: 'jiffoo',
-      });
-      const seededToken = signJwt(seededAdmin);
-
-      await prisma.systemSettings.upsert({
-        where: { id: 'system' },
-        update: {
-          settings: {
-            'auth.bootstrap.admin': {
-              mode: 'bootstrap',
-              showDemoCredentials: true,
-              requiresPasswordRotation: true,
-              email: 'admin@jiffoo.com',
-              updatedAt: new Date().toISOString(),
-            },
-          },
-        },
-        create: {
-          id: 'system',
-          siteName: 'Test Store',
-          settings: {
-            'auth.bootstrap.admin': {
-              mode: 'bootstrap',
-              showDemoCredentials: true,
-              requiresPasswordRotation: true,
-              email: 'admin@jiffoo.com',
-              updatedAt: new Date().toISOString(),
-            },
-          },
-        },
-      });
-
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/auth/change-password',
-        headers: {
-          authorization: `Bearer ${seededToken}`,
-        },
-        payload: {
-          currentPassword: 'jiffoo',
-          newPassword: 'NewAdminPassword123!',
-        },
-      });
-
-      expect(response.statusCode).toBe(200);
-
-      const bootstrapStatus = await app.inject({
-        method: 'GET',
-        url: '/api/auth/bootstrap-status',
-      });
-
-      expect(bootstrapStatus.statusCode).toBe(200);
-      const body = bootstrapStatus.json();
-      expect(body.data.showDemoCredentials).toBe(false);
-      expect(body.data.requiresPasswordRotation).toBe(false);
-      expect(body.data.credentials).toBeNull();
-    });
-
     it('should reject wrong current password', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/v1/auth/change-password',
         headers: {
           authorization: `Bearer ${validToken}`,
         },

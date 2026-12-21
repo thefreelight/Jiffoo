@@ -148,6 +148,9 @@ export function PluginConfigSection(props: {
                 <Input
                   id={id}
                   type="number"
+                  min={descriptor.minimum}
+                  max={descriptor.maximum}
+                  step={type === 'integer' ? 1 : 'any'}
                   value={typeof value === 'number' || value === '' ? value : ''}
                   onChange={(event) => onUpdateField(field, event.target.value === '' ? '' : Number(event.target.value))}
                   className={workspaceInputClass}
@@ -170,6 +173,8 @@ export function PluginConfigSection(props: {
               <Input
                 id={id}
                 type={isSecret ? 'password' : 'text'}
+                minLength={descriptor.minLength}
+                maxLength={descriptor.maxLength}
                 value={value == null ? '' : String(value)}
                 onChange={(event) => onUpdateField(field, event.target.value)}
                 placeholder={isSecret && secretConfigured ? secretStoredPlaceholder : getConfigFieldPlaceholder(slug, locale, field, descriptor)}

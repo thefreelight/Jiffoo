@@ -1,14 +1,62 @@
 /**
  * Product Service (Single Merchant Version)
  *
- * Simplified version, removed multi-tenant related logic.
+ * Product service for the self-hosted Core.
  */
 
 import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { prisma } from '@/config/database';
 import { Locale, DEFAULT_LOCALE } from '@/utils/i18n';
 import { CacheService } from '@/core/cache/service';
-import { InventoryService } from '@/core/inventory/service';
+import { InventoryService, type InventoryStockReadTx } from '@/core/inventory/service';
+import { systemSettingsService } from '@/core/settings/service';
+
+/**
+ * Read surface of a product variant used by the sellable catalog projection.
+ */
+export interface CatalogVariantProjection {
+  id: string;
+  productId: string;
+  name: string;
+  salePrice: number;
+  isActive: boolean;
+  attributes: unknown;
+  skuCode: string | null;
+  stock: number;
+}
+
+/**
+ * Read surface of a product used by the sellable catalog projection.
+ */
+export interface CatalogProductProjection {
+  id: string;
+  name: string;
+  productType: string;
+  isActive: boolean;
+  requiresShipping: boolean;
+  typeData: unknown;
+  /** The localized product names the product domain owns. */
+  translations: Array<{ locale: string; name: string }>;
+  /** Every variant of the product, ordered by sort order. */
+  variants: CatalogVariantProjection[];
+  /** The variants that may be sold: the active ones, in the same order. */
+  sellableVariants: CatalogVariantProjection[];
+}
+
+/**
+ * Transaction surface required by the catalog projection. Both the plain Prisma
+ * client and a transaction client satisfy it.
+ *
+ * The projection also reports the stock of the variants, and the inventory
+ * module owns that column, so the read surface covers the variant read as well:
+ * a caller that hands in a transaction reads the stock inside that transaction.
+ */
+export type CatalogReadTx = {
+  product: {
+    findMany(args: any): Promise<any>;
+  };
+} & InventoryStockReadTx;
 
 interface ProductSearchFilters {
   search?: string;
@@ -78,10 +126,6 @@ function applyTranslation(
   translations: Array<{ productId: string; locale: string; name: string; description: string | null }>,
   locale: Locale
 ): typeof product {
-  if (locale === DEFAULT_LOCALE) {
-    return product;
-  }
-
   const translation = translations.find(
     (t) => t.productId === product.id && t.locale === locale
   );
@@ -105,60 +149,6 @@ function applyTranslation(
  * Single merchant version without multi-tenancy logic.
  */
 export class ProductService {
-  private static async loadOdooProductLinks(productIds: string[]) {
-    if (productIds.length === 0) return new Map<string, { sourceIsActive: boolean | null }>();
-
-    const links = await prisma.externalProductLink.findMany({
-      where: {
-        provider: 'odoo',
-        coreProductId: { in: productIds },
-      },
-      select: {
-        coreProductId: true,
-        sourceIsActive: true,
-      },
-    });
-
-    return new Map(links.map((link) => [link.coreProductId, { sourceIsActive: link.sourceIsActive }]));
-  }
-
-  private static async loadOdooVariantLinks(variantIds: string[]) {
-    if (variantIds.length === 0) return new Map<string, { sourceIsActive: boolean | null }>();
-
-    const links = await prisma.externalVariantLink.findMany({
-      where: {
-        provider: 'odoo',
-        coreVariantId: { in: variantIds },
-      },
-      select: {
-        coreVariantId: true,
-        sourceIsActive: true,
-      },
-    });
-
-    return new Map(links.map((link) => [link.coreVariantId, { sourceIsActive: link.sourceIsActive }]));
-  }
-
-  private static async filterPublicProductsBySource<T extends { id: string; variants: Array<{ id: string }> }>(
-    products: T[]
-  ): Promise<T[]> {
-    const productLinks = await this.loadOdooProductLinks(products.map((product) => product.id));
-    const variantLinks = await this.loadOdooVariantLinks(products.flatMap((product) => product.variants.map((variant) => variant.id)));
-
-    return products
-      .filter((product) => {
-        const productLink = productLinks.get(product.id);
-        return !productLink || (productLink as any).sourceIsActive !== false;
-      })
-      .map((product) => ({
-        ...product,
-        variants: product.variants.filter((variant) => {
-          const variantLink = variantLinks.get(variant.id);
-          return !variantLink || (variantLink as any).sourceIsActive !== false;
-        }),
-      } as T))
-      .filter((product) => product.variants.length > 0);
-  }
 
   private static async getInStockVariantIds(): Promise<Set<string>> {
     const variantIds = await InventoryService.getVariantIdsByAvailability({
@@ -168,8 +158,127 @@ export class ProductService {
     return new Set(variantIds);
   }
 
-  private static async getVariantStockMap(variantIds: string[]): Promise<Map<string, number>> {
-    return InventoryService.getAvailableStockByVariantIds(variantIds);
+  /**
+   * Read the stock levels of a set of variants.
+   *
+   * The stock belongs to the inventory module, so it is read through the public
+   * stock reader of that module. The client is passed on, so a caller that holds
+   * a transaction observes the stock of its own snapshot.
+   *
+   * @param variantIds Identifiers of the variants
+   * @param client Client the stock is read through (the global client by default)
+   */
+  private static async getVariantStockMap(
+    variantIds: string[],
+    client: InventoryStockReadTx = prisma
+  ): Promise<Map<string, number>> {
+    return InventoryService.getAvailableStockByVariantIds(variantIds, client);
+  }
+
+  /**
+   * The stock level of a set of variants.
+   *
+   * The catalogue is owned by the product domain, so a module that needs the
+   * stock of a variant reads it through this projection, the same way it
+   * reads the price of a variant. The stock itself is owned by the inventory
+   * module, which exposes it through its own public service.
+   *
+   * @param variantIds Identifiers of the variants
+   * @param client Client the stock is read through (the global client by default)
+   */
+  static async getVariantStockLevels(
+    variantIds: string[],
+    client: InventoryStockReadTx = prisma
+  ): Promise<Map<string, number>> {
+    return this.getVariantStockMap(variantIds, client);
+  }
+
+  /**
+   * Read projection for the sellable catalog.
+   *
+   * The product domain owns the catalog tables, so every module that has to decide
+   * whether a variant may be sold and at which price reads it through this single
+   * projection instead of querying `products` and `product_variants` directly. The
+   * projection returns the requested products with all their variants, the variants
+   * that may be sold and the current stock level, which the inventory module owns
+   * and therefore exposes through its own public service.
+   *
+   * @param tx Transaction client (or the plain client) the caller reads through.
+   * The stock of the variants is read through the same client, so a catalogue
+   * read inside a transaction observes the stock of that transaction.
+   * @param productIds Identifiers of the requested products
+   * @returns Map of product identifier to its catalog projection
+   */
+  static async getSellableCatalog(
+    tx: CatalogReadTx,
+    productIds: string[]
+  ): Promise<Map<string, CatalogProductProjection>> {
+    const catalog = new Map<string, CatalogProductProjection>();
+    const requestedIds = Array.from(new Set(productIds.filter((id) => Boolean(id))));
+    if (requestedIds.length === 0) return catalog;
+
+    const products = await tx.product.findMany({
+      where: { id: { in: requestedIds } },
+      include: { variants: true },
+    }) as Array<{
+      id: string;
+      name: string;
+      productType: string;
+      isActive: boolean;
+      requiresShipping: boolean;
+      typeData: unknown;
+      variants: Array<{
+        id: string;
+        productId: string;
+        name: string;
+        salePrice: unknown;
+        isActive: boolean;
+        attributes: unknown;
+        skuCode: string | null;
+        sortOrder: number;
+        createdAt: Date | string;
+      }>;
+    }>;
+
+    const translated = await tx.product.findMany({
+      where: { id: { in: requestedIds } },
+      select: { id: true, translations: true },
+    }) as Array<{ id: string; translations: Array<{ locale: string; name: string }> }>;
+    const translationsByProduct = new Map(translated.map(product => [product.id, product.translations ?? []]));
+
+    const stockMap = await this.getVariantStockMap(
+      products.flatMap((product) => product.variants.map((variant) => variant.id)),
+      tx
+    );
+
+    for (const product of products) {
+      const variants: CatalogVariantProjection[] = [...product.variants]
+        .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0)
+          || new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime())
+        .map((variant) => ({
+        id: variant.id,
+        productId: variant.productId,
+        name: variant.name,
+        salePrice: Number(variant.salePrice),
+        isActive: variant.isActive,
+        attributes: variant.attributes,
+        skuCode: variant.skuCode ?? null,
+        stock: stockMap.get(variant.id) ?? 0,
+      }));
+      catalog.set(product.id, {
+        id: product.id,
+        name: product.name,
+        productType: product.productType,
+        isActive: product.isActive,
+        requiresShipping: product.requiresShipping,
+        typeData: product.typeData,
+        translations: translationsByProduct.get(product.id) ?? [],
+        variants,
+        sellableVariants: variants.filter((variant) => variant.isActive),
+      });
+    }
+
+    return catalog;
   }
 
   /**
@@ -200,7 +309,7 @@ export class ProductService {
       }
     }
     const filterKey = JSON.stringify(sortedFilter);
-    const filterHash = Buffer.from(filterKey).toString('base64').slice(0, 64);
+    const filterHash = createHash('sha256').update(filterKey).digest('hex');
     const cacheKey = `pub:products:list:v${version}:${locale}:${page}:${limit}:${filterHash}`;
     const cached = await CacheService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
@@ -276,8 +385,10 @@ export class ProductService {
         orderBy,
         select: {
           id: true,
+          slug: true,
           name: true,
           description: true,
+          category: { select: { name: true, slug: true, translations: { where: { locale } } } },
           typeData: true,
           createdAt: true,
           updatedAt: true,
@@ -299,7 +410,7 @@ export class ProductService {
 
     // Get translations if needed
     let translations: Array<{ productId: string; locale: string; name: string; description: string | null }> = [];
-    if (locale !== DEFAULT_LOCALE) {
+    if (locale !== await systemSettingsService.getShopLocale()) {
       translations = await prisma.productTranslation.findMany({
         where: {
           productId: { in: products.map(p => p.id) },
@@ -309,12 +420,13 @@ export class ProductService {
     }
 
     // Apply translations and format response
-    const filteredProducts = await this.filterPublicProductsBySource(products as any);
+    const filteredProducts = products as any[];
 
     const stockMap = await this.getVariantStockMap(
       filteredProducts.flatMap((product) => product.variants.map((variant) => variant.id))
     );
 
+    const useCategoryTranslation = locale !== await systemSettingsService.getShopLocale();
     const formattedProducts = (filteredProducts as any[]).map(product => {
       const translated = applyTranslation(product as any, translations, locale);
 
@@ -325,6 +437,8 @@ export class ProductService {
 
       return {
         ...translated,
+        categoryName: (useCategoryTranslation && product.category?.translations[0]?.name) || product.category?.name || null,
+        categorySlug: product.category?.slug || null,
         // In the new schema images are likely in metadata or typeData,
         // using typeData as fallback if we had images before
         typeData: parseTypeData(product.typeData),
@@ -362,15 +476,26 @@ export class ProductService {
     productId: string,
     locale: Locale = DEFAULT_LOCALE
   ) {
-    // Read-through cache
+    return this.getProductDetail({ id: productId }, locale);
+  }
+
+  static async getProductBySlug(slug: string, locale: Locale = DEFAULT_LOCALE) {
+    return this.getProductDetail({ slug }, locale);
+  }
+
+  private static async getProductDetail(
+    identifier: { id?: string; slug?: string },
+    locale: Locale
+  ) {
     const version = await CacheService.getProductVersion();
-    const cacheKey = `pub:products:detail:v${version}:${productId}:${locale}`;
+    const cacheKey = `pub:products:detail:v${version}:${identifier.id || identifier.slug}:${locale}`;
     const cached = await CacheService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
     const product = await prisma.product.findFirst({
-      where: { id: productId, isActive: true },
+      where: { ...identifier, isActive: true },
       include: {
+        category: { include: { translations: { where: { locale } } } },
         variants: {
           where: { isActive: true }
         }
@@ -381,17 +506,14 @@ export class ProductService {
       return null;
     }
 
-    const [filteredProduct] = await this.filterPublicProductsBySource([product]);
-    if (!filteredProduct) {
-      return null;
-    }
+    const filteredProduct = product;
 
     // Get translation if needed
     let translation = null;
-    if (locale !== DEFAULT_LOCALE) {
+    if (locale !== await systemSettingsService.getShopLocale()) {
       translation = await prisma.productTranslation.findUnique({
         where: {
-          productId_locale: { productId, locale }
+          productId_locale: { productId: product.id, locale }
         }
       });
     }
@@ -409,10 +531,14 @@ export class ProductService {
     images = parseImageList(product.typeData);
 
     // Return consumer-facing DTO (no Prisma fields, no typeData)
+    const categoryTranslation = locale === await systemSettingsService.getShopLocale() ? null : product.category?.translations[0];
     const dto = {
       id: filteredProduct.id,
+      slug: filteredProduct.slug,
       name: translation?.name || filteredProduct.name,
       description: translation?.description || filteredProduct.description,
+      categoryName: categoryTranslation?.name || product.category?.name || null,
+      categorySlug: product.category?.slug || null,
       typeData: parseTypeData(filteredProduct.typeData),
       images,
       price: displayPrice,
@@ -423,7 +549,7 @@ export class ProductService {
         name: v.name,
         skuCode: v.skuCode,
         salePrice: Number(v.salePrice),
-        baseStock: stockMap.get(v.id) ?? 0,
+        stock: stockMap.get(v.id) ?? 0,
         isActive: v.isActive,
         attributes: parseAttributes(v.attributes)
       }))
@@ -439,11 +565,11 @@ export class ProductService {
    * Retrieves all product categories sorted by sortOrder.
    * Includes product count for each category.
    */
-  static async getCategories(page = 1, limit = 20) {
+  static async getCategories(page = 1, limit = 20, locale: Locale = DEFAULT_LOCALE) {
     const safePage = Math.max(1, Number(page) || 1);
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
     const version = await CacheService.getProductVersion();
-    const cacheKey = `pub:products:categories:v${version}:${safePage}:${safeLimit}`;
+    const cacheKey = `pub:products:categories:v${version}:${locale}:${safePage}:${safeLimit}`;
     const cached = await CacheService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
@@ -458,19 +584,23 @@ export class ProductService {
           id: true,
           name: true,
           slug: true,
+          description: true,
+          translations: { where: { locale }, select: { name: true, description: true } },
           _count: {
-            select: { products: true }
+            select: { products: { where: { isActive: true } } }
           }
         }
       }),
       prisma.category.count(),
     ]);
 
+    const useTranslation = locale !== await systemSettingsService.getShopLocale();
     const result = {
       items: categories.map((c) => ({
         id: c.id,
-        name: c.name,
+        name: (useTranslation && c.translations[0]?.name) || c.name,
         slug: c.slug,
+        description: useTranslation ? (c.translations[0]?.description ?? c.description) : c.description,
         productCount: c._count.products,
       })),
       page: safePage,
@@ -507,7 +637,7 @@ export class ProductService {
 
     // Read-through cache
     const version = await CacheService.getProductVersion();
-    const qHash = Buffer.from(query || '').toString('base64').slice(0, 64);
+    const qHash = createHash('sha256').update(query || '').digest('hex');
     const searchCacheKey = `pub:products:search:v${version}:${locale}:${safePage}:${safeLimit}:${qHash}`;
     const cached = await CacheService.get<Record<string, unknown>>(searchCacheKey);
     if (cached) return cached;
@@ -528,6 +658,7 @@ export class ProductService {
         skip,
         take: safeLimit,
         include: {
+          category: { include: { translations: { where: { locale } } } },
           variants: {
             where: { isActive: true }
           }
@@ -538,7 +669,7 @@ export class ProductService {
 
     // Get translations if needed
     let translations: Array<{ productId: string; locale: string; name: string; description: string | null }> = [];
-    if (locale !== DEFAULT_LOCALE) {
+    if (locale !== await systemSettingsService.getShopLocale()) {
       translations = await prisma.productTranslation.findMany({
         where: {
           productId: { in: products.map(p => p.id) },
@@ -548,12 +679,13 @@ export class ProductService {
     }
 
     // Return minimal ProductSearchItem DTO (no Prisma fields)
-    const filteredProducts = await this.filterPublicProductsBySource(products as any);
+    const filteredProducts = products as any[];
 
     const stockMap = await this.getVariantStockMap(
       filteredProducts.flatMap((product) => product.variants.map((variant) => variant.id))
     );
 
+    const useCategoryTranslation = locale !== await systemSettingsService.getShopLocale();
     const items = (filteredProducts as any[]).map(product => {
       const translation = translations.find(t => t.productId === product.id);
       const displayPrice = product.variants.length > 0
@@ -567,8 +699,11 @@ export class ProductService {
 
       return {
         id: product.id,
+        slug: product.slug,
         name: translation?.name || product.name,
         description: translation?.description || product.description,
+        categoryName: (useCategoryTranslation && product.category?.translations[0]?.name) || product.category?.name || null,
+        categorySlug: product.category?.slug || null,
         typeData: parseTypeData(product.typeData),
         images,
         price: displayPrice,
@@ -578,7 +713,7 @@ export class ProductService {
           name: v.name,
           skuCode: v.skuCode,
           salePrice: Number(v.salePrice),
-          baseStock: stockMap.get(v.id) ?? 0,
+          stock: stockMap.get(v.id) ?? 0,
           isActive: v.isActive,
           attributes: parseAttributes(v.attributes)
         }))

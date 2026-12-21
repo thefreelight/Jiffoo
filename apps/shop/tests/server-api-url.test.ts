@@ -13,6 +13,7 @@ describe('server API URL resolution', () => {
 
   afterEach(() => {
     headersMock.mockReset();
+    vi.unstubAllEnvs();
 
     if (originalApiServiceUrl === undefined) {
       delete process.env.API_SERVICE_URL;
@@ -48,5 +49,13 @@ describe('server API URL resolution', () => {
 
     await expect(resolveServerApiOrigin()).resolves.toBe('https://bokmoo.com');
     await expect(buildServerApiUrl('/themes/active')).resolves.toBe('https://bokmoo.com/api/themes/active');
+  });
+
+  it('uses the canonical versioned Core paths on self-hosted SSR', async () => {
+    vi.stubEnv('JIFFOO_DEPLOYMENT', 'self-hosted');
+    vi.stubEnv('API_SERVICE_URL', 'http://api:3001');
+    await expect(buildServerApiUrl('/store/context')).resolves.toBe('http://api:3001/api/v1/store/context');
+    await expect(buildServerApiUrl('/api/products/product-1')).resolves.toBe('http://api:3001/api/v1/products/product-1');
+    await expect(buildServerApiUrl('/api/v1/products/product-1')).resolves.toBe('http://api:3001/api/v1/products/product-1');
   });
 });

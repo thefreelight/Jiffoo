@@ -11,7 +11,9 @@ import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import cookie from '@fastify/cookie';
+import swagger from '@fastify/swagger';
 import { getTestPrisma } from './db';
+import { ApiError, sendMappedError, safeIssues } from '@/utils/api-errors';
 
 export interface CreateTestAppOptions {
   /**
@@ -38,11 +40,7 @@ export interface CreateTestAppOptions {
    */
   enableCors?: boolean;
 
-  /**
-   * Whether to enable the versioning middleware
-   * @default false
-   */
-  enableVersioning?: boolean;
+  enableSwagger?: boolean;
 
   /**
    * Custom environment variables for this test app
@@ -182,12 +180,13 @@ export const mockRedisCache = new InMemoryRedisCache();
  * Each test file should create its own instance for isolation
  */
 export async function createTestApp(options: CreateTestAppOptions = {}): Promise<FastifyInstance> {
+  const { initializePluginHostCapabilities } = await import('../../src/plugin-host-capabilities');
+  initializePluginHostCapabilities();
   const {
     disableRedis = true,
     disableDynamicPlugins = true,
     disableFileSystem = true,
     enableCors = false,
-    enableVersioning = false,
     env = {},
   } = options;
 
@@ -196,7 +195,6 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
   process.env.DISABLE_REDIS = disableRedis ? 'true' : 'false';
   process.env.DISABLE_DYNAMIC_PLUGINS = disableDynamicPlugins ? 'true' : 'false';
   process.env.DISABLE_FILE_SYSTEM = disableFileSystem ? 'true' : 'false';
-  process.env.STORE_DEFAULT_ID = process.env.STORE_DEFAULT_ID || 'test-store';
 
   // Apply custom env vars
   Object.entries(env).forEach(([key, value]) => {
@@ -211,43 +209,8 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
 
   try {
     // Standardize error responses to match API envelope and OpenAPI schemas
-    fastify.setErrorHandler((error: any, _request, reply) => {
-      if (error?.validation) {
-        const issues = error.validation.map((issue: any) => ({
-          path: issue.instancePath?.replace(/^\//, '') || issue.params?.missingProperty || 'unknown',
-          message: issue.message || 'Validation failed',
-          code: issue.keyword?.toUpperCase() || 'VALIDATION_ERROR',
-        }));
-
-        return reply.code(400).send({
-          success: false,
-          error: {
-            code: 'VALIDATION_ERROR',
-            message: 'Request validation failed',
-            details: { issues },
-          },
-        });
-      }
-
-      const statusCode = error?.statusCode || 500;
-      const code =
-        statusCode === 401 ? 'UNAUTHORIZED' :
-          statusCode === 403 ? 'FORBIDDEN' :
-            statusCode === 404 ? 'NOT_FOUND' :
-              statusCode === 429 ? 'RATE_LIMITED' :
-                statusCode === 413 ? 'PAYLOAD_TOO_LARGE' :
-                  statusCode === 400 ? (error?.code || 'BAD_REQUEST') :
-                    'INTERNAL_SERVER_ERROR';
-
-      return reply.code(statusCode).send({
-        success: false,
-        error: {
-          code,
-          message: error?.message || 'An error occurred',
-          details: error?.details,
-        },
-      });
-    });
+    fastify.setSchemaErrorFormatter((errors) => new ApiError('VALIDATION_ERROR', { issues: safeIssues(errors) }));
+    fastify.setErrorHandler((error, _request, reply) => sendMappedError(reply, error));
 
     // Register cookie support
     await fastify.register(cookie, {
@@ -258,7 +221,7 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     // Register multipart for file uploads
     await fastify.register(multipart, {
       limits: {
-        fileSize: 5 * 1024 * 1024,
+        fileSize: 500 * 1024 * 1024,
         files: 1,
       },
     });
@@ -280,39 +243,24 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     const prisma = getTestPrisma();
     fastify.decorate('prisma', prisma);
 
-    await prisma.store.upsert({
-      where: { id: process.env.STORE_DEFAULT_ID },
-      update: {
-        name: 'Test Store',
-        slug: 'test-store',
-        status: 'active',
-        currency: 'USD',
-        defaultLocale: 'en',
-      },
-      create: {
-        id: process.env.STORE_DEFAULT_ID,
-        name: 'Test Store',
-        slug: 'test-store',
-        status: 'active',
-        currency: 'USD',
-        defaultLocale: 'en',
-      },
-    });
-
     // Register trace context plugin (simplified for tests)
     fastify.addHook('onRequest', async (request) => {
       request.headers['x-request-id'] = request.headers['x-request-id'] ||
         `test-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     });
 
-    // Register versioning middleware (optional, opt-in per test)
-    if (enableVersioning) {
-      const { versioningMiddleware } = await import('../../src/middleware/versioning');
-      fastify.addHook('onRequest', versioningMiddleware);
-    }
-
     // Import and register routes
     const { registerRoutes } = await import('../../src/routes');
+    if (options.enableSwagger) {
+      await fastify.register(swagger, {
+        openapi: {
+          info: { title: 'Jiffoo API', version: '1.0.0' },
+          components: {
+            securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } },
+          },
+        },
+      });
+    }
 
     // Register root endpoint
     fastify.get('/', {
@@ -326,14 +274,14 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
         timestamp: new Date().toISOString(),
         endpoints: {
           health: '/health',
-          auth: '/api/auth',
-          products: '/api/products',
-          cart: '/api/cart',
-          orders: '/api/orders',
+          auth: '/api/v1/auth',
+          products: '/api/v1/products',
+          cart: '/api/v1/cart',
+          orders: '/api/v1/orders',
           admin: {
-            users: '/api/admin/users',
-            products: '/api/admin/products',
-            orders: '/api/admin/orders'
+            users: '/api/v1/admin/users',
+            products: '/api/v1/admin/products',
+            orders: '/api/v1/admin/orders'
           }
         }
       };
@@ -381,6 +329,8 @@ export async function createMinimalTestApp(): Promise<FastifyInstance> {
     logger: false,
     disableRequestLogging: true,
   });
+  fastify.setSchemaErrorFormatter((errors) => new ApiError('VALIDATION_ERROR', { issues: safeIssues(errors) }));
+  fastify.setErrorHandler((error, _request, reply) => sendMappedError(reply, error));
 
   await fastify.register(cookie, {
     secret: 'test-secret',

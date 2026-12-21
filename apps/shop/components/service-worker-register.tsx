@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect } from 'react';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
 /**
  * Service Worker Registration Component
  *
- * Registers the self-hosted service worker at /sw.js.
+ * Registers the service worker emitted by the storefront PWA build.
  * Only runs on the client side in production with proper error handling.
  */
 export function ServiceWorkerRegister() {
   useEffect(() => {
+    if (isSelfHostedShop()) return;
     // Only register service worker in production and if supported
     if (
       typeof window !== 'undefined' &&

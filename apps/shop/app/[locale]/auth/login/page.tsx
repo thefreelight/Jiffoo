@@ -16,6 +16,10 @@ import { useSocialAuthProviders, type SocialProvider } from '@/hooks/use-social-
 import { useShopTheme } from '@/lib/themes/provider';
 import { useT } from 'shared/src/i18n/react';
 import { LoadingState, ErrorState } from '@/components/ui/state-components';
+import { safeNextPath } from '@/lib/auth-contract';
+import { isShopLocale } from '@/lib/locale';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { CoreIdentityControls } from '@/components/core-identity-controls';
 
 export default function LoginPage() {
   const { theme, config, isLoading: themeLoading } = useShopTheme();
@@ -24,7 +28,16 @@ export default function LoginPage() {
   const { toast } = useToast();
   const { login, isLoading, error, clearError } = useAuthStore();
   const t = useT();
-  const socialAuth = useSocialAuthProviders();
+  const selfHosted = isSelfHostedShop();
+  const socialAuth = useSocialAuthProviders(!selfHosted);
+
+  React.useEffect(() => {
+    try {
+      router.prefetch(`/${nav.locale}/auth/forgot-password`);
+    } catch {
+      // Prefetch is best-effort; navigation still works without it.
+    }
+  }, [router, nav.locale]);
 
   // Helper function for translations with fallback
   const getText = (key: string, fallback: string): string => {
@@ -75,7 +88,9 @@ export default function LoginPage() {
         title: getText('shop.auth.login.success', 'Login successful'),
         description: getText('shop.auth.login.welcomeBack', 'Welcome back!'),
       });
-      const redirectPath = sessionStorage.getItem('redirectAfterLogin');
+      const next = new URLSearchParams(window.location.search).get('next');
+      const coreDestination = isSelfHostedShop() && next && isShopLocale(nav.locale) ? safeNextPath(next, nav.locale) : null;
+      const redirectPath = coreDestination ?? sessionStorage.getItem('redirectAfterLogin');
       if (redirectPath) {
         // redirectPath already contains /{locale} from nav.getHref()
         // Use for redirect after login
@@ -115,16 +130,6 @@ export default function LoginPage() {
     nav.push('/auth/forgot-password');
   };
 
-  // Prefetch the recovery page so clicking "Forgot password" is instant
-  // instead of waiting on a cold route render.
-  React.useEffect(() => {
-    try {
-      router.prefetch(`/${nav.locale}/auth/forgot-password`);
-    } catch {
-      // Prefetch is best-effort; navigation still works without it.
-    }
-  }, [router, nav.locale]);
-
   const handleOAuthClick = async (provider: SocialProvider) => {
     try {
       const redirectUrl = new URL(nav.getHref('/auth/callback'), window.location.origin).toString();
@@ -140,7 +145,7 @@ export default function LoginPage() {
 
   const LoginPageComponent = theme.components.LoginPage;
 
-  return (
+  const loginForm = (
     <LoginPageComponent
       isLoading={isLoading}
       error={error}
@@ -161,4 +166,7 @@ export default function LoginPage() {
       onNavigateToForgotPassword={handleNavigateToForgotPassword}
     />
   );
+  return selfHosted && isShopLocale(nav.locale)
+    ? <>{loginForm}<CoreIdentityControls locale={nav.locale} /></>
+    : loginForm;
 }

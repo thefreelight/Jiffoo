@@ -153,9 +153,10 @@ export const productsApi = {
     page = 1,
     limit = 10,
     search?: string,
-    productType?: string
+    productType?: string,
+    filter?: Pick<import('./core-products').CoreProductFilter, 'status' | 'categoryId'>
   ): Promise<ApiResponse<PageResult<AdminProductListItemDTO>>> =>
-    apiClient.get('/admin/products', { params: { page, limit, search, productType } }),
+    apiClient.get('/admin/products', { params: { page, limit, search, productType, ...filter } }),
 
   getStats: (params?: {
     search?: string;

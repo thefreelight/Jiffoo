@@ -2,6 +2,7 @@
  * Extension Installer OpenAPI Schemas
  */
 
+import Ajv from 'ajv';
 import {
   createTypedReadResponses,
   createTypedCreateResponses,
@@ -10,7 +11,22 @@ import {
   createPageResultSchema,
   uploadResultSchema,
 } from '@/types/common-dto';
-import { errorResponseSchema } from '@/utils/schema-helpers';
+import { errorResponseSchema as coreErrorResponseSchema } from '@/utils/schema-helpers';
+import { ApiErrorCodes } from '@jiffoo/shared';
+
+const errorResponseSchema = {
+  ...coreErrorResponseSchema,
+  properties: {
+    ...coreErrorResponseSchema.properties,
+    error: {
+      ...coreErrorResponseSchema.properties.error,
+      properties: {
+        ...coreErrorResponseSchema.properties.error.properties,
+        code: { type: 'string', enum: Object.values(ApiErrorCodes) },
+      },
+    },
+  },
+};
 
 // ============================================================================
 // Extension Metadata Schema
@@ -26,8 +42,18 @@ const extensionMetaSchema = {
     author: { type: 'string', nullable: true, description: 'Extension author' },
     category: { type: 'string', nullable: true, description: 'Extension category' },
     runtimeType: { type: 'string', nullable: true, description: 'Extension runtime type' },
-    trustLevel: { type: 'string', nullable: true, description: 'Plugin trust level (builtin | official | third-party)' },
+    trustLevel: { type: 'string', nullable: true, description: 'Plugin trust level (builtin | signed | unsigned)' },
+    publisherId: { type: 'string', nullable: true },
+    publisherName: { type: 'string', nullable: true },
+    publisherVerified: { type: 'boolean' },
+    signingRoot: { type: 'string', enum: ['official', 'test'], nullable: true },
+    publisherCertificateFingerprint: { type: 'string', nullable: true },
     source: { type: 'string', nullable: true, description: 'Extension source' },
+    permissions: { type: 'array', items: { type: 'string' }, description: 'The permissions the package asks for' },
+    servicePermissions: {
+      type: 'array', items: { type: 'string' },
+      description: 'The permissions the services this plugin calls need; one per called method',
+    },
     manifestJson: {
       description: 'Raw or parsed manifest JSON payload',
       anyOf: [
@@ -36,10 +62,47 @@ const extensionMetaSchema = {
         { type: 'null' },
       ],
     },
+    manifestError: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        issues: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string' },
+              message: { type: 'string' },
+              code: { type: 'string' },
+            },
+            required: ['path', 'message', 'code'],
+          },
+        },
+      },
+      required: ['issues'],
+    },
     deletedAt: { type: 'string', format: 'date-time', nullable: true, description: 'Soft-delete timestamp for uninstalled plugin' },
+    lastFailureAt: { type: 'string', format: 'date-time', nullable: true, description: 'Timestamp of the last recorded error; not current health' },
+    lastFailureMessage: { type: 'string', nullable: true, maxLength: 500, description: 'Sanitized last recorded error; historical information' },
+    packageState: {
+      type: 'object', required: ['status', 'code'],
+      properties: {
+        status: { type: 'string', enum: ['available', 'unavailable', 'corrupt'] },
+        code: { type: 'string', nullable: true, enum: ['PLUGIN_PACKAGE_UNAVAILABLE', 'PLUGIN_PACKAGE_CORRUPT', null] },
+      },
+    },
   },
   required: ['slug', 'name', 'version'],
 } as const;
+const repairBootstrapAjv = new Ajv({ coerceTypes: false, removeAdditional: false, allErrors: true });
+export const repairBootstrapValidator = ({ schema }: { schema: unknown }) => repairBootstrapAjv.compile(schema as object);
+export const repairBootstrapBodySchema = {
+  type: 'object', additionalProperties: false, required: ['idempotencyKey', 'reason'],
+  properties: {
+    idempotencyKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,96}$(?![\\s\\S])' },
+    reason: { type: 'string', pattern: '^[A-Z][A-Z0-9_]{0,63}$(?![\\s\\S])' },
+  },
+};
 
 // ============================================================================
 // Plugin Instance Schema
@@ -64,21 +127,13 @@ const pluginInstanceSchema = {
       items: { type: 'string' },
       description: 'Granted permissions',
     },
+    lastFailureAt: { type: 'string', format: 'date-time', nullable: true, description: 'Most recent runtime failure time' },
+    lastFailureMessage: { type: 'string', nullable: true, description: 'Most recent runtime failure message' },
     createdAt: { type: 'string', format: 'date-time', description: 'Creation time' },
     updatedAt: { type: 'string', format: 'date-time', description: 'Last update time' },
+    replacedPlugins: { type: 'array', items: { type: 'string' }, description: 'Providers disabled by a single-provider replacement' },
   },
   required: ['installationId', 'pluginSlug', 'instanceKey', 'enabled', 'createdAt', 'updatedAt'],
-} as const;
-
-const deletePluginInstanceResultSchema = {
-  type: 'object',
-  properties: {
-    pluginSlug: { type: 'string', description: 'Plugin slug' },
-    installationId: { type: 'string', description: 'Deleted installation ID' },
-    instanceKey: { type: 'string', description: 'Deleted instance key' },
-    deleted: { type: 'boolean', description: 'Whether deletion succeeded' },
-  },
-  required: ['pluginSlug', 'installationId', 'instanceKey', 'deleted'],
 } as const;
 
 const uninstallPluginResultSchema = {
@@ -111,78 +166,18 @@ const purgePluginResultSchema = {
   required: ['kind', 'slug', 'purged'],
 } as const;
 
-const uninstallExtensionResultSchema = {
-  type: 'object',
-  properties: {
-    kind: {
-      type: 'string',
-      enum: ['theme-shop', 'theme-admin', 'theme-app-shop', 'theme-app-admin', 'plugin'],
-      description: 'Extension kind',
-    },
-    slug: { type: 'string', description: 'Uninstalled extension slug' },
-    uninstalled: { type: 'boolean', description: 'Whether uninstallation succeeded' },
-  },
-  required: ['kind', 'slug', 'uninstalled'],
-} as const;
-
-// ============================================================================
-// Bundle Install Result Schema
-// ============================================================================
-
-const bundleInstallResultSchema = {
-  type: 'object',
-  properties: {
-    name: { type: 'string', description: 'Bundle name' },
-    version: { type: 'string', description: 'Bundle version' },
-    bundleHash: { type: 'string', description: 'Bundle hash for deduplication' },
-    installed: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          kind: { type: 'string', description: 'Extension kind' },
-          slug: { type: 'string', description: 'Extension slug' },
-          version: { type: 'string', description: 'Extension version' },
-          success: { type: 'boolean', description: 'Whether installation succeeded' },
-          error: { type: 'string', nullable: true, description: 'Error message if failed' },
-        },
-      },
-      description: 'Installation results for each extension',
-    },
-    themeActivated: {
-      type: 'object',
-      nullable: true,
-      properties: {
-        slug: { type: 'string' },
-        target: { type: 'string' },
-      },
-      description: 'Theme that was auto-activated',
-    },
-  },
-  required: ['name', 'version', 'bundleHash', 'installed'],
-} as const;
-
 const extensionInstallWithUploadSchema = {
   type: 'object',
   properties: {
     ...uploadResultSchema.properties,
     ...extensionMetaSchema.properties,
+    kind: { type: 'string', const: 'plugin' },
+    warnings: { type: 'array', items: { type: 'string' } },
+    installedVersion: { type: 'string' },
   },
   required: [
     ...uploadResultSchema.required,
     ...extensionMetaSchema.required,
-  ],
-} as const;
-
-const bundleInstallWithUploadSchema = {
-  type: 'object',
-  properties: {
-    ...uploadResultSchema.properties,
-    ...bundleInstallResultSchema.properties,
-  },
-  required: [
-    ...uploadResultSchema.required,
-    ...bundleInstallResultSchema.required,
   ],
 } as const;
 
@@ -198,6 +193,7 @@ export const extensionInstallerSchemas = {
       400: errorResponseSchema,
       404: errorResponseSchema,
       500: errorResponseSchema,
+      503: errorResponseSchema,
     },
   },
 
@@ -220,36 +216,6 @@ export const extensionInstallerSchemas = {
     response: createTypedReadResponses(createPageResultSchema(pluginInstanceSchema)),
   },
 
-  // POST /api/extensions/plugin/:slug/instances
-  createInstance: {
-    params: {
-      type: 'object',
-      required: ['slug'],
-      properties: {
-        slug: { type: 'string', description: 'Plugin slug' },
-      },
-    },
-    body: {
-      type: 'object',
-      required: ['instanceKey'],
-      properties: {
-        instanceKey: {
-          type: 'string',
-          pattern: '^[a-z0-9-]{1,32}$',
-          description: 'Instance key (lowercase letters, numbers, hyphens only)',
-        },
-        enabled: { type: 'boolean', default: true, description: 'Enable instance on creation' },
-        config: { type: 'object', additionalProperties: true, description: 'Initial configuration' },
-        grantedPermissions: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Initial granted permissions',
-        },
-      },
-    },
-    response: createTypedCreateResponses(pluginInstanceSchema),
-  },
-
   // PATCH /api/extensions/plugin/:slug/instances/:installationId
   updateInstance: {
     params: {
@@ -270,49 +236,104 @@ export const extensionInstallerSchemas = {
           items: { type: 'string' },
           description: 'Updated granted permissions',
         },
+        confirmation: {
+          type: 'string',
+          description: 'The confirmation of a disable that strands a dependent',
+        },
       },
     },
-    response: createTypedUpdateResponses(pluginInstanceSchema),
-  },
-
-  // DELETE /api/extensions/plugin/:slug/instances/:installationId
-  deleteInstance: {
-    params: {
-      type: 'object',
-      required: ['slug', 'installationId'],
-      properties: {
-        slug: { type: 'string', description: 'Plugin slug' },
-        installationId: { type: 'string', description: 'Installation ID to delete' },
-      },
-    },
-    response: createTypedDeleteResponses(deletePluginInstanceResultSchema),
-  },
-
-  // POST /api/extensions/bundle/install
-  installBundle: {
-    response: {
-      ...createTypedCreateResponses(bundleInstallWithUploadSchema),
-      413: errorResponseSchema,
-    },
+    response: { ...createTypedUpdateResponses(pluginInstanceSchema), 409: errorResponseSchema, 503: errorResponseSchema },
   },
 
   // POST /api/extensions/:kind/install
   installExtension: {
+    body: { type: 'object', required: ['file', 'previewToken'], additionalProperties: false, properties: {
+      file: { type: 'string', format: 'binary' }, previewToken: { type: 'string', maxLength: 8192 },
+      confirmUnsigned: { type: 'string', enum: ['true', 'false'] }, confirmationSlug: { type: 'string' },
+      confirmMigrations: { type: 'string', enum: ['true', 'false'] },
+    } },
+    response: {
+      202: { type: 'object', required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data: { type: 'object', required: ['operationId'], properties: { operationId: { type: 'string' } } } } },
+      400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 500: errorResponseSchema,
+      413: errorResponseSchema,
+      422: errorResponseSchema,
+      409: errorResponseSchema,
+      503: errorResponseSchema,
+    },
+    lastFailureAt: { type: 'string', format: 'date-time', nullable: true, description: 'Last plugin failure timestamp' },
+    lastFailureMessage: { type: 'string', nullable: true, description: 'Last plugin failure message' },
+  },
+
+  previewPlugin: {
+    body: { type: 'object', required: ['file'], additionalProperties: false, properties: { file: { type: 'string', format: 'binary' } } },
+    response: {
+      200: { type: 'object', required: ['success', 'data'], properties: {
+        success: { type: 'boolean', enum: [true] }, data: { type: 'object', required: ['package', 'current', 'operation', 'compatibility', 'migrationPlan', 'requiresUnsignedConfirmation', 'expiresAt', 'previewToken'], properties: {
+          package: { type: 'object', required: ['slug', 'name', 'version', 'hash', 'trust', 'publisher', 'declaredCapabilities'], properties: {
+            slug: { type: 'string' }, name: { type: 'string' }, version: { type: 'string' }, hash: { type: 'string' }, trust: { type: 'string', enum: ['signed', 'unsigned'] },
+            publisher: { type: 'object', nullable: true, properties: { publisherId: { type: 'string' }, publisherName: { type: 'string' }, publisherCertificateFingerprint: { type: 'string' }, signingRoot: { type: 'string', enum: ['official', 'test'] } } },
+            declaredCapabilities: { type: 'array', items: { type: 'string' } },
+          } },
+          current: { type: 'object', required: ['version', 'hash', 'state'], properties: { version: { type: 'string', nullable: true }, hash: { type: 'string', nullable: true }, state: { type: 'string', enum: ['installed', 'uninstalled', 'not-installed'] } } },
+          operation: { type: 'string', enum: ['install', 'upgrade', 'unchanged'] },
+          migrationPlan: { type: 'object', required: ['schemaName', 'provisionNamespace', 'applied', 'pending', 'changesDatabase'], additionalProperties: true },
+          compatibility: { type: 'object', required: ['compatible', 'currentApiVersion'], properties: { compatible: { type: 'boolean' }, currentApiVersion: { type: 'string' }, requiredApiVersion: { type: 'string' }, reason: { type: 'string' } } },
+          requiresUnsignedConfirmation: { type: 'boolean' }, expiresAt: { type: 'string', format: 'date-time' }, previewToken: { type: 'string' },
+        } },
+      } },
+      400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 409: errorResponseSchema, 413: errorResponseSchema, 422: errorResponseSchema, 500: errorResponseSchema, 503: errorResponseSchema,
+    },
+  },
+
+  pluginOperation: {
+    querystring: { type: 'object', additionalProperties: false, dependencies: { phase: ['committedPrefix'], committedPrefix: ['phase'] }, properties: { wait: { type: 'boolean' }, phase: { type: 'string', minLength: 1, maxLength: 64 }, committedPrefix: { type: 'integer', minimum: 0 } } },
+    params: { type: 'object', required: ['operationId'], properties: { operationId: { type: 'string', maxLength: 128 } } },
+    response: { 200: { type: 'object', required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data: {
+      type: 'object', required: ['operationId', 'slug', 'version', 'phase', 'terminal', 'committedPrefix', 'recoveryState', 'result', 'errorCode'], properties: {
+        operationId: { type: 'string' }, slug: { type: 'string' }, version: { type: 'string' }, phase: { type: 'string' }, terminal: { type: 'boolean' },
+        committedPrefix: { type: 'integer' }, recoveryState: { type: 'string' }, result: { ...extensionInstallWithUploadSchema, nullable: true }, errorCode: { type: 'string', nullable: true },
+      },
+    } } }, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 500: errorResponseSchema, 503: errorResponseSchema },
+  },
+
+  retryPluginOperation: {
+    params: { type: 'object', required: ['operationId'], properties: { operationId: { type: 'string', maxLength: 128 } } },
+    body: { type: 'object', required: ['confirmMigrations'], additionalProperties: false, properties: { confirmMigrations: { type: 'boolean' } } },
+    response: { 202: { type: 'object', required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data: { type: 'object', required: ['operationId'], properties: { operationId: { type: 'string' } } } } },
+      400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 409: errorResponseSchema, 413: errorResponseSchema, 422: errorResponseSchema, 500: errorResponseSchema, 503: errorResponseSchema },
+  },
+
+  // GET /api/extensions/plugin
+  listPlugins: {
     params: {
       type: 'object',
       required: ['kind'],
       properties: {
-        kind: {
-          type: 'string',
-          enum: ['theme-shop', 'theme-admin', 'theme-app-shop', 'theme-app-admin', 'plugin'],
-          description: 'Extension kind',
-        },
+        kind: { type: 'string', enum: ['plugin'], description: 'Extension kind' },
       },
     },
-    response: {
-      ...createTypedCreateResponses(extensionInstallWithUploadSchema),
-      413: errorResponseSchema,
+    querystring: {
+      type: 'object',
+      properties: {
+        page: { type: 'integer', default: 1, minimum: 1, description: 'Page number' },
+        limit: { type: 'integer', default: 20, minimum: 1, maximum: 100, description: 'Page size' },
+        state: { type: 'string', enum: ['active', 'removed'], default: 'active' },
+      },
     },
+    response: createTypedReadResponses(createPageResultSchema(extensionMetaSchema)),
+  },
+
+  // GET /api/extensions/plugin/:slug
+  getPlugin: {
+    params: {
+      type: 'object',
+      required: ['kind', 'slug'],
+      properties: {
+        kind: { type: 'string', enum: ['plugin'], description: 'Extension kind' },
+        slug: { type: 'string', description: 'Plugin slug' },
+      },
+    },
+    response: createTypedReadResponses(extensionMetaSchema),
   },
 
   // DELETE /api/extensions/plugin/:slug
@@ -324,7 +345,7 @@ export const extensionInstallerSchemas = {
         slug: { type: 'string', description: 'Plugin slug to uninstall' },
       },
     },
-    response: createTypedDeleteResponses(uninstallPluginResultSchema),
+    response: { ...createTypedDeleteResponses(uninstallPluginResultSchema), 400: errorResponseSchema, 409: errorResponseSchema },
   },
 
   // POST /api/extensions/plugin/:slug/restore
@@ -336,11 +357,15 @@ export const extensionInstallerSchemas = {
         slug: { type: 'string', description: 'Plugin slug to restore' },
       },
     },
-    response: createTypedCreateResponses(restorePluginResultSchema),
+    response: { ...createTypedReadResponses(restorePluginResultSchema), 409: errorResponseSchema, 413: errorResponseSchema, 422: errorResponseSchema, 503: errorResponseSchema },
   },
 
   // DELETE /api/extensions/plugin/:slug/purge
   purgePlugin: {
+    body: {
+      type: 'object', additionalProperties: false,
+      properties: { confirmationSlug: { type: 'string' } },
+    },
     params: {
       type: 'object',
       required: ['slug'],
@@ -348,63 +373,7 @@ export const extensionInstallerSchemas = {
         slug: { type: 'string', description: 'Plugin slug to purge permanently' },
       },
     },
-    response: createTypedDeleteResponses(purgePluginResultSchema),
+    response: { ...createTypedDeleteResponses(purgePluginResultSchema), 400: errorResponseSchema, 409: errorResponseSchema },
   },
 
-  // DELETE /api/extensions/:kind/:slug
-  uninstallExtension: {
-    params: {
-      type: 'object',
-      required: ['kind', 'slug'],
-      properties: {
-        kind: {
-          type: 'string',
-          enum: ['theme-shop', 'theme-admin', 'theme-app-shop', 'theme-app-admin', 'plugin'],
-          description: 'Extension kind',
-        },
-        slug: { type: 'string', description: 'Extension slug to uninstall' },
-      },
-    },
-    response: createTypedDeleteResponses(uninstallExtensionResultSchema),
-  },
-
-  // GET /api/extensions/:kind
-  listExtensions: {
-    params: {
-      type: 'object',
-      required: ['kind'],
-      properties: {
-        kind: {
-          type: 'string',
-          enum: ['theme-shop', 'theme-admin', 'theme-app-shop', 'theme-app-admin', 'plugin'],
-          description: 'Extension kind',
-        },
-      },
-    },
-    querystring: {
-      type: 'object',
-      properties: {
-        page: { type: 'integer', default: 1, minimum: 1, description: 'Page number' },
-        limit: { type: 'integer', default: 20, minimum: 1, maximum: 100, description: 'Items per page' },
-      },
-    },
-    response: createTypedReadResponses(createPageResultSchema(extensionMetaSchema)),
-  },
-
-  // GET /api/extensions/:kind/:slug
-  getExtension: {
-    params: {
-      type: 'object',
-      required: ['kind', 'slug'],
-      properties: {
-        kind: {
-          type: 'string',
-          enum: ['theme-shop', 'theme-admin', 'theme-app-shop', 'theme-app-admin', 'plugin'],
-          description: 'Extension kind',
-        },
-        slug: { type: 'string', description: 'Extension slug' },
-      },
-    },
-    response: createTypedReadResponses(extensionMetaSchema),
-  },
 } as const;

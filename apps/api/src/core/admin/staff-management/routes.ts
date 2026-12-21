@@ -1,215 +1,95 @@
-import { FastifyInstance } from 'fastify';
-import { authMiddleware, requirePermission } from '@/core/auth/middleware';
-import { ADMIN_PERMISSIONS } from 'shared';
-import { sendError, sendSuccess } from '@/utils/response';
-import { StaffManagementError, StaffManagementService } from './service';
+import type { FastifyInstance } from 'fastify';
+import { createSuccessResponseSchema, createTypedCreateResponses, createTypedReadResponses, errorResponseSchema } from '@/types/common-dto';
+import { sendSuccess } from '@/utils/response';
+import { ApiError, sendMappedError } from '@/utils/api-errors';
+import { AccountRecoveryService } from '@/core/auth/account-recovery';
+import { StaffManagementService, type StaffFilter } from './service';
 
-function mapStaffError(error: unknown, reply: any) {
-  if (error instanceof StaffManagementError) {
-    return sendError(reply, error.statusCode, error.code, error.message);
-  }
-
-  return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error instanceof Error ? error.message : 'Staff management failed');
-}
+const adminSchema = {
+  type: 'object', additionalProperties: false,
+  properties: { id: { type: 'string' }, email: { type: 'string', format: 'email' }, username: { type: 'string' },
+    avatar: { type: 'string', nullable: true }, isActive: { type: 'boolean' }, emailVerified: { type: 'boolean' },
+    status: { type: 'string', enum: ['active', 'invited', 'removed'] }, removedAt: { type: 'string', format: 'date-time', nullable: true },
+    inviteExpiresAt: { type: 'string', format: 'date-time', nullable: true }, isInstallAdmin: { type: 'boolean' },
+    createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' },
+  }, required: ['id', 'email', 'username', 'avatar', 'isActive', 'emailVerified', 'status', 'removedAt', 'inviteExpiresAt', 'isInstallAdmin', 'createdAt', 'updatedAt'],
+} as const;
+const pageSchema = {
+  type: 'object', required: ['items', 'page', 'limit', 'total', 'totalPages', 'statusCounts'],
+  properties: { items: { type: 'array', items: adminSchema }, page: { type: 'integer' }, limit: { type: 'integer' },
+    total: { type: 'integer' }, totalPages: { type: 'integer' },
+    statusCounts: { type: 'object', required: ['all', 'active', 'invited', 'removed'], properties: { all: { type: 'integer' }, active: { type: 'integer' }, invited: { type: 'integer' }, removed: { type: 'integer' } } },
+  },
+} as const;
 
 export async function adminStaffRoutes(fastify: FastifyInstance) {
-  fastify.addHook('onRequest', authMiddleware);
-
-  fastify.get('/roles', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_READ)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'List default admin roles',
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (_request, reply) => {
-    return sendSuccess(reply, StaffManagementService.getRoleCatalog());
-  });
-
-  fastify.get('/permissions', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_READ)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'List permission catalog',
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (_request, reply) => {
-    return sendSuccess(reply, StaffManagementService.getPermissionCatalog());
-  });
-
-  fastify.get('/', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_READ)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'List staff members',
-      security: [{ bearerAuth: [] }],
-      querystring: {
-        type: 'object',
-        properties: {
-          page: { type: 'integer', minimum: 1, default: 1 },
-          limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
-          search: { type: 'string' },
-          role: { type: 'string' },
-          status: { type: 'string', enum: ['ACTIVE', 'SUSPENDED'] },
-        },
-      },
-    },
+  const params = { type: 'object', required: ['userId'], additionalProperties: false, properties: { userId: { type: 'string', minLength: 1 } } };
+  const filters = { search: { type: 'string' }, status: { type: 'string', enum: ['all', 'active', 'invited', 'removed'] } };
+  const paging = { page: { type: 'integer', minimum: 1, default: 1 }, limit: { type: 'integer', enum: [20, 50, 100], default: 20 } };
+  const errors = { 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 409: errorResponseSchema, 429: errorResponseSchema, 500: errorResponseSchema, 503: errorResponseSchema };
+  const security = [{ bearerAuth: [] }];
+  fastify.get('/', { schema: { tags: ['admin-staff'], security,
+    querystring: { type: 'object', additionalProperties: false, properties: { ...filters, ...paging } },
+    response: { ...createTypedReadResponses(pageSchema), ...errors } },
   }, async (request, reply) => {
-    try {
-      const { page, limit, search, role, status } = request.query as {
-        page?: number;
-        limit?: number;
-        search?: string;
-        role?: string;
-        status?: string;
-      };
-
-      const result = await StaffManagementService.listStaff(page, limit, { search, role, status });
-      return sendSuccess(reply, result);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+    try { const { page = 1, limit = 20, ...filter } = request.query as StaffFilter & { page?: number; limit?: number }; return sendSuccess(reply, await StaffManagementService.listStaff(page, limit, filter)); }
+    catch (error) { return sendMappedError(reply, error); }
   });
-
-  fastify.get('/:userId', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_READ)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'Get staff member detail',
-      security: [{ bearerAuth: [] }],
-    },
+  fastify.get('/:userId/neighbors', { schema: { tags: ['admin-staff'], security, params,
+    querystring: { type: 'object', additionalProperties: false, properties: filters },
+    response: { ...createTypedReadResponses({ type: 'object', required: ['position', 'total', 'previousId', 'nextId'], properties: {
+      position: { type: 'integer', nullable: true }, total: { type: 'integer' }, previousId: { type: 'string', nullable: true }, nextId: { type: 'string', nullable: true },
+    } }), ...errors } },
   }, async (request, reply) => {
-    try {
-      const { userId } = request.params as { userId: string };
-      const result = await StaffManagementService.getStaffByUserId(userId);
-      if (!result) {
-        return sendError(reply, 404, 'NOT_FOUND', 'Staff membership not found');
-      }
-
-      return sendSuccess(reply, result);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+    try { return sendSuccess(reply, await StaffManagementService.neighbors((request.params as { userId: string }).userId, request.query as StaffFilter)); }
+    catch (error) { return sendMappedError(reply, error); }
   });
-
-  fastify.get('/:userId/audit', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_READ)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'List staff audit log entries',
-      security: [{ bearerAuth: [] }],
-      querystring: {
-        type: 'object',
-        properties: {
-          page: { type: 'integer', minimum: 1, default: 1 },
-          limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
-        },
-      },
-    },
-  }, async (request, reply) => {
-    try {
-      const { userId } = request.params as { userId: string };
-      const { page, limit } = request.query as { page?: number; limit?: number };
-      const result = await StaffManagementService.getStaffAuditLogs(userId, page, limit);
-      return sendSuccess(reply, result);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+  fastify.get('/:userId', { schema: { tags: ['admin-staff'], security, params, response: { ...createTypedReadResponses(adminSchema), ...errors } } }, async (request, reply) => {
+    try { const user = await StaffManagementService.getStaffByUserId((request.params as { userId: string }).userId); if (!user) throw new ApiError('NOT_FOUND'); return sendSuccess(reply, user); }
+    catch (error) { return sendMappedError(reply, error); }
   });
-
-  fastify.post('/:userId/invite', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_WRITE)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'Resend staff invitation email',
-      security: [{ bearerAuth: [] }],
-    },
+  fastify.get('/:userId/audit', { schema: { tags: ['admin-staff'], security, params,
+    querystring: { type: 'object', additionalProperties: false, properties: paging },
+    response: { ...createTypedReadResponses({ type: 'object', required: ['items', 'page', 'limit', 'total', 'totalPages'], properties: {
+      page: { type: 'integer' }, limit: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' },
+      items: { type: 'array', items: { type: 'object', required: ['id', 'staffUserId', 'staffEmail', 'action', 'createdAt'], properties: {
+        id: { type: 'string' }, staffUserId: { type: 'string' }, staffEmail: { type: 'string' }, staffUsername: { type: 'string', nullable: true },
+        actorUserId: { type: 'string', nullable: true }, actorEmail: { type: 'string', nullable: true }, actorUsername: { type: 'string', nullable: true },
+        action: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' },
+        metadata: { type: 'object', nullable: true, additionalProperties: true, properties: { reinvite: { type: 'boolean' } } },
+      } } },
+    } }), ...errors } },
   }, async (request, reply) => {
-    try {
-      const { userId } = request.params as { userId: string };
-      const result = await StaffManagementService.resendStaffInvite(
-        {
-          userId: request.user!.id,
-          permissions: request.user!.permissions ?? [],
-          isOwner: request.user!.isOwner ?? false,
-        },
-        userId,
-      );
-      return sendSuccess(reply, result);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+    try { const { page = 1, limit = 20 } = request.query as { page?: number; limit?: number }; return sendSuccess(reply, await StaffManagementService.getStaffAuditLogs((request.params as { userId: string }).userId, page, limit)); }
+    catch (error) { return sendMappedError(reply, error); }
   });
-
-  fastify.post('/', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_WRITE)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'Create or grant staff access',
-      security: [{ bearerAuth: [] }],
-    },
+  fastify.post('/', { schema: { tags: ['admin-staff'], security,
+    body: { type: 'object', required: ['email', 'username'], additionalProperties: false, properties: { email: { type: 'string', format: 'email' }, username: { type: 'string', minLength: 1, maxLength: 50 }, role: false } },
+    response: { ...createTypedCreateResponses(adminSchema), ...errors } },
   }, async (request, reply) => {
-    try {
-      const result = await StaffManagementService.createStaff(
-        {
-          userId: request.user!.id,
-          permissions: request.user!.permissions ?? [],
-          isOwner: request.user!.isOwner ?? false,
-        },
-        request.body as any,
-      );
-      return sendSuccess(reply, result, undefined, 201);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+    try { return sendSuccess(reply, await StaffManagementService.createStaff(request.user!.id, request.body as { email: string; username: string }), undefined, 201); }
+    catch (error) { return sendMappedError(reply, error); }
   });
-
-  fastify.patch('/:userId', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_WRITE)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'Update staff role and permissions',
-      security: [{ bearerAuth: [] }],
-    },
+  fastify.delete('/:userId', { schema: { tags: ['admin-staff'], security, params,
+    response: { 200: createSuccessResponseSchema({ type: 'object', required: ['userId', 'removed'], properties: { userId: { type: 'string' }, removed: { type: 'boolean' } } }), ...errors } },
   }, async (request, reply) => {
-    try {
-      const { userId } = request.params as { userId: string };
-      const result = await StaffManagementService.updateStaff(
-        {
-          userId: request.user!.id,
-          permissions: request.user!.permissions ?? [],
-          isOwner: request.user!.isOwner ?? false,
-        },
-        userId,
-        request.body as any,
-      );
-      return sendSuccess(reply, result);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+    try { return sendSuccess(reply, await StaffManagementService.removeStaff(request.user!.id, (request.params as { userId: string }).userId)); }
+    catch (error) { return sendMappedError(reply, error); }
   });
-
-  fastify.delete('/:userId', {
-    preHandler: [requirePermission(ADMIN_PERMISSIONS.STAFF_WRITE)],
-    schema: {
-      tags: ['admin-staff'],
-      summary: 'Remove staff access',
-      security: [{ bearerAuth: [] }],
-    },
+  fastify.post('/:userId/reinvite', { schema: { tags: ['admin-staff'], security, params, response: { ...createTypedCreateResponses(adminSchema), ...errors } } }, async (request, reply) => {
+    try { return sendSuccess(reply, await StaffManagementService.reinviteStaff(request.user!.id, (request.params as { userId: string }).userId), undefined, 201); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+  fastify.post('/:userId/invite', { schema: { tags: ['admin-staff'], security, params,
+    response: { 200: createSuccessResponseSchema({ type: 'object', required: ['userId', 'queued'], properties: { userId: { type: 'string' }, queued: { type: 'boolean' } } }), ...errors } },
   }, async (request, reply) => {
-    try {
-      const { userId } = request.params as { userId: string };
-      const result = await StaffManagementService.removeStaff(
-        {
-          userId: request.user!.id,
-          permissions: request.user!.permissions ?? [],
-          isOwner: request.user!.isOwner ?? false,
-        },
-        userId,
-      );
-      return sendSuccess(reply, result);
-    } catch (error) {
-      return mapStaffError(error, reply);
-    }
+    try { return sendSuccess(reply, await StaffManagementService.resendStaffInvite((request.params as { userId: string }).userId)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+  fastify.post('/:userId/invite-link', { schema: { tags: ['admin-staff'], security, params,
+    response: { ...createTypedCreateResponses({ type: 'object', required: ['link'], properties: { link: { type: 'string', format: 'uri' } } }), ...errors } },
+  }, async (request, reply) => {
+    try { return sendSuccess(reply, { link: await AccountRecoveryService.generateStaffInviteLink((request.params as { userId: string }).userId) }, undefined, 201); }
+    catch (error) { return sendMappedError(reply, error); }
   });
 }

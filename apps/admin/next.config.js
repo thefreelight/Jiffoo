@@ -32,4 +32,6 @@ const nextConfig = createNextConfig({
   },
 });
 
-module.exports = nextConfig;
+module.exports = process.env.JIFFOO_DEPLOYMENT === 'self-hosted'
+  ? { ...nextConfig, env: { ...nextConfig.env, NEXT_PUBLIC_JIFFOO_DEPLOYMENT: 'self-hosted' } }
+  : nextConfig;

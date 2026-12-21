@@ -7,12 +7,16 @@ import { useIdentityConnections } from '@/hooks/use-identity-connections';
 import { useAuthStore } from '@/store/auth';
 import { useT } from 'shared/src/i18n/react';
 import { LoadingState, ErrorState } from '@/components/ui/state-components';
+import { isShopLocale } from '@/lib/locale';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { CoreIdentityControls } from '@/components/core-identity-controls';
 
 export default function ProfileSettingsPage() {
   const { theme, config, isLoading: themeLoading } = useShopTheme();
   const nav = useLocalizedNavigation();
   const { user, isAuthenticated, isLoading, getProfile, updateProfile, changePassword } = useAuthStore();
-  const identity = useIdentityConnections(nav.locale);
+  const selfHosted = isSelfHostedShop();
+  const identity = useIdentityConnections(nav.locale, !selfHosted);
   const t = useT();
 
   const displayName = user
@@ -26,12 +30,16 @@ export default function ProfileSettingsPage() {
   }, [getProfile, isAuthenticated]);
 
   const getText = (key: string, fallback: string): string => (t ? t(key) : fallback);
+  const coreConnections = selfHosted && isAuthenticated && isShopLocale(nav.locale)
+    ? <CoreIdentityControls locale={nav.locale} linking />
+    : null;
 
   if (themeLoading) {
     return <LoadingState type="spinner" message={getText('common.actions.loading', 'Loading...')} fullPage />;
   }
 
   if (!theme?.components?.ProfileSettingsPage) {
+    if (coreConnections) return coreConnections;
     return (
       <ErrorState
         title={getText('common.errors.themeUnavailable', 'Theme Component Unavailable')}
@@ -44,7 +52,7 @@ export default function ProfileSettingsPage() {
 
   const ProfileSettingsPageComponent = theme.components.ProfileSettingsPage;
 
-  return (
+  const settings = (
     <ProfileSettingsPageComponent
       user={user ? {
         id: user.id,
@@ -78,4 +86,5 @@ export default function ProfileSettingsPage() {
       onNavigateToLogin={() => nav.push('/auth/login')}
     />
   );
+  return coreConnections ? <>{settings}{coreConnections}</> : settings;
 }

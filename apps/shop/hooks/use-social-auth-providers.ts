@@ -126,7 +126,7 @@ async function fetchIdentityAuthorizeUrl(provider: SocialProvider, redirectUrl: 
   return payload.data.authorizationUrl;
 }
 
-export function useSocialAuthProviders() {
+export function useSocialAuthProviders(enabled = true) {
   const [state, setState] = useState<ProviderState>({
     google: false,
     facebook: false,
@@ -135,6 +135,7 @@ export function useSocialAuthProviders() {
   });
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     async function loadStatuses() {
@@ -181,7 +182,7 @@ export function useSocialAuthProviders() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   const isAvailable = useCallback(
     (provider: SocialProvider) => state[provider] === true,
@@ -206,11 +207,11 @@ export function useSocialAuthProviders() {
       google: state.google,
       facebook: state.facebook,
       apple: state.apple,
-      isLoading: state.isLoading,
+      isLoading: enabled && state.isLoading,
       isAvailable,
       start,
     }),
-    [isAvailable, start, state.apple, state.facebook, state.google, state.isLoading],
+    [enabled, isAvailable, start, state.apple, state.facebook, state.google, state.isLoading],
   );
 }
 

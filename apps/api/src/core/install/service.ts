@@ -5,6 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { prisma } from '@/config/database';
+import { Prisma } from '@prisma/client';
+import { ApiError } from '@/utils/api-errors';
+import { AuthIdentityService } from '@/core/auth/identity-service';
+import { systemSettingsService } from '@/core/settings/service';
 import bcrypt from 'bcryptjs';
 
 export interface InstallationStatus {
@@ -129,92 +133,67 @@ function resolveInstalledVersion(storedVersion: string | null | undefined, runti
 
 export class InstallService {
   static async checkInstallationStatus(): Promise<InstallationStatus> {
-    try {
-      const settings = await prisma.systemSettings.findUnique({
-        where: { id: 'system' }
-      });
+    const settings = await prisma.systemSettings.findUnique({
+      where: { id: 'system' }
+    });
 
-      if (!settings) {
-        return { isInstalled: false };
-      }
-
-      const runtimeVersion = resolveCurrentVersion();
-
-      return {
-        isInstalled: settings.isInstalled,
-        version: resolveInstalledVersion(settings.version, runtimeVersion),
-        installedAt: settings.installedAt || undefined,
-        siteName: settings.siteName
-      };
-    } catch (error) {
+    if (!settings) {
       return { isInstalled: false };
     }
+
+    const runtimeVersion = resolveCurrentVersion();
+
+    return {
+      isInstalled: settings.isInstalled,
+      version: resolveInstalledVersion(settings.version, runtimeVersion),
+      installedAt: settings.installedAt || undefined,
+      siteName: (settings.settings as Record<string, unknown> | null)?.['branding.platform_name'] as string | undefined
+    };
   }
 
-  static async checkDatabaseConnection(): Promise<{ connected: boolean; error?: string }> {
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-      return { connected: true };
-    } catch (error: any) {
-      return { connected: false, error: error.message };
-    }
+  static async checkDatabaseConnection(): Promise<{ connected: boolean }> {
+    await prisma.$queryRaw`SELECT 1`;
+    return { connected: true };
   }
 
-  static async completeInstallation(data: InstallData): Promise<{ success: boolean; error?: string }> {
+  static async completeInstallation(data: InstallData): Promise<{ success: true; siteName: string; adminUsername: string; adminEmail: string; timezone: string }> {
+    if (data.adminPassword.length < 8) throw new ApiError('VALIDATION_ERROR');
+    const email = data.adminEmail.trim().toLowerCase();
+    const derivedUsername = email.split('@')[0].replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64);
+    const username = data.adminUsername === undefined
+      ? (derivedUsername.length < 2 ? 'owner' : derivedUsername)
+      : data.adminUsername;
+    if (!/^[A-Za-z0-9._-]{2,64}$/.test(username)) throw new ApiError('VALIDATION_ERROR');
     try {
-      const status = await this.checkInstallationStatus();
-      if (status.isInstalled) {
-        return { success: false, error: 'System is already installed' };
-      }
-
       const runtimeVersion = resolveCurrentVersion();
-
-      // Create admin user account
       const hashedPassword = await bcrypt.hash(data.adminPassword, 10);
-      const existingAdmin = await prisma.user.findFirst({
-        where: { email: data.adminEmail }
-      });
+      return await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(9131472026)::text`;
+        const settings = await tx.systemSettings.findUnique({ where: { id: 'system' } });
+        if (settings?.isInstalled) throw new ApiError('INSTALL_ALREADY_COMPLETED');
 
-      let adminUser;
-      if (!existingAdmin) {
-        adminUser = await prisma.user.create({
-          data: {
-            email: data.adminEmail,
-            username: data.adminUsername || data.adminEmail.split('@')[0],
-            password: hashedPassword,
-            role: 'ADMIN',
-            isActive: true,
-          }
-        });
-      } else {
-        adminUser = existingAdmin;
-      }
-
-      // Update system settings
-      await prisma.systemSettings.upsert({
-        where: { id: 'system' },
-        create: {
-          id: 'system',
-          isInstalled: true,
-          installedAt: new Date(),
-          installedBy: adminUser.id,
-          siteName: data.siteName,
-          siteDescription: data.siteDescription,
-          version: runtimeVersion,
-        },
-        update: {
-          isInstalled: true,
-          installedAt: new Date(),
-          installedBy: adminUser.id,
-          siteName: data.siteName,
-          siteDescription: data.siteDescription,
-          version: runtimeVersion,
+        const existingAdmin = await tx.user.findUnique({ where: { email } });
+        if (existingAdmin) {
+          throw new ApiError('INSTALL_EMAIL_IN_USE');
         }
+        const adminUser = await AuthIdentityService.createBootstrapAdmin(tx, { email, username, password: hashedPassword });
+        const installedSettings = {
+          'branding.platform_name': data.siteName,
+          'localization.locale': 'en',
+        };
+        await systemSettingsService.completeInstallation(tx, {
+          installedBy: adminUser.id,
+          siteDescription: data.siteDescription,
+          settings: installedSettings,
+          version: runtimeVersion,
+        });
+        return { success: true, siteName: data.siteName, adminUsername: adminUser.username, adminEmail: adminUser.email, timezone: 'UTC' };
       });
-
-      return { success: true };
     } catch (error: any) {
-      return { success: false, error: error.message };
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target).includes('email')) {
+        throw new ApiError('INSTALL_EMAIL_IN_USE');
+      }
+      throw error;
     }
   }
 
@@ -223,17 +202,12 @@ export class InstallService {
   }
 
   static async updateSystemSettings(data: Partial<{
-    siteName: string;
     siteDescription: string;
-    logoUrl: string;
     faviconUrl: string;
     maintenanceMode: boolean;
     allowRegistration: boolean;
     requireEmailVerification: boolean;
   }>) {
-    return prisma.systemSettings.update({
-      where: { id: 'system' },
-      data
-    });
+    return systemSettingsService.updateInstallationSettings(data);
   }
 }

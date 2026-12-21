@@ -1,20 +1,22 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
- * Order Routes (Multi-Store Version)
+ * Order Routes
  */
 
 import { FastifyInstance } from 'fastify';
+import { SharedProtectionUnavailable, sendProtectionUnavailable } from '@/infra/shared-protection';
+import { Prisma } from '@prisma/client';
 import { OrderService } from './service';
+import { InvalidOrderTransitionError } from './transition';
 import { dualAuthMiddleware } from '@/core/auth/middleware';
-import { storeContextMiddleware } from '@/middleware/store-context';
 import { sendSuccess, sendError } from '@/utils/response';
 import { orderSchemas } from './schemas';
-import { linkOrderToTrafficVisit } from '@/core/traffic/service';
-import { trafficVisitorOf } from '@/core/traffic/routes';
+import { claimOrderPurchase, TrackingClaimError } from './tracking-claim';
+import { sendKnownError } from '@/utils/api-errors';
 
 export async function orderRoutes(fastify: FastifyInstance) {
-  // Apply dual auth (JWT or API token with checkout:create scope) and store context
+  // Apply dual auth (JWT or API token with checkout:create scope)
   fastify.addHook('onRequest', dualAuthMiddleware('checkout:create'));
-  fastify.addHook('onRequest', storeContextMiddleware);
 
   // Create order
   fastify.post('/', {
@@ -28,19 +30,13 @@ export async function orderRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const payload = request.body as any;
-      const order = await OrderService.createOrder(
+      const result = await OrderService.createOrder(
         request.user!.id,
         payload
       );
-      // Which visit placed the order is a fact beside the order: asked for
-      // once the order exists, and never in its way.
-      await linkOrderToTrafficVisit(order.id, trafficVisitorOf(request));
-      const statusCode =
-        Array.isArray(payload?.discountCodes) && payload.discountCodes.length > 0 ? 200 : 201;
-      return sendSuccess(reply, order, undefined, statusCode);
-    } catch (error: any) {
-      return sendError(reply, 400, 'BAD_REQUEST', error.message);
-    }
+      // A replay returns the original order instead of creating a second one.
+      return sendSuccess(reply, result.order, undefined, result.replayed ? 200 : 201);
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get user orders
@@ -62,9 +58,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
         status
       );
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get order by ID
@@ -84,9 +78,22 @@ export async function orderRoutes(fastify: FastifyInstance) {
         return sendError(reply, 404, 'NOT_FOUND', 'Order not found');
       }
       return sendSuccess(reply, order);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.post('/:id/tracking-claim', {
+    schema: {
+      tags: ['orders'],
+      summary: 'Claim order purchase tracking',
+      description: 'Consume the purchase event claim on the first customer confirmation view',
+      security: [{ bearerAuth: [] }],
+      ...orderSchemas.trackingClaim,
+    },
+  }, async (request, reply) => {
+    try {
+      const { id } = request.params as { id: string };
+      return sendSuccess(reply, await claimOrderPurchase(id, request.user!.id));
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Cancel order
@@ -104,11 +111,6 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const { cancelReason } = request.body as any;
       const order = await OrderService.cancelOrder(id, request.user!.id, cancelReason);
       return sendSuccess(reply, order);
-    } catch (error: any) {
-      if (error?.message === 'Order not found') {
-        return sendError(reply, 404, 'NOT_FOUND', 'Order not found');
-      }
-      return sendError(reply, 400, 'BAD_REQUEST', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 }

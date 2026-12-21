@@ -2,9 +2,9 @@
 #
 # Five parallel jobs gate every PR into main:
 #   static-checks          — repo-wide type-check + ESLint + architecture guards
-#   api-tests              — full API vitest suite against postgres + redis services
+#   api-tests              — Core API suite in four shards against disposable postgres + redis services
 #   cloudflare-native-tests — full Cloudflare Native Worker type-check + vitest suite
-#   drift-gate             — Prisma schema vs migrations (reuses check-drift.sh)
+#   drift-gate             — Prisma schema vs migrations
 #   theme-gate             — theme matrix type-check/validate
 name: PR Quality Gates
 
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '24.13.1'
 
 jobs:
   static-checks:
@@ -61,19 +61,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Type-check Cloudflare Native API
         run: pnpm --filter @jiffoo/cloudflare-native-core-api type-check
+      - name: Install SQLite CLI for the native migration tests
+        run: sudo apt-get update && sudo apt-get install -y sqlite3
       - name: Run Cloudflare Native API test suite
         run: pnpm --filter @jiffoo/cloudflare-native-core-api test
 
   api-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:14
+        image: postgres:18.2
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: jiffoo_test
+          POSTGRES_DB: jiffoo_core_test
         ports:
           - 5432:5432
         options: >-
@@ -93,10 +99,10 @@ jobs:
     env:
       CI: 'true'
       NODE_ENV: test
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/jiffoo_test?schema=public
-      DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/jiffoo_test?schema=public
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/jiffoo_core_test
+      DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/jiffoo_core_test
       REDIS_URL: redis://localhost:6379/15
-      JWT_SECRET: ci-test-secret
+      JWT_SECRET: ci-test-secret-for-disposable-test-runtime
       STORE_DEFAULT_ID: test-store
     steps:
       - uses: actions/checkout@v4
@@ -116,29 +122,23 @@ jobs:
         run: pnpm --filter api exec prisma generate
       - name: Apply migrations
         run: pnpm --filter api exec prisma migrate deploy
-      - name: Build official plugin fixtures
-        # extensions/plugins are standalone npm packages (dist is gitignored);
-        # the official-launch-plugins install test needs their built output
-        # plus runtime deps.
+      - name: Verify the migrated database before tests
+        run: pnpm --filter api exec prisma migrate diff --from-url "$DATABASE_URL_TEST" --to-schema-datamodel prisma/schema --exit-code
+      - name: Build plugin test dependencies
         run: |
-          for plugin in stripe i18n; do
-            (cd "extensions/plugins/$plugin" \
-              && npm ci --no-audit --no-fund \
-              && npm run build \
-              && npm prune --omit=dev --no-audit --no-fund)
-          done
-      - name: Export OpenAPI spec (contract tests)
+          pnpm --filter @jiffoo-core/plugin-sdk build
+          pnpm --filter @jiffoo/plugin-ui build
+      - name: Export OpenAPI spec for contract tests
         run: pnpm --filter api export:openapi
-      - name: Run API test suite
-        working-directory: apps/api
-        run: npx vitest run tests/
+      - name: Run Core API test suite
+        run: node scripts/run-core-api-ci-shard.mjs ${{ matrix.shard }}/4
 
   drift-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:14
+        image: postgres:18.2
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -160,9 +160,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check schema drift
         env:
-          # check-drift.sh uses this as a throwaway shadow database
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/jiffoo_drift
-        run: bash apps/api/scripts/check-drift.sh
+        run: |
+          pnpm --filter api exec prisma migrate deploy
+          pnpm --filter api exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema --exit-code
 
   theme-gate:
     runs-on: ubuntu-latest

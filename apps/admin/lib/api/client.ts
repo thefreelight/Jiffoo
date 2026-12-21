@@ -22,7 +22,8 @@ export class AdminApiError extends Error {
   code: string;
   details?: unknown;
 
-  constructor(message: string, code: string = 'ERROR', details?: unknown) {
+  constructor(message: string, code: string = 'ERROR', details?: unknown, readonly status = 0,
+    readonly source: 'core' | 'plugin-business' = 'core') {
     super(message);
     this.name = 'AdminApiError';
     this.code = code;
@@ -54,7 +55,7 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
     message = response.message;
   }
 
-  throw new AdminApiError(message, code, details);
+  throw new AdminApiError(message, code, details, response.httpStatus, response.pluginBusinessError ? 'plugin-business' : 'core');
 }
 
 export interface PaginationParams {

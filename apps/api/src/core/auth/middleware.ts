@@ -1,10 +1,15 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { JwtUtils } from '@/utils/jwt';
 import { sendError } from '@/utils/response';
-import { findAuthIdentityById } from './user-compat';
+import { findAuthIdentityById } from './identity';
+import jwt from 'jsonwebtoken';
 import { ApiTokenService, type ApiTokenScope } from './api-token';
-import { hasAdminPermission, type AdminPermission } from '@shared/security';
-import { findResolvedAdminAccessForUser } from './admin-membership-compat';
+import { isPluginAssetRequest, pluginPageAdmission } from '@/core/plugin-pages/origin-policy';
+
+const verifiedSessions = new WeakMap<FastifyRequest, Readonly<{ userId: string; sessionVersion: number }>>();
+export function verifiedRequestSession(request: FastifyRequest) {
+  return verifiedSessions.get(request);
+}
 
 /**
  * Auth Middleware
@@ -19,6 +24,7 @@ export async function authMiddleware(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
+  if (request.user && !(request as any).apiToken) return;
   try {
     const authHeader = request.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -31,6 +37,9 @@ export async function authMiddleware(
     }
 
     const payload = JwtUtils.verify(token);
+    if (typeof payload.userId !== 'string' || payload.type === 'refresh') return sendError(reply, 401, 'INVALID_TOKEN', 'Invalid token claims');
+    if (!Number.isSafeInteger(payload.sv)) return sendError(reply, 401, 'SESSION_REVOKED', 'Session revoked');
+    verifiedSessions.set(request, Object.freeze({ userId: payload.userId, sessionVersion: payload.sv! }));
 
     // Get user info from database
     const user = await findAuthIdentityById(payload.userId);
@@ -38,12 +47,13 @@ export async function authMiddleware(
     if (!user) {
       return sendError(reply, 401, 'UNAUTHORIZED', 'User not found');
     }
-    if (!user.isActive) {
+    if (payload.sv !== user.sessionVersion) {
+      return sendError(reply, 401, 'SESSION_REVOKED', 'Session revoked');
+    }
+    if (!user.isActive || (user.role === 'ADMIN' && user.removedAt)) {
       return sendError(reply, 403, 'FORBIDDEN', 'Account is inactive');
     }
 
-    // Simplified permission system: Role based permissions
-    const permissions = user.role === 'ADMIN' ? ['*'] : [];
     const roles = [user.role];
 
     request.user = {
@@ -52,13 +62,12 @@ export async function authMiddleware(
       email: user.email,
       username: user.username || user.email.split('@')[0],
       role: user.role,
-      storeId: user.storeId,
       emailVerified: user.emailVerified,
-      permissions,
       roles,
     };
 
-  } catch {
+  } catch (error) {
+    if (!(error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError || error instanceof jwt.NotBeforeError)) throw error;
     return sendError(reply, 401, 'UNAUTHORIZED', 'Invalid or expired token');
   }
 }
@@ -70,6 +79,8 @@ export async function optionalAuthMiddleware(
   request: FastifyRequest,
   _reply: FastifyReply
 ) {
+  if (request[pluginPageAdmission] || isPluginAssetRequest(request)) return;
+  if (request.user) return;
   try {
     const authHeader = request.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -79,24 +90,38 @@ export async function optionalAuthMiddleware(
     const token = authHeader.substring(7);
     if (!token) return;
 
+    if (token.startsWith('jiffoo_')) {
+      const identity = await ApiTokenService.validateToken(token);
+      if (identity) {
+        (request as any).apiToken = identity;
+        request.user = {
+          id: `api:${identity.tokenId}`, userId: `api:${identity.tokenId}`,
+          email: `${identity.label.replace(/\s+/g, '-').toLowerCase()}@api-token.local`,
+          username: identity.label, role: 'CUSTOMER', emailVerified: true, roles: ['CUSTOMER'],
+        };
+      }
+      return;
+    }
+
     const payload = JwtUtils.verify(token);
+    if (typeof payload.userId !== 'string' || !Number.isSafeInteger(payload.sv) || payload.type === 'refresh') return;
 
     const user = await findAuthIdentityById(payload.userId);
 
-    if (user && user.isActive) {
+    if (user && user.isActive && payload.sv === user.sessionVersion) {
+      verifiedSessions.set(request, Object.freeze({ userId: payload.userId, sessionVersion: payload.sv! }));
       request.user = {
         id: user.id,
         userId: user.id,
         email: user.email,
         username: user.username || user.email.split('@')[0],
         role: user.role,
-        storeId: user.storeId,
         emailVerified: user.emailVerified,
-        permissions: user.role === 'ADMIN' ? ['*'] : [],
         roles: [user.role],
       };
     }
-  } catch {
+  } catch (error) {
+    if (!(error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError || error instanceof jwt.NotBeforeError)) throw error;
     // Ignore error, user not logged in
   }
 }
@@ -116,42 +141,6 @@ export async function requireAdmin(
   if (request.user.role !== 'ADMIN') {
     return sendError(reply, 403, 'FORBIDDEN', 'Admin access required');
   }
-}
-
-/**
- * Admin permission middleware factory.
- *
- * Resolves the caller's admin access (AdminMembership row, falling back to the
- * legacy `users.role` mapping for pre-membership databases), stamps the
- * resolved identity onto `request.user` for downstream handlers, then checks
- * the required permissions.
- */
-export function requirePermission(...requiredPermissions: AdminPermission[]) {
-  return async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!request.user) {
-      return sendError(reply, 401, 'UNAUTHORIZED', 'Authentication required');
-    }
-
-    const access = await findResolvedAdminAccessForUser(request.user.id, request.user.role);
-    if (!access || access.status !== 'ACTIVE') {
-      return sendError(reply, 403, 'FORBIDDEN', 'Admin access required');
-    }
-
-    request.user.adminRole = access.role;
-    request.user.isOwner = access.isOwner;
-    request.user.permissions = access.permissions;
-    request.user.admin = {
-      role: access.role,
-      status: access.status,
-      isOwner: access.isOwner,
-    };
-
-    for (const permission of requiredPermissions) {
-      if (!hasAdminPermission(access.permissions, permission)) {
-        return sendError(reply, 403, 'FORBIDDEN', `Missing permission: ${permission}`);
-      }
-    }
-  };
 }
 
 /**
@@ -248,7 +237,6 @@ export function dualAuthMiddleware(...requiredScopes: ApiTokenScope[]) {
         username: identity.label,
         role: 'CUSTOMER',
         emailVerified: true,
-        permissions: [],
         roles: ['CUSTOMER'],
       };
       return;
@@ -256,6 +244,11 @@ export function dualAuthMiddleware(...requiredScopes: ApiTokenScope[]) {
 
     // JWT path — delegate to standard authMiddleware
     await authMiddleware(request, reply);
+    if (!reply.sent && request.user?.role === 'ADMIN' &&
+      ((requiredScopes.includes('checkout:create') && request.method === 'POST' && /\/(?:checkout\/(?:quote|confirm)|orders\/?)$/.test(request.routeOptions.url)) ||
+        (requiredScopes.includes('cart:write') && !['GET', 'HEAD'].includes(request.method)))) {
+      sendError(reply, 403, 'ADMIN_ACCOUNT_NOT_FOR_SHOP', 'Administrator accounts cannot purchase from the storefront.');
+    }
   };
 }
 

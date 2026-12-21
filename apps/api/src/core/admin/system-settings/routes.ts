@@ -1,17 +1,16 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
  * System Settings Routes
  * API endpoints for managing platform settings
  */
 import { FastifyPluginAsync } from 'fastify';
-import { authMiddleware, requireAdmin } from '@/core/auth/middleware';
-import { systemSettingsService } from './service';
+import { systemSettingsService } from '@/core/settings/service';
 import { sendSuccess, sendError } from '@/utils/response';
-import { adminSettingsSchemas } from './schemas';
+import { adminSettingsSchemas } from '@/core/settings/schemas';
+import { sendKnownError } from '@/utils/api-errors';
 
 const systemSettingsRoutes: FastifyPluginAsync = async (fastify) => {
     // Require Admin for all system settings routes
-    fastify.addHook('onRequest', authMiddleware);
-    fastify.addHook('onRequest', requireAdmin);
 
     // Get all settings
     fastify.get('/settings', {
@@ -26,9 +25,7 @@ const systemSettingsRoutes: FastifyPluginAsync = async (fastify) => {
         try {
             const settings = await systemSettingsService.getAllSettings();
             return sendSuccess(reply, settings);
-        } catch (error: any) {
-            return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message || 'Failed to fetch settings');
-        }
+        } catch (error) { return sendMappedError(reply, error); }
     });
 
     // Batch update settings
@@ -48,11 +45,9 @@ const systemSettingsRoutes: FastifyPluginAsync = async (fastify) => {
         }
 
         try {
-            const updated = await systemSettingsService.batchUpdate(settings);
+            const updated = await systemSettingsService.batchUpdate(settings, request.user!.id);
             return sendSuccess(reply, updated, `${Object.keys(updated).length} settings updated`);
-        } catch (error: any) {
-            return sendError(reply, 400, 'BAD_REQUEST', error.message || 'Failed to update settings');
-        }
+        } catch (error) { return sendMappedError(reply, error); }
     });
 };
 

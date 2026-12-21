@@ -3,10 +3,14 @@
  * Handles aggregated data for admin dashboard
  */
 
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/config/database';
 import { CacheService } from '@/core/cache/service';
-import { systemSettingsService } from '@/core/admin/system-settings/service';
-import { getTodayAndYesterdayRangeUtc } from '@/utils/timezone';
+import { systemSettingsService } from '@/core/settings/service';
+import { AuthIdentityService } from '@/core/auth/identity-service';
+import { getTodayAndYesterdayRangeUtc, getStoreCalendarDays, normalizeTimezone } from '@/utils/timezone';
+import { closedOrderStatuses, OrderStatus, PaymentStatus } from '@/core/order/policy';
+import { paymentReviewWhere } from '../order-management/service';
 
 function calculateTrendPercent(current: number, previous: number): number {
     if (previous === 0) {
@@ -19,15 +23,25 @@ function calculateTrendPercent(current: number, previous: number): number {
 
 export class AdminDashboardService {
     private static async getDashboardMetricSummary() {
-        const cacheKey = 'stats:admin-dashboard:metrics';
+        const [currency, timezone, orderVersion, productVersion] = await Promise.all([
+            systemSettingsService.getShopCurrency(),
+            systemSettingsService.getTimezone(),
+            CacheService.getOrderVersion(),
+            CacheService.getProductVersion(),
+        ]);
+        // The cache key carries the order and the product cache version, so a
+        // write to an order or to a product changes the key and the dashboard
+        // is recomputed instead of being served from an entry that nothing
+        // invalidates. The store timezone is part of the key because the
+        // daily boundaries follow it. The TTL stays as the backstop.
+        const cacheKey = `stats:admin-dashboard:v2:metrics:order-v${orderVersion}:product-v${productVersion}:tz-${timezone}`;
         const cached = await CacheService.get<any>(cacheKey);
         if (cached) return cached;
 
-        const [currency, timezone] = await Promise.all([
-            systemSettingsService.getShopCurrency(),
-            systemSettingsService.getTimezone(),
-        ]);
-        const { startOfTodayUtc, startOfYesterdayUtc } = getTodayAndYesterdayRangeUtc(timezone);
+        const closedStatusList = closedOrderStatuses().map(status => `'${status}'`).join(', ');
+        const referenceDate = new Date();
+        const { startOfTodayUtc, startOfYesterdayUtc } = getTodayAndYesterdayRangeUtc(timezone, referenceDate);
+        const { days, endUtc } = getStoreCalendarDays(timezone, 14, referenceDate);
 
         const [
             revenueResult,
@@ -41,36 +55,41 @@ export class AdminDashboardService {
             todayProducts,
             yesterdayProducts,
             todayUsers,
-            yesterdayUsers
+            yesterdayUsers,
+            todayCustomers,
+            yesterdayCustomers,
+            paymentReviewCount,
+            toShipCount,
+            salesRows
         ] = await Promise.all([
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
                 where: {
-                    paymentStatus: 'PAID',
-                    status: { notIn: ['CANCELLED', 'REFUNDED'] }
+                    paymentStatus: PaymentStatus.PAID,
+                    status: { notIn: closedOrderStatuses() }
                 }
             }),
             prisma.order.count(),
             prisma.product.count(),
-            prisma.user.count(),
+            AuthIdentityService.countAccounts(prisma),
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
                 where: {
-                    paymentStatus: 'PAID',
-                    status: { notIn: ['CANCELLED', 'REFUNDED'] },
-                    createdAt: { gte: startOfTodayUtc }
+                    paymentStatus: PaymentStatus.PAID,
+                    status: { notIn: closedOrderStatuses() },
+                    createdAt: { gte: startOfTodayUtc, lt: endUtc }
                 }
             }),
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
                 where: {
-                    paymentStatus: 'PAID',
-                    status: { notIn: ['CANCELLED', 'REFUNDED'] },
+                    paymentStatus: PaymentStatus.PAID,
+                    status: { notIn: closedOrderStatuses() },
                     createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc }
                 }
             }),
             prisma.order.count({
-                where: { createdAt: { gte: startOfTodayUtc } }
+                where: { createdAt: { gte: startOfTodayUtc, lt: endUtc } }
             }),
             prisma.order.count({
                 where: { createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }
@@ -81,12 +100,22 @@ export class AdminDashboardService {
             prisma.product.count({
                 where: { createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }
             }),
-            prisma.user.count({
-                where: { createdAt: { gte: startOfTodayUtc } }
-            }),
-            prisma.user.count({
-                where: { createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }
-            })
+            AuthIdentityService.countAccountsCreatedSince(prisma, startOfTodayUtc),
+            AuthIdentityService.countAccountsCreatedBetween(prisma, startOfYesterdayUtc, startOfTodayUtc),
+            AuthIdentityService.countCustomerAccountsCreatedBetween(prisma, startOfTodayUtc, endUtc),
+            AuthIdentityService.countCustomerAccountsCreatedBetween(prisma, startOfYesterdayUtc, startOfTodayUtc),
+            prisma.order.count({ where: { payments: { some: paymentReviewWhere() } } }),
+            prisma.order.count({ where: { status: OrderStatus.PROCESSING, paymentStatus: PaymentStatus.PAID } }),
+            // Prisma stores createdAt as a UTC timestamp without time zone.
+            prisma.$queryRaw<Array<{ date: string; paidSales: unknown; orders: number }>>`
+                SELECT to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${normalizeTimezone(timezone)})::date, 'YYYY-MM-DD') AS date,
+                    COALESCE(SUM(CASE WHEN "paymentStatus" = ${Prisma.raw(`'${PaymentStatus.PAID}'`)} AND status NOT IN (${Prisma.raw(closedStatusList)})
+                        THEN "totalAmount" ELSE 0 END), 0) AS "paidSales", COUNT(*)::integer AS orders
+                FROM public.orders
+                WHERE "createdAt" >= (${days[0].startUtc}::timestamptz AT TIME ZONE 'UTC')
+                  AND "createdAt" < (${endUtc}::timestamptz AT TIME ZONE 'UTC')
+                GROUP BY 1 ORDER BY 1
+            `
         ]);
 
         const totalRevenue = Number(revenueResult._sum.totalAmount || 0);
@@ -94,6 +123,13 @@ export class AdminDashboardService {
         const yesterdayRevenue = Number(yesterdayRevenueResult._sum.totalAmount || 0);
 
         const result = {
+            today: { paidSales: todayRevenue, orders: todayOrders, newCustomers: todayCustomers },
+            yesterday: { paidSales: yesterdayRevenue, orders: yesterdayOrders, newCustomers: yesterdayCustomers },
+            attention: { paymentReviewCount, toShipCount },
+            dailySales: days.map(day => {
+                const row = salesRows.find(row => row.date === day.date);
+                return { date: day.date, paidSales: Number(row?.paidSales ?? 0), orders: row?.orders ?? 0 };
+            }),
             metrics: {
                 totalRevenue,
                 totalOrders,
@@ -112,12 +148,19 @@ export class AdminDashboardService {
     }
 
     static async getDashboardMetrics(include: string[] = []) {
-        // 0. Check Cache (15s TTL)
-        const cacheKey = `stats:admin-dashboard:${include.sort().join(',')}`;
+        // 0. Check Cache (15s TTL). The key carries the order and the product
+        // cache version, so a write to an order or to a product changes the
+        // key and the dashboard is recomputed.
+        const [orderVersion, productVersion, timezone] = await Promise.all([
+            CacheService.getOrderVersion(),
+            CacheService.getProductVersion(),
+            systemSettingsService.getTimezone(),
+        ]);
+        const cacheKey = `stats:admin-dashboard:v3:order-v${orderVersion}:product-v${productVersion}:tz-${timezone}:${include.slice().sort().join(',')}`;
         const cached = await CacheService.get<any>(cacheKey);
         if (cached) return cached;
 
-        const { metrics } = await this.getDashboardMetricSummary();
+        const { metrics, today, yesterday, attention, dailySales } = await this.getDashboardMetricSummary();
         const currency = metrics.currency;
 
         const promises: any[] = [
@@ -126,8 +169,10 @@ export class AdminDashboardService {
                 orderBy: { createdAt: 'desc' },
                 select: {
                     id: true,
+                    orderNumber: true,
                     status: true,
                     paymentStatus: true,
+                    payments: { where: paymentReviewWhere(), select: { id: true }, take: 1 },
                     totalAmount: true,
                     createdAt: true,
                     user: {
@@ -151,9 +196,12 @@ export class AdminDashboardService {
         const [recentOrders] = await Promise.all(promises);
 
         const ordersByStatusRaw = await ordersByStatusPromise;
+        // The keys are the published order statuses, plus the two legacy keys
+        // the response shape keeps stable. The order status names come from
+        // the public order policy, the legacy keys stay as they are.
         const ordersByStatus: Record<string, number> = {
-            PENDING: 0, PAID: 0, PROCESSING: 0, COMPLETED: 0,
-            SHIPPED: 0, DELIVERED: 0, CANCELLED: 0, REFUNDED: 0
+            [OrderStatus.PENDING]: 0, PAID: 0, [OrderStatus.PROCESSING]: 0, COMPLETED: 0,
+            [OrderStatus.SHIPPED]: 0, [OrderStatus.DELIVERED]: 0, [OrderStatus.CANCELLED]: 0, [OrderStatus.REFUNDED]: 0
         };
         ordersByStatusRaw.forEach((item: any) => {
             const statusKey = item.status;
@@ -162,11 +210,14 @@ export class AdminDashboardService {
 
         const result = {
             metrics,
+            today, yesterday, attention, dailySales,
             ordersByStatus,
             recentOrders: recentOrders.map((order: any) => ({
                 id: order.id,
+                orderNumber: order.orderNumber,
                 status: order.status,
                 paymentStatus: order.paymentStatus,
+                requiresPaymentReview: order.payments.length > 0,
                 totalAmount: Number(order.totalAmount),
                 currency,
                 createdAt: order.createdAt.toISOString(), // Unified: ISO string
@@ -184,79 +235,4 @@ export class AdminDashboardService {
         return result;
     }
 
-    static async getMultiStoreStats() {
-        // 0. Check Cache (15s TTL)
-        const cacheKey = 'stats:multi-store:all';
-        const cached = await CacheService.get<any>(cacheKey);
-        if (cached) return cached;
-
-        // 1. Get all stores
-        const stores = await prisma.store.findMany({
-            select: {
-                id: true,
-                name: true,
-                slug: true,
-                currency: true,
-                status: true
-            },
-            orderBy: { createdAt: 'asc' }
-        });
-
-        // 2. Prepare promises for each store
-        const storeStatsPromises = stores.map(async (store) => {
-            const [revenueResult, totalOrders, totalProducts] = await Promise.all([
-                // Revenue for this store
-                prisma.order.aggregate({
-                    _sum: { totalAmount: true },
-                    where: {
-                        storeId: store.id,
-                        paymentStatus: 'PAID',
-                        status: { notIn: ['CANCELLED', 'REFUNDED'] }
-                    }
-                }),
-                // Total orders for this store
-                prisma.order.count({
-                    where: { storeId: store.id }
-                }),
-                // Total products for this store
-                prisma.product.count({
-                    where: { storeId: store.id }
-                })
-            ]);
-
-            const revenue = Number(revenueResult._sum.totalAmount || 0);
-
-            return {
-                storeId: store.id,
-                storeName: store.name,
-                storeSlug: store.slug,
-                currency: store.currency,
-                status: store.status,
-                totalRevenue: revenue,
-                totalOrders,
-                totalProducts
-            };
-        });
-
-        // 3. Execute all queries
-        const storeStats = await Promise.all(storeStatsPromises);
-
-        // 4. Calculate totals
-        const totals = {
-            totalStores: stores.length,
-            totalRevenue: storeStats.reduce((sum, s) => sum + s.totalRevenue, 0),
-            totalOrders: storeStats.reduce((sum, s) => sum + s.totalOrders, 0),
-            totalProducts: storeStats.reduce((sum, s) => sum + s.totalProducts, 0)
-        };
-
-        const result = {
-            totals,
-            stores: storeStats
-        };
-
-        // Cache for 15s
-        await CacheService.set(cacheKey, result, { ttl: 15 });
-
-        return result;
-    }
 }

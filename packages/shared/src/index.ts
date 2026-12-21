@@ -11,6 +11,11 @@ export * from './extensions/plugin-contract';
 export * from './extensions/commercial-package';
 export * from './extensions/official-catalog';
 export * from './extensions/platform-connection';
+export { storefrontCodeProviderPatterns, storefrontCodeSlotCap } from './extensions/storefront-code';
+export { ADMIN_LIST_COLUMN_KEYS, defaultAdminListColumns, isAdminListKey, type AdminListKey } from './admin-list-preferences';
+export { formatStoreTimestamp, formatStoreDate, isStoreTimezone, storeLocalToUtc } from './store-time';
+export { PRODUCT_CODE_GENERATION } from './product-codes';
+export { ApiErrorCodes, type ApiErrorCode } from './error-codes';
 
 export * from './events/core-events';
 export * from './core-update/public-manifest';

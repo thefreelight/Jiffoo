@@ -2,7 +2,7 @@
  * Cache Behavior Tests
  *
  * Coverage:
- * - Redis read-through cache hit for products, store context, payment methods
+ * - Redis read-through cache hit for products and payment methods
  * - Categories endpoint cache behavior and HTTP caching headers
  * - Cache invalidation after write operations (product version bump)
  * - HTTP 304 Not Modified with ETag / If-None-Match
@@ -141,6 +141,20 @@ import { createTestProduct, deleteAllTestProducts } from '../helpers/fixtures';
 import { createAdminWithToken, deleteAllTestUsers } from '../helpers/auth';
 
 describe('Cache Behavior Tests', () => {
+  it('keeps consecutive category sort orders separate in the enabled read-through cache', async () => {
+    const first = await createTestProduct({ name: 'Alpha cache ordering', category: 's3-cache-ordering' });
+    await createTestProduct({ name: 'Zeta cache ordering', category: first.categoryId! });
+    const read = async (sortOrder: string) => {
+      const response = await app.inject({ method: 'GET', url: `/api/v1/products/?category=${first.categoryId}&sortBy=name&sortOrder=${sortOrder}&locale=en&limit=12` });
+      expect(response.statusCode).toBe(200);
+      return response.json().data.items.map((item: { name: string }) => item.name);
+    };
+    expect(await read('asc')).toEqual(['Alpha cache ordering', 'Zeta cache ordering']);
+    expect(await read('desc')).toEqual(['Zeta cache ordering', 'Alpha cache ordering']);
+    expect(await read('asc')).toEqual(['Alpha cache ordering', 'Zeta cache ordering']);
+    const keys = [...store.keys()].filter((key) => /^pub:products:list:v\d+:en:1:12:[a-f0-9]{64}$/.test(key));
+    expect(keys.length).toBeGreaterThanOrEqual(2);
+  });
   let app: FastifyInstance;
   let testProduct: Awaited<ReturnType<typeof createTestProduct>>;
 
@@ -171,7 +185,7 @@ describe('Cache Behavior Tests', () => {
   describe('Cache Hit - Products List', () => {
     it('should cache product list and serve from cache on second request', async () => {
       // First request - cache miss, fills cache
-      const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res1.statusCode).toBe(200);
       const body1 = JSON.parse(res1.body);
       expect(body1.success).toBe(true);
@@ -181,20 +195,20 @@ describe('Cache Behavior Tests', () => {
       expect(cacheKeys.length).toBeGreaterThan(0);
 
       // Second request - should hit cache and return same data
-      const res2 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res2.statusCode).toBe(200);
       const body2 = JSON.parse(res2.body);
       expect(body2.data).toEqual(body1.data);
     });
 
     it('should cache product detail and serve from cache on second request', async () => {
-      const res1 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res1 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res1.statusCode).toBe(200);
 
       const detailKeys = [...store.keys()].filter(k => k.startsWith('pub:products:detail:'));
       expect(detailKeys.length).toBeGreaterThan(0);
 
-      const res2 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res2 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res2.statusCode).toBe(200);
       const body1 = JSON.parse(res1.body);
       const body2 = JSON.parse(res2.body);
@@ -202,13 +216,13 @@ describe('Cache Behavior Tests', () => {
     });
 
     it('should cache search results and serve from cache', async () => {
-      const res1 = await app.inject({ method: 'GET', url: '/api/products/search?q=Cache' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products/search?q=Cache' });
       expect(res1.statusCode).toBe(200);
 
       const searchKeys = [...store.keys()].filter(k => k.startsWith('pub:products:search:'));
       expect(searchKeys.length).toBeGreaterThan(0);
 
-      const res2 = await app.inject({ method: 'GET', url: '/api/products/search?q=Cache' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/products/search?q=Cache' });
       expect(res2.statusCode).toBe(200);
       const body1 = JSON.parse(res1.body);
       const body2 = JSON.parse(res2.body);
@@ -216,13 +230,13 @@ describe('Cache Behavior Tests', () => {
     });
 
     it('should cache categories list and serve from cache', async () => {
-      const res1 = await app.inject({ method: 'GET', url: '/api/products/categories?limit=10' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products/categories?limit=10' });
       expect(res1.statusCode).toBe(200);
 
       const categoryKeys = [...store.keys()].filter(k => k.startsWith('pub:products:categories:'));
       expect(categoryKeys.length).toBeGreaterThan(0);
 
-      const res2 = await app.inject({ method: 'GET', url: '/api/products/categories?limit=10' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/products/categories?limit=10' });
       expect(res2.statusCode).toBe(200);
       const body1 = JSON.parse(res1.body);
       const body2 = JSON.parse(res2.body);
@@ -236,7 +250,7 @@ describe('Cache Behavior Tests', () => {
   describe('Cache Invalidation - Product Version Bump', () => {
     it('should invalidate product list cache when product version is incremented', async () => {
       // Fill cache
-      const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res1.statusCode).toBe(200);
 
       const keysBeforeBump = [...store.keys()].filter(k => k.startsWith('pub:products:list:'));
@@ -247,7 +261,7 @@ describe('Cache Behavior Tests', () => {
       await CacheService.incrementProductVersion();
 
       // New request should miss old cache (different version in key)
-      const res2 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res2.statusCode).toBe(200);
 
       // Verify new cache key was created with bumped version
@@ -262,7 +276,7 @@ describe('Cache Behavior Tests', () => {
   // =========================================================================
   describe('HTTP Cache Headers', () => {
     it('should return Cache-Control and ETag headers for product list', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/products' });
+      const res = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res.statusCode).toBe(200);
       expect(res.headers['cache-control']).toContain('public');
       expect(res.headers['cache-control']).toContain('max-age=30');
@@ -270,21 +284,21 @@ describe('Cache Behavior Tests', () => {
     });
 
     it('should return Cache-Control and ETag headers for product detail', async () => {
-      const res = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res.statusCode).toBe(200);
       expect(res.headers['cache-control']).toContain('max-age=60');
       expect(res.headers['etag']).toBeDefined();
     });
 
     it('should return Cache-Control and ETag headers for product search', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/products/search?q=test' });
+      const res = await app.inject({ method: 'GET', url: '/api/v1/products/search?q=test' });
       expect(res.statusCode).toBe(200);
       expect(res.headers['cache-control']).toContain('max-age=20');
       expect(res.headers['etag']).toBeDefined();
     });
 
     it('should return Cache-Control and ETag headers for categories', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/products/categories' });
+      const res = await app.inject({ method: 'GET', url: '/api/v1/products/categories' });
       expect(res.statusCode).toBe(200);
       expect(res.headers['cache-control']).toContain('max-age=60');
       expect(res.headers['etag']).toBeDefined();
@@ -297,7 +311,7 @@ describe('Cache Behavior Tests', () => {
   describe('304 Not Modified with ETag', () => {
     it('should return 304 when If-None-Match matches ETag for product list', async () => {
       // First request to get ETag
-      const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res1.statusCode).toBe(200);
       const etag = res1.headers['etag'] as string;
       expect(etag).toBeDefined();
@@ -305,74 +319,50 @@ describe('Cache Behavior Tests', () => {
       // Second request with If-None-Match
       const res2 = await app.inject({
         method: 'GET',
-        url: '/api/products',
+        url: '/api/v1/products',
         headers: { 'if-none-match': etag },
       });
       expect(res2.statusCode).toBe(304);
     });
 
     it('should return 304 when If-None-Match matches ETag for product detail', async () => {
-      const res1 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res1 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res1.statusCode).toBe(200);
       const etag = res1.headers['etag'] as string;
 
       const res2 = await app.inject({
         method: 'GET',
-        url: `/api/products/${testProduct.id}`,
+        url: `/api/v1/products/${testProduct.id}`,
         headers: { 'if-none-match': etag },
       });
       expect(res2.statusCode).toBe(304);
     });
 
     it('should return 304 when If-None-Match matches ETag for categories', async () => {
-      const res1 = await app.inject({ method: 'GET', url: '/api/products/categories' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products/categories' });
       expect(res1.statusCode).toBe(200);
       const etag = res1.headers['etag'] as string;
       expect(etag).toBeDefined();
 
       const res2 = await app.inject({
         method: 'GET',
-        url: '/api/products/categories',
+        url: '/api/v1/products/categories',
         headers: { 'if-none-match': etag },
       });
       expect(res2.statusCode).toBe(304);
     });
 
     it('should NOT return 304 when ETag differs (data changed)', async () => {
-      const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res1.statusCode).toBe(200);
 
       // Request with a different ETag
       const res2 = await app.inject({
         method: 'GET',
-        url: '/api/products',
+        url: '/api/v1/products',
         headers: { 'if-none-match': '"outdated-etag-value"' },
       });
       expect(res2.statusCode).toBe(200);
-    });
-  });
-
-  // =========================================================================
-  // Store Context Cache Tests
-  // =========================================================================
-  describe('Store Context Cache', () => {
-    it('should cache store context and serve from cache', async () => {
-      const res1 = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res1.statusCode).toBe(200);
-
-      const contextKeys = [...store.keys()].filter(k => k.startsWith('pub:store:context:'));
-      expect(contextKeys.length).toBeGreaterThan(0);
-
-      const res2 = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res2.statusCode).toBe(200);
-      expect(JSON.parse(res2.body).data).toEqual(JSON.parse(res1.body).data);
-    });
-
-    it('should return Cache-Control and ETag for store context', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res.statusCode).toBe(200);
-      expect(res.headers['cache-control']).toContain('max-age=60');
-      expect(res.headers['etag']).toBeDefined();
     });
   });
 
@@ -381,21 +371,21 @@ describe('Cache Behavior Tests', () => {
   // =========================================================================
   describe('Payment Methods Cache', () => {
     it('should cache available payment methods and serve from cache', async () => {
-      const res1 = await app.inject({ method: 'GET', url: '/api/payments/available-methods' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/payments/available-methods' });
       expect(res1.statusCode).toBe(200);
 
       const methodKeys = [...store.keys()].filter(k => k.startsWith('pub:payments:methods:'));
       expect(methodKeys.length).toBeGreaterThan(0);
 
-      const res2 = await app.inject({ method: 'GET', url: '/api/payments/available-methods' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/payments/available-methods' });
       expect(res2.statusCode).toBe(200);
       expect(JSON.parse(res2.body).data).toEqual(JSON.parse(res1.body).data);
     });
 
     it('should return Cache-Control and ETag for payment methods', async () => {
-      const res = await app.inject({ method: 'GET', url: '/api/payments/available-methods' });
+      const res = await app.inject({ method: 'GET', url: '/api/v1/payments/available-methods' });
       expect(res.statusCode).toBe(200);
-      expect(res.headers['cache-control']).toContain('max-age=30');
+      expect(res.headers['cache-control']).toBe('private, no-cache');
       expect(res.headers['etag']).toBeDefined();
     });
   });
@@ -408,7 +398,7 @@ describe('Cache Behavior Tests', () => {
       const { CacheService } = await import('../../src/core/cache/service');
 
       // Fill cache
-      const res1 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res1 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res1.statusCode).toBe(200);
 
       const detailKeysBefore = [...store.keys()].filter(k => k.startsWith('pub:products:detail:'));
@@ -421,7 +411,7 @@ describe('Cache Behavior Tests', () => {
       expect(vAfter).toBe(vBefore + 1);
 
       // New request should create a new cache key with the bumped version
-      const res2 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res2 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res2.statusCode).toBe(200);
 
       const detailKeysAfter = [...store.keys()].filter(k => k.startsWith('pub:products:detail:'));
@@ -434,7 +424,7 @@ describe('Cache Behavior Tests', () => {
       const { CacheService } = await import('../../src/core/cache/service');
 
       // Fill search cache
-      await app.inject({ method: 'GET', url: '/api/products/search?q=Cache' });
+      await app.inject({ method: 'GET', url: '/api/v1/products/search?q=Cache' });
       const searchKeysBefore = [...store.keys()].filter(k => k.startsWith('pub:products:search:'));
       expect(searchKeysBefore.length).toBeGreaterThan(0);
 
@@ -443,7 +433,7 @@ describe('Cache Behavior Tests', () => {
       const vAfter = await CacheService.getProductVersion();
 
       // New search should create key with new version
-      await app.inject({ method: 'GET', url: '/api/products/search?q=Cache' });
+      await app.inject({ method: 'GET', url: '/api/v1/products/search?q=Cache' });
       const searchKeysAfter = [...store.keys()].filter(k => k.startsWith('pub:products:search:'));
       const hasNewVersion = searchKeysAfter.some(k => k.includes(`:v${vAfter}:`));
       expect(hasNewVersion).toBe(true);
@@ -453,7 +443,7 @@ describe('Cache Behavior Tests', () => {
       const { CacheService } = await import('../../src/core/cache/service');
 
       // Fill payment methods cache
-      const res1 = await app.inject({ method: 'GET', url: '/api/payments/available-methods' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/payments/available-methods' });
       expect(res1.statusCode).toBe(200);
 
       const methodKeysBefore = [...store.keys()].filter(k => k.startsWith('pub:payments:methods:'));
@@ -466,7 +456,7 @@ describe('Cache Behavior Tests', () => {
       expect(vAfter).toBe(vBefore + 1);
 
       // New request should create a cache key with the bumped version
-      const res2 = await app.inject({ method: 'GET', url: '/api/payments/available-methods' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/payments/available-methods' });
       expect(res2.statusCode).toBe(200);
 
       const methodKeysAfter = [...store.keys()].filter(k => k.startsWith('pub:payments:methods:'));
@@ -474,36 +464,11 @@ describe('Cache Behavior Tests', () => {
       expect(hasNewVersion).toBe(true);
     });
 
-    it('should invalidate store context cache when store context version is bumped', async () => {
-      const { CacheService } = await import('../../src/core/cache/service');
-
-      // Fill store context cache
-      const res1 = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res1.statusCode).toBe(200);
-
-      const contextKeysBefore = [...store.keys()].filter(k => k.startsWith('pub:store:context:'));
-      expect(contextKeysBefore.length).toBeGreaterThan(0);
-
-      // Bump store context version (simulates settings or theme change)
-      const vBefore = await CacheService.getStoreContextVersion();
-      await CacheService.incrementStoreContextVersion();
-      const vAfter = await CacheService.getStoreContextVersion();
-      expect(vAfter).toBe(vBefore + 1);
-
-      // New request should create a cache key with the bumped version
-      const res2 = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res2.statusCode).toBe(200);
-
-      const contextKeysAfter = [...store.keys()].filter(k => k.startsWith('pub:store:context:'));
-      const hasNewVersion = contextKeysAfter.some(k => k.includes(`:v${vAfter}`));
-      expect(hasNewVersion).toBe(true);
-    });
-
     it('should return different ETag after product version bump (client gets 200 instead of 304)', async () => {
       const { CacheService } = await import('../../src/core/cache/service');
 
       // Get initial ETag
-      const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res1.statusCode).toBe(200);
       const etagBefore = res1.headers['etag'] as string;
       expect(etagBefore).toBeDefined();
@@ -515,7 +480,7 @@ describe('Cache Behavior Tests', () => {
       // (data might be same but the response could differ due to timing, at minimum cache key changes)
       const res2 = await app.inject({
         method: 'GET',
-        url: '/api/products',
+        url: '/api/v1/products',
         headers: { 'if-none-match': etagBefore },
       });
       // After version bump, the endpoint re-queries DB and generates a fresh response.
@@ -530,12 +495,12 @@ describe('Cache Behavior Tests', () => {
   // =========================================================================
   describe('TTL Behavior', () => {
     it('should serve from cache within 30s TTL for product list, miss after TTL', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const { CacheService } = await import('../../src/core/cache/service');
 
         // Fill cache (product list TTL = 30s)
-        const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+        const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
         expect(res1.statusCode).toBe(200);
 
         const listKeys = [...store.keys()].filter(k => k.startsWith('pub:products:list:'));
@@ -563,12 +528,12 @@ describe('Cache Behavior Tests', () => {
     });
 
     it('should serve from cache within 20s TTL for search, miss after TTL', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const { CacheService } = await import('../../src/core/cache/service');
 
         // Fill cache (search TTL = 20s)
-        const res1 = await app.inject({ method: 'GET', url: '/api/products/search?q=Cache' });
+        const res1 = await app.inject({ method: 'GET', url: '/api/v1/products/search?q=Cache' });
         expect(res1.statusCode).toBe(200);
 
         const searchKeys = [...store.keys()].filter(k => k.startsWith('pub:products:search:'));
@@ -592,12 +557,12 @@ describe('Cache Behavior Tests', () => {
     });
 
     it('should serve from cache within 60s TTL for product detail, miss after TTL', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const { CacheService } = await import('../../src/core/cache/service');
 
         // Fill cache (product detail TTL = 60s)
-        const res1 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+        const res1 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
         expect(res1.statusCode).toBe(200);
 
         const detailKeys = [...store.keys()].filter(k => k.startsWith('pub:products:detail:'));
@@ -621,12 +586,12 @@ describe('Cache Behavior Tests', () => {
     });
 
     it('should serve from cache within 120s TTL for categories, miss after TTL', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const { CacheService } = await import('../../src/core/cache/service');
 
         // Fill cache (categories TTL = 120s)
-        const res1 = await app.inject({ method: 'GET', url: '/api/products/categories' });
+        const res1 = await app.inject({ method: 'GET', url: '/api/v1/products/categories' });
         expect(res1.statusCode).toBe(200);
 
         const categoryKeys = [...store.keys()].filter(k => k.startsWith('pub:products:categories:'));
@@ -649,42 +614,13 @@ describe('Cache Behavior Tests', () => {
       }
     });
 
-    it('should serve from cache within 60s TTL for store context, miss after TTL', async () => {
-      vi.useFakeTimers();
-      try {
-        const { CacheService } = await import('../../src/core/cache/service');
-
-        // Fill cache (store context TTL = 60s)
-        const res1 = await app.inject({ method: 'GET', url: '/api/store/context' });
-        expect(res1.statusCode).toBe(200);
-
-        const contextKeys = [...store.keys()].filter(k => k.startsWith('pub:store:context:'));
-        expect(contextKeys.length).toBeGreaterThan(0);
-
-        // Advance 30s - still within TTL
-        vi.advanceTimersByTime(30_000);
-        const entry30s = store.get(contextKeys[0]);
-        expect(entry30s).toBeDefined();
-        expect(Date.now()).toBeLessThan(entry30s!.expiresAt!);
-
-        // Advance another 35s (total 65s) - past 60s TTL
-        vi.advanceTimersByTime(35_000);
-        expect(Date.now()).toBeGreaterThan(entry30s!.expiresAt!);
-
-        const cachedAfterExpiry = await CacheService.get(contextKeys[0]);
-        expect(cachedAfterExpiry).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
     it('should serve from cache within 30s TTL for payment methods, miss after TTL', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const { CacheService } = await import('../../src/core/cache/service');
 
         // Fill cache (payment methods TTL = 30s)
-        const res1 = await app.inject({ method: 'GET', url: '/api/payments/available-methods' });
+        const res1 = await app.inject({ method: 'GET', url: '/api/v1/payments/available-methods' });
         expect(res1.statusCode).toBe(200);
 
         const methodKeys = [...store.keys()].filter(k => k.startsWith('pub:payments:methods:'));
@@ -712,9 +648,9 @@ describe('Cache Behavior Tests', () => {
     it('should return real cache counts after warming cache', async () => {
       const { CacheService } = await import('../../src/core/cache/service');
 
-      await app.inject({ method: 'GET', url: '/api/products' });
-      await app.inject({ method: 'GET', url: '/api/products/search?q=Cache' });
-      await app.inject({ method: 'GET', url: '/api/products/categories' });
+      await app.inject({ method: 'GET', url: '/api/v1/products' });
+      await app.inject({ method: 'GET', url: '/api/v1/products/search?q=Cache' });
+      await app.inject({ method: 'GET', url: '/api/v1/products/categories' });
 
       const stats = await CacheService.getCacheStats();
       expect(stats.connected).toBe(true);
@@ -746,11 +682,11 @@ describe('Cache Behavior Tests', () => {
         id: defaultVariant.id,
         name: defaultVariant.name,
         salePrice: Number(defaultVariant.salePrice),
-        baseStock: defaultVariant.baseStock,
+        stock: defaultVariant.stock,
       };
 
       // 1. Fill product list cache
-      const res1 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res1 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res1.statusCode).toBe(200);
 
       const versionBefore = await CacheService.getProductVersion();
@@ -758,7 +694,7 @@ describe('Cache Behavior Tests', () => {
       // 2. Admin updates product name (must include variants)
       const updateRes = await app.inject({
         method: 'PUT',
-        url: `/api/admin/products/${testProduct.id}`,
+        url: `/api/v1/admin/products/${testProduct.id}`,
         headers: adminAuth.authHeader,
         payload: { name: 'Cache Test Product Updated', variants: [variantPayload] },
       });
@@ -769,7 +705,7 @@ describe('Cache Behavior Tests', () => {
       expect(versionAfter).toBeGreaterThan(versionBefore);
 
       // 4. Product list should use new cache key (version-based invalidation)
-      const res2 = await app.inject({ method: 'GET', url: '/api/products' });
+      const res2 = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res2.statusCode).toBe(200);
 
       // New cache keys should contain the bumped version
@@ -780,7 +716,7 @@ describe('Cache Behavior Tests', () => {
       // 5. Restore product name for other tests
       await app.inject({
         method: 'PUT',
-        url: `/api/admin/products/${testProduct.id}`,
+        url: `/api/v1/admin/products/${testProduct.id}`,
         headers: adminAuth.authHeader,
         payload: { name: 'Cache Test Product', variants: [variantPayload] },
       });
@@ -794,24 +730,24 @@ describe('Cache Behavior Tests', () => {
         id: defaultVariant.id,
         name: defaultVariant.name,
         salePrice: Number(defaultVariant.salePrice),
-        baseStock: defaultVariant.baseStock,
+        stock: defaultVariant.stock,
       };
 
       // Fill detail cache
-      const res1 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res1 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res1.statusCode).toBe(200);
       const etag1 = res1.headers['etag'] as string;
 
       // Admin updates product (must include variants)
       await app.inject({
         method: 'PUT',
-        url: `/api/admin/products/${testProduct.id}`,
+        url: `/api/v1/admin/products/${testProduct.id}`,
         headers: adminAuth.authHeader,
         payload: { name: 'Cache Test Product E2E', variants: [variantPayload] },
       });
 
       // Fetch again — new version key means cache miss, fresh data
-      const res2 = await app.inject({ method: 'GET', url: `/api/products/${testProduct.id}` });
+      const res2 = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res2.statusCode).toBe(200);
       const body2 = JSON.parse(res2.body);
       expect(body2.data.name).toBe('Cache Test Product E2E');
@@ -823,54 +759,11 @@ describe('Cache Behavior Tests', () => {
       // Restore
       await app.inject({
         method: 'PUT',
-        url: `/api/admin/products/${testProduct.id}`,
+        url: `/api/v1/admin/products/${testProduct.id}`,
         headers: adminAuth.authHeader,
         payload: { name: 'Cache Test Product', variants: [variantPayload] },
       });
     });
 
-    it('should invalidate store context cache after admin updates system settings', async () => {
-      const { CacheService } = await import('../../src/core/cache/service');
-
-      // 1. Fill store context cache
-      const res1 = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res1.statusCode).toBe(200);
-      const etag1 = res1.headers['etag'] as string;
-      const body1 = JSON.parse(res1.body);
-      const originalName = body1.data.storeName;
-
-      const versionBefore = await CacheService.getStoreContextVersion();
-
-      // 2. Admin updates platform name via settings batch API
-      const settingsRes = await app.inject({
-        method: 'PUT',
-        url: '/api/admin/settings/batch',
-        headers: adminAuth.authHeader,
-        payload: { settings: { 'branding.platform_name': 'E2E Updated Store' } },
-      });
-      expect(settingsRes.statusCode).toBe(200);
-
-      // 3. Verify store context version was bumped
-      const versionAfter = await CacheService.getStoreContextVersion();
-      expect(versionAfter).toBeGreaterThan(versionBefore);
-
-      // 4. Store context should reflect new settings (fresh cache miss → DB query)
-      const res2 = await app.inject({ method: 'GET', url: '/api/store/context' });
-      expect(res2.statusCode).toBe(200);
-      const body2 = JSON.parse(res2.body);
-      expect(body2.data.storeName).toBe('E2E Updated Store');
-
-      // 5. ETag should differ
-      const etag2 = res2.headers['etag'] as string;
-      expect(etag2).not.toBe(etag1);
-
-      // 6. Restore original setting
-      await app.inject({
-        method: 'PUT',
-        url: '/api/admin/settings/batch',
-        headers: adminAuth.authHeader,
-        payload: { settings: { 'branding.platform_name': originalName || 'Jiffoo Store' } },
-      });
-    });
   });
 });

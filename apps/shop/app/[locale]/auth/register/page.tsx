@@ -14,6 +14,9 @@ import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useSocialAuthProviders, type SocialProvider } from '@/hooks/use-social-auth-providers';
 import { useShopTheme } from '@/lib/themes/provider';
 import { useT } from 'shared/src/i18n/react';
+import { isShopLocale } from '@/lib/locale';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { CoreIdentityControls } from '@/components/core-identity-controls';
 
 export default function RegisterPage() {
   const { theme, config, isLoading: themeLoading } = useShopTheme();
@@ -21,7 +24,8 @@ export default function RegisterPage() {
   const { toast } = useToast();
   const { register, isLoading, error, clearError } = useAuthStore();
   const t = useT();
-  const socialAuth = useSocialAuthProviders();
+  const selfHosted = isSelfHostedShop();
+  const socialAuth = useSocialAuthProviders(!selfHosted);
 
   // Helper function for translations with fallback
   const getText = (key: string, fallback: string): string => {
@@ -118,7 +122,7 @@ export default function RegisterPage() {
 
   const RegisterPageComponent = theme.components.RegisterPage;
 
-  return (
+  const registrationForm = (
     <RegisterPageComponent
       isLoading={isLoading}
       error={error}
@@ -138,4 +142,7 @@ export default function RegisterPage() {
       onFacebookOAuthClick={() => handleOAuthClick('facebook')}
     />
   );
+  return selfHosted && isShopLocale(nav.locale)
+    ? <>{registrationForm}<CoreIdentityControls locale={nav.locale} /></>
+    : registrationForm;
 }

@@ -1,17 +1,34 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
  * Admin User Routes
  */
 
 import { FastifyInstance } from 'fastify';
-import { AdminUserService } from './service';
-import { authMiddleware, requireAdmin } from '@/core/auth/middleware';
+import { AdminUserService, CustomerManagementError } from './service';
 import { sendSuccess, sendError } from '@/utils/response';
 import { adminUserSchemas } from './schemas';
+import { sendKnownError } from '@/utils/api-errors';
+import { createCustomerExport } from './export';
+import type { CustomerQuery, CustomerSelection } from './list-query';
+import { getLocaleFromRequest } from '@/utils/i18n';
 
 export async function adminUserRoutes(fastify: FastifyInstance) {
+  fastify.get('/:id/neighbors', {
+    schema: { tags: ['admin-users'], summary: 'Get adjacent customers in the current list', security: [{ bearerAuth: [] }], ...adminUserSchemas.neighbors },
+  }, async (request, reply) => {
+    try { return sendSuccess(reply, await AdminUserService.getUserNeighbors((request.params as { id: string }).id, request.query as CustomerQuery)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+  fastify.post('/export', {
+    schema: { tags: ['admin-users'], summary: 'Export selected customers as CSV', security: [{ bearerAuth: [] }], ...adminUserSchemas.exportCustomers },
+  }, async (request, reply) => {
+    try {
+      const body = request.body as CustomerQuery & { selection: CustomerSelection };
+      const result = await createCustomerExport(body.selection, body, getLocaleFromRequest(undefined, request.headers['accept-language']));
+      return reply.type('text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="${result.filename}"`).send(result.stream);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
   // Apply auth middleware to all admin user routes (before schema validation)
-  fastify.addHook('onRequest', authMiddleware);
-  fastify.addHook('onRequest', requireAdmin);
 
   // Get users list
   fastify.get('/', {
@@ -24,12 +41,9 @@ export async function adminUserRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit, search } = request.query as any;
-      const result = await AdminUserService.getUsers(page, limit, search);
+      const result = await AdminUserService.getUsers(request.query as CustomerQuery);
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get global user stats
@@ -45,9 +59,7 @@ export async function adminUserRoutes(fastify: FastifyInstance) {
     try {
       const result = await AdminUserService.getUserStats();
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get user by ID
@@ -67,9 +79,7 @@ export async function adminUserRoutes(fastify: FastifyInstance) {
         return sendError(reply, 404, 'NOT_FOUND', 'User not found');
       }
       return sendSuccess(reply, user);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Create user
@@ -85,13 +95,17 @@ export async function adminUserRoutes(fastify: FastifyInstance) {
     try {
       const user = await AdminUserService.createUser(request.body as any);
       return sendSuccess(reply, user, undefined, 201);
-    } catch (error: any) {
-      return sendError(reply, 400, 'BAD_REQUEST', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Update user
   fastify.put('/:id', {
+    preValidation: async request => {
+      const body = request.body as Record<string, unknown> | null;
+      if (body && Object.keys(body).some(key => !['username', 'isActive', 'role'].includes(key))) {
+        throw new CustomerManagementError('Only name and active status can be changed', 'BAD_REQUEST', 400);
+      }
+    },
     schema: {
       tags: ['admin-users'],
       summary: 'Update user',
@@ -102,74 +116,29 @@ export async function adminUserRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const { id } = request.params as any;
-      const user = await AdminUserService.updateUser(id, request.body as any);
+      const user = await AdminUserService.updateUser(id, request.body as any, request.user!.id);
       return sendSuccess(reply, user);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
-  // Delete customer
+  // Delete user
   fastify.delete('/:id', {
     schema: {
       tags: ['admin-users'],
       summary: 'Delete user',
-      description: 'Delete a customer account (admin only). By default only accounts without orders can be deleted; `?force=true` also removes the account\'s orders, payments, refunds, and shipments.',
+      description: 'Delete a user account (admin only)',
       security: [{ bearerAuth: [] }],
       ...adminUserSchemas.deleteUser,
     }
   }, async (request, reply) => {
-    const force = [ 'true', '1' ].includes(String((request.query as any)?.force ?? '').toLowerCase());
     try {
       const { id } = request.params as any;
-      const result = await AdminUserService.deleteUser(id, { actorId: request.user?.id, force });
+      const result = await AdminUserService.deleteUser(id, request.user!.id);
       return sendSuccess(reply, {
         userId: id,
         deleted: result.deleted,
-        force,
-      }, force ? 'Customer and their orders deleted' : 'Customer deleted');
-    } catch (error: any) {
-      if (error.code === 'P2025' || error.message === 'User not found') {
-        return sendError(reply, 404, 'NOT_FOUND', 'User not found');
-      }
-      if (error.code === 'CUSTOMER_DELETE_NOT_ALLOWED') {
-        return sendError(reply, 403, 'CUSTOMER_DELETE_NOT_ALLOWED', error.message);
-      }
-      if (error.code === 'USER_HAS_DATA') {
-        return sendError(reply, 409, 'USER_HAS_DATA',
-          'Customer has orders and cannot be deleted. Deactivate the account instead, or force delete to remove the orders too.', error.details);
-      }
-      // The database refused: a related record this delete does not cover still exists.
-      if (error.code === 'P2003' || error.code === 'P2014') {
-        return sendError(reply, 409, 'USER_HAS_DATA', force
-          ? 'Customer has related records that force delete could not remove.'
-          : 'Customer has orders and cannot be deleted. Deactivate the account instead, or force delete to remove the orders too.');
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+      }, 'User permanently deleted');
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
-  // Reset password
-  fastify.post('/:id/reset-password', {
-    schema: {
-      tags: ['admin-users'],
-      summary: 'Reset user password',
-      description: 'Reset password for a specific user (admin only)',
-      security: [{ bearerAuth: [] }],
-      ...adminUserSchemas.resetPassword,
-    }
-  }, async (request, reply) => {
-    try {
-      const { id } = request.params as any;
-      const { newPassword } = request.body as any;
-      await AdminUserService.resetPassword(id, newPassword);
-      return sendSuccess(reply, {
-        userId: id,
-        passwordReset: true,
-        resetAt: new Date().toISOString(),
-      }, 'Password reset successfully');
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
-  });
 }
