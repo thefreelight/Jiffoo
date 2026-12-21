@@ -138,8 +138,7 @@ test('generate a customer reset link immediately, copy it and reset and log in t
   await page.getByLabel('New password', { exact: true }).fill('CustomerChanged123!');
   await page.getByLabel('Confirm new password', { exact: true }).fill('CustomerChanged123!');
   await page.getByRole('button', { name: 'Save new password', exact: true }).click();
-  await expect(page.getByText('Password updated.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new URL('/en/login', link).href);
   await captureS4State(page, 'reset-success');
-  await page.goto('http://127.0.0.1:3003/en/login');
   await shopLogin(page, { locale: 'en', email: customerEmail, password: 'CustomerChanged123!', expectedPath: '/en' });
 });
