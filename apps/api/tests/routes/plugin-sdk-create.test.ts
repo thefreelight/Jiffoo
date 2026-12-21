@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { getPluginManifestIssues } from 'shared';
+import { getPluginManifestIssues } from '@jiffoo/shared';
 import { issuePublisherCertificate, readPluginZipEntries, verifyPluginZip } from 'shared/plugin-signing';
 import { prisma } from '@/config/database';
 import { callContract, dropInternalRuntime } from '@/core/extensions/runtime/plugin-runtime';
