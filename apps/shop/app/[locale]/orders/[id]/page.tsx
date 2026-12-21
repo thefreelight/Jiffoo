@@ -182,6 +182,19 @@ export default function OrderDetailPage() {
 
   return (
     <>
+      <OrderDetailPageComponent
+        order={order}
+        isLoading={loading}
+        config={config}
+        locale={nav.locale}
+        t={t}
+        onCancelOrder={
+          order.status === 'PENDING' && order.paymentStatus === 'PENDING'
+            ? async () => setAction({ kind: 'cancel', order })
+            : undefined
+        }
+        onBackToOrders={() => nav.push('/orders')}
+      />
       {selfHosted && (paymentCheckFailed || order.paymentInstructions || coreOrderCanResume(order)) && (
         <section aria-label={getText('shop.orders.payment', 'Order payment')} className="mx-auto max-w-4xl space-y-3 px-4 py-5">
           {paymentCheckFailed && (
@@ -197,19 +210,6 @@ export default function OrderDetailPage() {
           )}
         </section>
       )}
-      <OrderDetailPageComponent
-        order={order}
-        isLoading={loading}
-        config={config}
-        locale={nav.locale}
-        t={t}
-        onCancelOrder={
-          order.status === 'PENDING' && order.paymentStatus === 'PENDING'
-            ? async () => setAction({ kind: 'cancel', order })
-            : undefined
-        }
-        onBackToOrders={() => nav.push('/orders')}
-      />
       {action && <OrderActionDialog action={action} onClose={() => setAction(null)} onCancelled={cancelled} />}
     </>
   );
