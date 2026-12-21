@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ShopOrderListItemDTO } from 'shared';
 import { apiClient, ordersApi, paymentApi } from '@/lib/api';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { coreCheckout, coreOrderCanResume, corePaymentReturnUrls, type CoreOrderPayment } from '@/lib/self-hosted-checkout';
 
 export type OrderAction = { kind: 'pay' | 'cancel'; order: ShopOrderListItemDTO };
 type Method = { name: string; displayName: string; supportedCurrencies: string[] };
@@ -26,6 +28,7 @@ const strings = {
     'Diese Bestellung stornieren?',
   ],
   back: ['返回', '返回', 'Back', '戻る', '뒤로', 'Retour', 'Zurück'],
+  resume: ['继续付款', '繼續付款', 'Continue payment', '支払いを続ける', '결제 계속', 'Continuer le paiement', 'Zahlung fortsetzen'],
   pay: [
     '选择付款方式',
     '選擇付款方式',
@@ -55,11 +58,14 @@ export function OrderActionDialog({
   onCancelled: () => void;
 }) {
   const nav = useLocalizedNavigation();
+  const selfHosted = isSelfHostedShop();
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [methods, setMethods] = useState<Method[] | null>(null);
+  const [coreOrder, setCoreOrder] = useState<(ShopOrderListItemDTO & CoreOrderPayment) | null>(null);
+  const [instructions, setInstructions] = useState('');
   const { order, kind } = action;
   const index = ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko', 'fr', 'de'].indexOf(nav.locale);
   const t = (key: keyof typeof strings) => strings[key][index] || strings[key][2];
@@ -68,7 +74,13 @@ export function OrderActionDialog({
     const node = dialog.current!;
     node.showModal();
     let live = true;
-    if (kind === 'pay') {
+    if (kind === 'pay' && selfHosted) {
+      void ordersApi.getOrder(order.id).then(result => {
+        if (!live) return;
+        if (result.success && result.data && coreOrderCanResume(result.data)) setCoreOrder(result.data);
+        else setError(fallback);
+      }).catch(() => { if (live) setError(fallback); });
+    } else if (kind === 'pay') {
       paymentApi
         .getAvailableMethods()
         .then((result) => {
@@ -89,9 +101,9 @@ export function OrderActionDialog({
       live = false;
       node.close();
     };
-  }, [kind, order.currency, fallback]);
+  }, [kind, order.currency, order.id, selfHosted, fallback]);
   async function submit(method?: string) {
-    if (busy.current) return;
+    if (busy.current || (kind === 'pay' && selfHosted && (!coreOrder || instructions || error))) return;
     busy.current = true;
     setPending(true);
     setError('');
@@ -99,9 +111,26 @@ export function OrderActionDialog({
       if (kind === 'cancel') {
         const response = await ordersApi.cancelOrder(order.id, 'Cancelled by user');
         if (!response.success) throw new Error(response.error?.message || fallback);
-        window.dispatchEvent(new Event('bokmoo:offer'));
+        if (!selfHosted) window.dispatchEvent(new Event('bokmoo:offer'));
         onCancelled();
         onClose();
+        return;
+      }
+      if (selfHosted) {
+        const result = await coreCheckout.resumePayment({
+          orderId: order.id, ...corePaymentReturnUrls(window.location.origin, nav.locale, order.id),
+        });
+        if (!result.success || !result.data?.action) throw new Error(fallback);
+        const action = result.data.action;
+        if (action.type === 'instructions') {
+          setInstructions(action.text);
+          busy.current = false;
+          setPending(false);
+        } else {
+          const href = new URL(action.url);
+          if (!['http:', 'https:'].includes(href.protocol) || href.username || href.password) throw new Error(fallback);
+          window.location.assign(href.href);
+        }
         return;
       }
       if (!method || !methods?.some((m) => m.name === method)) throw new Error(fallback);
@@ -141,12 +170,13 @@ export function OrderActionDialog({
       className="fixed inset-0 m-auto w-[min(92vw,420px)] rounded-3xl border border-white/15 bg-[#151515] p-6 text-white shadow-2xl backdrop:bg-black/70"
     >
       <h2 id="order-action-title" className="text-xl font-semibold text-white">
-        {kind === 'cancel' ? t('confirm') : t('pay')}
+        {kind === 'cancel' ? t('confirm') : t(selfHosted ? 'resume' : 'pay')}
       </h2>
       <p className="my-4 break-words text-sm text-neutral-300">
         #{order.orderNumber || order.id.slice(-8).toUpperCase()} · {price}
       </p>
-      {kind === 'pay' && methods === null && !error && <p role="status">…</p>}
+      {kind === 'pay' && !error && (selfHosted ? !coreOrder : methods === null) && <p role="status">…</p>}
+      {instructions && <p role="status" className="mb-4 whitespace-pre-wrap">{instructions}</p>}
       {error && (
         <p role="alert" className="mb-4 text-sm text-red-300">
           {error}
@@ -169,6 +199,15 @@ export function OrderActionDialog({
             className="rounded-full bg-red-100 px-5 py-2 text-red-950"
           >
             {t('cancel')}
+          </button>
+        ) : selfHosted ? (
+          !instructions && <button
+            type="button"
+            disabled={pending || !coreOrder || Boolean(error)}
+            onClick={() => submit()}
+            className="rounded-full bg-[#e7c57d] px-5 py-2 text-black disabled:opacity-50"
+          >
+            {t('resume')}
           </button>
         ) : (
           methods?.map((m) => (

@@ -92,6 +92,44 @@ describe('identity finish page', () => {
     window.history.replaceState(null, '', '/en/auth/identity/finish');
   });
 
+  it('exchanges a Core handoff through the cookie BFF and returns to the intended page', async () => {
+    vi.stubEnv('NEXT_PUBLIC_JIFFOO_DEPLOYMENT', 'self-hosted');
+    const code = 'A'.repeat(43);
+    window.history.replaceState(null, '', `/en/auth/identity/finish#code=${code}`);
+    const fetchMock = vi.fn(async () => jsonResponse(200, { success: true, data: { intent: 'login', returnTo: '/en/checkout' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await mount();
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/en/checkout'));
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/bff/auth/identity/exchange',
+        expect.objectContaining({ method: 'POST', credentials: 'same-origin', body: JSON.stringify({ code }) }));
+      expect(setUser).toHaveBeenCalledWith(PROFILE);
+      expect(localStorage.getItem('auth_token')).toBeNull();
+      expect(localStorage.getItem('refresh_token')).toBeNull();
+      expect(window.location.hash).toBe('');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('completes a Core account link without treating it as another login', async () => {
+    vi.stubEnv('NEXT_PUBLIC_JIFFOO_DEPLOYMENT', 'self-hosted');
+    window.history.replaceState(null, '', `/en/auth/identity/finish#code=${'B'.repeat(43)}`);
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, {
+      success: true, data: { intent: 'link', linked: true, returnTo: '/en/profile/settings' },
+    })));
+    try {
+      await mount();
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/en/profile/settings'));
+      expect(setAuthenticated).not.toHaveBeenCalled();
+      expect(getProfile).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('still lands on the profile when the page is remounted mid sign-in', async () => {
     // A provider swapping its render branch, or hydration recovery, mounts
     // this page twice for one handoff code.

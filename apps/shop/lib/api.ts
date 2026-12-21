@@ -34,6 +34,7 @@ import type {
 
 import { parentDomainAuthCookieEnabled } from '@/lib/auth-cookie-policy';
 import { isSelfHostedShop, selfHostedCart, selfHostedRequest } from '@/lib/self-hosted-commerce';
+import type { CoreOrderPayment } from '@/lib/self-hosted-checkout';
 
 /**
  * Lazy initialize API client to avoid environment variable issues during module loading
@@ -230,7 +231,7 @@ export const ordersApi = {
     return selfHostedRequest('GET', `/orders${query.size ? `?${query}` : ''}`);
   },
 
-  getOrder: (id: string): Promise<ApiResponse<ShopOrderDetailDTO>> =>
+  getOrder: (id: string): Promise<ApiResponse<ShopOrderDetailDTO & CoreOrderPayment>> =>
     isSelfHostedShop()
       ? selfHostedRequest('GET', `/orders/${encodeURIComponent(id)}`)
       : apiClient.get(API_ENDPOINTS.ORDERS.DETAIL.replace(':id', id)),
@@ -267,7 +268,9 @@ export const ordersApi = {
 
   // Cancel order
   cancelOrder: (orderId: string, cancelReason: string): Promise<ApiResponse<void>> =>
-    apiClient.post(`/orders/${orderId}/cancel`, { cancelReason }),
+    isSelfHostedShop()
+      ? selfHostedRequest('POST', `/orders/${encodeURIComponent(orderId)}/cancel`, { cancelReason })
+      : apiClient.post(`/orders/${orderId}/cancel`, { cancelReason }),
 };
 
 // Store Context API - For store identification

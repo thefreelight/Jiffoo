@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { coreCheckout, type CoreCheckoutItem, type CoreQuote, type CoreShippingAddress, type CoreTaxAddress } from '@/lib/self-hosted-checkout';
+import { coreCheckout, corePaymentReturnUrls, type CoreCheckoutItem, type CoreQuote, type CoreShippingAddress, type CoreTaxAddress } from '@/lib/self-hosted-checkout';
 
 type Props = {
   locale: string;
@@ -94,13 +94,10 @@ export function CoreCheckoutReview(props: Props) {
       }
 
       const id = placedOrder.current.id;
-      const returnUrl = new URL(`/${locale}/orders/${encodeURIComponent(id)}`, window.location.origin);
-      const cancelUrl = new URL(returnUrl);
-      returnUrl.searchParams.set('payment', 'return');
-      cancelUrl.searchParams.set('payment', 'cancel');
+      const { returnUrl, cancelUrl } = corePaymentReturnUrls(window.location.origin, locale, id);
       const start = () => coreCheckout.startPayment({
         orderId: id, paymentMethod, idempotencyKey: paymentKey.current,
-        successUrl: returnUrl.href, cancelUrl: cancelUrl.href,
+        successUrl: returnUrl, cancelUrl,
       });
       paymentKey.current ||= crypto.randomUUID();
       let payment = await start();

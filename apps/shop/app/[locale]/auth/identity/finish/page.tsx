@@ -16,12 +16,18 @@ import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useShopTheme } from '@/lib/themes/provider';
 import { useT } from 'shared/src/i18n/react';
+import { isShopLocale, type ShopLocale } from '@/lib/locale';
+import { coreIdentity, coreIdentityReturnTo } from '@/lib/self-hosted-identity';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { identityHandoffCode } from '@/lib/social-auth';
 
 function readHandoffCode(): { code: string | null; errorCode: string | null } {
   if (typeof window === 'undefined') return { code: null, errorCode: null };
   const hash = window.location.hash.replace(/^#/, '');
   const search = window.location.search.replace(/^\?/, '');
-  const code = new URLSearchParams(hash).get('code');
+  const code = isSelfHostedShop()
+    ? identityHandoffCode(window.location.hash) || null
+    : new URLSearchParams(hash).get('code');
   const errorCode = new URLSearchParams(search).get('error');
   return { code, errorCode };
 }
@@ -52,7 +58,7 @@ function describeError(code: string | null, fallback: string): string {
 }
 
 type FinishResult =
-  | { kind: 'signed-in'; profile: unknown; announce: boolean }
+  | { kind: 'signed-in'; profile: unknown; announce: boolean; returnTo?: string }
   | { kind: 'linked'; returnTo: string }
   | { kind: 'failed'; message: string };
 
@@ -72,7 +78,21 @@ async function loadProfile(): Promise<unknown> {
   }
 }
 
-async function exchangeHandoff(code: string, getHref: (path: string) => string): Promise<FinishResult> {
+async function exchangeHandoff(code: string, getHref: (path: string) => string, locale: ShopLocale): Promise<FinishResult> {
+  if (isSelfHostedShop()) {
+    try {
+      const response = await coreIdentity.exchange(code);
+      if (!response.success || !response.data) {
+        return { kind: 'failed', message: describeError(response.error?.code ?? null, 'Sign-in could not be completed') };
+      }
+      const returnTo = coreIdentityReturnTo(response.data.returnTo, locale);
+      return response.data.intent === 'link'
+        ? { kind: 'linked', returnTo }
+        : { kind: 'signed-in', profile: await loadProfile(), announce: true, returnTo };
+    } finally {
+      dropHandoffFromUrl();
+    }
+  }
   const response = await fetch(`${(process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/+$/, '')}/v1/auth/identity/exchange`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -118,10 +138,10 @@ async function exchangeHandoff(code: string, getHref: (path: string) => string):
 // same code twice and never turns a finished sign-in into an error.
 const exchanges = new Map<string, Promise<FinishResult>>();
 
-function finishSignIn(code: string, getHref: (path: string) => string): Promise<FinishResult> {
+function finishSignIn(code: string, getHref: (path: string) => string, locale: ShopLocale): Promise<FinishResult> {
   let running = exchanges.get(code);
   if (!running) {
-    running = exchangeHandoff(code, getHref);
+    running = exchangeHandoff(code, getHref, locale);
     exchanges.set(code, running);
   }
   return running;
@@ -162,15 +182,22 @@ export default function AuthIdentityFinishPage() {
       let result: FinishResult;
       const { code, errorCode } = readHandoffCode();
       if (errorCode) {
+        if (isSelfHostedShop()) dropHandoffFromUrl();
         result = { kind: 'failed', message: describeError(errorCode, 'Sign-in failed') };
       } else if (code) {
         try {
-          result = await finishSignIn(code, latest.current.getHref);
+          result = await finishSignIn(code, latest.current.getHref, isShopLocale(locale) ? locale : 'en');
         } catch {
           // The exchange never got an answer. Show the way back rather than
           // leaving the spinner up for good.
           result = { kind: 'failed', message: describeError('IDENTITY_UNAVAILABLE', 'Sign-in could not be completed') };
         }
+      } else if (isSelfHostedShop()) {
+        dropHandoffFromUrl();
+        const profile = await loadProfile();
+        result = profile
+          ? { kind: 'signed-in', profile, announce: false }
+          : { kind: 'failed', message: describeError(null, 'Missing sign-in handoff code') };
       } else if (apiClient.getToken()) {
         // No handoff in the URL. After a successful sign-in the code has been
         // dropped from it, so a signed-in visitor landing here just moves on.
@@ -206,7 +233,7 @@ export default function AuthIdentityFinishPage() {
 
       const redirectPath = result.kind === 'linked'
         ? result.returnTo
-        : sessionStorage.getItem('redirectAfterLogin') || getHref('/profile');
+        : result.returnTo || sessionStorage.getItem('redirectAfterLogin') || getHref('/profile');
       sessionStorage.removeItem('redirectAfterLogin');
       router.replace(redirectPath);
     }
