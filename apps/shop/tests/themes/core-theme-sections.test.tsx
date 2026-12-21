@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CoreThemeSections } from '@/components/core-theme-sections';
+import { CoreRelatedProducts, CoreThemeSections } from '@/components/core-theme-sections';
 
 vi.mock('@/lib/server-api-url', () => ({ buildServerApiUrl: async (path: string) => 'https://unused.test/api/v1' + path }));
 vi.mock('@/lib/server-store-context', () => ({ getServerStoreContext: async () => ({ currency: 'EUR' }) }));
@@ -32,5 +32,19 @@ describe('Core theme sections in the shared storefront', () => {
     expect(fetchMock.mock.calls.map(([url]) => url.pathname)).toEqual(['/api/v1/products/removed', '/api/v1/products/selected']);
     expect(markup).toContain('href="/en/products/selected"');
     expect(markup).toContain('€9.00');
+  });
+
+  it('uses a category slug to select the Core category, excluding the viewed product and unrelated categories', async () => {
+    const fetchMock = vi.fn(async (url: URL) => url.pathname.endsWith('/categories')
+      ? Response.json({ success: true, data: { items: [{ id: 'category-id', slug: 'accessories', name: 'Accessories' }], totalPages: 1 } })
+      : Response.json({ success: true, data: { items: [
+          { id: 'viewed', name: 'Viewed product', price: 12, images: [] },
+          { id: 'related', name: 'Related accessory', price: 9, images: [] },
+        ] } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const markup = renderToStaticMarkup(await CoreRelatedProducts({ locale: 'en', categorySlug: 'accessories', productId: 'viewed' }));
+    expect(fetchMock.mock.calls[1][0].searchParams.get('category')).toBe('category-id');
+    expect(markup).toContain('href="/en/products/related"');
+    expect(markup).not.toContain('Viewed product');
   });
 });

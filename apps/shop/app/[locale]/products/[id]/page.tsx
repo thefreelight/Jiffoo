@@ -20,7 +20,7 @@ import {
 import { storeDefaultLocale, storeLocales } from '@/lib/store-locales';
 import type { ApiResponse, ShopProductDetailDTO } from 'shared';
 import ProductDetailClient from './ProductDetailClient';
-import { CoreThemeSections } from '@/components/core-theme-sections';
+import { CoreRelatedProducts, CoreThemeSections } from '@/components/core-theme-sections';
 import { getSelfHostedTheme } from '@/lib/self-hosted-theme';
 import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
@@ -31,7 +31,9 @@ interface ProductPageProps {
   }>;
 }
 
-async function getServerProduct(id: string, locale: string): Promise<ShopProductDetailDTO> {
+type ShopProduct = ShopProductDetailDTO & { categorySlug?: string | null };
+
+async function getServerProduct(id: string, locale: string): Promise<ShopProduct> {
   const fetchJson = async (path: string) => {
     const url = new URL(await buildServerApiUrl(path));
     url.searchParams.set('locale', locale);
@@ -45,9 +47,9 @@ async function getServerProduct(id: string, locale: string): Promise<ShopProduct
       },
     });
 
-    let payload: ApiResponse<ShopProductDetailDTO> | null = null;
+    let payload: ApiResponse<ShopProduct> | null = null;
     try {
-      payload = await response.json() as ApiResponse<ShopProductDetailDTO>;
+      payload = await response.json() as ApiResponse<ShopProduct>;
     } catch {
       payload = null;
     }
@@ -62,7 +64,7 @@ async function getServerProduct(id: string, locale: string): Promise<ShopProduct
 
   const fallback = await fetchJson('/products');
   const fallbackItems = fallback.payload?.success && fallback.payload.data
-    ? (fallback.payload.data as { items?: ShopProductDetailDTO[] }).items || []
+    ? (fallback.payload.data as { items?: ShopProduct[] }).items || []
     : [];
   const matchedProduct = fallbackItems.find((product) => product.id === id);
   if (matchedProduct) {
@@ -216,7 +218,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
       />
 
       {/* Render client component for interactivity */}
-      <ProductDetailClient product={product} locale={resolvedParams.locale} />
+      {coreTheme ? <div data-core-product-gallery={coreTheme.layout.pages.product.gallery}>
+        <ProductDetailClient product={product} locale={resolvedParams.locale} />
+      </div> : <ProductDetailClient product={product} locale={resolvedParams.locale} />}
+      {coreTheme?.layout.pages.product.showRelatedProducts && product.categorySlug &&
+        <CoreRelatedProducts locale={resolvedParams.locale} categorySlug={product.categorySlug} productId={product.id} />}
       {coreTheme && <CoreThemeSections sections={coreTheme.layout.slots['product.bottom']} locale={resolvedParams.locale} />}
     </>
   );

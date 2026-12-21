@@ -153,7 +153,11 @@ export function ThemedLayout({ children }: ThemedLayoutProps) {
 
   // Render themed layout with header, footer, and main content
   return (
-    <div className="relative flex min-h-screen flex-col">
+    <div className="relative flex min-h-screen flex-col"
+      data-core-header-variant={coreThemeShell?.header.variant}
+      data-core-header-menu={coreThemeShell?.header.menu}
+      data-core-header-search={coreThemeShell ? String(coreThemeShell.header.showSearch) : undefined}
+    >
       <HeaderComponent {...headerProps} />
       <main id="main" className="flex-1" tabIndex={-1}>{showAnnouncement && coreThemeShell?.announcement}{children}</main>
       {coreThemeShell?.footer ?? <FooterComponent {...footerProps} />}

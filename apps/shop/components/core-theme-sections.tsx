@@ -1,31 +1,53 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Check, Star, Truck } from 'lucide-react';
-import type { ApiResponse, PageResult, ShopProductListItemDTO } from 'shared';
-import { buildServerApiUrl } from '@/lib/server-api-url';
+import type { PageResult, ShopProductListItemDTO } from 'shared';
+import { getCoreCategories, readCoreCatalog } from '@/lib/core-theme-catalog';
 import { getServerStoreContext } from '@/lib/server-store-context';
 import { coreThemeHref, coreThemeImage, type CoreThemeSection } from '@/lib/core-theme-layout';
 
-type Category = { id: string; slug: string; name: string };
 const text = (value: unknown) => typeof value === 'string' ? value : '';
 const records = (value: unknown) => Array.isArray(value)
   ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
   : [];
 const ids = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
-async function catalog<T>(path: string, locale: string, filters: Record<string, string> = {}) {
-  const url = new URL(await buildServerApiUrl(path));
-  for (const [key, value] of Object.entries({ ...filters, locale })) url.searchParams.set(key, value);
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
-  if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error(`Core catalog returned ${response.status}`);
-  const result = await response.json() as ApiResponse<T>;
-  return result.success ? result.data : undefined;
-}
-
 function Photo({ source, alt }: { source: unknown; alt: unknown }) {
   const src = coreThemeImage(source);
   return src ? <Image src={src} alt={text(alt)} width={960} height={540} unoptimized className="h-auto w-full rounded-lg object-cover" /> : null;
+}
+
+function ProductCards({ items, locale, currency, columns = 4 }: {
+  items: ShopProductListItemDTO[]; locale: string; currency: string; columns?: number;
+}) {
+  const columnsClass = ['md:grid-cols-1', 'md:grid-cols-2', 'md:grid-cols-3', 'md:grid-cols-4', 'md:grid-cols-5'];
+  const money = new Intl.NumberFormat(locale, { style: 'currency', currency: /^[A-Z]{3}$/.test(currency) ? currency : 'USD' });
+  return <ul className={`grid grid-cols-2 gap-4 ${columnsClass[columns - 1] ?? columnsClass[3]}`}>
+    {items.map(product => <li key={product.id}><Link className="block rounded-lg border p-4" href={`/${locale}/products/${encodeURIComponent(product.id)}`}>
+      <Photo source={product.images?.[0]} alt={product.name} /><h3>{product.name}</h3><p>{money.format(product.price)}</p>
+    </Link></li>)}
+  </ul>;
+}
+
+export async function CoreRelatedProducts({ locale, categorySlug, productId }: {
+  locale: string; categorySlug: string; productId: string;
+}) {
+  try {
+    const category = (await getCoreCategories(locale)).find(item => item.slug === categorySlug);
+    if (!category) return null;
+    const response = await readCoreCatalog<PageResult<ShopProductListItemDTO>>('/products', locale, { category: category.id, limit: '5', sortBy: 'createdAt', sortOrder: 'desc' });
+    const items = response?.items.filter(item => item.id !== productId).slice(0, 4) ?? [];
+    if (!items.length) return null;
+    const title = locale === 'zh-Hans' ? '相关商品' : locale === 'zh-Hant' ? '相關商品' : 'Related products';
+    const currency = (await getServerStoreContext())?.currency ?? 'USD';
+    return <section data-core-related-products className="mx-auto max-w-7xl px-4 py-6" aria-label={title}>
+      <h2 className="mb-3 text-2xl font-semibold">{title}</h2>
+      <ProductCards items={items} locale={locale} currency={currency} />
+    </section>;
+  } catch (error) {
+    console.error('[Core related products]', error);
+    return null;
+  }
 }
 
 async function CoreSection({ section, locale, currency }: { section: CoreThemeSection; locale: string; currency: string }) {
@@ -63,7 +85,7 @@ async function CoreSection({ section, locale, currency }: { section: CoreThemeSe
       })}</ul>;
     case 'category-list': {
       const selected = ids(s.categoryIds);
-      const categories = (await catalog<PageResult<Category>>('/products/categories', locale, { limit: '100' }))?.items ?? [];
+      const categories = await getCoreCategories(locale);
       const groups = selected.length ? selected.flatMap(id => categories.find(category => category.id === id) ?? []) : categories;
       return groups.length ? <>{heading}<ul className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {groups.map(category => <li key={category.id}><Link className="block rounded-lg border p-4" href={`/${locale}/products?category=${encodeURIComponent(category.id)}`}>{category.name}</Link></li>)}
@@ -75,17 +97,11 @@ async function CoreSection({ section, locale, currency }: { section: CoreThemeSe
       if (s.source === 'category' && !category) return null;
       const items = s.source === 'manual'
         ? (await Promise.all([...new Set(ids(s.productIds))].slice(0, limit)
-          .map(id => catalog<ShopProductListItemDTO>(`/products/${encodeURIComponent(id)}`, locale)))).flatMap(product => product ?? [])
-        : (await catalog<PageResult<ShopProductListItemDTO>>('/products', locale, {
+          .map(id => readCoreCatalog<ShopProductListItemDTO>(`/products/${encodeURIComponent(id)}`, locale)))).flatMap(product => product ?? [])
+        : (await readCoreCatalog<PageResult<ShopProductListItemDTO>>('/products', locale, {
           limit: String(limit), sortBy: 'createdAt', sortOrder: 'desc', ...(s.source === 'category' ? { category } : {}),
         }))?.items ?? [];
-      const columns = ['md:grid-cols-1', 'md:grid-cols-2', 'md:grid-cols-3', 'md:grid-cols-4', 'md:grid-cols-5'];
-      const money = new Intl.NumberFormat(locale, { style: 'currency', currency: /^[A-Z]{3}$/.test(currency) ? currency : 'USD' });
-      return items.length ? <>{heading}<ul className={`grid grid-cols-2 gap-4 ${columns[Number(s.columns ?? 4) - 1] ?? columns[3]}`}>
-        {items.map(product => <li key={product.id}><Link className="block rounded-lg border p-4" href={`/${locale}/products/${encodeURIComponent(product.id)}`}>
-          <Photo source={product.images?.[0]} alt={product.name} /><h3>{product.name}</h3><p>{money.format(product.price)}</p>
-        </Link></li>)}
-      </ul></> : null;
+      return items.length ? <>{heading}<ProductCards items={items} locale={locale} currency={currency} columns={Number(s.columns ?? 4)} /></> : null;
     }
   }
 }

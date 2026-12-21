@@ -7,6 +7,7 @@
 
 import type { Metadata, Viewport } from 'next';
 import '@/styles/globals.css';
+import '@/styles/core-theme-layout.css';
 import { Providers } from './providers';
 import { DevTools } from '@/components/dev-tools';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';

@@ -74,6 +74,7 @@ export default async function LocaleLayout({ children, params }: Props) {
   const announcements = coreTheme?.layout.pages.home.sections.filter(section => section.type === 'announcement-bar') ?? [];
   const columns = coreTheme?.layout.footer.columns ?? [];
   const coreThemeShell = coreTheme ? {
+    header: coreTheme.layout.header,
     announcement: announcements.length ? <div className="pt-20"><CoreThemeSections sections={announcements} locale={locale} /></div> : undefined,
     footer: columns.length ? <footer className="bg-[var(--shop-extras-footer-bg)] text-[var(--shop-extras-footer-text)]">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
