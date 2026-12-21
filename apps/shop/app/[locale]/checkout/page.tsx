@@ -119,7 +119,31 @@ export default function CheckoutPage() {
   React.useEffect(() => {
     if (!isAuthenticated || savedAddress) return;
     let cancelled = false;
+    const readLastOrderAddress = async () => {
+      try {
+        const response = await ordersApi.getOrders(selfHosted ? { limit: 1 } : {});
+        const latest = response.data?.items?.[0]?.shippingAddress;
+        if (cancelled || !latest) return;
+        setSavedAddress({
+          email: user?.email,
+          firstName: latest.firstName,
+          lastName: latest.lastName,
+          phone: latest.phone,
+          addressLine1: latest.addressLine1 || latest.street || latest.address,
+          city: latest.city,
+          state: latest.state,
+          postalCode: latest.postalCode,
+          country: latest.country,
+        });
+      } catch {
+        // Prefill is best-effort.
+      }
+    };
     (async () => {
+      if (selfHosted) {
+        await readLastOrderAddress();
+        return;
+      }
       // Preferred source: the shopper's address book (#391) — default address
       // first. Falls back to the most recent order's shipping address.
       try {
@@ -169,29 +193,12 @@ export default function CheckoutPage() {
       } catch {
         // Address book unavailable (guest or API error) — try last order.
       }
-      try {
-        const response = await ordersApi.getOrders({});
-        const latest = response.data?.items?.[0]?.shippingAddress;
-        if (cancelled || !latest) return;
-        setSavedAddress({
-          email: user?.email,
-          firstName: latest.firstName,
-          lastName: latest.lastName,
-          phone: latest.phone,
-          addressLine1: latest.addressLine1 || latest.street || latest.address,
-          city: latest.city,
-          state: latest.state,
-          postalCode: latest.postalCode,
-          country: latest.country,
-        });
-      } catch {
-        // Prefill is best-effort.
-      }
+      await readLastOrderAddress();
     })();
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, savedAddress, user?.email]);
+  }, [isAuthenticated, savedAddress, selfHosted, user?.email]);
 
   const handlePickSavedAddress = React.useCallback((address: SavedAddress) => {
     const nameParts = (address.name || '').trim().split(/\s+/).filter(Boolean);

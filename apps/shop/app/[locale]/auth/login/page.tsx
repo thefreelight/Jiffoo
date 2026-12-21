@@ -16,6 +16,9 @@ import { useSocialAuthProviders, type SocialProvider } from '@/hooks/use-social-
 import { useShopTheme } from '@/lib/themes/provider';
 import { useT } from 'shared/src/i18n/react';
 import { LoadingState, ErrorState } from '@/components/ui/state-components';
+import { safeNextPath } from '@/lib/auth-contract';
+import { isShopLocale } from '@/lib/locale';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
 export default function LoginPage() {
   const { theme, config, isLoading: themeLoading } = useShopTheme();
@@ -75,7 +78,9 @@ export default function LoginPage() {
         title: getText('shop.auth.login.success', 'Login successful'),
         description: getText('shop.auth.login.welcomeBack', 'Welcome back!'),
       });
-      const redirectPath = sessionStorage.getItem('redirectAfterLogin');
+      const next = new URLSearchParams(window.location.search).get('next');
+      const coreDestination = isSelfHostedShop() && next && isShopLocale(nav.locale) ? safeNextPath(next, nav.locale) : null;
+      const redirectPath = coreDestination ?? sessionStorage.getItem('redirectAfterLogin');
       if (redirectPath) {
         // redirectPath already contains /{locale} from nav.getHref()
         // Use for redirect after login
