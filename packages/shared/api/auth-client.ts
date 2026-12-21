@@ -3,7 +3,7 @@
  * Provides methods for all authentication-related API calls
  */
 
-import { ApiClient, ApiResponse, LoginCredentials, RegisterData, UserProfile } from './client';
+import { ApiClient, ApiResponse, LoginCredentials, RegisterData, UserProfile, isAuthRejection } from './client';
 import { AuthBootstrapStatus, RefreshTokenResponse } from '../src/types/auth';
 import { API_ENDPOINTS } from '../src/utils/constants';
 
@@ -217,20 +217,14 @@ export class AuthClient extends ApiClient {
           }
         };
       } else {
-        // Auth invalid, clear local status
-        this.clearAuth();
-        return {
-          success: true,
-          data: { valid: false }
-        };
+        if (isAuthRejection(profileResponse.httpStatus, profileResponse.error?.code)) {
+          this.clearAuth();
+          return { success: true, data: { valid: false } };
+        }
+        return { success: false, httpStatus: profileResponse.httpStatus, error: profileResponse.error };
       }
-    } catch (error) {
-      // Auth invalid, clear local status
-      this.clearAuth();
-      return {
-        success: true,
-        data: { valid: false }
-      };
+    } catch {
+      return { success: false, error: { code: 'REQUEST_FAILED', message: 'Unable to validate authentication' } };
     }
   }
 

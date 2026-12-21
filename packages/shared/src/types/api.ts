@@ -2,6 +2,7 @@ export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   message?: string;
+  httpStatus?: number;
   error?: {
     code: string;
     message: string;

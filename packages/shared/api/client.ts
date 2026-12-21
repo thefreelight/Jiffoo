@@ -12,6 +12,11 @@ import { StorageAdapter, StorageAdapterFactory } from './storage-adapters';
 import type { ApiResponse as SharedApiResponse } from '../src/types/api';
 export type ApiResponse<T = any> = SharedApiResponse<T>;
 
+export function isAuthRejection(status: number | undefined, code: string | undefined): boolean {
+  return status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN', 'SESSION_REVOKED', 'REFRESH_FAILED', 'NO_REFRESH_TOKEN', 'LOGIN_FAILED'].includes(code ?? '')
+    || status === 403 && code === 'ACCOUNT_INACTIVE';
+}
+
 /**
  * Normalize a 2xx response body into the ApiResponse envelope.
  * Self-hosted / native-core deployments may serve snapshot routes
@@ -240,7 +245,10 @@ export class ApiClient {
               return this.axiosInstance(originalRequest);
             }
           } catch (refreshError) {
-            if (this.onSessionExpired) return Promise.reject(refreshError);
+            if (this.onSessionExpired || !axios.isAxiosError(refreshError) ||
+              !isAuthRejection(refreshError.response?.status, refreshError.response?.data?.error?.code)) {
+              return Promise.reject(refreshError);
+            }
             // Refresh failed, clear auth and redirect to login
             this.clearAuth();
             if (typeof window !== 'undefined') {
@@ -405,7 +413,7 @@ export class ApiClient {
       }
 
       const response = await axios.post(
-        `${this.onSessionExpired ? this.axiosInstance.defaults.baseURL : envConfig.getApiServiceBaseUrl()}/auth/refresh`,
+        `${this.axiosInstance.defaults.baseURL}/auth/refresh`,
         { refresh_token: refreshToken },
         { withCredentials: true, timeout: this.axiosInstance.defaults.timeout }
       );
@@ -431,7 +439,9 @@ export class ApiClient {
     } catch (error) {
       if (this.onSessionExpired) {
         if (axios.isAxiosError(error) && error.response?.status === 401) expire();
-        else throw new Error('Session refresh unavailable. Please retry.');
+        else throw error;
+      } else {
+        throw error;
       }
     }
 
@@ -447,11 +457,12 @@ export class ApiClient {
       if (axios.isAxiosError(error)) {
         const apiError = error.response?.data as ApiResponse<T>;
         if (apiError) {
-          return apiError;
+          return { ...apiError, httpStatus: error.response?.status };
         }
 
         return {
           success: false,
+          httpStatus: error.response?.status,
           error: {
             code: 'REQUEST_FAILED',
             message: error.message
