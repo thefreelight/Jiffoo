@@ -6,6 +6,7 @@ const nextConfig = createNextConfig({
   appName: 'Frontend',
   port: 3003,
   outputFileTracingRoot: path.resolve(__dirname, '../..'),
+  experimental: process.env.JIFFOO_PAGES_PREVIEW_BUILD === '1' ? { globalNotFound: true } : {},
   // A crawler that does not run JavaScript must get the finished <head> in one
   // go. Next.js holds the document for the user agents below until the page's
   // metadata has resolved, and streams it (title and canonical at the end of

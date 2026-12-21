@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { shopApi } from '@/lib/core-transport';
 import { classifyAvailability, type ShopAvailability } from '@/lib/availability';
 import { coreAuthRejection, safeCoreFailure } from '@/lib/core-errors';
-import { randomBytes } from 'node:crypto';
 import { IDENTITY_BINDING_COOKIE, IDENTITY_BINDING_SECONDS, identityStartPath, identityConnectionPath } from '@/lib/social-auth';
 import {
   ACCESS_COOKIE, REFRESH_COOKIE, REFRESH_SECONDS, ORIGIN_ERROR,
@@ -61,7 +60,8 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
       if (Object.prototype.hasOwnProperty.call(data, 'browserBinding')) throw new Error('Client binding is not accepted');
       if (data.intent !== 'login' && data.intent !== 'link') throw new Error('Invalid intent');
       identityIntent = data.intent;
-      binding = randomBytes(32).toString('base64url');
+      binding = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       init.body = JSON.stringify({ ...data, browserBinding: binding });
     } catch { return NextResponse.json({ success: false, error: { code: 'VALIDATION_ERROR' } }, { status: 400 }); }
   }
