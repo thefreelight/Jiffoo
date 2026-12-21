@@ -27,6 +27,7 @@ import { DocumentLanguage } from '@/components/document-language';
 import { getThemeMessages } from '@/lib/theme-i18n-server';
 import { ThemeAssetPreloadsForTheme } from '@/components/theme-asset-preloads';
 import { shouldLoadThemePackResources } from '@/lib/theme-pack/resource-policy';
+import { CoreThemeShellProvider } from '@/components/core-theme-shell-context';
 
 export async function LocaleProviders({
   locale,
@@ -34,6 +35,7 @@ export async function LocaleProviders({
   initialActiveTheme,
   serverActiveTheme,
   themeManifest,
+  coreThemeShell,
   children,
 }: {
   locale: Locale;
@@ -45,6 +47,7 @@ export async function LocaleProviders({
   serverActiveTheme?: ActiveTheme | null;
   /** The active theme's manifest, when the page already read it; `undefined` when it has not. */
   themeManifest?: Record<string, unknown> | null;
+  coreThemeShell?: { announcement?: React.ReactNode; footer?: React.ReactNode };
   children: React.ReactNode;
 }) {
   // The theme whose first files the page names. A builtin theme has none to preload.
@@ -65,13 +68,15 @@ export async function LocaleProviders({
             <SkipToMain />
             <OfflineDetector position="top" />
             <PageTracker />
-            <ConditionalLayout
+            <CoreThemeShellProvider value={coreThemeShell ?? null}>
+              <ConditionalLayout
               initialContext={initialContext}
               initialActiveTheme={initialActiveTheme}
               serverActiveTheme={serverActiveTheme ?? null}
             >
               {children}
-            </ConditionalLayout>
+              </ConditionalLayout>
+            </CoreThemeShellProvider>
             <Toaster />
           </Suspense>
         </ThemeMessagesRegistrar>

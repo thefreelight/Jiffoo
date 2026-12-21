@@ -215,10 +215,7 @@ export default async function RootLayout({
   const scripts = await pluginScripts;
   // The page's language: the root layout is the only place <html lang> can be set.
   const locale = await documentLocale();
-  const coreTheme = isSelfHostedShop() ? await getSelfHostedTheme(locale).catch((error: unknown) => {
-    console.error('[Core theme]', error);
-    return null;
-  }) : null;
+  const coreTheme = isSelfHostedShop() ? await getSelfHostedTheme(locale) : null;
 
   // Generate dynamic theme styles ONLY for builtin themes
   // For installed Theme Packs, the client-side ThemePackProvider will handle CSS injection

@@ -20,6 +20,9 @@ import {
 import { storeDefaultLocale, storeLocales } from '@/lib/store-locales';
 import type { ApiResponse, ShopProductDetailDTO } from 'shared';
 import ProductDetailClient from './ProductDetailClient';
+import { CoreThemeSections } from '@/components/core-theme-sections';
+import { getSelfHostedTheme } from '@/lib/self-hosted-theme';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
 interface ProductPageProps {
   params: Promise<{
@@ -153,6 +156,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
  */
 export default async function ProductPage({ params }: ProductPageProps) {
   const resolvedParams = await params;
+  const coreTheme = isSelfHostedShop() ? await getSelfHostedTheme(resolvedParams.locale) : null;
   const publicOrigin = await resolvePublicOrigin();
   const siteName = (await fetchStoreName(publicOrigin)) ?? 'Jiffoo';
 
@@ -213,6 +217,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
       {/* Render client component for interactivity */}
       <ProductDetailClient product={product} locale={resolvedParams.locale} />
+      {coreTheme && <CoreThemeSections sections={coreTheme.layout.slots['product.bottom']} locale={resolvedParams.locale} />}
     </>
   );
 }

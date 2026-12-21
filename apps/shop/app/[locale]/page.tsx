@@ -19,6 +19,9 @@ import {
   resolveThemePageCopy,
 } from '@/lib/seo/theme-page-copy';
 import HomePageClient from './HomePageClient';
+import { CoreThemeSections } from '@/components/core-theme-sections';
+import { getSelfHostedTheme } from '@/lib/self-hosted-theme';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
 interface HomePageProps {
   params: Promise<{ locale: string }>;
@@ -35,6 +38,7 @@ export async function generateMetadata({ params }: HomePageProps): Promise<Metad
 
 export default async function HomePage({ params }: HomePageProps) {
   const { locale } = await params;
+  const coreTheme = isSelfHostedShop() ? await getSelfHostedTheme(locale) : null;
   const context = await getServerStoreContext({ cache: 'no-store' });
   const brandName = resolveBrandName(context) || 'BOKMOO';
   const origin = await resolvePublicOrigin();
@@ -71,7 +75,9 @@ export default async function HomePage({ params }: HomePageProps) {
   });
   return (
     <>
-      <HomePageClient />
+      {coreTheme ? <div className={coreTheme.layout.pages.home.sections.some(section => section.type === 'announcement-bar') ? undefined : 'pt-20'}>
+        <CoreThemeSections sections={coreTheme.layout.pages.home.sections.filter(section => section.type !== 'announcement-bar')} locale={locale} currency={context?.currency} />
+      </div> : <HomePageClient />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structuredData }} />
     </>
   );

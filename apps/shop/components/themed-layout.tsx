@@ -13,6 +13,9 @@ import { useCartStore } from '@/store/cart';
 import { useStoreContext } from '@/store/store';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useT, useLocale } from 'shared/src/i18n/react';
+import { useContext } from 'react';
+import { usePathname } from 'next/navigation';
+import { CoreThemeShellContext } from '@/components/core-theme-shell-context';
 
 interface ThemedLayoutProps {
   children: React.ReactNode;
@@ -26,6 +29,9 @@ interface ThemedLayoutProps {
  * It handles all the theme-related layout logic.
  */
 export function ThemedLayout({ children }: ThemedLayoutProps) {
+  const coreThemeShell = useContext(CoreThemeShellContext);
+  const pathname = usePathname();
+  const showAnnouncement = !/^\/[^/]+\/(?:checkout|payment)(?:\/|$)/.test(pathname ?? '');
   const { theme, config, isLoading: themeLoading } = useShopTheme();
   const { isAuthenticated, user, logout } = useAuthStore();
   const { cart } = useCartStore();
@@ -149,8 +155,8 @@ export function ThemedLayout({ children }: ThemedLayoutProps) {
   return (
     <div className="relative flex min-h-screen flex-col">
       <HeaderComponent {...headerProps} />
-      <main id="main" className="flex-1" tabIndex={-1}>{children}</main>
-      <FooterComponent {...footerProps} />
+      <main id="main" className="flex-1" tabIndex={-1}>{showAnnouncement && coreThemeShell?.announcement}{children}</main>
+      {coreThemeShell?.footer ?? <FooterComponent {...footerProps} />}
     </div>
   );
 }
