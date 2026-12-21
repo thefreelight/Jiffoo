@@ -76,12 +76,14 @@ export const common = {
     disabled: '已停用',
     shipped: '已發貨',
     delivered: '已送達',
+    "live": "實時",
   },
 
   // Common messages
   messages: {
     saveSuccess: '儲存成功',
     saveFailed: '儲存失敗',
+    "loading": "正在載入…",
   },
 
   // Labels
@@ -121,6 +123,13 @@ export const common = {
     offline: '你目前處於離線狀態，部分功能可能無法使用。',
     backOnline: '網路已恢復',
     dismissNotice: '關閉提示',
+    "openMenu": "開啟選單",
+    "updateAvailable": "有新版本可用",
+    "collapsePlugins": "收起外掛",
+    "expandPlugins": "展開外掛",
+    "managementWorkspace": "管理工作空間",
+    "notifications": "通知",
+    "aiAssistant": "AI 助手",
   },
   errors: {
     uploadStorageUnavailable: '上傳儲存暫時無法使用，請稍後再試。',
@@ -189,6 +198,7 @@ export const common = {
     lastPage: '最後一頁',
     previousPage: '上一頁',
     nextPage: '下一頁',
+    "pagination": "分頁",
   },
 
   // Language
@@ -201,6 +211,8 @@ export const common = {
     ko: '韓語',
     fr: '法語',
     de: '德語',
+    "zh-Hans": "簡體中文",
+    "changeLanguage": "切換語言",
   },
 
   // Footer
@@ -210,6 +222,31 @@ export const common = {
     privacyPolicy: '隱私政策',
     contactUs: '聯絡我們',
     help: '說明',
+  },
+  "refresh": "重新整理",
+  "retry": "重試",
+  "save": "儲存",
+  "saving": "正在儲存…",
+  "dialog": {
+    "close": "關閉"
+  },
+  "errorPage": {
+    "errorId": "錯誤 ID："
+  },
+  "globalError": {
+    "retry": "再試一次",
+    "title": "出錯了！"
+  },
+  "notFound": {
+    "goBackHome": "回到首頁",
+    "pageNotFound": "找不到頁面",
+    "sorryThePageYouAreLooking": "抱歉，你要找的頁面不存在。"
+  },
+  "state": {
+    "back": "返回",
+    "errorDetailsDevelopmentMode": "錯誤詳情（開發模式）",
+    "goHome": "回首頁",
+    "retry": "重試"
   },
 };
 

@@ -7,6 +7,7 @@
 
 import { adminBulkActionMessages } from '../admin-bulk-actions';
 import { adminRecordLabels } from '../admin-record-labels';
+import { pluginMessages } from '../admin-plugins';
 
 export const merchant = {
   bulkActions: adminBulkActionMessages['en'],
@@ -1102,6 +1103,7 @@ export const merchant = {
       joined: 'Joined',
       noSecurityEvents: 'No recorded activity yet',
       recentSecurityEvents: 'RECENT LOGINS & SECURITY EVENTS',
+      "activityPlaceholderDesc": "This customer has no recent activity to display.",
     },
     // New translations for edit/save actions
     success: 'Operation Successful',
@@ -1133,6 +1135,9 @@ export const merchant = {
     listPage: {
       selectAll: 'Select all',
     },
+    "noUsername": "No username",
+    "avatar": "Avatar URL",
+    "roleTenantAdmin": "Tenant administrator",
   },
 
   // Settings
@@ -1519,6 +1524,7 @@ export const merchant = {
 
   // Plugins
   plugins: {
+    lifecycle: pluginMessages('en').lifecycle,
     title: 'Plugins',
     subtitle: 'Installed plugin workspaces and official marketplace access',
     overview: 'Overview',
@@ -1557,6 +1563,7 @@ export const merchant = {
       source: 'Source',
       status: 'Status',
       actions: 'Actions',
+      "viewInstalled": "View installed plugins",
     },
     browsePlugins: 'Manage Plugins',
     disabled: 'Disabled',
@@ -2689,6 +2696,7 @@ export const merchant = {
         subtitle: 'Configure warning and critical alert levels',
         title: 'Alert Thresholds',
         warningLevel: 'Warning Level',
+        "validationError": "Warning thresholds must be below critical thresholds for:",
       },
       avgResponseTime: 'Avg',
       cache: {
@@ -2882,6 +2890,7 @@ export const merchant = {
     totalWarehouses: 'Total Warehouses',
     updateFailed: 'Failed to update warehouse',
     updateSuccess: 'Warehouse updated successfully',
+    "deleteConfirm": "Delete this warehouse? This cannot be undone.",
   },
   package: {
     defaultDescription: 'This workspace collects the licensed assets, setup flow, and storefront handoff for your managed solution.',

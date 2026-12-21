@@ -7,6 +7,7 @@
 
 import { adminBulkActionMessages } from '../admin-bulk-actions';
 import { adminRecordLabels } from '../admin-record-labels';
+import { pluginMessages } from '../admin-plugins';
 
 export const merchant = {
   bulkActions: adminBulkActionMessages['zh-Hans'],
@@ -670,6 +671,7 @@ export const merchant = {
       setCustomPrice: '设置自定义价格',
       update: '更新',
     },
+    "processing": "处理中…",
   },
 
   // Orders
@@ -1522,6 +1524,7 @@ export const merchant = {
 
   // Plugins
   plugins: {
+    lifecycle: pluginMessages('zh-Hans').lifecycle,
     title: '插件',
     subtitle: '已安装插件工作台与官方市场入口',
     installed: '已安装',
@@ -2106,6 +2109,37 @@ export const merchant = {
     update: '更新',
     updateAvailable: '有可用更新',
     invalidJson: '不是有效的 JSON',
+    "overview": "概览",
+    "version": "版本",
+    "developer": "开发者",
+    "category": "分类",
+    "businessModel": "收费模式",
+    "installs": "次安装",
+    "viewDetails": "查看详情",
+    "startingAt": "起价",
+    "loadingPluginDetails": "正在加载插件详情…",
+    "failedToLoadDetails": "加载插件详情失败",
+    "backToPlugins": "返回插件列表",
+    "availableFeatures": "可用功能",
+    "availableFeaturesDesc": "各套餐提供的功能",
+    "readyToInstall": "准备安装？",
+    "readyToInstallDesc": "安装此插件即可开始使用。",
+    "installing": "正在安装…",
+    "installPlugin": "安装插件",
+    "pluginInstalled": "插件已安装",
+    "pluginInstalledDesc": "你的店铺已安装此插件。",
+    "managePlugin": "管理插件",
+    "model": {
+      "free": "免费",
+      "freemium": "免费增值",
+      "subscription": "订阅",
+      "usageBased": "按用量计费"
+    },
+    "statusLabels": {
+      "active": "已启用",
+      "inactive": "未启用",
+      "disabled": "已停用"
+    },
   },
 
   // Themes
