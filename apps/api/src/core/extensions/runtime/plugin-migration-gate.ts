@@ -76,9 +76,10 @@ export async function withPluginMigrationGate<T>(slug: string, invoke: () => Pro
     if (await paused()) throw new ApiError('PLUGIN_MAINTENANCE');
     await insertPluginOperationLease(tx, { slug: marker, token, operation: `plugin-invocation:${slug}`, ownerBootNonce });
   }, { maxWait: 5_000, timeout: 5_000 });
-  try { return await invoke(); }
-  finally {
+  const release = async () => {
     try { await releasePluginOperationLeaseWith(prisma, marker, token, ownerBootNonce); }
     catch (error) { rememberCompletedPluginMarker({ slug: marker, token, ownerBootNonce }); throw error; }
-  }
+  };
+  try { return await invoke(); }
+  finally { await release(); }
 }

@@ -215,11 +215,7 @@ function validateInstanceKey(instanceKey: string): void {
   if (instanceKey !== 'default') {
     throw Object.assign(new ApiError('UPDATE_ERROR'), { message: 'Only the default plugin instance is supported' });
   }
-  try {
-    validateInstanceKeyFormat(instanceKey);
-  } catch (error: any) {
-    throw error;
-  }
+  validateInstanceKeyFormat(instanceKey);
 }
 
 /**
@@ -342,11 +338,7 @@ async function createDefaultInstance(
 
   // Validate config size and depth (Blueprint 5.4: 64KB max, 10 layers max)
   if (options?.config !== undefined) {
-    try {
-      validateInstanceConfig(options.config);
-    } catch (error: any) {
-      throw error;
-    }
+    validateInstanceConfig(options.config);
   }
 
   // CRITICAL: Verify plugin package exists and is not soft-deleted
@@ -361,11 +353,7 @@ async function createDefaultInstance(
   const manifest = readStoredPluginManifest(pluginPackage);
   const storedConfig = encryptPluginConfig(manifest, effectiveConfig);
   if (effectiveEnabled) {
-    try {
-      assertPluginConfigReadyForEnable(slug, manifest, storedConfig);
-    } catch (error: any) {
-      throw error;
-    }
+    assertPluginConfigReadyForEnable(slug, manifest, storedConfig);
   }
 
   // Check if instance already exists

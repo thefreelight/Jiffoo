@@ -120,6 +120,7 @@ it('times out blocked registration and releases the late runtime lease before re
   const readiness = prepareRepairBootstrap(f.slug, f.installationId);
   const rejected = expect(readiness).rejects.toMatchObject({ code: 'PLUGIN_TIMEOUT' });
   let mainFailed = false; let mainFailure: unknown;
+  let cleanupFailed = false; let cleanupFailure: unknown;
   try {
     await beforeDeadline(vi.waitFor(() => expect(entered).toBe(true), { timeout: 5_000 }), started + 15_000);
     // Use the real readiness deadline; package materialization has its own equal-duration timer.
@@ -140,10 +141,12 @@ it('times out blocked registration and releases the late runtime lease before re
         expect(retired).toBe(true); expect(closed).toBe(true);
       }
     } catch (error) {
-      if (mainFailed) throw new AggregateError([mainFailure, error], 'Repair readiness assertion and bounded cleanup both failed');
-      throw error;
+      cleanupFailed = true;
+      cleanupFailure = error;
     }
   }
+  if (cleanupFailed && mainFailed) throw new AggregateError([mainFailure, cleanupFailure], 'Repair readiness assertion and bounded cleanup both failed');
+  if (cleanupFailed) throw cleanupFailure;
   if (mainFailed) throw mainFailure;
 });
 

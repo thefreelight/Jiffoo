@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cacheConnectBudgetMs, redisCache } from '@/core/cache/redis';
 
 /** The characters of an emoji, which the records of the project never carry. */
-const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|\u{FE0F}/u;
 
 /** Connects the cache client when it is not connected yet. */
 async function connectCache(): Promise<void> {

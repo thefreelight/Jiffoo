@@ -52,6 +52,8 @@ const codeConstants = [
   'config/env.ts:env',
   'config/env.ts:envSchema',
   'config/logger.ts:loggerConfig',
+  'config/runtime-aliases.ts:load',
+  'config/runtime-aliases.ts:registerAliases',
   'core/account/routes.ts:accountSummarySchema',
   'core/account/routes.ts:userProfileSchema',
   'core/account/service.ts:AccountService.profileSelect',

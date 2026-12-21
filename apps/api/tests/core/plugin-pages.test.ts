@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { getPluginManifestIssues } from 'shared';
+import { getPluginManifestIssues } from '@jiffoo/shared';
 import { buildPluginUiAssetIndex, readPluginZipEntries } from 'shared/plugin-signing';
 import { mapApiError } from '@/utils/api-errors';
 import { validatePluginManifest } from '@/core/extensions/shared/utils';

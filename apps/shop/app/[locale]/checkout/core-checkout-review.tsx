@@ -70,7 +70,6 @@ export function CoreCheckoutReview(props: Props) {
     started.current = true;
     void run(refreshQuote);
     // The draft belongs to one review. Editing the checkout form starts another review.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function submitOrder() {

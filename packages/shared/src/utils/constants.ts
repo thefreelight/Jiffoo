@@ -104,6 +104,8 @@ export const CURRENCIES = {
   GBP: { code: 'GBP', symbol: '£', name: 'British Pound' },
   JPY: { code: 'JPY', symbol: '¥', name: 'Japanese Yen' },
   CNY: { code: 'CNY', symbol: '¥', name: 'Chinese Yuan' },
+  HKD: { code: 'HKD', symbol: 'HK$', name: 'Hong Kong Dollar' },
+  TWD: { code: 'TWD', symbol: 'NT$', name: 'New Taiwan Dollar' },
   KRW: { code: 'KRW', symbol: '₩', name: 'Korean Won' },
 } as const;
 

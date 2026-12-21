@@ -124,10 +124,14 @@ jobs:
         run: pnpm --filter api exec prisma migrate deploy
       - name: Verify the migrated database before tests
         run: pnpm --filter api exec prisma migrate diff --from-url "$DATABASE_URL_TEST" --to-schema-datamodel prisma/schema --exit-code
+      - name: Build plugin test dependencies
+        run: |
+          pnpm --filter @jiffoo-core/plugin-sdk build
+          pnpm --filter @jiffoo/plugin-ui build
       - name: Export OpenAPI spec for contract tests
         run: pnpm --filter api export:openapi
       - name: Run Core API test suite
-        run: pnpm --filter api exec vitest run tests/ --shard=${{ matrix.shard }}/4
+        run: node scripts/run-core-api-ci-shard.mjs ${{ matrix.shard }}/4
 
   drift-gate:
     runs-on: ubuntu-latest
