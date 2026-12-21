@@ -56,6 +56,9 @@ async function verify() {
   const args = ['compose', '--project-name', project, '-f', 'deploy/compose/compose.yml', '-f', 'deploy/compose/compose.acceptance.yml'];
   if (networkPrefix !== '172.30.65') {
     const override = join(certificateDirectory, 'network.yml');
+    const loadBalancerConfig = join(certificateDirectory, 'api-lb.conf');
+    await writeFile(loadBalancerConfig, readFileSync('deploy/compose/api-lb.conf', 'utf8')
+      .replaceAll('172.30.65.', networkPrefix + '.'));
     await writeFile(override, `services:
   api-1:
     environment:
@@ -66,6 +69,11 @@ async function verify() {
   api-lb:
     networks:
       core: { ipv4_address: ${networkPrefix}.11 }
+    volumes:
+      - type: bind
+        source: ${JSON.stringify(loadBalancerConfig)}
+        target: /etc/nginx/nginx.conf
+        read_only: true
   shop:
     environment:
       TRUSTED_PROXIES: ${networkPrefix}.10
