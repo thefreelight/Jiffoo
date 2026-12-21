@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
+import { proxyToSelfHostedCore } from '../../../lib/self-hosted-core-proxy'
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -31,6 +32,9 @@ function coreServiceBinding(): { fetch: (request: Request) => Promise<Response> 
 }
 
 async function proxyToCore(request: NextRequest): Promise<Response> {
+  if (process.env.JIFFOO_DEPLOYMENT === 'self-hosted') {
+    return proxyToSelfHostedCore(request)
+  }
   const apiServiceUrl = process.env.API_SERVICE_URL
   if (!apiServiceUrl) {
     return Response.json(

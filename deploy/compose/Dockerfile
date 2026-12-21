@@ -56,6 +56,7 @@ CMD ["node", "dist/server.js"]
 
 FROM runtime AS admin
 LABEL io.jiffoo.role=admin
+ENV JIFFOO_DEPLOYMENT=self-hosted
 COPY apps/admin/package.json apps/admin/next.config.js ./apps/admin/
 COPY --from=admin-build /app/apps/admin/.next ./apps/admin/.next
 COPY --from=admin-build /app/apps/admin/.next/static ./apps/admin/.next/standalone/apps/admin/.next/static
