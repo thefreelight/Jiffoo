@@ -21,6 +21,7 @@ import { RefundDialog } from '@/components/orders/RefundDialog'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
 import { OrderKindBadge } from '@/components/orders/OrderKindBadge'
 import { OrderKindDialog } from '@/components/orders/OrderKindDialog'
+import { CoreOrderActions } from '@/components/orders/CoreOrderActions'
 import { KIND_ACTION_LINES, KIND_LINES, orderKindOf, otherKinds } from '@/lib/order-kind'
 import type { OrderKind } from '@/lib/types'
 import { PageShell } from '@/components/layout/page-shell'
@@ -60,6 +61,7 @@ export default function OrderDetailPage() {
   const params = useParams()
   const router = useRouter()
   const orderId = params.id as string
+  const selfHosted = process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted'
   const t = useT()
   const [showRefundDialog, setShowRefundDialog] = useState(false)
   const [showShipDialog, setShowShipDialog] = useState(false)
@@ -81,7 +83,7 @@ export default function OrderDetailPage() {
   const hasShipments = Boolean(order?.shipments && order.shipments.length > 0)
 
   useEffect(() => {
-    if (!orderId || isEsimOrder || !hasShipments) {
+    if (selfHosted || !orderId || isEsimOrder || !hasShipments) {
       setCloudPrintState(null)
       return
     }
@@ -92,7 +94,7 @@ export default function OrderDetailPage() {
       })
       .catch(() => undefined)
     return () => { active = false }
-  }, [orderId, isEsimOrder, hasShipments])
+  }, [orderId, isEsimOrder, hasShipments, selfHosted])
 
   const handleOpenBrowserWaybill = () => {
     const lp = cloudPrintState?.lastPrint
@@ -499,7 +501,8 @@ export default function OrderDetailPage() {
 
             {/* Actions */}
             <div className="space-y-2 rounded-2xl border border-[#eef1f6] bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
-              {canFulfill && (
+              {selfHosted && <CoreOrderActions key={order.id} order={order} onSaved={() => void refetch()} />}
+              {!selfHosted && canFulfill && (
                 <Button
                   className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700 active:scale-[0.99] transition-all"
                   onClick={() => setShowShipDialog(true)}
@@ -540,7 +543,7 @@ export default function OrderDetailPage() {
                   ) : null}
                 </div>
               )}
-              {(order.paymentStatus === 'PAID' || order.status !== 'CANCELLED') && (
+              {!selfHosted && (order.paymentStatus === 'PAID' || order.status !== 'CANCELLED') && (
                 <Button
                   variant="outline"
                   className="h-11 w-full rounded-xl border-gray-200 text-sm font-medium text-red-600 hover:bg-red-50"
@@ -563,19 +566,19 @@ export default function OrderDetailPage() {
         </div>
       </div>
 
-      <RefundDialog
+      {!selfHosted && <RefundDialog
         order={order as any}
         open={showRefundDialog}
         onOpenChange={setShowRefundDialog}
         onSuccess={() => refetch()}
-      />
+      />}
 
-      <ShipOrderDialog
+      {!selfHosted && <ShipOrderDialog
         order={order as any}
         open={showShipDialog}
         onOpenChange={setShowShipDialog}
         onSuccess={() => refetch()}
-      />
+      />}
 
       <OrderKindDialog
         target={kindTarget && order ? { order, kind: kindTarget } : null}
