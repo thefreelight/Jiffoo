@@ -75,7 +75,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
       {name === 'password' && mode === 'login' && <Link href={`/${locale}/forgot-password`} onNavigate={navigate(`/${locale}/forgot-password`)} className="text-subtle">{t.forgotLink}</Link>}</div>
     <input id={`auth-${name}`} {...form.register(name)} type={type} aria-required="true" aria-invalid={!!form.formState.errors[name]}
       aria-describedby={form.formState.errors[name] ? `auth-error-${name}` : name === 'password' && mode === 'register' ? 'password-hint' : undefined}
-      autoComplete={type === 'password' ? mode === 'login' ? 'current-password' : 'new-password' : name === 'email' ? 'email' : name === 'username' ? 'username' : 'one-time-code'}
+      autoComplete={type === 'password' ? mode === 'login' ? 'current-password' : 'new-password' : name === 'username' || (name === 'email' && mode === 'login') ? 'username' : name === 'email' ? 'email' : 'one-time-code'}
       className="h-10 w-full rounded-md border border-[var(--shop-border-strong)] bg-canvas px-3 aria-invalid:border-destructive" />
     {form.formState.errors[name] && <p id={`auth-error-${name}`} role="alert" className="mt-1.5 text-xs text-destructive">{form.formState.errors[name]?.message}</p>}
   </div>;
@@ -88,7 +88,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
     <form noValidate aria-label={title} aria-busy={busy || navigating} onSubmit={form.handleSubmit(submit)} className="mt-5 space-y-5">
       <fieldset disabled={busy || navigating || availability.blocked} className="space-y-5">
         {mode === 'register' && field('username', labels.username)}
-        {mode !== 'reset-password' && field('email', labels.email, mode === 'login' ? 'text' : 'email')}
+        {mode !== 'reset-password' && field('email', mode === 'login' ? t.loginIdentifier : labels.email, mode === 'login' ? 'text' : 'email')}
         {(mode === 'login' || mode === 'register') && field('password', labels.password, 'password')}
         {mode === 'register' && <p id="password-hint" className="-mt-3 text-xs text-subtle">{t.registerHint}</p>}
         {mode === 'reset-password' && <>{field('newPassword', labels.newPassword, 'password')}{field('confirmPassword', t.confirmPassword, 'password')}</>}

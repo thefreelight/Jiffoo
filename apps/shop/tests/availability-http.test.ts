@@ -179,7 +179,7 @@ async function signedInPage(): Promise<Page> {
   deniedPath = ''; sessionFailure = false; healthy = true;
   const page = await browser.newPage();
   await page.goto(`${shop}/en/login?next=%2Fen%2Faccount`);
-  await page.getByLabel('Email', { exact: true }).fill('alice@example.test');
+  await page.getByLabel('Email or username', { exact: true }).fill('alice@example.test');
   await page.getByLabel('Password', { exact: true }).fill('FixturePassword123!');
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await browserExpect(page).toHaveURL(`${shop}/en/account`);

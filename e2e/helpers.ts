@@ -11,9 +11,9 @@ export const staffEmail = 'staff@e2e.example';
 type ShopLocale = 'en' | 'zh-Hans' | 'zh-Hant';
 
 const shopLabels = {
-  en: { email: 'Email', password: 'Password', login: 'Login', logout: 'Logout', account: 'Account' },
-  'zh-Hans': { email: '邮箱', password: '密码', login: '登录', logout: '退出登录', account: '账户' },
-  'zh-Hant': { email: '電子郵件', password: '密碼', login: '登入', logout: '登出', account: '帳戶' },
+  en: { identifier: 'Email or username', password: 'Password', login: 'Login', logout: 'Logout', account: 'Account' },
+  'zh-Hans': { identifier: '电子邮箱或用户名', password: '密码', login: '登录', logout: '退出登录', account: '账户' },
+  'zh-Hant': { identifier: '電子郵件或使用者名稱', password: '密碼', login: '登入', logout: '登出', account: '帳戶' },
 } as const;
 
 function shopCopy(locale: ShopLocale) {
@@ -31,7 +31,7 @@ export async function shopLogin(page: Page, { locale, email, password, expectedP
   locale: ShopLocale; email: string; password: string; expectedPath: string;
 }) {
   const labels = shopLabels[locale];
-  await page.getByLabel(labels.email).fill(email);
+  await page.getByLabel(labels.identifier, { exact: true }).fill(email);
   await page.getByLabel(labels.password, { exact: true }).fill(password);
   await page.getByRole('button', { name: labels.login, exact: true }).click();
   await expect(page).toHaveURL(new URL(expectedPath, page.url()).href);

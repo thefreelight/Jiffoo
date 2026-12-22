@@ -40,6 +40,7 @@ export const storefront = {
     "accountInfo": "账户信息",
     "verified": "已验证",
     "usernameHint": "也可以使用用户名登录。",
+    "loginIdentifier": "电子邮箱或用户名",
     "noAccount": "还没有账户？",
     "registerHint": "至少 8 位",
     "registerMail": "注册后我们会发送一封验证邮件",

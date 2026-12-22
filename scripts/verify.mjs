@@ -10,6 +10,7 @@ import { parseShardArgs } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
 import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements } from './verify-selection.mjs';
 import { buildImportGraph, affectedSuites } from './module-reachability.mjs';
+import { assertIdleVerificationResources, assertMigrationFiles, assertPreResetLedger, assertReplayedMigrations, reserveVerificationPorts } from './verify-database-resources.mjs';
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 const quick = process.argv.includes('--quick');
@@ -19,6 +20,12 @@ const selectedArgument = process.argv.slice(2).filter(value => value.startsWith(
 // and it is mutually exclusive with the explicit file selection.
 const laneShardArguments = process.argv.slice(2).filter(value => value.startsWith('--shards='));
 const shardMode = laneShardArguments.length > 0;
+const pinnedPostgres = process.env.VERIFY_POSTGRES_SYSTEM_ID;
+if (shardMode && pinnedPostgres) throw new Error('A pinned verification database cannot be used with shards.');
+const restoreLineEndings = process.env.VERIFY_REPLAY_CRLF_LEDGER === '1';
+if (restoreLineEndings && (!quick || !pinnedPostgres || process.env.GITHUB_ACTIONS === 'true')) {
+  throw new Error('Line-ending recovery requires a pinned local quick verification database.');
+}
 // The diagnostic mode runs exactly the requested selection and never the planner's mandatory
 // suites. It exists to make the diagnosis of a failure cheap; it is never the certifying gate.
 const diagnosticRequested = process.argv.includes('--diagnostic');
@@ -139,7 +146,6 @@ function resolveVitestEntry(app) {
   return resolve(dirname(manifest), workspaceRequire(manifest).bin.vitest);
 }
 const summaryPath = resolve('verify-summary.txt');
-writeFileSync(summaryPath, '', 'utf8');
 const apiDirectory = resolve('apps/api');
 const apiRequire = createRequire(join(apiDirectory, 'package.json'));
 const prismaClientDirectory = join(dirname(dirname(dirname(apiRequire.resolve('@prisma/client/package.json')))), '.prisma', 'client');
@@ -180,6 +186,14 @@ for (const [name, value] of Object.entries(testDefaults)) {
   childEnv[name] ??= value;
 }
 if (needsDatabase && !group) validateRedisUrl(childEnv.REDIS_URL, config);
+if (needsDatabase && !group) {
+  const release = reserveVerificationPorts(databaseUrl, childEnv.REDIS_URL);
+  process.once('exit', release);
+  const manifest = assertMigrationFiles();
+  await assertIdleVerificationResources(databaseUrl, childEnv.REDIS_URL, databaseName, pinnedPostgres);
+  await assertPreResetLedger(databaseUrl, manifest, restoreLineEndings);
+}
+writeFileSync(summaryPath, '', 'utf8');
 let uploadStorage;
 try {
   if (needsDatabase) {
@@ -264,7 +278,7 @@ function runPrismaGenerate() {
   return false;
 }
 
-const stepOptions = scoped ? { ...requirements, drift: changed.some(file => file.startsWith('apps/api/prisma/')) } : undefined;
+const stepOptions = scoped ? { ...requirements, drift: Boolean(pinnedPostgres) || changed.some(file => file.startsWith('apps/api/prisma/')) } : undefined;
 let steps = plannedSteps ?? (shardMode
   ? localShardSteps(databaseUrl, shardCount, { drift: changed.some(file => file.startsWith('apps/api/prisma/')) })
   : localSteps(databaseUrl, quick, added.length ? ['mandatory'] : selectedArgument, selectedFiles, stepOptions));
@@ -283,7 +297,7 @@ if (!shardMode && quick && !selection.explicit && added.length) {
 // many suites costs the sum of their durations. The same selection in shards, each against its
 // own database, costs the slowest shard. The selection is the same in both runs, so the coverage
 // of the gate does not change; only the wall clock does.
-const parallelPlan = !shardMode && quick ? parallelApiPlan(selectedFiles.api) : null;
+const parallelPlan = !shardMode && !pinnedPostgres && quick ? parallelApiPlan(selectedFiles.api) : null;
 if (parallelPlan && !dockerAvailable()) {
   console.log('Docker is not available, so the API selection runs in one serial process.');
 } else if (parallelPlan) {
@@ -343,9 +357,15 @@ for (const [name, commands] of steps) {
   console.log(`\n=== ${name} ===`);
   const startedAt = performance.now();
   let succeeded = true;
+  let replayManifest;
 
   if (name === 'Reset test database') {
     try {
+      replayManifest = assertMigrationFiles();
+      if (!group) {
+        await assertIdleVerificationResources(databaseUrl, childEnv.REDIS_URL, databaseName, pinnedPostgres);
+        await assertPreResetLedger(databaseUrl, replayManifest, restoreLineEndings);
+      }
       await resetTestPluginSchemas(databaseUrl);
     } catch (error) {
       console.error(error);
@@ -396,7 +416,7 @@ for (const [name, commands] of steps) {
     const capture = args.includes('vitest') || name === 'Run browser E2E';
     const result = spawnSync(pnpm, [...pnpmPrefix, ...executableStepArgs(args, resolveVitestEntry)], {
       cwd: process.cwd(),
-      env: childEnv,
+      env: args[1] === 'api' && args[3] === 'vitest' ? { ...childEnv, VITEST_MAX_WORKERS: '1' } : childEnv,
       ...(capture ? { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 } : { stdio: 'inherit' }),
     });
     if (capture) {
@@ -428,6 +448,14 @@ for (const [name, commands] of steps) {
     }
   }
 
+  if (succeeded && replayManifest) {
+    try {
+      await assertReplayedMigrations(databaseUrl, replayManifest);
+    } catch (error) {
+      console.error(error);
+      succeeded = false;
+    }
+  }
   results.push([name, succeeded ? 'PASS' : 'FAIL', `${((performance.now() - startedAt) / 1000).toFixed(2)}s`]);
   if (!succeeded) {
     printSummary(results, testOutputs);

@@ -40,6 +40,7 @@ export const storefront = {
     "accountInfo": "Account information",
     "verified": "Verified",
     "usernameHint": "You can also use your username to sign in.",
+    "loginIdentifier": "Email or username",
     "noAccount": "No account yet?",
     "registerHint": "At least 8 characters",
     "registerMail": "We will send a verification email after registration",

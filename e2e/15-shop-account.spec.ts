@@ -14,7 +14,7 @@ test('manage profile and language, change password and delete account with confi
   await expect(page.getByRole('status', { name: '' })).toHaveText('If this email is registered, you will receive an email in a few minutes.');
   await captureS4State(page, 'forgot-confirmation');
   await page.getByRole('link', { name: 'Back to login', exact: true }).click();
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Email or username', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill('WrongPassword123!');
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('aria-invalid', 'true');

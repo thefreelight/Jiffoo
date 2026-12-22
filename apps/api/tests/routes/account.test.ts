@@ -127,6 +127,35 @@ describe('Account Endpoints', () => {
   });
 
   describe('PUT /api/v1/account/profile', () => {
+    it('updates only the signed-in customer and keeps another customer profile unchanged', async () => {
+      const { token: otherToken, user: otherUser } = await createUserWithToken();
+      const readProfile = (token: string) => app.inject({
+        method: 'GET',
+        url: '/api/v1/account/profile',
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      const original = await readProfile(otherToken);
+      expect(original.statusCode).toBe(200);
+      expect(original.json().data.id).toBe(otherUser.id);
+      const updated = await app.inject({
+        method: 'PUT',
+        url: '/api/v1/account/profile',
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { username: 'account-ownership-check' },
+      });
+      expect(updated.statusCode).toBe(200);
+      expect((await readProfile(userToken)).json().data).toMatchObject({
+        id: userId,
+        username: 'account-ownership-check',
+      });
+      expect((await readProfile(otherToken)).json().data).toEqual(original.json().data);
+      expect(await getTestPrisma().user.findUnique({
+        where: { id: otherUser.id },
+        select: { username: true },
+      })).toEqual({ username: otherUser.username });
+    });
+
     it('should update username', async () => {
       const newUsername = `updated-${Date.now()}`;
       
