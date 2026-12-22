@@ -17,10 +17,13 @@ it('production logging preserves JSON stdout and stderr severity channels withou
       STOREFRONT_URL: 'https://shop.example.test', ADMIN_URL: 'https://admin.example.test' },
   });
   expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(result.stdout + result.stderr).not.toMatch(/private-\w+-sentinel/);
   const stdout = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
   const stderr = result.stderr.trim().split(/\r?\n/).map(line => JSON.parse(line));
-  expect(stdout).toHaveLength(5);
-  expect(stderr).toHaveLength(4);
+  expect(stdout).toHaveLength(6);
+  expect(stderr).toHaveLength(5);
+  expect(stdout).toContainEqual(expect.objectContaining({ type: 'access', route: '/fixture/:id', statusCode: 500 }));
+  expect(stderr).toContainEqual(expect.objectContaining({ type: 'error', context: expect.objectContaining({ route: '/fixture/:id', requestId: expect.any(String) }) }));
   for (const entry of [...stdout, ...stderr]) expect(entry.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   expect(stdout.every(entry => ['info', 'debug'].includes(entry.level))).toBe(true);
   expect(stderr.every(entry => ['warn', 'error'].includes(entry.level))).toBe(true);

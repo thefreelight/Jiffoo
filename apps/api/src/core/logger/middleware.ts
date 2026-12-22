@@ -65,11 +65,8 @@ export async function errorLogMiddleware(request: FastifyRequest, reply: Fastify
   // Log to unified logger
   LoggerService.logError(error, {
     method: request.method,
-    url: request.url,
-    body: request.body,
-    query: request.query,
-    params: request.params,
-    headers: request.headers,
+    route: request.routeOptions.url,
+    requestId: request.id,
     userId: user?.id,
     ip: request.ip
   });
@@ -77,7 +74,7 @@ export async function errorLogMiddleware(request: FastifyRequest, reply: Fastify
   // Log security-related errors
   if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
     LoggerService.logSecurity('ACCESS_DENIED', {
-      url: request.url,
+      route: request.routeOptions.url,
       method: request.method,
       ip: request.ip,
       userAgent: request.headers['user-agent'],

@@ -209,7 +209,7 @@ services:
     # namespace preserves that IP without trusting any additional network address.
     network_mode: service:api-lb
     depends_on:
-      api-lb: { condition: service_healthy }
+      api-lb: { condition: service_healthy, restart: true }
     healthcheck:
       test: [CMD, node, /app/deploy/compose/health.mjs, 'http://127.0.0.1:3003/en']
       interval: 5s

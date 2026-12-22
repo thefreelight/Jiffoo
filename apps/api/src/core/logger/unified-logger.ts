@@ -62,7 +62,7 @@ export class UnifiedLoggerService {
     unifiedLogger.info('Access Log', {
       type: 'access',
       method: req.method,
-      url: req.url,
+      route: req.routeOptions.url,
       statusCode: res.statusCode,
       responseTime: `${responseTime}ms`,
       ip: req.ip || req.connection?.remoteAddress,
