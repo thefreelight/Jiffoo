@@ -81,10 +81,17 @@ describe('the lease of a running event delivery', () => {
     } });
     deliveryIds.push(delivery.id);
 
-    // The handler of the installation blocks until the test releases it.
+    // Keep the real handler invocation in flight until both windows have been checked.
     let release: (() => void) | undefined;
+    let signalHandlerEntry!: () => void;
+    const handlerEntered = new Promise<void>(resolve => { signalHandlerEntry = resolve; });
     vi.spyOn(pluginRuntime, 'deliverInstallationEvent').mockImplementation(async (target: string) => {
-      if (target === installationId) await new Promise<void>(resolve => { release = resolve; });
+      if (target === installationId) {
+        await new Promise<void>(resolve => {
+          release = resolve;
+          signalHandlerEntry();
+        });
+      }
       return undefined;
     });
     // The renewal fails on every attempt, as it would when the database is
@@ -99,25 +106,36 @@ describe('the lease of a running event delivery', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
     const records = () => lines.map(line => { try { return JSON.parse(line); } catch { return null; } })
       .filter(entry => entry && entry.event === 'event_delivery_lease_renewal_failed');
+    // PostgreSQL I/O and invocation deadlines stay real. Only renewal scheduling and the log clock are controlled.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {
       await engine.runOnce();
-      // Several failures happen inside the window of the log.
-      await waitFor(async () => renewals > 3);
-      // The handler of the delivery is still in flight while it fails.
+      await handlerEntered;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(renewals).toBe(1);
+      expect(records()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(renewals).toBe(50);
       expect((await row(delivery.id)).status).toBe('RUNNING');
-      // The failure is recorded once, with the context of the delivery.
       expect(records()).toHaveLength(1);
       expect(records()[0]).toMatchObject({ deliveryId: delivery.id, installationId, intervalMs: 20 });
       expect(records()[0].reason).toBe('Error');
       expect(records()[0].message).toContain('the database is unreachable');
-      // The window passes and the next failure is recorded again.
-      await waitFor(async () => records().length > 1, 5_000);
-      expect(records().length).toBeGreaterThanOrEqual(2);
+      // The first log was at the initial renewal tick; the next tick is exactly one window later.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(renewals).toBe(51);
+      expect((await row(delivery.id)).status).toBe('RUNNING');
+      expect(records()).toHaveLength(2);
+      expect(records()[1]).toEqual(records()[0]);
     } finally {
-      release?.();
-      logged.mockRestore();
-      await engine.drain();
-      await engine.stop();
+      try {
+        release?.();
+        await engine.drain();
+        await engine.stop();
+      } finally {
+        logged.mockRestore();
+        vi.useRealTimers();
+      }
     }
   });
 

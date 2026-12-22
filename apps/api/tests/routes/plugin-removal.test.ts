@@ -198,7 +198,7 @@ describe('Plugin uninstall, restore and purge', () => {
     const absent = await fetch(`${base}/api/v1/extensions/plugin/${slug}/purge`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
     expect(absent.status).toBe(400); expect((await absent.json()).error.code).toBe('PLUGIN_PURGE_CONFIRMATION_REQUIRED');
   });
-  it.each(['PENDING','CREATING'] as const)('D %s payments block purge; terminal history, plugin data, migration ledger, directories and events survive successful purge', async status => {
+  it.each(['PENDING', 'CREATING', 'UNKNOWN', 'REQUIRES_REVIEW'] as const)('D %s payments block purge; terminal history, plugin data, migration ledger, directories and events survive successful purge', async status => {
     const table = `plugin_removal_${randomUUID().replaceAll('-', '')}`; tables.add(table);
     const slug = await fixture(true, `CREATE TABLE public."${table}" (value TEXT)`);
     await prisma.$executeRawUnsafe(`INSERT INTO "${table}" VALUES ('kept')`);

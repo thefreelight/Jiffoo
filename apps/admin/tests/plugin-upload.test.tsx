@@ -66,7 +66,7 @@ describe('Plugin upload dialog', () => {
     expect(button('Confirm installation').disabled).toBe(false);
     expect(installApi).not.toHaveBeenCalled();
   });
-  it.each([[ApiErrorCodes.PLUGIN_DOWNGRADE_NOT_SUPPORTED, 'downgrade'], [ApiErrorCodes.PLUGIN_VERSION_CONTENT_CHANGED, 'versionContentChanged'], [ApiErrorCodes.PUBLISHER_CHANGE_FORBIDDEN, 'publisherChanged'], [ApiErrorCodes.SIGNED_UPGRADE_REQUIRED, 'signatureRequired'], [ApiErrorCodes.PACKAGE_CONTENT_MISMATCH, 'signatureInvalid']] as const)('shows the %s preview refusal without installing', async (code, key) => {
+  it.each([[ApiErrorCodes.PLUGIN_DOWNGRADE_NOT_SUPPORTED, 'downgrade'], [ApiErrorCodes.PLUGIN_VERSION_CONTENT_CHANGED, 'versionContentChanged'], [ApiErrorCodes.PUBLISHER_CHANGE_FORBIDDEN, 'publisherChanged'], [ApiErrorCodes.SIGNED_UPGRADE_REQUIRED, 'signatureRequired'], [ApiErrorCodes.PACKAGE_CONTENT_MISMATCH, 'contentMismatch'], ['INVALID_PACKAGE_SIGNATURE', 'signatureInvalid']] as const)('shows the %s preview refusal without installing', async (code, key) => {
     previewApi.mockRejectedValue({ code }); await preview(); expect(document.body.textContent).toContain(en.plugins.upload[key]); expect(installApi).not.toHaveBeenCalled();
   });
   it.each([['PLUGIN_UI_MANIFEST_INVALID', 'uiManifestInvalid'], ['PLUGIN_UI_ASSET_INVALID', 'uiAssetInvalid'],

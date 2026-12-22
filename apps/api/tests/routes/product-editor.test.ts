@@ -65,6 +65,20 @@ it('creates an inactive prefilled product with new generated codes and a real st
   expect(response.statusCode).toBe(201); const data = response.json().data; owned.push(data.id);
   expect(data.isActive).toBe(false); expect(data.spuCode).toMatch(/^[A-Z0-9]{8}$/); expect(data.slug).toBeTruthy(); expect(data.categoryId).toBe(categoryId);
   expect(data.variants[0]).toMatchObject({ hasOrders: false, isActive: true, attributes: { color: 'Blue' } }); expect(data.variants[0].skuCode).toBeTruthy();
+  const adminUrl = '/api/v1/admin/products/' + data.id;
+  const saved = await app.inject({ method: 'GET', url: adminUrl, headers: headers() });
+  expect(saved.statusCode).toBe(200);
+  expect(saved.json().data.variants[0]).toMatchObject({ attributes: { color: 'Blue' } });
+
+  const attributes = { color: 'Amber', size: 'M' };
+  const published = await app.inject({
+    method: 'PUT', url: adminUrl, headers: headers(),
+    payload: { isActive: true, variants: [{ id: data.variants[0].id, name: 'Standard', salePrice: 9, stock: 1, attributes }] },
+  });
+  expect(published.statusCode).toBe(200);
+  const detail = await app.inject({ method: 'GET', url: '/api/v1/products/by-slug/' + data.slug });
+  expect(detail.statusCode).toBe(200);
+  expect(detail.json().data.variants[0]).toMatchObject({ id: data.variants[0].id, attributes, stock: 1 });
 });
 it('returns typed errors and requires an administrator for neighbors', async () => {
   const missing = await neighbors('missing', {}); expect(missing.statusCode).toBe(404); expect(missing.json().error.code).toBe('NOT_FOUND');

@@ -48,13 +48,20 @@ describe('Admin Inventory Endpoints', () => {
     expect(response.statusCode).toBe(401);
   });
 
-  it('GET /api/v1/admin/inventory succeeds for an admin', async () => {
+  it('GET /api/v1/admin/inventory returns paginated SKU stock for an admin', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: '/api/v1/admin/inventory',
+      url: '/api/v1/admin/inventory?page=1&limit=100',
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(response.statusCode).toBe(200);
+    const expectedVariant = await getTestPrisma().productVariant.findUniqueOrThrow({ where: { id: variantId } });
+    const listing = response.json().data;
+    expect(listing).toMatchObject({ page: 1, limit: 100 });
+    expect(listing.items).toContainEqual({
+      id: variantId, name: 'Default', skuCode: expectedVariant.skuCode, stock: 2,
+      product: { id: productId, name: 'Inventory route test product' },
+    });
   });
 
   it('GET /api/v1/admin/inventory returns 403 for a customer', async () => {

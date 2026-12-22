@@ -58,6 +58,11 @@ describe('S3 approved storefront states', () => {
     expect(html).toContain('Size: L');
     expect(html).toContain('peer-disabled:line-through');
   });
+  it('does not suggest switching variants when all variants are sold out', () => {
+    const html = render(h(VariantPicker, { variants: [variant(0), { ...variant(0), id: 'v2' }], locale: 'en', currency: 'USD', labels: storefrontMessages('en').product, productId: 'p1', slug: 'product', loggedIn: true }));
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Sold out/);
+    expect(html).not.toContain('Choose another colour or size.');
+  });
   it('disables increasing quantity at the real stock ceiling', () => {
     const html = render(h(QuantityStepper, { value: 3, max: 3, onChange: vi.fn(), locale: 'en' }));
     expect(html).toMatch(/aria-label="Increase" disabled=""/);

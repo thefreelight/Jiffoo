@@ -423,12 +423,13 @@ describe('Declared plugin migrations over real TCP', () => {
     const instance = await prisma.pluginInstallation.findFirstOrThrow({ where: { pluginSlug: slug } });
     const event = { id: randomUUID(), type: 'order.created' as const, version: 1 as const, aggregateId: slug, occurredAt: new Date().toISOString(), attempt: 1, data: { id: slug, userId: actorId, totalAmount: 10, currency: 'USD', items: [] } };
     const contractInput = { currency: 'USD', items: [], subtotalMinor: 0, address: { country: 'US' } };
+    // Start the second replica before the timed invocations so its startup is not part of the drain test.
+    const child = await apiChild('before-drain', 0);
     const gateway = fetch(`${base}/api/v1/extensions/plugin/${slug}/api/hold`);
     const contract = callContract(slug, 'shipping', 1, 'quote', contractInput);
     const delivery = deliverInstallationEvent(instance.id, event);
-    await ready;
-    const child = await apiChild('before-drain', 0);
     try {
+      await ready;
       const next = await archive(slug, [first, sqlFile('INSERT INTO records VALUES (2);', 2)], declarations, source, '2.0.0');
       const { accepted } = await start(next, true, child.origin); expect(accepted.status).toBe(202); const id = (await accepted.json()).data.operationId;
       const barrier = await child.next();

@@ -1,6 +1,6 @@
 'use client';
 import { apiClient, unwrapApiResponse } from './api';
-import { ApiErrorCodes, isApiErrorCode } from 'shared/error-codes';
+import { isApiErrorCode } from 'shared/error-codes';
 import type { ApiErrorCode } from 'shared';
 import type { PluginMigrationDeclaration } from 'shared';
 
@@ -66,6 +66,7 @@ export function pluginUploadErrorKey(error: unknown) {
     UNKNOWN_MANIFEST_FIELD: 'unknownManifestField',
     PLUGIN_DOWNGRADE_NOT_SUPPORTED: 'downgrade', PLUGIN_VERSION_CONTENT_CHANGED: 'versionContentChanged',
     PUBLISHER_CHANGE_FORBIDDEN: 'publisherChanged', SIGNED_UPGRADE_REQUIRED: 'signatureRequired',
+    PACKAGE_CONTENT_MISMATCH: 'contentMismatch',
     PLUGIN_PREVIEW_REQUIRED: 'previewRequired', UNSIGNED_CONFIRMATION_REQUIRED: 'confirmationRequired',
     INCOMPATIBLE_API_VERSION: 'incompatible', PAYLOAD_TOO_LARGE: 'tooLarge',
     PLUGIN_OPERATION_IN_PROGRESS: 'busy', PLUGIN_OPERATION_LEASE_LOST: 'busy',
@@ -74,6 +75,6 @@ export function pluginUploadErrorKey(error: unknown) {
     PLUGIN_MIGRATION_CONFIRMATION_REQUIRED: 'migrationConfirmation', PLUGIN_MAINTENANCE: 'migrationMaintenance',
   };
   if (isApiErrorCode(code) && keys[code]) return keys[code];
-  if (code?.includes('SIGNATURE') || code?.includes('CERTIFICATE') || code === ApiErrorCodes.PACKAGE_CONTENT_MISMATCH) return 'signatureInvalid';
+  if (code?.includes('SIGNATURE') || code?.includes('CERTIFICATE')) return 'signatureInvalid';
   return 'failed';
 }

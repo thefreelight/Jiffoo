@@ -139,6 +139,22 @@ describe('Plugin detail configuration', () => {
     await vi.waitFor(async () => { await act(async () => {}); expect(button('Save configuration').disabled).toBe(true); });
     expect(mocks.update).toHaveBeenCalledWith({ slug: 'fixture', installationId: 'one', config: { instructions: 'Default instruction' } });
   });
+  it('ignores an empty native select change when opening saved enum configuration', async () => {
+    const current = mocks.config().data;
+    mocks.config.mockReturnValue({ data: { ...current, configSchema: { type: 'object', properties: {
+      mode: { type: 'string', title: 'Environment', enum: ['test', 'live'], default: 'test' },
+    }, required: ['mode'] } } });
+    mocks.instances.mockReturnValue({ data: { items: [{ installationId: 'one', instanceKey: 'default', enabled: false, config: { mode: 'test' } }] } });
+    await mount();
+    const nativeSelect = container.querySelector('select')!;
+    expect(nativeSelect.value).toBe('test');
+    await act(async () => {
+      nativeSelect.value = '';
+      nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(container.querySelector('#plugin-config-mode')?.textContent).toBe('test');
+    expect(button('Save configuration').disabled).toBe(true);
+  });
   it('returns removed-plugin bookmarks to the removed tab without offering invalid lifecycle actions', async () => {
     mocks.config.mockReturnValue({ data: { name: 'Removed fixture', uninstalled: true } }); await mount();
     expect(container.textContent).toContain(en.plugins.lifecycle.alreadyRemoved); expect(container.querySelector('a')?.getAttribute('href')).toBe('/en/plugins?tab=removed'); expect(container.querySelector('form')).toBeNull();
