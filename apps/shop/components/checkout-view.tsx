@@ -13,6 +13,7 @@ import { availabilityFetch, useShopAvailability } from '@/lib/client-availabilit
 import { addressFields, addressSchema, taxAddressFields, taxAddressSchema, type AddressField } from '@/lib/form-validation';
 import { CheckoutSummary } from './checkout-summary';
 import { CircleAlert } from 'lucide-react';
+import Link from 'next/link';
 
 /**
  * The shipping option of an order that needs no shipment.
@@ -52,6 +53,7 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
   const [cartSnapshot, setCartSnapshot] = useState(cart);
   const [taxAddressRequired, setTaxAddressRequired] = useState<false | 'tax' | 'shipping'>(false);
+  const [checkPaymentStatus, setCheckPaymentStatus] = useState(false);
   const requiresAddress = taxAddressRequired === 'shipping' || !cartSnapshot.items.length || cartSnapshot.items.some(item => item.requiresShipping);
   const availability = useShopAvailability(locale);
   useEffect(() => {
@@ -125,7 +127,7 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   }
 
   async function placeOrder() {
-    if (availability.blocked) return;
+    if (availability.blocked || checkPaymentStatus) return;
     availability.clear();
     if (!quote?.total || !paymentMethod) return;
     setBusy(true); setError('');
@@ -188,6 +190,9 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
         sessionResponse = await requestSession(); sessionBody = await sessionResponse.json();
       }
       if (!sessionResponse.ok) {
+        if (['PAYMENT_OUTCOME_UNKNOWN', 'PAYMENT_REQUIRES_REVIEW', 'PAYMENT_SESSION_STILL_CHARGEABLE', 'PAYMENT_ATTEMPT_OPEN'].includes(sessionBody.error?.code)) {
+          setCheckPaymentStatus(true);
+        }
         setError(sessionBody.error?.code === 'PAYMENT_OUTCOME_UNKNOWN' ? feedback.errors.paymentOutcomeUnknown
           : sessionBody.error?.code === 'PAYMENT_REQUIRES_REVIEW' ? feedback.errors.paymentRequiresReview
           : sessionBody.error?.code === 'PAYMENT_SESSION_STILL_CHARGEABLE' ? feedback.errors.paymentSessionStillChargeable
@@ -276,8 +281,10 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
           </label>)}
         </fieldset>
         {total && <p role="status" aria-label={`${t.total} ${total}`} className="sr-only">{total}</p>}
-        <button type="button" disabled={busy || availability.blocked || !total || !paymentMethod} onClick={placeOrder}
-          className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{(priceChanged ? copy.confirmPay : copy.pay).replace('{amount}', total).trim()}</button>
+        {checkPaymentStatus && paymentOrderId ? <Link href={`/${locale}/account/orders/${encodeURIComponent(paymentOrderId)}`}
+          className="flex h-12 items-center justify-center rounded-md bg-action px-6 text-[15px] font-medium text-action-ink">{t.viewOrder}</Link>
+          : <button type="button" disabled={busy || availability.blocked || !total || !paymentMethod} onClick={placeOrder}
+            className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{(priceChanged ? copy.confirmPay : copy.pay).replace('{amount}', total).trim()}</button>}
       </div>
       <aside className="hidden rounded-lg border border-line bg-[var(--shop-core-raised)] p-6 md:sticky md:top-[88px] md:block"><h2 className="mb-4 text-base font-semibold">{copy.summary}</h2>{summary}</aside>
     </div>

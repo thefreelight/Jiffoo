@@ -3,6 +3,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { CheckoutView } from '../components/checkout-view';
 import type { Quote } from '../lib/checkout-types';
 import { CheckoutSummary } from '../components/checkout-summary';
+import { common } from '../../../packages/shared/src/i18n/messages/en/common';
 
 const state = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, fetch: vi.fn(), assign: vi.fn(), focus: vi.fn(), setError: vi.fn() }));
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(),
@@ -70,6 +71,23 @@ it('clears an unavailable payment method, shows the alert and prevents payment u
   expect(pay(failed).props.disabled).toBe(true);
   expect(failed.some((node) => node.props.role === 'alert' && text(node.props.children as ReactNode).includes('This payment method is temporarily unavailable'))).toBe(true);
   expect(state.fetch.mock.calls.filter(([url]) => url === '/bff/orders')).toHaveLength(1);
+});
+it.each([
+  ['PAYMENT_OUTCOME_UNKNOWN', common.errors.paymentOutcomeUnknown],
+  ['PAYMENT_REQUIRES_REVIEW', common.errors.paymentRequiresReview],
+  ['PAYMENT_SESSION_STILL_CHARGEABLE', common.errors.paymentSessionStillChargeable],
+  ['PAYMENT_ATTEMPT_OPEN', common.errors.paymentAttemptOpen],
+])('directs the customer to their existing order after %s', async (code, feedback) => {
+  state.fetch.mockResolvedValueOnce(json({ data: { id: 'original-order' } }, 201))
+    .mockResolvedValueOnce(json({ error: { code } }, 409));
+  await (pay(render()).props.onClick as () => Promise<void>)();
+  const pending = render();
+  expect(pending.some(node => node.props.role === 'alert' && text(node.props.children as ReactNode).includes(feedback))).toBe(true);
+  expect(pay(pending)).toBeUndefined();
+  const orderLink = pending.find(node => node.props.href === '/en/account/orders/original-order');
+  expect(text(orderLink?.props.children as ReactNode)).toBe('View order');
+  expect(state.fetch.mock.calls.map(([url]) => url)).toEqual(['/bff/orders', '/bff/payments/create-session']);
+  expect(state.assign).not.toHaveBeenCalled();
 });
 it('keeps the phone summary collapsed and uses plugin display names', () => {
   const nodes = render();
