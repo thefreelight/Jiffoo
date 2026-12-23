@@ -7,12 +7,15 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from '@/config/database';
 import { envSchema, env } from '@/config/env';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
-import { deliverPendingNotifications } from '@/core/notifications/delivery';
-import { createNotification, renderNotification, type NotificationType } from '@/core/notifications/service';
+import * as providerRegistry from '@/core/extensions/registry';
+import { deliverPendingNotifications, NO_NOTIFICATION_PROVIDER_ERROR } from '@/core/notifications/delivery';
+import { createNotification, notificationTypes, renderNotification, type NotificationType } from '@/core/notifications/service';
 import { verificationLink } from '@/core/notifications/service';
 import { EmailVerificationService } from '@/core/auth/email-verification.service';
+import { coreSubscriberFor } from '@/infra/events/core-subscribers';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
+import { createTestOrder } from '../helpers/fixtures';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 
 describe('Persisted notifications', () => {
@@ -203,6 +206,40 @@ describe('Persisted notifications', () => {
     expect(await calls()).toHaveLength(1);
   });
 
+  it('routes replayed commerce events to the order owner once per notification', async () => {
+    const customer = await prisma.user.findUniqueOrThrow({ where: { id: customerId } });
+    const order = await createTestOrder({ userId: customerId, total: 19.99 });
+    const contact = 'order-contact@example.test';
+    await prisma.order.update({ where: { id: order.id }, data: { customerEmail: contact } });
+    await prisma.user.update({ where: { id: customerId }, data: { locale: 'zh-Hant' } });
+    try {
+      const { id, orderNumber } = order;
+      const common = { id, orderId: id, orderNumber, userId: adminUserId };
+      const cases = [
+        ['order.confirmed', { id, orderId: id, instructions: 'Pay manually at pickup' }, 'order_confirmation', id, 'Pay manually at pickup'],
+        ['payment.succeeded', { paymentId: 'payment-1', orderId: id, userId: adminUserId, amount: 19.99, currency: 'USD', metadata: null }, 'payment_received', id, '已收到'],
+        ['order.fulfilled', { id, orderNumber, userId: adminUserId, status: 'SHIPPED', subtotalAmount: 19.99, shippingAmount: 0, taxAmount: 0, totalAmount: 19.99, currency: 'USD', items: [], shipment: { id: 'parcel-1', carrier: null, trackingNumber: null, shippedAt: null, items: [] } }, 'shipped', id, '已出貨'],
+        ['order.cancelled', { ...common, reason: 'Cancelled by customer' }, 'cancelled', id, 'Cancelled by customer'],
+        ['order.refunded', { ...common, refundId: 'refund-1', amount: 19.99, currency: 'USD', fullyRefunded: true, merchandiseAllocation: 'unallocated' }, 'refunded', 'refund-1', '已退款'],
+      ] as const;
+      for (const [event, payload, type, key, message] of cases) {
+        const subscriber = coreSubscriberFor(event, 1)!;
+        await subscriber(payload);
+        await subscriber(payload);
+        const rows = await prisma.notification.findMany({ where: { relatedId: id, type } });
+        expect(rows).toEqual([expect.objectContaining({
+          recipientUserId: customerId, toAddress: contact, locale: 'zh-Hant',
+          relatedType: 'order', dedupKey: `notification:${type}:${key}`,
+          text: expect.stringContaining(orderNumber),
+        })]);
+        expect(rows[0].text).toContain(message);
+      }
+    } finally {
+      await prisma.order.delete({ where: { id: order.id } });
+      await prisma.user.update({ where: { id: customerId }, data: { locale: customer.locale } });
+    }
+  });
+
   it('retries failure and records an error, then fails after five attempts and clears secrets', async () => {
     await fs.writeFile(failFile, 'fail', 'utf8');
     const item = await pending('email_verification', { link: 'https://example.test/verify?token=retry-token' });
@@ -217,6 +254,24 @@ describe('Persisted notifications', () => {
       else expect(current.secretJson).toBeNull();
     }
     expect(await calls()).toHaveLength(5);
+  });
+
+  it('recovers an explicitly retryable send with the original notification and provider key', async () => {
+    await fs.writeFile(failFile, 'fail', 'utf8');
+    const item = await pending();
+    await deliverPendingNotifications();
+    const waiting = await prisma.notification.findUniqueOrThrow({ where: { id: item.id } });
+    expect(waiting).toMatchObject({ status: 'PENDING', attempts: 1, providerSlug: slug });
+    await deliverPendingNotifications();
+    expect(await calls()).toHaveLength(1);
+
+    await fs.rm(failFile);
+    await prisma.notification.update({ where: { id: item.id }, data: { nextAttemptAt: new Date(0) } });
+    await deliverPendingNotifications();
+    expect((await calls()).map(call => call.idempotencyKey)).toEqual([item.id, item.id]);
+    expect(await prisma.notification.findMany()).toEqual([
+      expect.objectContaining({ id: item.id, status: 'SENT', deliveryStatus: 'UNKNOWN', attempts: 1, lastError: null, providerMessageId: `fixture_${item.id}` }),
+    ]);
   });
 
   it('recovers a stale sending notification', async () => {
@@ -272,6 +327,44 @@ describe('Persisted notifications', () => {
     }
   });
 
+  it('records a terminal failure without a provider and allows an explicit resend after restoration', async () => {
+    const fixture = await prisma.pluginInstallation.findUniqueOrThrow({
+      where: { pluginSlug_instanceKey: { pluginSlug: slug, instanceKey: 'default' } },
+    });
+    const headers = { authorization: `Bearer ${adminToken}` };
+    const disable = await app.inject({
+      method: 'PATCH', url: `/api/v1/extensions/plugin/${slug}/instances/${fixture.id}`,
+      headers, payload: { enabled: false },
+    });
+    expect(disable.statusCode).toBe(409);
+    expect(disable.body).toContain('LAST_PROVIDER_REQUIRED');
+    const item = await pending();
+    const resolution = vi.spyOn(providerRegistry, 'resolveSingleProvider').mockResolvedValueOnce(null);
+    try {
+      await deliverPendingNotifications();
+      expect(await prisma.notification.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({
+        status: 'FAILED', deliveryStatus: 'UNKNOWN', attempts: 1,
+        lastError: NO_NOTIFICATION_PROVIDER_ERROR, providerSlug: null, providerMessageId: null,
+      });
+      expect(await calls()).toHaveLength(0);
+    } finally {
+      resolution.mockRestore();
+    }
+
+    await deliverPendingNotifications();
+    expect(await calls()).toHaveLength(0);
+    const resend = () => app.inject({
+      method: 'POST', url: `/api/v1/admin/notifications/${item.id}/resend`, headers,
+      payload: { idempotencyKey: 'restore-provider' },
+    });
+    const responses = await Promise.all([resend(), resend()]);
+    expect(responses.map(response => response.statusCode)).toEqual([201, 201]);
+    await deliverPendingNotifications();
+    const copies = await prisma.notification.findMany({ where: { resentFromId: item.id } });
+    expect(copies).toEqual([expect.objectContaining({ status: 'SENT', providerSlug: slug })]);
+    expect((await calls()).map(call => call.idempotencyKey)).toEqual([copies[0].id]);
+  });
+
   it('delivers a new notification when the Node clock lags behind the database', async () => {
     const item = await pending();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -285,8 +378,7 @@ describe('Persisted notifications', () => {
   });
 
   it('renders every type in all languages with the store name and only absolute logos', () => {
-    const types: NotificationType[] = ['email_verification', 'staff_invite', 'password_reset', 'order_confirmation', 'payment_received', 'shipped', 'cancelled'];
-    for (const type of types) for (const locale of ['en', 'zh-Hans', 'zh-Hant'] as const) {
+    for (const type of notificationTypes()) for (const locale of ['en', 'zh-Hans', 'zh-Hant'] as const) {
       const valid = renderNotification(type, locale, 'Test Store', 'https://example.test/logo.png', { name: 'Buyer', orderId: 'order-1' }, true, true);
       expect(valid.subject).toContain('Test Store');
       expect(valid.html).toContain('https://example.test/logo.png');

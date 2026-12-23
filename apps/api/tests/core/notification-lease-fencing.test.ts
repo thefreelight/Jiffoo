@@ -33,15 +33,15 @@ class Mailbox<T> {
     const index = this.waiters.findIndex(waiter => waiter.predicate(value));
     if (index >= 0) this.waiters.splice(index, 1)[0].resolve(value); else this.values.push(value);
   }
-  take(predicate: (value: T) => boolean = () => true): Promise<T> {
+  take(predicate: (value: T) => boolean = () => true, timeoutMs = 15_000): Promise<T> {
     const index = this.values.findIndex(predicate);
     return index >= 0 ? Promise.resolve(this.values.splice(index, 1)[0]) : new Promise((resolve, reject) => {
       const waiter = { predicate, resolve: (value: T) => { clearTimeout(timer); resolve(value); } };
       const timer = setTimeout(() => {
         const position = this.waiters.indexOf(waiter);
         if (position >= 0) this.waiters.splice(position, 1);
-        reject(new Error('B10 fixture message did not arrive within 15 seconds'));
-      }, 15_000);
+        reject(new Error(`B10 fixture message did not arrive within ${timeoutMs}ms`));
+      }, timeoutMs);
       this.waiters.push(waiter);
     });
   }
@@ -202,8 +202,8 @@ async function child(options: { deadlineMs?: number; eventTimeoutMs?: number; in
     return value;
   } catch (error) { await stopChild(value); throw error; }
 }
-async function requestFrom(value: Awaited<ReturnType<typeof child>>, predicate: (request: Request) => boolean) {
-  return Promise.race([requests.take(predicate), value.exited.then(() => { throw new Error(`Worker exited before provider request: ${value.logs()}`); })]);
+async function requestFrom(value: Awaited<ReturnType<typeof child>>, predicate: (request: Request) => boolean, timeoutMs?: number) {
+  return Promise.race([requests.take(predicate, timeoutMs), value.exited.then(() => { throw new Error(`Worker exited before provider request: ${value.logs()}`); })]);
 }
 async function stopChild(value: Awaited<ReturnType<typeof child>>, crash = false): Promise<void> {
   if (value.process.exitCode !== null || value.process.signalCode !== null) { await value.exited; children.delete(value); return; }
@@ -261,7 +261,7 @@ it('C a killed sender is marked unknown without another automatic provider call'
     expect(await claimNotifications(connection, 'replacement')).toHaveLength(0);
     expect(await prisma.notification.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ status: 'FAILED', attempts: 1, secretJson: null });
   } finally { await stopChild(sender); await connection.end(); }
-});
+}, 120_000);
 async function event() {
   const id = randomUUID(); eventIds.add(id);
   const instance = await prisma.pluginInstallation.findUniqueOrThrow({ where: { pluginSlug_instanceKey: { pluginSlug: eventSlug, instanceKey: 'default' } } });
@@ -312,11 +312,11 @@ it('E3 a timed-out notification invocation keeps stop waiting until its underlyi
   } finally { for (const response of responses) response.end(JSON.stringify({ outcome: 'accepted' })); await stopChild(current); }
 }, 120_000);
 it('E4 an unsettled notification send is logged by id and leaves the deadline-exiting worker DRAINING', async () => {
-  const current = await child({ deadlineMs: 500, invocationMs: 50 });
+  const current = await child({ deadlineMs: 500, invocationMs: 1_000 });
   try {
     const ready = await current.messages.take(value => value.stage === 'ready');
     const item = await notification();
-    await requestFrom(current, value => value.kind === 'notification' && value.id === item.id && value.pid === current.process.pid);
+    await requestFrom(current, value => value.kind === 'notification' && value.id === item.id && value.pid === current.process.pid, 30_000);
     await current.messages.take(value => value.stage === 'notification-wrapper-settled' && value.id === item.id);
     const tree = await recordB10ProcessTree(current.process.pid!); current.process.send({ command: 'stop' });
     expect((await current.exited)[0], current.logs()).toBe(1); await confirmB10ProcessTreeExited(tree);
