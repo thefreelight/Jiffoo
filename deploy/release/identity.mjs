@@ -18,6 +18,27 @@ export function assertSuccessfulCi(run, jobs, commit) {
   if (!Array.isArray(jobs) || jobs.length !== requiredJobs.length || requiredJobs.some(name => jobs.filter(job => job.name === name && job.status === 'completed' && job.conclusion === 'success').length !== 1)) throw new Error('Every full CI job must succeed; missing, cancelled and skipped jobs block release');
 }
 
+export function assertFullUpdateEvidence(run, jobs, result, commit) {
+  if (run?.head_sha !== commit || run.path !== '.github/workflows/update-full.yml' ||
+      run.event !== 'workflow_dispatch' || run.head_branch !== 'dev' ||
+      run.head_repository?.full_name !== 'thefreelight/Jiffoo' ||
+      run.status !== 'completed' || run.conclusion !== 'success') {
+    throw new Error('Selected commit does not have a successful dev full update run');
+  }
+  if (!Array.isArray(jobs) || jobs.length !== 1 || jobs[0]?.name !== 'update-full' ||
+      jobs[0].status !== 'completed' || jobs[0].conclusion !== 'success') {
+    throw new Error('Full update job did not succeed');
+  }
+  const [step] = Array.isArray(result?.results) ? result.results : [];
+  if (result?.group !== 'update' || result.profile !== 'full' ||
+      Object.hasOwn(result, 'partition') || result.commit !== commit || result.valid !== true ||
+      result.results?.length !== 1 || !Array.isArray(step) || step.length !== 3 ||
+      step[0] !== 'Run no-migration update acceptance' || step[1] !== 'PASS' ||
+      typeof step[2] !== 'string' || !/^\d+\.\d{2}s$/.test(step[2])) {
+    throw new Error('Invalid exact-commit full update evidence');
+  }
+}
+
 export function assertDeploymentPolicy(paths) {
   if (!Array.isArray(paths) || !paths.length || new Set(paths).size !== paths.length || paths.some(path => typeof path !== 'string' || !/^[A-Za-z0-9_./-]+$/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..'))) throw new Error('Invalid deployment inventory policy');
   return paths;

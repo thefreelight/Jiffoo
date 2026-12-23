@@ -128,3 +128,214 @@ cannot supply the official GHCR index/platform identities. Publishing, signing,
 public endpoint changes and production operations require explicit authorization
 and the repository's `main` release process. A new migration, restore over an
 existing instance, downgrade or production maintenance is outside this task.
+
+## Release control follow-up — 2026-12-23
+
+This review starts at documentation-only `a911019fb82afa61475bd4ebd67ea3cced30350e`.
+The shared branch advanced independently to `ed7a4be10948474db10195de792226fe47bd783c`
+with an official distribution acceptance document only. The local commit gate
+was run on that newer baseline with the release changes.
+The accepted local artifact remains the one built at
+`2067d10b6058e36a30c420f8e228e966922c1c38`; see the
+[acceptance register](self-hosted-acceptance-register.md). This follow-up changes
+release workflow definitions and the backend image's bundled release identity
+helper. It does not change Core business code, Admin, Shop, extensions, Compose
+runtime configuration or migration bytes. Rebuild the eventual exact release
+SHA; the old artifact retains its original acceptance and must not be relabeled.
+
+### Actual GitHub topology and proposed main changes
+
+Read-only remote snapshot: `main` is default at
+`d490b4200cf0da8083350b389f65f2ad45ae6f35`; `dev` is
+`b107f26591538d420efd8d2850720388e684c1fc`; merge base
+`7522a4f6d4f9be9195d277feb3c8fe013ebcc903`. There are 837 main-only and
+449 dev-only commits. Dev CI is registered as Build, workflow ID
+`364004242` at `.github/workflows/ci.yml`; the proposed dev workflow still
+triggers on pushes to `dev` and `codex/lane-*`. Neither
+`release.yml` nor `update-full.yml` is present on current main or registered
+under those paths (HTTP 404). `imager-full-update-check.yml` (ID `410344140`)
+is a separate, unrelated registered workflow. At this snapshot only the
+`development` environment was visible; Actions default permissions were
+not readable with the current identity (HTTP 403). No branch rules were
+returned by the public branch-rule endpoint; that is not a confirmation
+of effective restrictions. The package endpoints did not expose the
+three Core GHCR packages to the current identity (404); verify actual
+creation rights/visibility and repository association before publishing.
+
+Propose exactly six YAML changes on main. A reviewable patch generated against
+the above main SHA is retained locally at
+`e2e/test-results/self-hosted-release-path-20261223/proposed-main-workflows.patch`
+(SHA-256 `88cf771bcbc2fd87fba5295a7ff5374c13ee72a0116ebfcb552958ba6f0bfce7`);
+`git apply --cached --check` succeeded against a temporary index populated
+from the main tree. Nothing was applied to the actual main branch or index.
+
+| Main workflow | Exact change and reason |
+| --- | --- |
+| `release.yml` | Add the audited dev file byte for byte. Run only from main in the OSS repository, and require the protected `self-hosted-release` environment and its explicit enable switch. It builds checked-out dev bytes and creates only a draft after verification. |
+| `update-full.yml` | Add the audited dev file byte for byte for default-branch registration. Dispatch it on the frozen **dev** ref, with the same full SHA as the input. Its entry guard rejects main, other refs, forks or a differing run SHA. The publisher requires its dev blob to equal the reviewed main blob. |
+| `publish-oss-release-images.yml` | Gate its `prepare` job with `!startsWith(github.event.release.tag_name || inputs.release_tag, 'core-v')`. Both automatic release events and manual dispatch otherwise reach the legacy ACR publisher. |
+| `publish-self-hosted-update-feed.yml` | Put the same exclusion on `publish-update-feed` so the legacy feed rejects the new namespace before any side effect. |
+| `oss-release-draft.yml` | Replace the unfiltered previous-release lookup with the paginated first published, non-prerelease tag outside `core-v`; reject a `core-v` override. The legacy weekly version baseline cannot be a Docker/PostgreSQL artifact. |
+| `oss-release-convergence-monitor.yml` | Paginate both release queries and exclude `core-v` from the latest stable and stale draft selectors. The legacy monitor must only compare its own releases to the legacy feed. |
+
+Retain all existing main source and workflows outside this patch. The legacy
+repair path takes versions and constructs legacy tags; do not use it for the
+new namespace. Do not import dev CI into main or merge the branches. The
+release manager should confirm no other integrations subscribe to release
+events before a first public release. See
+[GitHub dispatch rules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
+
+### Identity and exact execution sequence
+
+1. **Approval 1: workflow and channel ownership.** Review the above patch
+   against current main and authorize a workflow-only change. Protect
+   `main` and the release handoff on `dev`, and restrict creation and
+   mutation of `core-v*` tags. Precreate `self-hosted-release`, allow
+   deployments only from main, require an independent reviewer and disable
+   bypass and self-review as supported. Confirm Actions permissions and OSS
+   repository access to the three GHCR packages, and verify GitHub immutable
+   release settings with an admin. Keep environment variable
+   `SELF_HOSTED_RELEASE_ENABLED` unset until these checks and the legacy
+   guards are in place. The publisher requests `actions: read`,
+   `contents: write` and `packages: write` in that job only; the full update
+   workflow is read-only. See [GitHub environment controls](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+2. **Approve and freeze the product SHA.** After authorized dev integration,
+   freeze the remote dev tip, run a fresh push-triggered CI and verify all
+   12 expected jobs for that commit. Dispatch `update-full.yml` on `dev`
+   with that exact SHA. Recording an input SHA alone is insufficient:
+   GitHub attributes the run to the ref tip. Require dev head SHA,
+   checkout SHA and full-update artifact commit to be identical. Require a
+   successful attempt, its exact job inventory, and the attempt-specific
+   artifact `update-full-summary-N`. Rerun the full workflow or all CI
+   jobs if a new attempt is needed; missing jobs and expired evidence
+   block publication. If dev moves, stop and select a new exact target
+   rather than attaching evidence from another commit.
+3. **Approval 2: package and draft.** Dispatch `release.yml` on `main`
+   with the frozen dev SHA after reviewing both run IDs and attempts. The
+   workflow's execution head is the reviewed main control SHA and is
+   recorded separately. The dev tip, CI/update heads, checkout, Git
+   archive, version labels, manifest source and draft target are all the
+   same product SHA. The workflow matches the candidate's update workflow
+   blob to main, derives images from the archive, checks the role, version
+   and revision labels, and rejects incomplete or wrong-attempt evidence
+   before pushing. Registry references come from the push result; the
+   digest-pinned pull must give the identical built image ID. Capture both
+   the registry index (or single manifest) and selected amd64 platform
+   digest for all roles. Verify the bundle through `jiffoo-host verify`
+   and compare its rendered Compose pins and deployment checksums.
+4. **Approval 3: independently verify and publish.** The draft contains the
+   bundle, `release.json` and `release-evidence.json` with control SHA,
+   dev SHA, run/attempt identities and SHA-256 of both release files. A
+   second operator should download the draft assets and pull the pinned
+   references from an independent Linux host with the intended reader
+   permissions. Match all digests, labels, assets, CI and update IDs, and
+   confirm the namespace guards. Confirm the tag is absent or points to
+   the exact approved SHA; publish as a separate **non-Latest** release.
+   Verify the resulting tag resolves to that SHA and the public assets
+   hash to the reviewed draft. Keep the draft unpublished on any failure.
+   Use an attempt-specific registry tag on retry; do not overwrite an
+   existing release or promote partially uploaded packages. Unexpected
+   registry or tag conflicts require owner review. First confirm package
+   visibility and external pulls without assuming repository access means
+   package access.
+5. **Approval 4: adoption.** Keep the legacy update feed and installer on
+   their existing channel. Announce the new bundle entry separately only
+   after clean-host and approved upgrade-origin verification. Official
+   extension distribution and any public endpoint change have independent
+   approvals and are not part of this workflow.
+
+### Upgrade origin and public installer transition
+
+The observed [public installer](https://get.jiffoo.com/) returned 200 as
+shell script; it defaults to `main`, `current/.env.production.local` and
+`docker-compose.prod.yml`, chooses manifest images or a source archive,
+and starts legacy API/Admin/Shop/updater services. The [public stable feed](https://get.jiffoo.com/releases/core/manifest.json)
+still advertises `1.0.192` / `v1.0.192-opensource`, image-first ACR
+references, a source archive and checksum, no signature URL, and a legacy
+minimum auto-upgrade version of `1.0.0`. The checksum endpoint agreed with
+the SHA in the source URL; archive bytes were not independently downloaded.
+The advertised tag resolves to `04c93a1951bbbe6a967997bd99a7aeff809fb41b`.
+That source uses PostgreSQL 15, `jiffoo_oss` by installer default and local
+uploads, and its 16 migration names have no intersection with the dev
+candidate's 52. This is a static cross-product comparison; do not attach a
+legacy database to the new updater or try to fix the mismatch by editing
+its ledger. The feed's minimum version is not a compatibility claim for
+this new manifest format.
+
+The host updater admits only a verified installed release whose containers
+match its manifest, whose completed ledger equals the source migration
+inventory and is an exact checksum prefix of the target, and whose
+deployment configuration, installed plugins and maintenance state satisfy
+the target checks. It does not establish a published range of origin
+versions. `verify-update --profile=full` uses images from one checkout and
+builds synthetic version and migration variants, including real backup,
+fresh-volume restore, startup failure, partial/unknown migration outcomes
+and crash recovery. It proves those mechanisms, not a real legacy version
+upgrade. No independently released old origin has yet been certified for
+this candidate. The prior [Build run 50720189334](https://github.com/thefreelight/Jiffoo/actions/runs/50720189334)
+at `b107f26591538d420efd8d2850720388e684c1fc` reported backup/restore 32,
+no-migration update 22 and migration update 18 checks passed. It did not
+run the separate full profile. Local full/backup harnesses allocate new
+Compose projects, databases and restore volumes; they were not executed
+or repointed at the acceptance environments.
+
+For a new merchant, start from the verified release directory using the
+[operator guide](operator-guide.md#first-deployment). For an existing
+verified Docker/PostgreSQL release, qualify the exact source and target
+pair in authorized CI or a dedicated rehearsal, including an independently
+tested off-host backup, restored Core and extension data, object bytes,
+credentials and Worker/recovery behavior. An update plan can write an
+operator audit record; it was not run against the present mixed/source
+acceptance deployments.
+
+For a legacy installation, first authorize a separate migration design.
+Inventory database/extension histories, data owners, account identifiers,
+orders/payments, provider and callback bindings, and filesystem uploads.
+Capture quiesced database and file backups with exact images, env and
+installer refs; prove restoration on the old stack. Develop an explicit
+export/import mapping with reconciliation before any cutover, translating
+supported data and objects without moving old database files or rewriting
+migration history. Rehearse the transfer and restore on separately approved
+resources. For a cutover, freeze writes and payment callbacks under a
+maintenance plan, preserve the legacy stack and volumes, reconcile the
+final delta, then flip ingress only after parity and health are confirmed.
+Before accepting writes on the new stack, rollback can restore ingress to
+the untouched legacy stack. After writes or external payments, hold traffic
+and reconcile those effects before any rollback; do not silently lose them
+or automatically replay them.
+
+On the verified native updater path, before any committed migration,
+use the recorded prior release only with journal and ledger proof. With
+any committed or unknown migration, keep maintenance active and use the
+printed verified backup restore to fresh volumes, retaining old volumes
+for investigation. Restore Redis starts empty; reconcile durable queues
+and providers before resuming Workers. A database restore does not undo
+external payment effects.
+
+### Local closure and limits
+
+Locked read-only verification matched all 52 raw SQL fingerprints and
+finished records across the existing dedicated and both runtime databases.
+Prisma reported no difference, normalized Core public DDL matched, and
+the Redis DB 15 occupancy check passed. Ports 18445 and 18446 were inspected
+only; 18445 Workers remain stopped. No replay, schema write, new service
+instance, Compose environment, database, branch or worktree was used.
+The previously accepted local artifact was kept as evidence and was not
+rebuilt in this follow-up.
+
+The historical untracked plugin approval packet describes pre-execution
+state and includes a user-specific path and internal runtime identifiers.
+Preserve it locally. Its completed, tracked disposition is already in the
+[plugin lifecycle closure](self-hosted-plugin-lifecycle-acceptance.md#approved-browser-upgrade-closure--2026-12-22);
+there is no reason to publish a stale approval or duplicate its scope.
+
+Local checks: parsed workflow YAML, checked Bash syntax for the proposed
+steps, exercised dispatch/ref mismatch rejection, and verified the proposed
+main patch against the exact main tree. The pre-commit
+`pnpm verify:quick --test-files=scripts/release-identity.test.mjs,scripts/backup.test.mjs,scripts/maintenance-proof.test.mjs,scripts/verify-compose.test.mjs,scripts/compose-volumes.test.mjs`
+selects the evidence validator and the audited database-free host/update
+proofs. Its verbatim output is retained locally in
+`e2e/test-results/self-hosted-release-path-20261223/verify-summary.txt`.
+These checks exercise the local changes; they do not establish GitHub
+registration, remote permissions, actual GHCR publication, the new exact
+release's full CI, or a legacy migration rehearsal.

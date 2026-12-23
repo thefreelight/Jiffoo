@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, sourceDeploymentPolicy, deploymentFiles, roles, requiredJobs, sha256 } from '../deploy/release/identity.mjs';
+import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, assertFullUpdateEvidence, sourceDeploymentPolicy, deploymentFiles, roles, requiredJobs, sha256 } from '../deploy/release/identity.mjs';
 
 const commit = 'a'.repeat(40), digest = 'sha256:' + 'b'.repeat(64);
 function fixture() {
@@ -73,4 +73,24 @@ test('publishing refuses wrong commits, failed jobs, cancelled jobs and incomple
   const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
   assert.match(workflow, /workflow_dispatch:/); assert.match(workflow, /packages: write/); assert.match(workflow, /persist-credentials: false/);
   assert.ok(!/uses: (?:docker\/|sigstore\/)/.test(workflow));
+});
+
+test('full update evidence binds the dev dispatch and completed job to one valid result', () => {
+  const run = { head_sha: commit, head_branch: 'dev', event: 'workflow_dispatch', head_repository: { full_name: 'thefreelight/Jiffoo' },
+    path: '.github/workflows/update-full.yml', status: 'completed', conclusion: 'success' };
+  const jobs = [{ name: 'update-full', status: 'completed', conclusion: 'success' }];
+  const result = { group: 'update', profile: 'full', commit, valid: true, results: [['Run no-migration update acceptance', 'PASS', '9.00s']] };
+  assertFullUpdateEvidence(run, jobs, result, commit);
+  for (const bad of [{ head_sha: 'd'.repeat(40) }, { head_branch: 'main' }, { event: 'push' },
+    { path: '.github/workflows/imager-full-update-check.yml' }, { head_repository: { full_name: 'some-fork/Jiffoo' } }]) {
+    assert.throws(() => assertFullUpdateEvidence({ ...run, ...bad }, jobs, result, commit), /dev full update run/);
+  }
+  for (const bad of [[], [{ ...jobs[0], conclusion: 'skipped' }], [...jobs, jobs[0]]]) {
+    assert.throws(() => assertFullUpdateEvidence(run, bad, result, commit), /job did not succeed/);
+  }
+  for (const bad of [{ commit: 'e'.repeat(40) }, { profile: 'core' }, { partition: 'no-migration' }, { group: 'backup' },
+    { valid: 'true' }, { results: [] }, { results: [['Run no-migration update acceptance', 'PASS']] },
+    { results: [['Run no-migration update acceptance', 'SKIPPED', '0.00s']] }]) {
+    assert.throws(() => assertFullUpdateEvidence(run, jobs, { ...result, ...bad }, commit), /exact-commit full update evidence/);
+  }
 });
