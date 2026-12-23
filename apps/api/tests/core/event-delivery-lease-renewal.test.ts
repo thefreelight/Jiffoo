@@ -94,18 +94,22 @@ describe('the lease of a running event delivery', () => {
       }
       return undefined;
     });
-    // The renewal fails on every attempt, as it would when the database is
-    // unreachable.
+    // Fail renewals for this delivery only. The worker can also claim other
+    // due deliveries left by earlier files on the same CI shard.
     let renewals = 0;
     const engine = new EventDeliveryEngine(randomUUID(), {
       renewalIntervalMs: 20,
       renewalFailureLogWindowMs: 1_000,
-      renewLease: async () => { renewals += 1; throw new Error('the database is unreachable'); },
+      renewLease: async (claimed) => {
+        if (claimed.id !== delivery.id) return renewEventDeliveryLease(claimed);
+        renewals += 1;
+        throw new Error('the database is unreachable');
+      },
     });
     const lines: string[] = [];
     const logged = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
     const records = () => lines.map(line => { try { return JSON.parse(line); } catch { return null; } })
-      .filter(entry => entry && entry.event === 'event_delivery_lease_renewal_failed');
+      .filter(entry => entry && entry.event === 'event_delivery_lease_renewal_failed' && entry.deliveryId === delivery.id);
     // PostgreSQL I/O and invocation deadlines stay real. Only renewal scheduling and the log clock are controlled.
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {

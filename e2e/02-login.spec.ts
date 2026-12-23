@@ -48,7 +48,7 @@ test('customer credentials disclose account type only after the correct password
     await page.getByRole('option', { name: 'English', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Sign in to Admin', exact: true })).toBeVisible();
     await page.goto('http://127.0.0.1:3003/zh-Hans/login');
-    await page.getByLabel('邮箱', { exact: true }).fill(ownerEmail);
+    await page.getByLabel('电子邮箱或用户名', { exact: true }).fill(ownerEmail);
     await page.getByLabel('密码', { exact: true }).fill(originalPassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.getByRole('status')).toHaveText('这是店铺后台的管理员账户，不能在商城登录或下单。');
