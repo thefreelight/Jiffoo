@@ -249,7 +249,7 @@ volumes `jiffoo-local-use_postgres-data`, `jiffoo-local-use_redis-data` and
 | Built-ins and health | Console email, free shipping, manual fulfillment, manual payment and zero tax registered. Eleven resident services healthy and two Redis Worker heartbeats observed. |
 | Access | [Admin](https://admin.local-use.localhost:18447/) and [Shop](https://shop.local-use.localhost:18447/) answered HTTPS 200 through the loopback edge with the explicit local certificate. Browser Use returned a certificate trust warning. No browser security warning was bypassed, and system trust was not changed. |
 | Restart and baseline backup | Took the new project into maintenance and generated a backup with the stock Linux host tool in local identity mode. Verified backup manifest SHA-256 `6e6fb0833f734c92ab312d7afa909c5365ea28375bf2d8b0c3d0ba549b46dac4` and all 23 backup members. The protected local `backups/bootstrap-verified.tar.gz` SHA-256 is `e67ee9b2e7f5f50e750910823e0a3bc30306471b7576a0d1ba4f422425dc0652`. All services recovered, migration and schema checks still matched, and no restore was run. This backup is before merchant or customer setup. |
-| Functional Browser Use | Pending the owner's certificate trust action in the browser. There were zero accounts and payments at the post-restart checkpoint. Store setup, orders, manual fulfillment, ZIP lifecycle and functional persistence are not counted as passes. |
+| Functional Browser Use | Admin installation, sign-in, shop settings, category/product, plugin lifecycle and theme upload/activation passed in the real browser. Shop hostname still has its own browser certificate interstitial. Customer order, payment, fulfillment, theme rendering/restoration and post-business backup are pending. |
 | Stripe Sandbox | Not run. A Sandbox listener with scope and destination explicitly verified for this new origin was not available. No existing listener was redirected and no credentials were transferred. |
 
 The pinned Docker CLI used for backup was a single temporary utility container
@@ -258,8 +258,38 @@ For further maintenance use the same Linux host context and the Linux
 project paths in the Compose labels, and the [private guide's backup
 procedure](self-hosted-private-install.md#persistence-backup-restore-and-upgrades).
 The access handoff file and TLS material have local ACLs limited to the owner,
-Administrators and SYSTEM. The access handoff contains planned setup values;
-it is not evidence of a created owner account. Complete the remaining browser
+Administrators and SYSTEM. The owner login in the local access handoff is
+now active. Complete the remaining browser
 checks and create a subsequent backup with the business state before calling
 this final functional acceptance. The 18445 and 18446 container identities,
 mounts, start times and states matched their preflight snapshots.
+
+### Admin Browser Use checkpoint
+
+After the owner approved the Admin hostname's local certificate in the
+browser, the installer displayed **Installation complete** and normal
+sign-in reached Overview. Settings showed **Saved** and retained the
+local shop description after leaving and returning. The `Local Workshop`
+category and active `Local Workshop Mug` were created and saved, with
+SPU `LOCAL-MUG` and SKU `LOCAL-MUG-01`, USD 12.50 and stock 8. Read-only
+SQL independently confirmed one user, zero orders, the SKU and stock,
+and unchanged checksums for all 52 Core migrations and public schema DDL.
+
+Browser preview rejected the approved incompatible plugin fixture 1.2.0
+requiring API v999: submission was disabled. The approved Lifecycle QA
+fixture 1.0.0 displayed its unsigned trust warning, required its typed
+identifier, and installed as disabled. Its preview listed one isolated
+plugin namespace and no SQL files. A synthetic label and masked secret
+were saved, and enable, disable and enable again succeeded with the
+configuration intact. This fixture has no external provider or declared
+business capability; its acceptance covers runtime lifecycle only.
+
+The audited Shop theme fixtures were regenerated with new ZIP metadata.
+The invalid archive (`302bfa26802c7cf2d4343192c951cc2858060c448d593e58fa11cdbc8451d800`)
+was rejected for `scripts/run.js`. The valid archive
+(`8cb2431a9e0b69080e2f483ad84d8c7d75f822934672cf4d8dbe3b0429767d17`)
+installed as unsigned after confirmation and was activated in Admin;
+SQL confirmed `e2e-shop-theme` was active. It remains active for the
+pending Shop rendering check; restore Default Shop after witnessing that
+check. Shop on port 18447 requires its own manual certificate decision.
+No orders, Stripe, external payments, or post-business backup were attempted.
