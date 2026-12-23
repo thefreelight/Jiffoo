@@ -4,6 +4,22 @@ Jiffoo Core V1 runs on one Linux host with Docker Engine and Docker Compose v2
 (2.24.4 or newer). Docker must support Linux amd64 images and Compose's `!reset`
 tag. Windows is supported only by the separate local trial harness.
 
+## Local self-hosted candidates
+
+On `dev`, `deploy/compose/compose.yml` and `deploy/compose/Dockerfile` are the
+source deployment entrypoints. Configure the Compose example with local hosts,
+TLS paths and a unique project before starting it. The root shell launchers on
+other repository lines are not `dev` installation entrypoints.
+
+The release acceptance runner builds all three application images and copies
+deployment files from an archive of the exact `HEAD` commit. To retain the verified
+local bundle and its image tags, set `JIFFOO_KEEP_LOCAL_RELEASE=1` before running
+`node scripts/verify-release.mjs` in the release verification environment. The
+runner writes the bundle and test report under `e2e/test-results/jiffoo-release-*`.
+The bundle needs those images in the local Docker store. Its manifest contains
+local image IDs and has no CI identity; it cannot be used as an official GHCR
+release or as a portable image archive.
+
 ## First deployment
 
 Choose a release built from the exact commit with successful full verification.
@@ -138,6 +154,10 @@ docker compose --project-name PROJECT --env-file RELEASE_DIRECTORY/deploy/compos
 
 After an update or restore, use its printed Compose configuration with `-f`
 instead of the original pair of files for subsequent stop/start commands.
+After any host or Docker restart, confirm that both workers are healthy as well
+as the API, Admin and Shop. A responsive HTTPS edge alone does not prove that
+worker jobs are running. Start the complete Compose stack when bringing the
+installation back into service.
 
 The backup includes the PostgreSQL logical dump (including roles), S3 object
 archive, resolved deployment configuration, `.env`, TLS files, release manifest
@@ -156,7 +176,7 @@ Supply installed plugin packages with `--plugin-packages` when their updates
 are part of the plan. The current release must match the running deployment.
 
 ```sh
-sh CURRENT_RELEASE/bin/jiffoo-host verify TARGET_RELEASE TARGET_COMMIT
+sh TARGET_RELEASE/bin/jiffoo-host verify TARGET_RELEASE TARGET_COMMIT
 sh TARGET_RELEASE/bin/jiffoo-host update --project PROJECT --current-release CURRENT_RELEASE --target-release TARGET_RELEASE --target-commit TARGET_COMMIT --state-dir STATE_DIRECTORY --backup-dir BACKUP_DIRECTORY --actor OPERATOR --plan
 sh TARGET_RELEASE/bin/jiffoo-host update --project PROJECT --current-release CURRENT_RELEASE --target-release TARGET_RELEASE --target-commit TARGET_COMMIT --state-dir STATE_DIRECTORY --backup-dir BACKUP_DIRECTORY --actor OPERATOR --confirm PLAN_SHA256
 ```
@@ -167,6 +187,15 @@ require this confirmation. The helper stops applications, proves maintenance,
 creates and verifies a backup, audits Core and plugin histories before migration
 writes, applies transactional Core migrations and fenced plugin migrations,
 recreates the stack and waits for health.
+
+The supported input is an installed release whose verified source manifest
+matches its containers. Keep the existing project, data services, credentials,
+URLs and TLS configuration. The applied Core migration names and checksums must
+match the current release and form an exact prefix of the target history.
+Review plugin package hashes and migration histories as part of the plan.
+The plan can write an operator audit entry. A source checkout, a mutable tag,
+deployment with a mixed set of application revisions, or an older installation
+without verified release metadata needs a separate compatibility assessment.
 
 Before any migration commits, an update failure can automatically restore the
 previous application. Once any migration committed or its outcome is unknown,

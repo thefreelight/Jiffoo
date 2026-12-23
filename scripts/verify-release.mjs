@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,10 +17,20 @@ async function main() {
   const evidence = resolve(process.env.GITHUB_ACTIONS === 'true' ? join(process.env.RUNNER_TEMP, 'verification') : join('e2e/test-results', project));
   mkdirSync(evidence, { recursive: true });
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-  const version = JSON.parse(readFileSync('package.json')).version.replace(/-opensource$/, '');
+  assert.match(commit, /^[a-f0-9]{40}$/);
+  const appRoles = ['backend', 'admin', 'shop'];
+  const retainCandidate = process.env.JIFFOO_KEEP_LOCAL_RELEASE === '1';
+  assert(!retainCandidate || process.env.GITHUB_ACTIONS !== 'true', 'CI must clean up its local release images');
   const checks = new AcceptanceChecks(), commands = [], tags = [];
-  const docker = (args, allowFailure = false) => new Promise((done, reject) => {
-    const child = spawn('docker', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = '', stderr = '';
+  const docker = (args, allowFailure = false, inputFile) => new Promise((done, reject) => {
+    const child = spawn('docker', args, { windowsHide: true, stdio: [inputFile ? 'pipe' : 'ignore', 'pipe', 'pipe'] }); let stdout = '', stderr = '';
+    if (inputFile) {
+      const input = createReadStream(inputFile);
+      input.once('error', error => { child.kill(); reject(error); });
+      child.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error); });
+      child.once('close', () => input.destroy());
+      input.pipe(child.stdin);
+    }
     child.stdout.on('data', bytes => { stdout += bytes; }); child.stderr.on('data', bytes => { stderr += bytes; });
     child.once('error', reject); child.once('close', code => {
       const output = stdout + stderr; commands.push({ args, code, output });
@@ -57,15 +67,24 @@ async function main() {
     }
     return helper('verify');
   };
-  let bundle, manifest;
+  let bundle, manifest, version;
+  const archive = join(temporary, 'source.tar'), source = join(temporary, 'source');
   try {
-    await checks.run('Build local release images', [], async () => {
-      for (const role of ['backend', 'admin', 'shop']) {
+    await checks.run('Freeze exact release source', [], () => {
+      const snapshot = spawnSync('git', ['archive', '--format=tar', '-o', archive, commit], { encoding: 'utf8' });
+      assert.equal(snapshot.status, 0, snapshot.error?.message ?? snapshot.stderr);
+      mkdirSync(source);
+      const extract = spawnSync('tar', ['-xf', 'source.tar', '-C', 'source'], { cwd: temporary, encoding: 'utf8' });
+      assert.equal(extract.status, 0, extract.error?.message ?? extract.stderr);
+      version = JSON.parse(readFileSync(join(source, 'package.json'))).version.replace(/-opensource$/, '');
+    });
+    await checks.run('Build local release images', ['Freeze exact release source'], async () => {
+      for (const role of appRoles) {
         const tag = `${project}-${role}`; tags.push(tag);
-        const result = await docker(['build', '--platform', 'linux/amd64', '-f', 'deploy/compose/Dockerfile', '--target', role, '--build-arg', `REVISION=${commit}`, '--build-arg', `RELEASE_VERSION=${version}`, '-t', tag, '.']);
+        const result = await docker(['build', '--platform', 'linux/amd64', '-f', 'deploy/compose/Dockerfile', '--target', role, '--build-arg', `REVISION=${commit}`, '--build-arg', `RELEASE_VERSION=${version}`, '-t', tag, '-'], false, archive);
         process.stdout.write(result.output.split(/\r?\n/).slice(-5).join('\n') + '\n'); await inspect(role, tag);
       }
-      const compose = readFileSync('deploy/compose/compose.yml', 'utf8');
+      const compose = readFileSync(join(source, 'deploy/compose/compose.yml'), 'utf8');
       for (const role of ['postgres', 'redis', 'silo', 'nginx']) {
         const prefix = role === 'silo' ? 'pgsty/silo' : role;
         const reference = compose.match(new RegExp('image: (' + prefix + ':[^\\s]+@sha256:[a-f0-9]{64})'))[1];
@@ -75,7 +94,7 @@ async function main() {
       }
     });
     await checks.run('Generate local acceptance release', ['Build local release images'], () => {
-      bundle = join(temporary, 'bundle'); manifest = makeRelease({ root: process.cwd(), output: bundle, inspections, commit, version, mode: 'acceptance' });
+      bundle = join(temporary, 'bundle'); manifest = makeRelease({ root: source, output: bundle, inspections, commit, version, mode: 'acceptance' });
       writeFileSync(join(evidence, 'release-acceptance.json'), JSON.stringify(manifest, null, 2) + '\n');
     });
     await checks.run('Verify complete local release', ['Generate local acceptance release'], async () => {
@@ -106,10 +125,21 @@ async function main() {
       try { const result = await verify(bundle); assert.notEqual(result.code, 0); assert.match(result.output, /checksum mismatch/); } finally { writeFileSync(file, bytes); }
     });
   } finally {
-    await checks.run('Remove owned release images', [], async () => { for (const tag of tags) await docker(['image', 'rm', tag], true); });
-    for (const [kind, args] of [['containers', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${project}`]], ['images', ['image', 'ls', '-q', '--filter', `reference=${project}-*`]],
+    const retained = retainCandidate && checks.passed;
+    if (retained) {
+      cpSync(bundle, join(evidence, 'bundle'), { recursive: true, errorOnExist: true, force: false });
+      writeFileSync(join(evidence, 'local-image-tags.json'), JSON.stringify(tags.slice(0, appRoles.length), null, 2) + '\n');
+    }
+    await checks.run('Remove temporary release images', [], async () => {
+      for (const tag of retained ? tags.slice(appRoles.length) : tags) await docker(['image', 'rm', tag], true);
+    });
+    for (const [kind, args] of [['containers', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${project}`]], ['images', ['image', 'ls', '-q', '--no-trunc', '--filter', `reference=${project}-*`]],
       ['networks', ['network', 'ls', '-q', '--filter', `label=com.docker.compose.project=${project}`]], ['volumes', ['volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${project}`]]]) {
-      await checks.run(`No owned ${kind} remain`, [], async () => assert.equal((await docker(args)).stdout.trim(), ''));
+      await checks.run(`Verify owned ${kind} inventory`, [], async () => {
+        const actual = (await docker(args)).stdout.trim().split(/\r?\n/).filter(Boolean).sort();
+        const expected = retained && kind === 'images' ? appRoles.map(role => manifest.images[role].digest).sort() : [];
+        assert.deepEqual(actual, expected);
+      });
     }
     rmSync(temporary, { recursive: true, force: true });
     writeFileSync(join(evidence, 'commands.json'), JSON.stringify(commands, null, 2));
