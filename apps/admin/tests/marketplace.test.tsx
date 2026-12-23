@@ -86,6 +86,26 @@ describe('Admin marketplace and protected test signing banner', () => {
     await open(); expect(container.querySelector<HTMLButtonElement>('article button')?.disabled).toBe(true);
   });
 
+  it.each([null, '1.0.0'])('offers the highest compatible release when the latest requires a newer Core (installed: %s)', async (installedVersion) => {
+    const value = fixture(installedVersion);
+    value.versions.push({ version: '3.0.0', minApiVersion: 'v99', compatible: false });
+    mocks.catalog.mockReturnValue({ data: { items: [value] } });
+    await open();
+    expect(container.textContent).toContain('Requires a newer Core version (v99)');
+    await click(installedVersion ? 'Update 2.0.0' : 'Install 2.0.0');
+    await waitForUI(() => expect(button('Confirm installation')?.disabled).toBe(false));
+    expect(marketplaceApi.preview).toHaveBeenCalledExactlyOnceWith('market-plugin', '2.0.0');
+    await click('Confirm installation');
+    await waitForUI(() => expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ version: '2.0.0', previewToken: 'preview-token' })));
+  });
+
+  it.each(['1.0.0', '3.0.0'])('does not offer a market action when the catalog reports no eligible update (installed: %s)', async (installedVersion) => {
+    mocks.catalog.mockReturnValue({ data: { items: [{ ...fixture(installedVersion), updateAvailable: false }] } });
+    await open();
+    expect(container.querySelector<HTMLButtonElement>('article button')?.disabled).toBe(true);
+    expect(marketplaceApi.preview).not.toHaveBeenCalled();
+  });
+
   it('previews the latest version before submitting identity and migration confirmation', async () => {
     await open(); await click('Install'); expect(mutateAsync).not.toHaveBeenCalled(); await click('Confirm installation');
     await waitForUI(() => expect(document.querySelector('[role=dialog]')).toBeNull());
