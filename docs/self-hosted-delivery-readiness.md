@@ -339,3 +339,24 @@ proofs. Its verbatim output is retained locally in
 These checks exercise the local changes; they do not establish GitHub
 registration, remote permissions, actual GHCR publication, the new exact
 release's full CI, or a legacy migration rehearsal.
+
+## Authorized remote readiness preflight — 2026-12-23
+
+The approved channel is independent of the existing public installer and
+update feed. The first release still requires official Marketplace acceptance;
+official themes use ZIP downloads and manual upload. A legacy-to-new in-place
+migration is a separate project.
+
+GitHub checks on the previous main and dev tips show Git-integrated
+Cloudflare Pages activity for Admin and Shop. The workflow-only main
+commit and the frozen dev push use Cloudflare's documented
+`[CF-Pages-Skip]` commit prefix to suppress those external deployments
+without skipping GitHub verification. Each push is followed by a check
+of its exact commit's Actions runs and external checks.
+
+The current GitHub identity has push but not repository administrator
+access. The protected `self-hosted-release` environment is not configured;
+the Actions default permissions endpoint returned 403. This blocks
+configuration and later publication, not read-only verification. Keep
+the publisher disabled and require a repository administrator to set and
+verify the main-only environment, independent review, and least privilege.
