@@ -249,7 +249,7 @@ volumes `jiffoo-local-use_postgres-data`, `jiffoo-local-use_redis-data` and
 | Built-ins and health | Console email, free shipping, manual fulfillment, manual payment and zero tax registered. Eleven resident services healthy and two Redis Worker heartbeats observed. |
 | Access | [Admin](https://admin.local-use.localhost:18447/) and [Shop](https://shop.local-use.localhost:18447/) answered HTTPS 200 through the loopback edge with the explicit local certificate. Browser Use returned a certificate trust warning. No browser security warning was bypassed, and system trust was not changed. |
 | Restart and baseline backup | Took the new project into maintenance and generated a backup with the stock Linux host tool in local identity mode. Verified backup manifest SHA-256 `6e6fb0833f734c92ab312d7afa909c5365ea28375bf2d8b0c3d0ba549b46dac4` and all 23 backup members. The protected local `backups/bootstrap-verified.tar.gz` SHA-256 is `e67ee9b2e7f5f50e750910823e0a3bc30306471b7576a0d1ba4f422425dc0652`. All services recovered, migration and schema checks still matched, and no restore was run. This backup is before merchant or customer setup. |
-| Functional Browser Use | Admin installation, sign-in, shop settings, category/product, plugin lifecycle and theme upload/activation passed in the real browser. Shop hostname still has its own browser certificate interstitial. Customer order, payment, fulfillment, theme rendering/restoration and post-business backup are pending. |
+| Functional Browser Use | Admin and Shop completed the local business flow: store and catalog setup, separate customer registration/sign-in, one manual test order, accounting confirmation, mock shipment and customer tracking. Theme upload, storefront rendering, default restoration and plugin lifecycle passed. Functional backup and post-restart persistence were verified. |
 | Stripe Sandbox | Not run. A Sandbox listener with scope and destination explicitly verified for this new origin was not available. No existing listener was redirected and no credentials were transferred. |
 
 The pinned Docker CLI used for backup was a single temporary utility container
@@ -259,9 +259,8 @@ project paths in the Compose labels, and the [private guide's backup
 procedure](self-hosted-private-install.md#persistence-backup-restore-and-upgrades).
 The access handoff file and TLS material have local ACLs limited to the owner,
 Administrators and SYSTEM. The owner login in the local access handoff is
-now active. Complete the remaining browser
-checks and create a subsequent backup with the business state before calling
-this final functional acceptance. The 18445 and 18446 container identities,
+now active. The final browser checks and business-state backup are recorded
+below. The 18445 and 18446 container identities,
 mounts, start times and states matched their preflight snapshots.
 
 ### Admin Browser Use checkpoint
@@ -292,4 +291,48 @@ installed as unsigned after confirmation and was activated in Admin;
 SQL confirmed `e2e-shop-theme` was active. It remains active for the
 pending Shop rendering check; restore Default Shop after witnessing that
 check. Shop on port 18447 requires its own manual certificate decision.
-No orders, Stripe, external payments, or post-business backup were attempted.
+No order had been placed at this checkpoint. The Shop certificate handoff was
+completed by the owner before the final run below.
+
+### Final local functional acceptance
+
+The browser displayed the uploaded theme's **Theme launch** heading and
+**Theme hero** image. Admin reactivated **Default Shop**; reloading Shop
+showed its default category and product sections. The approved plugin and
+theme remained installed, with Default Shop active.
+
+A synthetic customer registered and signed in again through the normal Shop
+form. The browser viewed `LOCAL-MUG-01`, added one unit to the cart,
+obtained free shipping, and placed `JF-20261223-0001` for USD 12.50 using
+local manual payment. The order initially showed pending/unpaid. Admin
+recorded a synthetic payment reference and marked the order shipped through
+manual fulfillment. The buyer's order details showed **Paid**, **Shipped**
+and the same `LOCAL-TEST-0001` tracking number. No funds were moved and no
+carrier was contacted. Stripe Sandbox remains untested in this project:
+no listener with approved ownership and routing for this origin was
+available; no existing listener was reassigned.
+
+Read-only verification after restart found two accounts, one order,
+one successful manual payment and one shipment. The ledger had one
+`CREATED` row and one `SUCCEEDED` row for the local payment. Stock went
+from 8 to 7 through one `sale` adjustment of -1. PostgreSQL system ID,
+52 completed migration names and raw checksums, and normalized Core public
+DDL matched the baseline. Default Shop was active, and Browser Use after
+restart confirmed the saved shop settings, enabled QA plugin with its
+masked settings, and the same paid/shipped order and tracking number on
+both surfaces. All eleven long-running services were healthy with two
+Redis Worker heartbeats. The 18445 and 18446 inventories were unchanged.
+
+The stock Linux backup tool produced `backups/functional-verified.tar.gz`
+inside the protected local installation directory. Manifest SHA-256:
+`235f38e07c611cdb95fee4238cc99eadb726554199d363e2bbe6b3ad38d481b6`;
+archive SHA-256:
+`508da04530fdc9adc653d79dc040fea80821bb26cc22ceb5e71d47c3278e7cd7`.
+All 23 member hashes were independently verified. The same pinned Docker
+CLI helper used the installed Linux Compose paths, stopped only the
+authorized project's application, Worker, Redis and Silo services, left
+PostgreSQL running, and invoked the stock `jiffoo-host backup` in local
+identity mode. The project was brought back up with its original three
+volumes; the temporary utility and scratch volume were removed. This
+archive includes credentials and application data and must remain
+protected. No restore or rollback was run against the owner environment.
