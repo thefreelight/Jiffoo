@@ -24,6 +24,19 @@ Scoped gate selection: API `orders`, `admin-orders`, `order-state-machine` and `
 
 Clean-worktree prerequisite: the first scoped run had two OpenAPI assertions fail because the generated `apps/api/openapi.json` was absent. The documented OpenAPI export is required before repeating the same selection. This finding did not require a product source change.
 
+## Follow-up — 2026-12-23
+
+Shared `dev` baseline: `b068b43234c4c6476e5afe8357ee8be5813208d1`. Browser Use targeted the same canonical runtime on port 18445. The dedicated gate PostgreSQL system was pinned to `7721988844829777961`; read-only verification under the repository's exclusive PostgreSQL and Redis port locks matched all 52 migration rows and found no Prisma schema difference.
+
+| Case | Follow-up verdict |
+| --- | --- |
+| SH-ORD-01 | Passed: search by the existing fixture customer email returned all seven expected orders; a synthetic nonmatching email returned zero. Custom UTC range December 22 through December 22 included all seven orders, December 23 through December 23 excluded the previous day's orders, and a start date after the end date produced the invalid-range message and no results. These fixtures do not place an order at midnight. |
+| SH-ORD-02 | Browser pagination boundary verified: seven orders at the minimum page size of 20 kept both Previous and Next disabled. Cross-page traversal remains covered by the existing API regression. No orders were added for pagination. |
+| SH-ORD-04 | Passed at the order level: with explicit authorization, Admin marked only `JF-20261222-0001` delivered. The confirmation appeared, and reload showed Delivered/Paid, the same tracking number and no repeat action. PostgreSQL recorded exactly one transition to DELIVERED. The shipment row retained SHIPPED with no shipment delivery timestamp: the current action records order completion, not carrier delivery. |
+| SH-ORD-07 | Passed on the healthy rebuilt Shop image `sha256:dab4d3f6c2bf78de509ec9f24444dcc02bf1e24ea5249ae7cbb6c3d2ff978d5a`. Two distinct QA customers used normal login. The owner saw `JF-20261223-0002` in My orders and opened its detail with Pending and USD 19.99. The second customer's My orders was empty and the same detail URL showed Page not found with no order data. PostgreSQL confirmed the fixture belonged to the first QA customer. The preliminary offline fixture `JF-20261223-0001` resolved to a different QA identity during session setup and was excluded; it was not mutated further. Both orders were left unpaid; no external payment or refund was initiated. |
+
+Follow-up gate scope: the API order state machine covers delivery and invalid transitions; Admin orders-list and orders-query cover search, date and pagination controls. The two-identity Shop result above comes from live Browser Use; the prior API access-boundary result remains inherited.
+
 ## Provenance and later gate findings
 
 This document comes from local Order commit `01be68005624651530d37e9de9ddb69b64ea34ae`, whose parent is the source baseline above. Only this document was carried into shared dev. The 112 API, 98 Admin and 15 Shop test passes describe the historical selected run and its actual inputs. The matching-ledger statement above is preflight evidence: the subsequent Order resets wrote 49 CRLF file checksums and three LF checksums into the dedicated gate ledger. The shared dev SHA-256 comparison reported 98 unmatched rows, two per differing checksum; no migration names were missing or added. The canonical acceptance ledger matched the 52 Git blobs. Browser and read-only canonical evidence is separate from the historical gate result.
