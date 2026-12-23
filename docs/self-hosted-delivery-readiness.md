@@ -360,3 +360,130 @@ the Actions default permissions endpoint returned 403. This blocks
 configuration and later publication, not read-only verification. Keep
 the publisher disabled and require a repository administrator to set and
 verify the main-only environment, independent review, and least privilege.
+
+### Remote execution and approval handoff
+
+The initial main control commit `adefd3ffcec639ad5ec8bc93d19ded69bc54a3a0`
+fast-forwarded `d490b4200cf0da8083350b389f65f2ad45ae6f35` with seven
+workflow files and no product files. In addition to the six-file proposal,
+the legacy repair entry refuses the reserved `core-v` version and tooling
+ref. The executed patch is
+`e2e/test-results/self-hosted-release-path-20261223/authorized-main-workflows.patch`,
+SHA-256 `183ef3d64f6e135d2ebd4841b94ae9161d675d4395fb6204bda617c5eeb5e8c8`.
+GitHub registered `release.yml` (465016751) and `update-full.yml` (465016755).
+The main push ran only [Verify Theme Client Contracts](https://github.com/thefreelight/Jiffoo/actions/runs/51266303148),
+which passed. The observed push results did not include Cloudflare Pages
+checks or GitHub Deployment records.
+
+The current main control SHA is `40222823eacf14bae4897ecac900ce06f9cee297`.
+Read-only execution exposed an incompatible GitHub CLI combination:
+`gh api --slurp` rejects its own `--jq` flag. The main follow-up routes
+raw paginated responses to independent `jq` in the two legacy selectors
+and future publisher. The same raw command returned the legacy stable
+`v1.0.192-opensource` and all 12 jobs for the completed first CI attempt.
+The fix changed three workflow files and passed
+[main push checks](https://github.com/thefreelight/Jiffoo/actions/runs/51270079637)
+with no external application check. It intentionally changes only the
+registered main publisher; the dev publisher cannot run on dev.
+The main and dev `update-full.yml` blobs remain identical.
+
+The first dev push froze `50942692e4b7105743541297e2c85d1ac2ae6193`. Its
+[full CI](https://github.com/thefreelight/Jiffoo/actions/runs/51266072722)
+failed at the obsolete Chinese Shop login locator and at a renewal test
+that counted attempts for unrelated event deliveries. The migration drift
+step passed; the two failures were in acceptance tests. The replacement
+`569c313a546516d079ef82718e86d80e638dc398` changes only those two tests.
+The local shared branch retains a separate extension document commit
+`6268abc84095a5b1154f13b6a412fe1e6d0b1ce6` via
+`272671c7c5bb5cd37c1ca2aebe05558df1e2a6ef`; neither commit was pushed.
+All evidence for the old dev SHA is historical, including its
+[full update run](https://github.com/thefreelight/Jiffoo/actions/runs/51266411389).
+
+Selected product SHA: `569c313a546516d079ef82718e86d80e638dc398`.
+The qualifying runs are the push
+[full CI](https://github.com/thefreelight/Jiffoo/actions/runs/51267993556)
+and the dev dispatch
+[full update](https://github.com/thefreelight/Jiffoo/actions/runs/51267999879)
+at that exact SHA. No independent release build replaces either gate.
+
+CI attempt 1 completed with exactly 12 successful jobs and 12 matching,
+nonempty and unexpired artifacts. The catalogue reconciled 252 API files
+and 3,088 tests across four shards; all four showed a clean migration
+drift check. Admin passed 761 tests, Shop passed 388 and Playwright
+passed 114 with no failures or skips. Compose passed 56, release
+verification 13, backup/restore 32, no-migration update 22 and migration
+update 18. The backup proof includes a fresh-volume restore and equality
+of restored rows, plugin privileges and object bytes. The hosted runner
+proved cleanup of owned resources.
+
+The exact-SHA full update attempt 1 passed all 31 checks, with no failures
+or skips. The `update-full-summary-1` artifact (ID `17636875048`) matched
+the run head and checkout and contained the successful result, complete
+checks, migration baseline, crash outcomes and before/after inventories.
+All 52 migration names and raw checksums matched independently
+(`d5270b261030b5cffe852b5ba6aae105237432fb73f9f251238b774658592c04`);
+the clean schema comparison found no difference. A pre-migration crash
+could restore the prior application; a committed or unknown mutation
+refused application rollback and recovered through the verified backup.
+The fixture proved no repeated SQL, recovery of data and object bytes,
+and no remaining owned containers, networks, volumes, image tags or
+listeners. Foreign resources matched. This remains a synthetic verified
+native upgrade and does not certify an old public image or legacy migration.
+
+The release artifact evidence identifies source `569c313a...` and
+version `1.0.154`. Its manifest SHA-256 is
+`1983d79da9b72528e4a43fed38e8c82d0ff6751359af29c0ebba58f9d8e32918`.
+An independent check matched 15 deployment files to the Git bytes,
+the generated Compose override to the manifest image references, and
+all seven inspected local images to the manifest. The backend, Admin
+and Shop labels match the exact source, version and roles. Evidence is
+under `e2e/test-results/self-hosted-release-path-20261223/remote-51267993556`.
+The local image IDs in that evidence are from the hosted runner and
+cannot substitute for the future GHCR manifest and platform digests.
+
+Before and after the authorized pushes, the legacy installer SHA-256
+was `04e0ca3d1555a3bb4b9b8b0198544f392ecfa3c09f44ecd347aff8eb93e68466`
+and the legacy manifest SHA-256 was
+`1a228c1c6aa6db01d050170b9ca6821fa1d7e2ab08fbaafe921e9a2e96bf1b62`.
+The manifest still advertised `1.0.192`. Both existing local acceptance
+projects retained all 14 container identities, image IDs, start times,
+states and volume mounts. The canonical Workers still showed exited 255.
+
+Keep the enable switch off until an administrator verifies environment
+protection and package permissions. `self-hosted-release` returned 404;
+the current collaborator has push access and `admin: false`; the
+repository workflow-permissions API returned 403. Only `development`
+was listed, with no observed approval rules. Do not reuse it. The
+administrator must create `self-hosted-release`, explicitly allow
+`main` only, select an independent required reviewer, prevent self-review
+and administrator bypass, and verify real repository/package permissions.
+Keep ordinary verification read-only and give the gated publisher only
+Actions read, contents write and packages write. No GHCR upload, tag,
+draft, release dispatch or policy weakening was performed.
+
+For the next approval, use `release.yml` on the reviewed main control
+commit and provide only the qualified product SHA. The expected draft
+namespace is `core-v1.0.154-569c313a5465`; review the bundle, release
+manifest, evidence JSON, exact version labels, immutable GHCR references
+and amd64 digest mappings independently. Do not promote the draft until
+official Marketplace acceptance on the exact final release target is
+recorded. Use the separate
+[distribution approval and pilot record](self-hosted-official-distribution-acceptance.md)
+for signed plugin discovery, install and same-publisher upgrade. Offer
+official themes as verified versioned ZIP downloads for manual upload.
+
+The local `e2e/test-results/self-hosted-release-path-20261223/publication-approval-package.json`
+records the exact control and product SHAs, remote run and artifact IDs,
+acceptance image identities, proposed draft assets and pending approvals.
+The documentation closeout is local so the remote dev tip remains the
+tested product SHA for the publishing guard.
+
+The independent channel initially uses the verified bundle and the
+operator's explicit install/update command. A future independent catalog
+of Core releases should list only approved signed-off native release
+origins and the exact manifest, bundle and image identities; the owner
+must approve its address and public activation. It must not point a
+legacy updater at `release.json`, reuse the legacy feed, or advertise
+its legacy minimum version as an upgrade origin. Withdraw the independent
+listing or hold the draft on failure and leave the verified legacy
+channel untouched. No in-place migration from legacy is in this package.

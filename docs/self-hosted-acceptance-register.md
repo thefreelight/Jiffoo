@@ -166,3 +166,26 @@ tests. Scope covers the changed release and client inputs plus the outstanding
 sold-out rendering assertion. The run is database-free; no verification
 reset or local full update profile is authorized in this package. Keep the
 verbatim final test summary with the exact candidate's local evidence.
+
+## Remote release readiness — 2026-12-23
+
+The frozen product SHA is `569c313a546516d079ef82718e86d80e638dc398`.
+The release control SHA is `40222823eacf14bae4897ecac900ce06f9cee297`
+on main; it is separate from the product source. The scope and image
+identities of the earlier local runtime acceptance above remain valid
+for their recorded revisions. Neither 18445 nor 18446 was updated for
+this remote execution.
+
+| Capability | Exact-source remote evidence |
+| --- | --- |
+| Full CI | [51267993556](https://github.com/thefreelight/Jiffoo/actions/runs/51267993556), attempt 1, dev push, exact product SHA. All 12 required jobs and 12 nonempty, unexpired artifacts matched. API: 252 files, 3,088 tests; Admin: 761 tests; Shop: 388 tests; Browser E2E: 114 passed, 0 failed, 0 skipped. |
+| Compose and release identity | 56 Compose and 13 release checks passed. The hosted runner built three roles from the Git archive for this SHA. Independent verification matched all seven local image identities, all 16 deployment checksums and the generated Compose image references. CI acceptance manifest SHA-256: `1983d79da9b72528e4a43fed38e8c82d0ff6751359af29c0ebba58f9d8e32918`. These are local identities on an ephemeral runner, not published registry digests. |
+| Backup and update partitions | Backup/restore 32 passed, no-migration update 22 passed, migration update 18 passed; all on the same CI attempt. Fresh restore retained the fixture data, plugin privileges and object bytes. Artifact cleanup checks passed. |
+| Complete update | [51267999879](https://github.com/thefreelight/Jiffoo/actions/runs/51267999879), attempt 1, dev dispatch and checkout at the exact product SHA. All 31 full-profile checks passed, including fault and crash recovery, prior rollback and verified backup restore, 52 exact migration names/checksums with no schema difference, and no owned Docker resources or listeners remaining. The origin is a verified synthetic native release, not a previously published legacy version. |
+| Official Marketplace | Still mandatory before the first release. Local client and CI fixtures do not certify the real approved catalog and signed pilot installation/upgrade. Official themes use verified versioned ZIP downloads and manual upload. |
+| Publication and adoption | No package upload, tag, draft, release or public endpoint change. GitHub environment setup requires a repository administrator. The independent channel and its approvals are documented in the [delivery-readiness handoff](self-hosted-delivery-readiness.md#remote-execution-and-approval-handoff). Legacy installer and feed remain unchanged; the new update contract does not admit legacy installations. |
+
+The prior remote CI run at `50942692e4b7105743541297e2c85d1ac2ae6193`
+is superseded. The subsequent commit corrects the browser login locator
+and scopes the event renewal assertion to its own fixture; it does not
+alter product behavior or migration history.
