@@ -1,0 +1,168 @@
+# Jiffoo Self-Hosted acceptance register
+
+This is the integration sign-off index for the Docker/PostgreSQL product on
+`C:/Personal Develop/jiffoo/Jiffoo`, shared `dev`. The detailed records linked
+below retain their original case IDs, image IDs and scope. A prior business
+pass applies to its recorded runtime; a candidate smoke test does not replay it.
+
+Candidate source: `2067d10b6058e36a30c420f8e228e966922c1c38`. The starting
+index and tracked tree were clean. `03cd1aeac5e0e9c5380e9912e1766f8d7f3681dd`
+and the candidate commit were both present. Local and remote `origin/dev`
+agreed at `b107f26591538d420efd8d2850720388e684c1fc`, 22 commits behind.
+Existing worktrees were inventoried and left untouched.
+
+The untracked `docs/self-hosted-plugin-upgrade-approval.md` is the preserved
+approval packet for the already executed fixture. Its pending wording is a
+historical preflight; the [tracked closure](self-hosted-plugin-lifecycle-acceptance.md#approved-browser-upgrade-closure--2026-12-22)
+records actual authorization and outcome. The original stays untracked and is
+excluded from both the candidate and the integration commit.
+
+| Capability | Accepted scope, source and evidence | Limit and regression trigger |
+| --- | --- | --- |
+| Deployment and initial setup | Inherited fresh Compose, initialization, installer and same-volume reload, canonical 18445; [SH-DEPLOY-01 / SH-ADMIN-01 / SH-PERSIST-01](canonical-self-hosted-acceptance.md). | Source Compose and local TLS only. Repeat fresh install when bootstrap, environment contract, ownership or public entrypoint changes. |
+| Catalog and inventory | Inherited canonical multi-SKU editing, publish/search, bulk price preview and apply, CSV, stale stock write rejection and stock ledger; integrated via `0bab2549a904d02f75fb7f59cdaa0ff23c5b75b9`, [SH-CATALOG / SH-INVENTORY](canonical-self-hosted-acceptance.md#catalog-and-inventory-acceptance--2026-12-22). | Structured attributes and standalone adjustment have API coverage; sold-out copy has a Shop regression, with its explicit browser case still open. Reverify on inventory mutation, variant picker, search or cache changes. |
+| Cart, quote and checkout | Inherited cart quantity/reload/removal and live free-shipping/zero-tax quote invalidation, plus API stale input, provider failure and idempotency tests. Source pass `452e71faaae0d4b0a280f862ebf7ce4f4748d337` then test commit `07bef9e3a`; [checkout record](canonical-self-hosted-acceptance.md#cart-quote-and-checkout-boundary-acceptance--2026-12-23). | Authenticated checkout; no durable quote hold or live nonzero tax/carrier. Reverify on quote, money rounding, provider or placement contract changes. |
+| Manual payment and fulfillment | Inherited canonical manual unpaid → paid → shipped and persisted Shop tracking; [SH-ORDER-01](canonical-self-hosted-acceptance.md) and [order follow-up](self-hosted-orders-acceptance.md#follow-up--2026-12-23). | Local payment recording creates no provider charge. Repeat only for payment, shipment or stock consistency changes. |
+| Stripe Sandbox and recovery | Inherited SH-STRIPE-01–08 on 18445: approved Stripe 2.0.1 fixture, hosted checkout, signed webhook redelivery with one ledger effect, controlled timeout recovery against the original session, cancellation, persisted configuration, outside refund registration; closure `a319880da`, [canonical evidence](canonical-self-hosted-acceptance.md). | Sandbox and an injected timeout, not production or a natural outage. Repeat only on payment/recovery, webhook or provider package changes, after reviewing the exact records and provider account. |
+| Orders and after-sales | Inherited list/filter/detail, snapshots, cancellation stock return, order delivery, one refund reconciliation and two-customer ownership, `a4331344d7542d9c091a74aca38d04e23db91f97`; [SH-ORD](self-hosted-orders-acceptance.md). | Order completion does not update carrier delivery timestamp; populated page traversal is API coverage. Reverify on order status, pagination, refund or ownership changes. |
+| Customer accounts | Inherited registration, username/email login, profile, password/email changes, one-time Console reset, session revocation and two-customer isolation on Shop `b068b43234c4c6476e5afe8357ee8be5813208d1`; [account follow-up](canonical-self-hosted-acceptance.md#customer-runtime-follow-up--2026-12-23). | No address book; no external mail receipt. Reverify on authentication, ownership, recovery or delivery changes. |
+| Admin authorization and staff | Inherited anonymous/customer denial, owner protections, isolated invitation/activation/removal and session/token revocation. Admin `96e9abaa8e7208d417effd2224e3040ec5b902ac` on 18446; [SH-ADMIN](self-hosted-admin-acceptance.md). | Staff resend and reinvite were outside the pass; public product read does not certify a protected `catalog:read` route. Reverify on staff, token, scope or session changes. |
+| Notifications | Inherited canonical Console acceptance, deduplication, one controlled resend and projected commerce ledger, plus lease/retry fixture coverage and isolated staff invitation, `bf708010f`; [SH-NOTIFY](self-hosted-notification-acceptance.md). | Console acceptance is not external delivery or a receipt. Reverify on recipient, template, provider, retry or lease changes. |
+| Plugin lifecycle | Inherited isolated install/enable/disable/uninstall/restore/reinstall, exact fixture upgrade and retained failed retry; `0bab2549a904d02f75fb7f59cdaa0ff23c5b75b9`, [lifecycle and exact approval closure](self-hosted-plugin-lifecycle-acceptance.md). | Local unsigned fixtures and approved namespace only. Reverify on installer, artifact identity, runtime contract or migration ownership changes. |
+| Theme lifecycle | Inherited isolated schema-2 upload, invalid ZIP rejection, activation, revision restoration, Shop image and Admin font, built-in fallback; `37c19ccdef7a3d95e4626e2e5f93968ce98c700e`, [theme evidence](self-hosted-theme-acceptance.md). | Uploaded QA themes were unsigned; no official distribution or separate inactive preview. Reverify on validation, asset serving, activation or runtime contract changes. |
+| Marketplace client | Compatible version selection, ineligible upgrade suppression and exact preview/confirmation binding accepted at Admin client layer on 18445 using scoped response fixtures; `b1718e02533afa121a0a7d3694a1256813edc8af` / `2067d10b6058e36a30c420f8e228e966922c1c38`, [marketplace evidence](self-hosted-official-distribution-acceptance.md#targeted-admin-runtime-acceptance). | Actual runtime reports unconfigured; fixture POST did not reach Core. Real compatible signed catalog, preview, authorized install and upgrade remain release gates. Reverify on client selection, schema, endpoint, package or trust changes. |
+| Database integrity | Fresh locked read-only check: three PostgreSQL ledgers match the 52 exact committed names, raw SQL hashes, finished states and one step each. Explicit verification details below. | Core public schema scope; extension-private schemas have separate lifecycle evidence. Reverify on migration, schema, line endings, resource identity or database replacement. |
+| API load balancer recovery | Inherited isolated loss/recovery and real edge checks on `28f2ff3f2a159246940c3bc563a345dcef28cd6b`; local evidence `JiffooCanonicalAcceptance/jiffoo-plugin-life-1222/api-recovery-evidence-1797933035648.json` (PASS). | The original static upstream 502 is historical; `api-lb.conf` did not change after recovery acceptance. Reverify on resolver, health, network or proxy changes. |
+| Worker recovery | Inherited isolated adoption of five restart policies, unexpected exit/restart, explicit stop, PostgreSQL interruption and synthetic event observed once; `81bea1e75b5182dc8e6bccaa0cf27c61dec085cb` / `03cd1aeac5e0e9c5380e9912e1766f8d7f3681dd`, [Worker evidence](self-hosted-delivery-readiness.md). | Scope is controlled container/dependency recovery on 18446. Canonical Workers remain stopped. Reverify on restart policy, lease/recovery or dependency lifecycle changes. |
+| Delivery and release readiness | [Candidate verifier and operator procedure](operator-guide.md#local-self-hosted-candidates); final candidate results below. | Local image IDs are not published GHCR index/platform digests. Full exact-target CI, update workflow and publication gates remain. |
+
+## Database and runtime safety observations
+
+The repository's exclusive port locks protected PostgreSQL
+`127.0.0.1:55432/jiffoo_core_test` (system `7721988844829777961`) and Redis
+`127.0.0.1:56379/15`. Docker loopback mappings and Redis logical DB occupancy
+were checked. The runtime databases were canonical `7721990093387530280` and
+isolated `7722027383203594280`. The 52-name range is
+`20260922000000_baseline` to `20261220161137_order_attribution`; the sorted LF
+`name sha256` manifest hashes to
+`d5270b261030b5cffe852b5ba6aae105237432fb73f9f251238b774658592c04`.
+All persisted checksums matched the raw Git bytes and the checkout. Read-only
+Prisma comparison exited 0 with `No difference detected.` The actual public
+schema DDL matched on both runtimes after omitting the default schema comment
+and per-dump metadata; normalized SHA-256:
+`e8bd9cf67d819b85aaa851c97520b01770f3e52f86aa125f32317bbcc495463a`.
+
+Canonical 18445 preflight: both Workers exited 255, zero heartbeats, no
+pending event, notification, plugin task or payment-reconciliation work in
+the sampled queues. Two orders remain PENDING; payment attempts were five
+SUCCEEDED, one CANCELLED and two EXPIRED. Manual and Stripe test accounts
+are configured, and Stripe is enabled. This is a point-in-time snapshot;
+before any approved restart, recheck all pending orders, provider bindings,
+leases and delayed recovery work. No Worker or payment action was initiated.
+Isolated 18446 had two live Worker heartbeats, no orders or payment records,
+no provider accounts, Stripe disabled, and one retained SENT Console email.
+
+## Release disposition
+
+- **A — Locally verified:** the capability matrix above is scoped to each
+  original browser, fixture or runtime result. Candidate verification and
+  serving smoke evidence are separate below.
+- **B — Local follow-up:** canonical Workers are deliberately stopped; avoid
+  treating the fixed isolated restart policy as an operational restart of
+  the canonical instance. The explicit sold-out browser observation remains
+  open: read-only inventory found no published all-sold-out product on 18446.
+  Use the existing Shop test for the rendering assertion rather than creating
+  a new live fixture. The local source projects
+  are not installed manifest releases and are ineligible for the host updater.
+- **C — External prerequisites:** [Build 50720189334](https://github.com/thefreelight/Jiffoo/actions/runs/50720189334)
+  succeeded in 12 jobs for `b107f26591538d420efd8d2850720388e684c1fc` only.
+  Run full CI on the actual release target, including browser E2E, Compose,
+  backup and update partitions. Make `.github/workflows/update-full.yml`
+  available for authorized dispatch and run `--profile=full` at that exact
+  SHA, including crash recovery and rollback. The workflow API returned 404
+  for that path; the registered Imager update workflow is a different file.
+  Publish all release roles through the approved process; capture immutable
+  GHCR index and Linux amd64 platform digests, then verify host release
+  identity, checksum manifest and Compose pins using the published bytes.
+  The public feed still advertises `1.0.192` and is a different delivery
+  contract. Validate the public installer, feed, fresh install and supported
+  upgrades against the approved entrypoint before advertising compatibility.
+- **D — Decisions:** name the owner of the `dev` verification to `main`
+  release handoff and approve how the exact Docker source tree reaches the
+  release workflow. `main` owns signing and publication; its current workflow
+  set differs from `dev` and the lines must not be merged wholesale. Decide
+  whether the comparison to the legacy public installer is a supported upgrade
+  or a documented separate installation. Approve catalog owner, URL and
+  default configuration, signing and publisher ownership, first compatible
+  packages and legacy retention. The official catalog endpoint returns 404;
+  the legacy index and its unsigned or incompatible packages do not satisfy
+  the current contract. Decide theme distribution independently. Keep existing
+  trust policy and require real exact-candidate official extension verification
+  after publication.
+
+## Final candidate and integration evidence
+
+Release `1.0.154`, Linux amd64, local acceptance mode, source
+`2067d10b6058e36a30c420f8e228e966922c1c38`:
+`e2e/test-results/jiffoo-release-30dcd280-37b7-47a2-8a92-d7f91ec28378`.
+The runner builds from one Git archive of the selected commit and uses the
+same archive for the release version and deployment bytes. Untracked
+approval and review files cannot enter the build. `verify-summary.txt`
+reports **13 passed, 0 failed, 0 skipped** (187.31 s), including rejection of
+a wrong image digest, source commit, image platform and modified deployment
+file. Independent verification matched all 16 deployment SHA-256 values
+and sizes and all seven rendered Compose image references. The SHA-256 of
+`bundle/release.json` is
+`4416f8e8ef5ec7cc360ef6af3dc71ef700d4caa5cb7d3054816314c52f54193f`.
+
+| Role | Local Docker image ID |
+| --- | --- |
+| Backend | `sha256:1734e9ba8ba38b377da420697c4515db418473f8de6869cbdd22029473410b46` |
+| Admin | `sha256:3dbd2daa96bc6d9fbfce1a19124392bd03bd1e9fefb7bcb7349168a93ce3722f` |
+| Shop | `sha256:aae4ab2ac363f5acb406330641f6a4a1b99d6d7c6363d923aab6b62ef71ec2c2` |
+| PostgreSQL | `sha256:a688ae5c99f86c1424e046ace0de890608cc0ddb5ec8ef72a6ff8305fdc8f4d2` |
+| Redis | `sha256:46f15cf64fdef63e483dcda99e74e3d51c017b1175547b6bb874152ee2391aad` |
+| Silo | `sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46` |
+| Nginx | `sha256:5b4900b042ccfa8b0a73df622c3a60f2322faeb2be800cbee5aa7b44d241649e` |
+
+All three app images carry the exact source revision, version and role.
+The local manifest uses image IDs in its digest fields by design and has
+no CI identity. Any BuildKit manifest retained locally is not a published
+GHCR manifest or published platform digest.
+
+On 18446, an image-only override on the existing Compose project changed
+four serving services; the rendered comparison found no other changes.
+Both APIs were replaced in sequence with their normal health checks, and
+the public Store context returned 200 after each. Admin and Shop were then
+replaced. At close, both APIs, Admin and Shop were healthy and matched all
+candidate labels and IDs. Admin dashboard, plugins, Shop home and Store
+context returned 200 through the existing edge. The active Nginx
+configuration passed its syntax check. The ten other container IDs, start
+times and volume mounts were unchanged. Both isolated Workers remain on
+the accepted backend `24451927d29809951feecad5cc5873fbe6f1798b`, healthy
+with two heartbeats. Post-rollout SQL again matched 52 migrations on the
+same database and found zero orders, payments, refunds or provider
+accounts; one existing SENT notification and one SKIPPED event remained.
+No accepted business transaction was replayed. The overlay and before/after
+inventory are retained locally as `candidate-serving-2067d10b*.json`.
+
+Canonical 18445 was read-only throughout. API stayed on `24451927`, Admin
+on `b1718e025` and Shop on `b068b432`; Admin, Shop and Store context returned
+200. This mixed deployment is not a candidate run.
+
+Regression selection follows the actual diff: since the previous candidate
+`37c19ccdef7a3d95e4626e2e5f93968ce98c700e`, changes affect Admin marketplace
+selection and localized scope copy, release source freezing, and
+Compose/update restart policy. Since accepted Worker policy source
+`81bea1e75b5182dc8e6bccaa0cf27c61dec085cb` only two evidence files changed.
+Core API business source and migration bytes did not change since the
+running backend. The final documentation commit descends directly from the
+candidate and changes only acceptance records, so its commit ID is not the
+build label and it does not require another candidate build.
+
+Commit gate: `pnpm verify:quick --scope=admin,shop` with explicit Marketplace,
+Admin settings, Shop pages, release identity, backup, maintenance proof and Compose script
+tests. Scope covers the changed release and client inputs plus the outstanding
+sold-out rendering assertion. The run is database-free; no verification
+reset or local full update profile is authorized in this package. Keep the
+verbatim final test summary with the exact candidate's local evidence.

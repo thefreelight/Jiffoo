@@ -1,5 +1,9 @@
 # Canonical self-hosted acceptance — 2026-12-22
 
+For the integration status across both environments and the exact local
+candidate, see the [Self-Hosted acceptance register](self-hosted-acceptance-register.md).
+This record retains the original canonical runtime evidence.
+
 Approved source baseline: `dev@b107f26591538d420efd8d2850720388e684c1fc`.
 [GitHub CI run 50720189334](https://github.com/thefreelight/Jiffoo/actions/runs/50720189334) reported 12 of 12 successful jobs for that exact SHA. It predates the local changes below.
 
