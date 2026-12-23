@@ -207,3 +207,18 @@ prepared for the reviewed bundle; no public endpoint was activated.
 See the [final delivery handoff](self-hosted-delivery-readiness.md#final-delivery-acceptance-preflight--2026-12-23)
 for administrator steps, the intended draft target and the final-image test
 sequence. Public release requires a separate decision.
+
+## Private deployment handoff — 2026-12-23
+
+The current delivery target is a private Linux server. It uses the same
+frozen `569c313a546516d079ef82718e86d80e638dc398` product / `1.0.154`.
+Official publication, a GitHub deployment environment and Marketplace are
+not private delivery gates. Use the
+[private installation guide](self-hosted-private-install.md).
+
+| Delivery item | Result |
+| --- | --- |
+| Transfer package | `jiffoo-private-1.0.154-569c313a5465-linux-amd64.tar.gz`, 728,951,285 bytes. SHA-256 `b7379a92facb333d78b1810e52ec9726f6a20853685028d1787fa3ce2133698d`. Build input was the exact Git tar archive, SHA-256 `86c03c24f94f4ed71649b9d16d26d92f8b553724a0629cba8890e8fd0b2e05c8`. |
+| Offline images and config | All 23 member checksums matched. Removed only the seven transfer tags, loaded the packaged image archive, and verified each exact Linux amd64 image ID. The unchanged local identity verifier passed. All 14 Compose services resolved to the seven local IDs with build and pull disabled. The configuration check refused a test signing override. |
+| Startup and health | Recreated only the two APIs, two Workers, Admin and Shop of the existing isolated 18446 project from the reloaded images, without re-running initialization or recreating volumes. All six were healthy; Admin, Plugins, Shop, and Store context returned HTTP 200 with the QA certificate trusted. Two Worker heartbeats were present, eight other isolated container identities matched, and all 14 canonical container identities were unchanged. |
+| Database and prior business evidence | Before and after the smoke check, both runtime ledgers and the dedicated gate matched 52 applied migrations and the same normalized Core public DDL. No payment provider account or outstanding job was found on 18446; no business scenario was replayed. Upgrade and backup/restore evidence from exact-SHA CI is inherited. No fresh private installation, live upgrade or deployment on a target server is claimed. |

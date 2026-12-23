@@ -603,3 +603,52 @@ inventories still match their baseline, including both stopped 18445
 Workers; the legacy installer and update manifest bytes remain unchanged.
 Do not publish the draft or activate an independent endpoint without the
 owner's separate public-release approval after final-image acceptance.
+
+## Portable private deployment — 2026-12-23
+
+The private delivery supersedes public release preparation as the current
+objective. It does not need GHCR, GitHub environment setup, Marketplace,
+or signing. The frozen product stays `569c313a546516d079ef82718e86d80e638dc398`,
+version `1.0.154`. All application build contexts came from that exact Git
+archive. The four dependency images were selected by the upstream pins
+in its Compose file and verified for Linux amd64. The archive contains no
+live environment, credentials, TLS key, database, source checkout or business
+fixture.
+
+Private build and packing tools live under `deploy/private`. To reproduce,
+run `node deploy/private/build.mjs SOURCE_SHA NEW_BUILD_EVIDENCE_DIRECTORY`
+and then `node deploy/private/pack.mjs IMAGE_BUILD_JSON OUTPUT_DIRECTORY`.
+The producer records the Git archive hash, verifies it again when packing,
+and refuses to overwrite the portable artifact. The stock local image
+format (`mode: acceptance`) and Linux verifier/maintenance commands are
+reused. A generated, checksummed Compose overlay binds every service to
+its local image ID and disables pulls and builds. The GHCR verifier and
+published digest rules are unchanged.
+
+Transfer `jiffoo-private-1.0.154-569c313a5465-linux-amd64.tar.gz` and its
+`.sha256` sidecar from
+`e2e/test-results/jiffoo-private-569c313a/package`. The package SHA-256 is
+`b7379a92facb333d78b1810e52ec9726f6a20853685028d1787fa3ce2133698d`;
+the packaged deployment manifest SHA-256 is
+`6f6f40d47004011a38f7384136590a4f57935c151c8e12867b5cea8fac1e58f2`.
+The bundle's `INSTALL.md` is the same
+[private server guide](self-hosted-private-install.md) maintained here.
+
+The archive was extracted, all member checksums were verified, and Docker
+loaded all seven tags after their removal. The app images' version, source
+and role were verified, and all 14 Compose services resolved offline to
+the expected local identities. An invalid test signing override was
+rejected. The existing isolated 18446 project started the exact delivered
+API, Worker, Admin and Shop images and served four certificate-verified
+HTTP 200 responses. Its database, storage, initialization containers and
+volumes were preserved. A locked read-only check before and after the
+rollout confirmed migration and schema parity across the dedicated gate,
+18445 and 18446. No one-shot init job, business transaction or plugin/theme
+install was replayed, and canonical Workers remained stopped.
+
+The target is a fresh private Linux server unless an existing verified
+native installation is explicitly identified. Bare-server install and
+maintenance on the actual target are still pending target details and
+authorization. Prior GitHub-hosted fixture backup/update results at this
+exact source are inherited; there is no certified legacy conversion.
+Leave the existing legacy installer and update URLs unchanged.
