@@ -89,6 +89,29 @@ PostgreSQL, Redis and Silo dependencies. An update must explicitly confirm
 the plan listing this policy change. Neither existing project was changed
 to the candidate policy, and no Docker Engine or host restart was repeated.
 
+Isolated runtime acceptance of `81bea1e75b5182dc8e6bccaa0cf27c61dec085cb`
+was completed on 2026-12-23 in the existing `jiffoo-plugin-life-1222`
+project (HTTPS 18446). The active Compose files are `compose.json`,
+`admin-workspace.json` and the final override `worker-restart-policy.json`
+in the project's local acceptance directory. The rendered configuration
+changed exactly five restart fields. Both Workers and PostgreSQL, Redis and
+Silo were recreated without a build, pull or volume replacement; Docker
+inspection confirmed `unless-stopped` on all five. API, Admin, Shop, ingress
+and initialization containers retained their IDs and original policies. The
+Worker image was unchanged: `sha256:b59d6469de8844f53890b95a3b7c1cc906d5786ed4b9672c44312a7d31f455ae`.
+
+| Check | Observed evidence |
+| --- | --- |
+| Unexpected exit | At 05:13:59 UTC the Node child of Worker 1 received SIGKILL inside the running container. Docker recorded exit 137 followed by start about 181 ms later. Container `c355d09735b061eeee8ac78298b6c2f8a42f8d42588fcf7fa5644ce7e6d1112f` stayed the same, restart count rose from 0 to 1, and health recovered automatically. |
+| Intentional stop | Compose stopped Worker 2 cleanly with exit 0. Its state, ID and restart count remained unchanged during Worker 1 recovery and the PostgreSQL interruption. It returned to healthy only after explicit Compose start. That start also reran the existing idempotent initialization containers; they exited 0 and the migration ledger did not change. |
+| Dependency recovery and safe work | Worker 1 could reach PostgreSQL before the intentional database stop, timed out while it was stopped, and reconnected after PostgreSQL restarted, with no further Worker restart. It claimed the synthetic outbox delivery `qa-worker-policy-81bea1e75-valid-delivery` once and recorded `SKIPPED / no_core_subscriber` at 05:16:02.892 UTC: a valid product event explicitly routed to Core, with no product, notification or payment operation. The first probe used an unregistered event type, was rejected by payload validation, and its two synthetic rows were removed before creating the valid probe. |
+| End state and persistence | Both Worker health endpoints returned HTTP 200 with two distinct live Redis heartbeats. All three named volumes kept their creation timestamps and mount targets; PostgreSQL system ID stayed `7722027383203594280`. All 52 source migration names, raw SHA-256 checksums and applied statuses matched again; live Prisma schema diff was empty. The previously accepted local Console notification remained SENT, no jobs were pending, Stripe remained disabled, and order, payment, refund and provider account counts remained zero. |
+
+These checks certify controlled container and PostgreSQL recovery within the
+isolated project. Windows and the shared Docker Engine were not restarted.
+The canonical project on 18445 was left untouched, and no accepted notification
+or payment workflow was repeated.
+
 For installed releases, follow the [operator guide](operator-guide.md): prove the
 installed release identity and migration prefix, preserve environment and volumes,
 review the exact plan and backup digest, then apply during a maintenance window.
