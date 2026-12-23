@@ -222,3 +222,44 @@ not private delivery gates. Use the
 | Offline images and config | All 23 member checksums matched. Removed only the seven transfer tags, loaded the packaged image archive, and verified each exact Linux amd64 image ID. The unchanged local identity verifier passed. All 14 Compose services resolved to the seven local IDs with build and pull disabled. The configuration check refused a test signing override. |
 | Startup and health | Recreated only the two APIs, two Workers, Admin and Shop of the existing isolated 18446 project from the reloaded images, without re-running initialization or recreating volumes. All six were healthy; Admin, Plugins, Shop, and Store context returned HTTP 200 with the QA certificate trusted. Two Worker heartbeats were present, eight other isolated container identities matched, and all 14 canonical container identities were unchanged. |
 | Database and prior business evidence | Before and after the smoke check, both runtime ledgers and the dedicated gate matched 52 applied migrations and the same normalized Core public DDL. No payment provider account or outstanding job was found on 18446; no business scenario was replayed. Upgrade and backup/restore evidence from exact-SHA CI is inherited. No fresh private installation, live upgrade or deployment on a target server is claimed. |
+
+## Owner's Windows Docker Desktop project — 2026-12-23
+
+The owner authorized one new persistent Compose project, `jiffoo-local-use`.
+It was started after verifying the exact private archive and its 23 members,
+loading its seven Linux amd64 image identities, running the unchanged local
+release verifier, and checking that the port, network, containers and volumes
+were available. Application images were neither rebuilt nor pulled. The
+project binds only `127.0.0.1:18447`; database, Redis and Silo have no host
+ports. The persistent installation is under `%LOCALAPPDATA%\JiffooLocalUse`.
+
+The original archive remains unchanged. Its default `172.30.65.0/24` subnet
+was already owned by another project. The site copy moved the Compose subnet
+and its exact corresponding Nginx/proxy addresses to `172.30.70.0/24`, leaving
+the image overlay and host verifier unchanged. The site's release manifest
+SHA-256 is `a796731eaaca3baae87f3b994310ff18a588d8af8ee76d0555f69c97f7afdc55`.
+The stock local verifier accepted the updated two-file site inventory, and no
+unrelated network was removed. Compose uses the three project-owned named
+volumes `jiffoo-local-use_postgres-data`, `jiffoo-local-use_redis-data` and
+`jiffoo-local-use_silo-data`.
+
+| Fresh-install item | Observed result |
+| --- | --- |
+| Core initialization | Empty, new PostgreSQL system `7722405392913641513`, database `jiffoo_core`; 52 applied migration names/raw checksums matched frozen Git, all finished, normalized public DDL matched. All three one-shot jobs exited 0. |
+| Built-ins and health | Console email, free shipping, manual fulfillment, manual payment and zero tax registered. Eleven resident services healthy and two Redis Worker heartbeats observed. |
+| Access | [Admin](https://admin.local-use.localhost:18447/) and [Shop](https://shop.local-use.localhost:18447/) answered HTTPS 200 through the loopback edge with the explicit local certificate. Browser Use returned a certificate trust warning. No browser security warning was bypassed, and system trust was not changed. |
+| Restart and baseline backup | Took the new project into maintenance and generated a backup with the stock Linux host tool in local identity mode. Verified backup manifest SHA-256 `6e6fb0833f734c92ab312d7afa909c5365ea28375bf2d8b0c3d0ba549b46dac4` and all 23 backup members. The protected local `backups/bootstrap-verified.tar.gz` SHA-256 is `e67ee9b2e7f5f50e750910823e0a3bc30306471b7576a0d1ba4f422425dc0652`. All services recovered, migration and schema checks still matched, and no restore was run. This backup is before merchant or customer setup. |
+| Functional Browser Use | Pending the owner's certificate trust action in the browser. There were zero accounts and payments at the post-restart checkpoint. Store setup, orders, manual fulfillment, ZIP lifecycle and functional persistence are not counted as passes. |
+| Stripe Sandbox | Not run. A Sandbox listener with scope and destination explicitly verified for this new origin was not available. No existing listener was redirected and no credentials were transferred. |
+
+The pinned Docker CLI used for backup was a single temporary utility container
+on the existing daemon, with no network, and its scratch volume was removed.
+For further maintenance use the same Linux host context and the Linux
+project paths in the Compose labels, and the [private guide's backup
+procedure](self-hosted-private-install.md#persistence-backup-restore-and-upgrades).
+The access handoff file and TLS material have local ACLs limited to the owner,
+Administrators and SYSTEM. The access handoff contains planned setup values;
+it is not evidence of a created owner account. Complete the remaining browser
+checks and create a subsequent backup with the business state before calling
+this final functional acceptance. The 18445 and 18446 container identities,
+mounts, start times and states matched their preflight snapshots.
