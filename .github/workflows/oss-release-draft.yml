@@ -36,7 +36,7 @@ jobs:
           if [ -n "${PREV_TAG_OVERRIDE}" ]; then
             PREV_TAG="${PREV_TAG_OVERRIDE}"
           else
-            PREV_TAG="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" --jq '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | startswith("core-v") | not))][0].tag_name // empty')"
+            PREV_TAG="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" | jq -r '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | startswith("core-v") | not))][0].tag_name // empty')"
           fi
           if [ -z "${PREV_TAG}" ]; then
             echo "No previous release found; nothing to diff against. Skipping."

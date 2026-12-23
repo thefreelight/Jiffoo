@@ -48,7 +48,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$directory/run.json"
             jq -er '[.head_sha,.status,.conclusion,.head_branch,.event,.head_repository.full_name] | join(" ")' "$directory/run.json" | grep -Fx "$SOURCE_COMMIT completed success dev $event $GITHUB_REPOSITORY"
             attempt=$(jq -er '.run_attempt | select(type == "number" and . > 0)' "$directory/run.json")
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --jq '[.[].jobs[]]' > "$directory/jobs.json"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt/jobs?per_page=100" | jq -e '[.[].jobs[]]' > "$directory/jobs.json"
           }
           fetch_run "$ci_id" "$RUNNER_TEMP/ci-inspection" push
           fetch_run "$update_id" "$RUNNER_TEMP/update-inspection" workflow_dispatch
