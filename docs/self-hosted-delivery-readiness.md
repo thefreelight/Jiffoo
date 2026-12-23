@@ -343,9 +343,9 @@ release's full CI, or a legacy migration rehearsal.
 ## Authorized remote readiness preflight — 2026-12-23
 
 The approved channel is independent of the existing public installer and
-update feed. The first release still requires official Marketplace acceptance;
-official themes use ZIP downloads and manual upload. A legacy-to-new in-place
-migration is a separate project.
+update feed. The remote readiness scope at that time still required official
+Marketplace acceptance. The final delivery scope below supersedes that
+decision. A legacy-to-new in-place migration remains a separate project.
 
 GitHub checks on the previous main and dev tips show Git-integrated
 Cloudflare Pages activity for Admin and Shop. The workflow-only main
@@ -466,11 +466,9 @@ commit and provide only the qualified product SHA. The expected draft
 namespace is `core-v1.0.154-569c313a5465`; review the bundle, release
 manifest, evidence JSON, exact version labels, immutable GHCR references
 and amd64 digest mappings independently. Do not promote the draft until
-official Marketplace acceptance on the exact final release target is
-recorded. Use the separate
-[distribution approval and pilot record](self-hosted-official-distribution-acceptance.md)
-for signed plugin discovery, install and same-publisher upgrade. Offer
-official themes as verified versioned ZIP downloads for manual upload.
+final delivery acceptance on the exact release images is recorded. The
+[distribution pilot record](self-hosted-official-distribution-acceptance.md)
+remains history for a separate Marketplace rollout.
 
 The local `e2e/test-results/self-hosted-release-path-20261223/publication-approval-package.json`
 records the exact control and product SHAs, remote run and artifact IDs,
@@ -487,3 +485,121 @@ legacy updater at `release.json`, reuse the legacy feed, or advertise
 its legacy minimum version as an upgrade origin. Withdraw the independent
 listing or hold the draft on failure and leave the verified legacy
 channel untouched. No in-place migration from legacy is in this package.
+
+## Final delivery acceptance preflight — 2026-12-23
+
+The approved first release distributes compatible plugin and theme ZIPs
+for manual installation. Marketplace is out of scope, not advertised, and
+does not block this release. Leave Marketplace configuration empty, test
+signing disabled and the existing production trust rules intact. The
+[independent installation entry](self-hosted-install.md) is a draft guide
+for the new bundle, not a live URL or a legacy updater change.
+
+Product `569c313a546516d079ef82718e86d80e638dc398` / `1.0.154` and control
+`40222823eacf14bae4897ecac900ce06f9cee297` still match remote dev and main.
+[CI 51267993556](https://github.com/thefreelight/Jiffoo/actions/runs/51267993556)
+and [full update 51267999879](https://github.com/thefreelight/Jiffoo/actions/runs/51267999879)
+remain successful on attempt 1 for the exact source; the matching artifacts
+are still reported unexpired.
+
+### Protected operation and draft verification
+
+The current GitHub identity can push but has no administrator access.
+GitHub returned 404 for `self-hosted-release` and the repository enable
+variable, listed only the unprotected `development` environment, and
+returned 403 for repository default Actions permissions. The publisher
+`release.yml` is active as workflow 465016751 and has no runs. The intended
+`core-v1.0.154-569c313a5465` Git ref is absent, the release lookup returned
+404, and no matching draft appeared in the visible release list. GHCR
+package lookups returned 404 with the current identity; no accessibility
+or publication is inferred from that.
+
+1. The repository owner opens [Settings → Environments](https://github.com/thefreelight/Jiffoo/settings/environments)
+   and creates `self-hosted-release`. Under deployment branches/tags,
+   select custom rules and add only branch `main`, no tags. Add the
+   designated independent reviewer, turn on prevention of self-review,
+   and disable administrator bypass. Save and verify these settings.
+   Do not dispatch first: GitHub may otherwise create an environment
+   without those protections.
+2. Confirm the workflow repository can publish the three
+   `ghcr.io/thefreelight/jiffoo-core-{backend,admin,shop}` packages with
+   the job's built-in token. The job already declares Actions read,
+   contents write and packages write. If a package already exists, confirm
+   that this repository is granted its Actions access; do not raise global
+   workflow permissions. Use the package reader access intended for the
+   acceptance host and record the actual visibility separately.
+3. Once protections are verified, set the environment-only variable
+   `SELF_HOSTED_RELEASE_ENABLED=true`. Dispatch **Publish Core release**
+   from main with the exact product SHA above. A different human approves
+   the waiting deployment after checking both SHAs and the run identity.
+   Remove or disable the variable when the one authorized attempt ends.
+   This prepares a draft only. The workflow refuses an existing tag or
+   release, so do not create the tag ahead of it. Verify the draft
+   `target_commitish` and check the remote tag separately; if the tag is
+   absent while the draft is unpublished, record pending rather than
+   forcing a tag or publishing the draft.
+4. Download the three actual draft assets with a reviewer account.
+   Confirm the expected tag, version, product and control SHAs, attempt
+   IDs, and independently hash the manifest and archive against
+   `release-evidence.json`. On a clean consumer host, independently pull
+   all pinned immutable references, check registry and selected platform
+   digests, and run `jiffoo-host verify`. Check actual reader access,
+   source revision, role, version and checksum identities. If any part of
+   an attempt is incomplete, retain the evidence and do not overwrite or
+   promote an existing release.
+
+### Final-image acceptance sequence
+
+The frozen publisher builds and verifies the bundle but does not run a
+fresh installed stack or Browser Use. The existing verified CI Compose
+job builds local fixture images; it is not a published-bundle job. Use a
+repository-owner authorized, read-only GitHub-hosted acceptance job for
+the fresh Compose installation above (download the exact private draft
+using scoped access and pull by digest). Obtain an approved runner
+entrypoint before claiming this pass; do not alter either frozen ref or
+substitute a local project for the required hosted fresh install.
+
+1. Verify the three draft assets as a consumer. Use a unique runner-owned
+   Compose project, disposable volumes, loopback-only ingress and
+   non-production TLS and credentials. Confirm the three initialization
+   tasks exit zero and all 52 Core migration names, raw SQL checksums and
+   applied states match the source; require no schema difference. Check
+   both APIs, both Workers, Admin, Shop and the edge, and keep startup
+   and teardown evidence.
+2. In a real browser, complete first Admin setup and normal login, open
+   Shop on its HTTPS origin, and record visible version and UI evidence
+   with the exact runtime image IDs. Use Browser Use on the existing
+   18446 only if needed for additional final-image checks, using the
+   approved update path and preserving its database, volumes, assets
+   and safe non-production provider state. Leave 18445 unchanged.
+3. Select a reviewed QA plugin ZIP with no external provider access. The
+   existing `regular-v2.zip` (Lifecycle QA 1.1.0) was rehashed to
+   `966b0c947c835e9b88fef7fd4dd1d5ac3bc791e25ff4d79a3a460354a97024b7`.
+   On 18446 its historical namespace is already provisioned. Use only
+   a non-destructive upload/lifecycle path whose preview shows no new
+   database changes. If a fresh plugin install would provision a
+   namespace or apply SQL, stop that step and obtain specific authorization
+   under the database boundary. Keep signing overrides off; capture the
+   actual trust/preview, configuration, activation and invalid-package
+   refusal. Do not replay payment or purge operations.
+4. Reuse the [approved schema-2 theme fixture](self-hosted-theme-acceptance.md#approved-unsigned-qa-package-follow-up)
+   and known invalid variant. Record actual ZIP fingerprints; if bytes
+   must be regenerated from the audited fixture builder, confirm the
+   approved payload and record the new ZIP metadata separately. Use the
+   normal upload and unsigned confirmation, activate it, verify the image
+   or text in Shop, and reject the invalid package without altering the
+   active state. Confirm plugin configuration, theme and Admin access
+   persist across a supervised restart of the ephemeral stack. Restore
+   any changed theme pointer on 18446 if used and verify it before close.
+5. Remove only runner-owned resources. Record zero remaining containers,
+   networks, volumes and listeners, and retain non-secret logs, manifest
+   identities, health output and browser evidence. Preserve all existing
+   local volumes and historical assets.
+
+None of these final-image runtime steps ran: the protected-environment
+permission blocker precedes publication. Earlier CI and Browser Use are
+retained with their original identities. The two local 14-container
+inventories still match their baseline, including both stopped 18445
+Workers; the legacy installer and update manifest bytes remain unchanged.
+Do not publish the draft or activate an independent endpoint without the
+owner's separate public-release approval after final-image acceptance.

@@ -182,10 +182,28 @@ this remote execution.
 | Compose and release identity | 56 Compose and 13 release checks passed. The hosted runner built three roles from the Git archive for this SHA. Independent verification matched all seven local image identities, all 16 deployment checksums and the generated Compose image references. CI acceptance manifest SHA-256: `1983d79da9b72528e4a43fed38e8c82d0ff6751359af29c0ebba58f9d8e32918`. These are local identities on an ephemeral runner, not published registry digests. |
 | Backup and update partitions | Backup/restore 32 passed, no-migration update 22 passed, migration update 18 passed; all on the same CI attempt. Fresh restore retained the fixture data, plugin privileges and object bytes. Artifact cleanup checks passed. |
 | Complete update | [51267999879](https://github.com/thefreelight/Jiffoo/actions/runs/51267999879), attempt 1, dev dispatch and checkout at the exact product SHA. All 31 full-profile checks passed, including fault and crash recovery, prior rollback and verified backup restore, 52 exact migration names/checksums with no schema difference, and no owned Docker resources or listeners remaining. The origin is a verified synthetic native release, not a previously published legacy version. |
-| Official Marketplace | Still mandatory before the first release. Local client and CI fixtures do not certify the real approved catalog and signed pilot installation/upgrade. Official themes use verified versioned ZIP downloads and manual upload. |
+| Extension distribution | The latest release scope supports manual plugin and theme ZIP installation. Official Marketplace is outside the first release. Historical client and CI fixture passes do not certify official distribution or replace the final-image manual upload check. |
 | Publication and adoption | No package upload, tag, draft, release or public endpoint change. GitHub environment setup requires a repository administrator. The independent channel and its approvals are documented in the [delivery-readiness handoff](self-hosted-delivery-readiness.md#remote-execution-and-approval-handoff). Legacy installer and feed remain unchanged; the new update contract does not admit legacy installations. |
 
 The prior remote CI run at `50942692e4b7105743541297e2c85d1ac2ae6193`
 is superseded. The subsequent commit corrects the browser login locator
 and scopes the event renewal assertion to its own fixture; it does not
 alter product behavior or migration history.
+
+## Final delivery acceptance preflight — 2026-12-23
+
+Both frozen refs and the exact-source CI and full update evidence were
+rechecked. The [independent installation guide](self-hosted-install.md) is
+prepared for the reviewed bundle; no public endpoint was activated.
+
+| Final delivery item | Observed status |
+| --- | --- |
+| Protected publication | Blocked: `self-hosted-release` returned 404 and the current GitHub identity has `admin: false`. The enable switch was not set. |
+| GHCR, bundle, draft and tag | The registered publisher has zero runs. No intended tag or matching draft was visible. All three package lookups returned 404 under the current identity. No final registry digests or draft asset checksums are available. |
+| Fresh install and health | Pending final GHCR bundle. Earlier CI Compose and upgrade passes are GitHub-hosted fixture evidence. |
+| Real Admin/Shop, manual plugin and theme ZIP, persistence and rejection | Pending final images. The older 18446 Browser Use evidence covers its original runtime; it is not a substitute for final-image acceptance. |
+| Legacy and local environments | Legacy installer and update endpoint bytes and both local runtime inventories matched their preflight snapshot. No rollout, restart, migration or plugin/theme mutation was made. |
+
+See the [final delivery handoff](self-hosted-delivery-readiness.md#final-delivery-acceptance-preflight--2026-12-23)
+for administrator steps, the intended draft target and the final-image test
+sequence. Public release requires a separate decision.
