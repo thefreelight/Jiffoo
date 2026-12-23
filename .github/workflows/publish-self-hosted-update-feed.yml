@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   publish-update-feed:
+    if: ${{ !startsWith(github.event.release.tag_name || inputs.release_tag, 'core-v') }}
     runs-on: ubuntu-latest
     env:
       REGISTRY: crpi-si4hvlqhabu9zjq7.ap-southeast-1.personal.cr.aliyuncs.com

@@ -34,6 +34,7 @@ concurrency:
 
 jobs:
   repair-or-quarantine:
+    if: ${{ !contains(inputs.version, 'core-v') && !contains(inputs.publication_tooling_ref || github.ref, 'core-v') }}
     runs-on: ubuntu-latest
     env:
       ACTION: ${{ inputs.action }}

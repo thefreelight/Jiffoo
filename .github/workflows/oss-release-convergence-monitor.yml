@@ -37,8 +37,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name')"
+          TAG="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | startswith("core-v") | not))][0].tag_name')"
           if [ -z "${TAG}" ] || [ "${TAG}" = "null" ]; then
             echo "No published release found" >&2
             exit 1
@@ -107,8 +107,8 @@ jobs:
           set -euo pipefail
           gh label create release-train-stall --repo "$GITHUB_REPOSITORY" \
             --color F9A625 2>/dev/null || true
-          STALE="$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '[.[] | select(.draft)] | map(select((now - (.created_at | fromdateiso8601)) / 86400 > 3)) | length')"
+          STALE="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '[.[][] | select(.draft and (.tag_name | startswith("core-v") | not))] | map(select((now - (.created_at | fromdateiso8601)) / 86400 > 3)) | length')"
           if [ "${STALE}" -ne 0 ]; then
             OPEN="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
               --label release-train-stall --json number --jq 'length')"
