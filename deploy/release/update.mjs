@@ -30,6 +30,7 @@ export function confirmedPlan(plan) {
   need(plan.digest===planDigest(plan),'Plan digest mismatch');
   need(!plan.migrations.length && !plan.packages.some(item=>item.pending.length || item.provisionNamespace) || plan.paths.confirmation===plan.digest,'Migration confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.environmentAdditions.length || plan.paths.confirmation===plan.digest,'Added environment confirmation must equal PLAN_SHA256; use --confirm');
+  need(!plan.workerRestartChanges?.length || plan.paths.confirmation===plan.digest,'Worker recovery confirmation must equal PLAN_SHA256; use --confirm');
 }
 const migrationInventory = () => readCoreMigrations('/app/apps/api/prisma/migrations');
 const identities = sources => sources.map(({ name, checksum }) => ({ name, checksum }));
@@ -146,8 +147,15 @@ export function assertInstalledImage(container, configuredImage, expected) {
   need(/^sha256:[a-f0-9]{64}$/.test(expected) && container.Image === expected && Array.isArray(configuredImage) && configuredImage.length === 1 && configuredImage[0].Id === expected, 'Installed image differs from the current release');
 }
 
+const workerRecoveryServices = new Set(['worker-1', 'worker-2', 'postgres', 'redis', 'silo']);
+
+export function isWorkerRestartAdoption(service, current, target) {
+  return workerRecoveryServices.has(service) && (current === undefined || current === 'no') && target === 'unless-stopped';
+}
+
 function assertConfiguration(current, target, source, destination, containers, project) {
   const environmentAdditions = [];
+  const workerRestartChanges = [];
   need(current.name === project && target.name === project, 'Compose project identity mismatch');
   need(Object.keys(current.services).sort().join() === Object.keys(serviceRoles).sort().join() && Object.keys(target.services).sort().join() === Object.keys(serviceRoles).sort().join(), 'Unsupported service inventory');
   need(hash(current.volumes) === hash(target.volumes) && hash(current.networks) === hash(target.networks), 'Base volume or network changes are not supported');
@@ -161,6 +169,11 @@ function assertConfiguration(current, target, source, destination, containers, p
     else need(target.services[name].image === service.image, 'Base service image reference changes are not supported: ' + name);
     const left = structuredClone(service), right = structuredClone(target.services[name]);
     delete left.build; delete right.build; delete left.image; delete right.image;
+    if (isWorkerRestartAdoption(name, left.restart, right.restart)) {
+      workerRestartChanges.push({ service: name, from: left.restart ?? 'no', to: right.restart });
+      delete left.restart;
+      delete right.restart;
+    }
     if (['backend', 'admin', 'shop'].includes(role)) {
       const keys = assertEnvironmentUpgrade(left.environment, right.environment);
       if (keys.length) environmentAdditions.push({ service: name, keys });
@@ -172,7 +185,7 @@ function assertConfiguration(current, target, source, destination, containers, p
     }
     need(hash(left) === hash(right), 'Application configuration changes are not supported: ' + name);
   }
-  return environmentAdditions;
+  return { environmentAdditions, workerRestartChanges };
 }
 
 /** Resolve logical resources to the currently installed bindings, including restored stacks. */
@@ -312,7 +325,7 @@ async function main() {
     for (const config of [current, next]) for (const service of Object.values(config.services)) for (const volume of service.volumes ?? []) if (volume.type === 'bind') {
       for (const [native, alias] of [[paths.current, '/current'], [paths.target, '/target']]) if (volume.source.startsWith(native + '/')) volume.source = alias + volume.source.slice(native.length);
     }
-    const environmentAdditions = assertConfiguration(current, next, source, target, containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true'), project);
+    const { environmentAdditions, workerRestartChanges } = assertConfiguration(current, next, source, target, containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true'), project);
     const bindings=installedBindings(current,containers,json('/work/volumes.json'),project);
     const targetSources = migrationInventory(), targetInventory = identities(targetSources);
     const { validateCoreMigrationSql } = require('/app/packages/shared/dist/shared/src/core-migration-sql.js');
@@ -332,6 +345,7 @@ async function main() {
     plan.strippedWrappers = targetSources.filter(item => validateCoreMigrationSql(item.sql).wrapperStripped).map(item => item.name);
     plan.currentVersion = source.version; plan.targetVersion = target.version;
     plan.environmentAdditions = environmentAdditions;
+    plan.workerRestartChanges = workerRestartChanges;
     plan.bindings=bindings;
     plan.digest = planDigest(plan);
     durableJson('/work/plan.json', plan);
@@ -342,7 +356,7 @@ async function main() {
     } } return config; };
     durableJson('/work/prior-config.json', clean(current)); durableJson('/work/next-config.json', clean(next));
     const displayed={currentCommit:plan.currentCommit,currentVersion:plan.currentVersion,currentImages:plan.currentImages,targetCommit:plan.targetCommit,targetVersion:plan.targetVersion,images:plan.images,migrations:plan.migrations,strippedWrappers:plan.strippedWrappers,
-      plugins:plan.packages.map(item=>({slug:item.manifest.slug,currentVersion:plan.installed.find(row=>row.slug===item.manifest.slug).version,targetVersion:item.manifest.version,hash:item.hash,manifestDigest:item.manifestDigest,applied:item.applied,pending:item.pending,provisionNamespace:item.provisionNamespace})),environmentAdditions:plan.environmentAdditions,backup:paths.backup,rollbackPolicy:plan.rollbackPolicy};
+      plugins:plan.packages.map(item=>({slug:item.manifest.slug,currentVersion:plan.installed.find(row=>row.slug===item.manifest.slug).version,targetVersion:item.manifest.version,hash:item.hash,manifestDigest:item.manifestDigest,applied:item.applied,pending:item.pending,provisionNamespace:item.provisionNamespace})),environmentAdditions:plan.environmentAdditions,workerRestartChanges:plan.workerRestartChanges,backup:paths.backup,rollbackPolicy:plan.rollbackPolicy};
     console.info(`Update plan: ${plan.digest}\nCurrent commit: ${source.sourceCommit}\nTarget commit: ${target.sourceCommit}\nPending Core migrations: ${plan.migrations.length}\nPending plugin migrations: ${plan.packages.reduce((n, item) => n + item.pending.length + Number(item.provisionNamespace), 0)}\nBackup: ${paths.backup}\n${plan.rollbackPolicy}\nPlan details: ${canonicalJson(displayed)}`);
   } else if (command === 'config-image-plan') {
     const config = json('/work/current-config.json');

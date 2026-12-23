@@ -62,6 +62,7 @@ x-nginx: &nginx
 
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:18.2@sha256:a688ae5c99f86c1424e046ace0de890608cc0ddb5ec8ef72a6ff8305fdc8f4d2
     environment:
       POSTGRES_USER: postgres
@@ -75,6 +76,7 @@ services:
       timeout: 5s
       retries: 30
   redis:
+    restart: unless-stopped
     image: redis:7.2@sha256:46f15cf64fdef63e483dcda99e74e3d51c017b1175547b6bb874152ee2391aad
     command: [redis-server, --appendonly, 'yes']
     volumes: [redis-data:/data]
@@ -91,6 +93,7 @@ services:
     volumes: [silo-data:/data]
     command: [node, -e, "require('fs').accessSync('/data', require('fs').constants.W_OK)"]
   silo:
+    restart: unless-stopped
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
     user: '1000:1000'
     command: [server, /data]
@@ -136,6 +139,7 @@ services:
   api-2: { <<: *backend }
   worker-1: &worker
     <<: *backend
+    restart: unless-stopped
     command: [node, dist/worker.js]
     healthcheck:
       test: [CMD, node, /app/deploy/compose/health.mjs, 'http://127.0.0.1:3004/healthz']

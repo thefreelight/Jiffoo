@@ -7,7 +7,7 @@ import { guardState, sealBackup, verifyBackup, fileHash, space } from '../deploy
 import { deploymentFiles, roles, sha256 } from '../deploy/release/identity.mjs';
 import { guardBackupDatabase } from './verify-backup.mjs';
 import { businessRowsHash, paymentRuntimeFields } from '../deploy/compose/backup-snapshot.mjs';
-import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, planDigest } from '../deploy/release/update.mjs';
+import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isWorkerRestartAdoption, planDigest } from '../deploy/release/update.mjs';
 import { auditDatabase } from '../deploy/release/audit-policy.mjs';
 
 test('restored image references must resolve to the same verified immutable running image', () => {
@@ -41,6 +41,30 @@ test('application environment upgrades allow only explicit additions and preserv
   assert.deepEqual(assertEnvironmentUpgrade(current, { ...current, PLUGIN_FILE_URL_SECRET: 'independent' }), ['PLUGIN_FILE_URL_SECRET']);
   assert.deepEqual(assertEnvironmentUpgrade(undefined, { NEW_SETTING: 'value' }), ['NEW_SETTING']);
   for (const target of [{}, { ...current, JWT_SECRET: 'changed' }, { ...current, ADMIN_URL: 'https://other.example' }]) assert.throws(() => assertEnvironmentUpgrade(current, target), /cannot be changed or removed/);
+});
+
+test('only the worker recovery services can adopt the maintenance-preserving restart policy', () => {
+  for (const service of ['worker-1', 'worker-2', 'postgres', 'redis', 'silo']) {
+    assert.equal(isWorkerRestartAdoption(service, undefined, 'unless-stopped'), true);
+    assert.equal(isWorkerRestartAdoption(service, 'no', 'unless-stopped'), true);
+    assert.equal(isWorkerRestartAdoption(service, 'always', 'unless-stopped'), false);
+    assert.equal(isWorkerRestartAdoption(service, 'unless-stopped', 'no'), false);
+    assert.equal(isWorkerRestartAdoption(service, 'no', 'always'), false);
+  }
+  for (const service of ['db-init', 'silo-init', 'silo-volume-init', 'api-1', 'edge']) {
+    assert.equal(isWorkerRestartAdoption(service, 'no', 'unless-stopped'), false);
+  }
+});
+
+test('worker restart adoption requires the exact plan confirmation even without migrations', () => {
+  const plan = { paths: {}, migrations: [], packages: [], environmentAdditions: [],
+    workerRestartChanges: [{ service: 'worker-1', from: 'no', to: 'unless-stopped' }] };
+  plan.digest = planDigest(plan);
+  assert.throws(() => confirmedPlan(plan), /Worker recovery confirmation/);
+  plan.paths.confirmation = plan.digest;
+  confirmedPlan(plan);
+  plan.workerRestartChanges[0].service = 'worker-2';
+  assert.throws(() => confirmedPlan(plan), /Plan digest mismatch/);
 });
 
 test('new application environment requires the exact plan confirmation even without migrations', () => {

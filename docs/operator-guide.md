@@ -156,8 +156,24 @@ After an update or restore, use its printed Compose configuration with `-f`
 instead of the original pair of files for subsequent stop/start commands.
 After any host or Docker restart, confirm that both workers are healthy as well
 as the API, Admin and Shop. A responsive HTTPS edge alone does not prove that
-worker jobs are running. Start the complete Compose stack when bringing the
-installation back into service.
+worker jobs are running. The worker replicas and their PostgreSQL, Redis and
+Silo dependencies use Docker's `unless-stopped` policy. It lets Docker resume
+previously running containers after the engine returns and retry unexpected
+process exits. An explicit `docker compose stop` holds those containers stopped
+across an engine restart. The one-shot initialization services do not restart
+automatically.
+
+Engine restarts do not run Compose dependency checks, and an unhealthy
+healthcheck alone does not restart a container. Verify dependency health and
+both worker heartbeats after recovery. If Docker Desktop is not yet running,
+start it first. API, Admin, Shop and ingress retain their existing policies.
+Before explicitly resuming maintenance-stopped workers, inspect pending or
+leased work and provider configuration. Use the active Compose configuration
+and start the complete stack when bringing the installation back into service.
+An explicit Compose start, up, or recreation can release the maintenance hold.
+An installed release adopts the new policies only when the approved deployment
+applies them; the release updater lists the changes in the plan and requires
+confirmation of that plan digest.
 
 The backup includes the PostgreSQL logical dump (including roles), S3 object
 archive, resolved deployment configuration, `.env`, TLS files, release manifest

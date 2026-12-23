@@ -60,6 +60,35 @@ different source revisions (backend `24451927`, Admin `0bab2549`, Shop
 The trial was left untouched. Confirm full worker recovery separately before
 using that instance to claim complete runtime availability.
 
+2026-12-23 Worker follow-up: Windows System records 167321, 167358 and
+167359 place the requested host restart, shutdown and boot at 03:30:12,
+03:31:00 and 03:31:18 UTC. Docker Desktop's WSL VM started at 03:32:21 UTC.
+The Docker Engine recorded both canonical Workers as exited with 255 at
+03:32:24.181Z and 03:32:24.187Z, alongside containers across separate
+projects, including API and storage. Neither Worker reported OOM, a fatal
+startup error or a graceful shutdown at the boundary. The canonical API
+resumed around 03:38 UTC. Both Workers had restart policy `no` and zero
+automatic restarts. The host reboot interrupted both processes; the absent
+policy explains why they stayed stopped while the serving stack recovered.
+
+The canonical Workers on HTTPS port 18445 were left stopped. Their database
+has configured payment provider accounts and pending orders. No tasks were
+replayed. On the existing isolated project at 18446, both restored Workers
+were healthy with two Redis heartbeat keys; PostgreSQL retained one
+`SENT` local Console email task and marked both old Worker boots
+`DEAD_CONFIRMED`. The running backend image ID was
+`sha256:b59d6469de8844f53890b95a3b7c1cc906d5786ed4b9672c44312a7d31f455ae`
+(source revision `24451927d29809951feecad5cc5873fbe6f1798b`). Both databases
+matched all 52 source migration names and SHA-256 checksums, and their public
+schema dumps matched the pinned verification database. See the existing
+[isolated acceptance](self-hosted-admin-acceptance.md) for the original safe
+task and recovery evidence.
+
+The candidate now sets `unless-stopped` for the Worker replicas and their
+PostgreSQL, Redis and Silo dependencies. An update must explicitly confirm
+the plan listing this policy change. Neither existing project was changed
+to the candidate policy, and no Docker Engine or host restart was repeated.
+
 For installed releases, follow the [operator guide](operator-guide.md): prove the
 installed release identity and migration prefix, preserve environment and volumes,
 review the exact plan and backup digest, then apply during a maintenance window.
