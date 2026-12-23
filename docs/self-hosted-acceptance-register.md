@@ -1,5 +1,9 @@
 # Jiffoo Self-Hosted acceptance register
 
+For current local ownership, startup paths, and approval-only cleanup
+candidates, use the [Windows workstation asset register](local-workstation-assets.md).
+This acceptance register preserves the evidence at its original checkpoint.
+
 This is the integration sign-off index for the Docker/PostgreSQL product on
 `C:/Personal Develop/jiffoo/Jiffoo`, shared `dev`. The detailed records linked
 below retain their original case IDs, image IDs and scope. A prior business
