@@ -63,6 +63,46 @@ describe('Shop checkout contract', () => {
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock).toBe(5);
   });
 
+  it.each(['price changed', 'stock reduced', 'variant disabled', 'product unpublished'] as const)(
+    'refuses a previously quoted basket after its %s and keeps the cart',
+    async (change) => {
+      expect((await add(2)).statusCode).toBe(200);
+      const previous = await quote();
+      expect(previous.statusCode).toBe(200);
+      const { total } = previous.json().data;
+      expect(total).toBe('40.00');
+
+      switch (change) {
+        case 'price changed':
+          await prisma.productVariant.update({ where: { id: variantId }, data: { salePrice: 21 } });
+          break;
+        case 'stock reduced':
+          await prisma.productVariant.update({ where: { id: variantId }, data: { stock: 1 } });
+          break;
+        case 'variant disabled':
+          await prisma.productVariant.update({ where: { id: variantId }, data: { isActive: false } });
+          break;
+        case 'product unpublished':
+          await prisma.product.update({ where: { id: product.id }, data: { isActive: false } });
+          break;
+      }
+
+      const [ordersBefore, cartBefore] = await Promise.all([
+        prisma.order.count(),
+        prisma.cartItem.findMany({ where: { variantId }, select: { id: true, quantity: true } }),
+      ]);
+      expect(cartBefore).toEqual([{ id: expect.any(String), quantity: 2 }]);
+
+      const response = await order(total, [line(2)]);
+
+      expect(response.statusCode).toBe(change === 'price changed' ? 409 : 400);
+      expect(response.json().error.code).toBe(change === 'price changed' ? 'QUOTE_CHANGED' : 'BAD_REQUEST');
+      expect(await prisma.order.count()).toBe(ordersBefore);
+      expect(await prisma.cartItem.findMany({ where: { variantId }, select: { id: true, quantity: true } })).toEqual(cartBefore);
+      expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock).toBe(change === 'stock reduced' ? 1 : 5);
+    },
+  );
+
   it('publishes the canonical tax location requirement through the real quote HTTP error contract', async () => {
     // Sync preserves existing disabled installations; arrange the provider explicitly.
     const previousProvider = await resolveSingleProvider('tax');
