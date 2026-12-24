@@ -12,6 +12,55 @@ This is the integration sign-off index for the Docker/PostgreSQL product on
 below retain their original case IDs, image IDs and scope. A prior business
 pass applies to its recorded runtime; a candidate smoke test does not replay it.
 
+## Environment B backend performance — 2026-12-24
+
+This checkpoint is scoped to `jiffoo-performance` on loopback 18448. It does not
+change the Environment A business acceptance above or below. The persistent
+Golden v1 data, exact `performance-worker-qa@1.2.0` package and existing QA
+namespace are reused. The protected evidence lives under
+`%LOCALAPPDATA%/JiffooPerformance/evidence`; `provenance.json` records the
+running source, image IDs and volume identities.
+
+- The 75-second paired Worker windows used identical scheduled 1, 6 and 10 task/s
+  profiles on retained `5971f541d3087cac9e6937bbce72ef5829720efd` and `f0ed57bf1a1b89123d644debd4bb8375096e9154` image sets.
+  At 10 task/s both completed 750 tasks; SQL executions/completion were
+  99.70 versus 91.91, and due-to-claim P99 was 620 versus 332 ms. At 1 task/s
+  the SQL cost was 225.60 versus 225.88. The 60-second repeat at 10 task/s
+  completed 600 tasks per image with SQL/completion 96.02 versus 91.64 and
+  P99 713 versus 333 ms. At 1 task/s, f0ed had higher P95 and P99 in both
+  pairs, with essentially unchanged SQL/completion. P99 at these low-rate
+  sample counts is the maximum. Both image sets showed replica skew with
+  the dominant replica changing after replay; one installation does not
+  exercise cross-installation fairness.
+- The additional 80 ms observer windows hit the backlog guard at 10 task/s
+  on both image sets. Advisory lock observations dominated the named waits.
+  These windows include sampling and statement-logging overhead; they are not
+  sustainable throughput measurements. The SQL slice tagged to the service
+  graph lock is retained as `20261224-094109-295486-wp3-graph-lock-evidence.json`.
+- The scheduler optimization projects the policy, policy version and fairness
+  sequence from the existing locked singleton read. It does not change the
+  graph/row lock order, polling, resource limits, or task eligibility.
+- The progressive 75-second foreground steps reached 16 anonymous storefront
+  and 8 authenticated tax-quote requests per second without HTTP failures or
+  sender drops. Older 24+6 windows hit the existing 1,000/minute anonymous IP
+  budget. Production admission controls were not changed. No hardware
+  saturation point has been established by the loopback workload.
+- On `f0ed57bf`, one complete 75-second mixed/control pair sustained 12
+  storefront, 3 quote and 1 Admin read per second with zero errors or drops,
+  and the mixed window completed all 450 QA tasks at a 6 task/s offer rate.
+  An unrelated Docker build stopped the next mixed window after 22 seconds;
+  all 144 admitted tasks drained. Retain this as one complete pair, not two:
+  `20261224-100447-486701-sustained-mixed-b.json`.
+
+Run the exact profiles from the [Environment B runbook](../scripts/performance/README.md).
+For closure, require repeated matched windows on immutable images, bounded
+oldest-due age and drain time, no duplicate effects or health loss, and a
+declared foreground latency/error budget under mixed load. Keep installation
+fairness separate from replica share. To characterize capacity above the
+single-IP budget, obtain approval for a multi-origin test using legitimate
+routed clients with unchanged security settings and shared-host limits. Do not
+infer long-term production reliability from these bounded local runs.
+
 ## Order and Payment transaction boundary
 
 This checkpoint applies to the active local A deployment on 18447. Order owns

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { Prisma, type PluginTask, type PluginTaskFinalFailure } from '@prisma/client';
+import { Prisma, type PluginTask, type PluginTaskFinalFailure, type PluginTaskScheduler } from '@prisma/client';
 import { prisma } from '@/config/database';
 import { ApiError } from '@/utils/api-errors';
 import type { PluginTasks, PluginTaskDeclaration, TaskPrincipal, TaskStatus } from '@jiffoo/shared';
@@ -60,8 +60,11 @@ export async function fenceTaskDatabase(client: PoolClient): Promise<void> {
 export async function lockTaskScheduler(tx: TaskTransaction): Promise<{ policy: TaskPolicy; policyVersion: number; roundSequence: bigint }> {
   await lockPluginServiceGraph(tx);
   await tx.pluginTaskScheduler.upsert({ where: { id: 'singleton' }, create: { policy: DEFAULT_TASK_POLICY }, update: {} });
-  await tx.$queryRaw`SELECT id FROM public.plugin_task_scheduler WHERE id = 'singleton' FOR UPDATE`;
-  const row = await tx.pluginTaskScheduler.findUniqueOrThrow({ where: { id: 'singleton' } });
+  const [row] = await tx.$queryRaw<Array<Pick<PluginTaskScheduler, 'policy' | 'policyVersion' | 'roundSequence'>>>`
+    SELECT policy, "policyVersion", "roundSequence"
+    FROM public.plugin_task_scheduler WHERE id = 'singleton' FOR UPDATE
+  `;
+  if (!row) throw new Error('Plugin task scheduler singleton missing after initialization');
   const policy = row.policy as TaskPolicy;
   const caps = { globalSlots: 256, installationSlots: 256, handlerConcurrency: 16, attempts: 20, runtimeSeconds: 600, hookSeconds: 60 };
   if (Object.keys(policy).length !== Object.keys(caps).length || Object.entries(caps).some(([key, max]) => !Number.isInteger(policy[key as keyof TaskPolicy]) || policy[key as keyof TaskPolicy] < 1 || policy[key as keyof TaskPolicy] > max)) throw new ApiError('PLUGIN_TASK_LIMIT_CONFLICT');
