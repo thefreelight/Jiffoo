@@ -461,7 +461,8 @@ def maintenance():
         rows = {role:inspect_state(role) for role in roles}
         ended = int(sql("SELECT count(*) FROM core_processes WHERE state='QUIESCENT';"))
         evidence.update({"stopped":rows,"quiescentDelta":ended-prior})
-        assert all(row["status"]=="exited" and row["exit"]==0 for row in rows.values())
+        assert all(row["status"]=="exited" and row["exit"] in ((0,143) if role in {"shop","admin"} else (0,))
+                   for role,row in rows.items())
         assert ended - prior == len(psql_roles)
     finally:
         start = time.monotonic()

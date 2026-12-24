@@ -78,6 +78,20 @@ test('Compose recovery does not flow through the shared bootstrap backend anchor
   assert.match(compose, /^  edge:\r?\n    <<: \*nginx$/m);
 });
 
+test('proxy readiness retries use separate peers and transport failures are 503 only on readiness routes', () => {
+  const lb = readFileSync(new URL('../deploy/compose/api-lb.conf', import.meta.url), 'utf8');
+  const edge = readFileSync(new URL('../deploy/compose/edge.conf.template', import.meta.url), 'utf8');
+  const peers = lb.match(/upstream api_readiness \{([^}]+)\}/)?.[1] ?? '';
+  assert.equal((peers.match(/max_fails=0/g) ?? []).length, 2);
+  assert.match(lb, /location = \/health \{[^}]+proxy_pass http:\/\/api_readiness\/health\/ready;/);
+  assert.match(lb, /location \/ \{ proxy_pass http:\/\/api; \}/);
+  for (const config of [lb, edge]) {
+    assert.equal((config.match(/error_page 502 504 = @readiness_unavailable;/g) ?? []).length,
+      (config.match(/location = \/health \{/g) ?? []).length);
+    assert.match(config, /location @readiness_unavailable \{[^}]+return 503/);
+  }
+});
+
 test('new application environment requires the exact plan confirmation even without migrations', () => {
   const plan = { paths: { confirmation: '' }, migrations: [], packages: [], environmentAdditions: [{ service: 'api-1', keys: ['NEW_SETTING'] }], configurationHash: 'original' };
   plan.digest = planDigest(plan);
