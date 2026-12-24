@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import Redis from 'ioredis';
 import { startWorkerRuntime } from '@/worker-runtime';
 import { redisCache } from '@/core/cache/redis';
-import { WORKER_TASKS, WORKER_LAST_BEAT_PREFIX, WORKER_LAST_BEAT_TTL_SECONDS } from '@/infra/worker-health';
+import { WORKER_LAST_BEAT_PREFIX, WORKER_LAST_BEAT_TTL_SECONDS } from '@/infra/worker-health';
 import { createAdminWithToken, deleteTestUser } from '../helpers/auth';
 import { createTestApp } from '../helpers/create-test-app';
 
@@ -152,7 +152,8 @@ describe('worker heartbeat and health', () => {
     const url = `http://127.0.0.1:${runtime.healthPort}`;
     const response = await fetch(`${url}/healthz`);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status: 'ok', instanceId: runtime.instanceId, tasks: [...WORKER_TASKS],
+    expect(await response.json()).toMatchObject({ status: 'ok', instanceId: runtime.instanceId,
+      tasks: ['eventDelivery', 'eventCleanup', 'notifications', 'unpaidOrders', 'paymentReconciliation', 'pluginRecovery', 'pluginTasks', 'privateFiles'],
       checks: { database: true, redis: true }, progress: { 'event.poll': { completed: expect.any(Number) }, 'worker.heartbeat': { lastSuccessAt: expect.any(String) } } });
     const queues = await (await fetch(`${url}/health/queues`)).json();
     for (const queue of ['events', 'notifications', 'paymentReconciliation']) {

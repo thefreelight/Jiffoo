@@ -308,7 +308,6 @@ const codeConstants = [
   'infra/events/core-subscribers.ts:CORE_SUBSCRIBERS',
   'infra/events/core-subscriptions.ts:CORE_SUBSCRIPTION_VERSIONS',
   'infra/events/delivery.ts:EVENT_RETRY_SECONDS',
-  'infra/worker-health.ts:WORKER_TASKS',
   'infra/route-latency.ts:boundsMs',
   'infra/route-latency.ts:methods',
   'infra/worker-health.ts:workerHeartbeatSchema',

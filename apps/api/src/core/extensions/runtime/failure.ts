@@ -11,6 +11,19 @@ const THROTTLE_MS = 5_000;
 type FailureRuntime = { config: Record<string, unknown>; manifest: { configSchema?: unknown } };
 type StoredInstallation = Prisma.PluginInstallationGetPayload<{ include: { plugin: true } }>;
 
+/** Store the redacted terminal failure in the delivery's existing transaction. */
+export async function recordTerminalEventDeliveryFailure(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>, installationId: string, finishedAt: Date, redactedMessage: string,
+): Promise<void> {
+  // Keep this diagnostic write independent of lifecycle changes and updatedAt.
+  // A missing installation (including the Core target) has no row to record.
+  await tx.$executeRaw`
+    UPDATE plugin_installations SET "lastFailureAt" = ${finishedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC',
+      "lastFailureMessage" = ${redactedMessage}
+    WHERE id = ${installationId}
+  `;
+}
+
 /**
  * Build a message that is safe to persist or show to an operator.
  *

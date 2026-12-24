@@ -5,8 +5,7 @@ import { createWorkerProgress, withOperationStage } from '@/infra/operation-stag
 import { observeTransactionEntry } from '@/infra/prisma-slow-query-extension';
 import { parseEventPayload, type EventKey, type PluginEvent } from '@jiffoo/shared';
 import { deliverInstallationEvent } from '@/core/extensions/runtime/plugin-runtime';
-import type { EventTransaction } from './emit';
-import { redactPluginFailure } from '@/core/extensions/runtime/failure';
+import { recordTerminalEventDeliveryFailure, redactPluginFailure } from '@/core/extensions/runtime/failure';
 import { observeWorkerShutdownForTest } from '../worker-shutdown';
 import { CORE_PROCESS_ALIVE_STATES } from '@/infra/core-process';
 import { CORE_EVENT_TARGET } from './core-subscriptions';
@@ -142,24 +141,21 @@ export async function renewEventDeliveryLease(delivery: Pick<EventDelivery, 'id'
   `;
 }
 
-async function finishFailure(transaction: EventTransaction, delivery: EventDelivery, error: string): Promise<void> {
+async function finishFailure(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>, delivery: EventDelivery, error: string,
+): Promise<void> {
   error = await redactPluginFailure('', error, delivery.installationId);
-  const tx = transaction as Prisma.TransactionClient;
   const final = delivery.attempts >= EVENT_MAX_ATTEMPTS;
   const delay = final ? 0 : eventRetryDelaySeconds(delivery.attempts);
-  const changed = await tx.$executeRaw`
+  const [changed] = await tx.$queryRaw<Array<{ finishedAt: Date | null }>>`
     UPDATE event_deliveries SET status = ${final ? 'FAILED' : 'PENDING'}::"EventDeliveryStatus",
       "lastError" = ${error}, "nextAttemptAt" = statement_timestamp() + ${delay} * interval '1 second',
       "finishedAt" = CASE WHEN ${final} THEN statement_timestamp() ELSE NULL END,
       "leaseUntil" = NULL, "claimToken" = NULL, "claimedBy" = NULL
     WHERE id = ${delivery.id} AND status = 'RUNNING' AND "claimToken" = ${delivery.claimToken}
+    RETURNING "finishedAt"
   `;
-  if (final && changed) await tx.$executeRaw`
-    UPDATE plugin_installations SET "lastFailureAt" = (
-      SELECT "finishedAt" AT TIME ZONE 'UTC' FROM event_deliveries WHERE id = ${delivery.id}
-    ), "lastFailureMessage" = ${error}
-    WHERE id = ${delivery.installationId}
-  `;
+  if (changed?.finishedAt) await recordTerminalEventDeliveryFailure(tx, delivery.installationId, changed.finishedAt, error);
 }
 
 /**

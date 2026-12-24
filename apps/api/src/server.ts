@@ -26,7 +26,6 @@ import { parseTrustedProxies } from 'shared/trusted-proxies';
 import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify';
 import { registerOriginPolicy } from '@/core/plugin-pages/origin-policy';
 import { pageTokenSecret, verifyPluginPageToken } from '@/core/plugin-pages/sessions';
-import { fileUrlSecret } from '@/core/plugin-storage/service';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import cookie from '@fastify/cookie';
@@ -55,20 +54,15 @@ import { accessLogMiddleware, errorLogMiddleware } from '@/core/logger/middlewar
 import { registerRoutes } from '@/routes';
 import { performHealthCheck, livenessCheck, readinessCheck } from '@/utils/health-check';
 import traceContextPlugin, { getRequestId } from '@/core/logger/trace-context';
-import { uploadedObjectStore } from '@/core/storage/uploaded-object-store';
 import { readMediaFile } from '@/core/storage/uploaded-media-set';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
-import { prewarmPluginPackages } from '@/core/storage/prewarm-plugin-packages';
 import { prewarmThemePackages } from '@/core/storage/prewarm-theme-packages';
-import { assertThemeTestHooks } from '@/core/storage/theme-test-hooks';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
 import { loadEnabledPluginRuntimes } from '@/core/extensions/runtime/plugin-runtime';
-import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { syncBuiltinThemes } from '@/core/admin/extension-installer/builtin-theme-sync';
 import { registerPluginProcessFailureHandlers } from '@/core/admin/extension-installer/plugin-process-failure';
-import { pluginSecretsKey } from '@/core/extensions/shared/config-crypto';
-import { assertTestRootEnvironment } from 'shared/plugin-signing';
 import { systemSettingsService } from '@/core/settings/service';
+import { disconnectHostRedis, initializeHostStorage, prepareHostPluginPackages, validateHostPluginSecrets } from './host-bootstrap';
 
 const trustedProxies = parseTrustedProxies(process.env.TRUSTED_PROXIES);
 console.info(`TRUSTED_PROXIES: ${trustedProxies.join(', ') || '(none)'}`);
@@ -100,19 +94,8 @@ export async function registerGlobalRateLimiter(
   }
 }
 
-async function disconnectApiRedis(): Promise<void> {
-  const client = redisCache.getRawClient();
-  // Reconnecting/close already means the socket closed. disconnect cancels
-  // the retry timer, but ioredis does not emit another end for that socket.
-  const ended = ['end', 'close', 'reconnecting'].includes(client.status) ? Promise.resolve()
-    : new Promise<void>(resolve => client.once('end', resolve));
-  await redisCache.disconnect();
-  await ended;
-}
-
 async function buildApp() {
-  assertThemeTestHooks();
-  await uploadedObjectStore.initialize();
+  await initializeHostStorage();
   try {
     assertProductionSafety({
       NODE_ENV: env.NODE_ENV ?? 'development',
@@ -132,7 +115,7 @@ async function buildApp() {
       if (shutdownDeadlineExceeded) return;
       await finishCoreProcess();
       sharedProtection.close();
-      await disconnectApiRedis();
+      await disconnectHostRedis();
       await prisma.$disconnect();
     });
     fastify.setSchemaErrorFormatter((errors) => new ApiError('VALIDATION_ERROR', { issues: safeIssues(errors) }));
@@ -507,19 +490,14 @@ export async function forceApiShutdown(
 export async function startApiRuntime(options: { port?: number; host?: string } = {}) {
   workerShutdownDeadlineMs();
   try {
-    assertTestRootEnvironment(env.EXTENSION_TEST_SIGNING_MODE);
-    if (env.EXTENSION_TEST_SIGNING_MODE) console.warn('Test signing mode is enabled for the API');
-    pluginSecretsKey();
-    pageTokenSecret();
-    fileUrlSecret();
+    validateHostPluginSecrets('api', pageTokenSecret);
     const app = await buildApp();
 
     await prisma.$connect();
     await startCoreProcess('api');
     app.log.info('Database connected successfully');
 
-    await syncBuiltinPlugins(path.join(process.cwd(), 'builtin-plugins'));
-    await prewarmPluginPackages();
+    await prepareHostPluginPackages();
     await syncBuiltinThemes(path.join(process.cwd(), 'builtin-themes'));
     await prewarmThemePackages();
     await loadEnabledPluginRuntimes();
@@ -598,7 +576,7 @@ export async function startApiRuntime(options: { port?: number; host?: string } 
     await fastify.close();
     await closePluginDatabase();
     await finishCoreProcess();
-    await disconnectApiRedis();
+    await disconnectHostRedis();
     await prisma.$disconnect();
     throw error;
   }

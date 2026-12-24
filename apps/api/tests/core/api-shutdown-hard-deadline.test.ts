@@ -217,14 +217,18 @@ describe('the startup of the API', () => {
     // builtin plugins and the builtin themes from its first request, and the
     // startup never holds the theme operation lease of a background sync.
     const source = readFileSync(path.resolve(process.cwd(), 'src/server.ts'), 'utf8');
+    const host = readFileSync(path.resolve(process.cwd(), 'src/host-bootstrap.ts'), 'utf8');
     const listen = source.indexOf('await app.listen(');
-    const pluginSync = source.indexOf('await syncBuiltinPlugins(');
-    const pluginPrewarm = source.indexOf('await prewarmPluginPackages(');
+    const pluginPreparation = source.indexOf('await prepareHostPluginPackages(');
+    const pluginSync = host.indexOf('await syncBuiltinPlugins(');
+    const pluginPrewarm = host.indexOf('await prewarmPluginPackages(');
     const themeSync = source.indexOf('await syncBuiltinThemes(');
     const themePrewarm = source.indexOf('await prewarmThemePackages(');
     const runtimes = source.indexOf('await loadEnabledPluginRuntimes(');
+    expect(pluginSync).toBeGreaterThan(-1);
+    expect(pluginPrewarm).toBeGreaterThan(pluginSync);
     expect(listen).toBeGreaterThan(-1);
-    for (const step of [pluginSync, pluginPrewarm, themeSync, themePrewarm, runtimes]) {
+    for (const step of [pluginPreparation, themeSync, themePrewarm, runtimes]) {
       expect(step).toBeGreaterThan(-1);
       expect(step).toBeLessThan(listen);
     }

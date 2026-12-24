@@ -4,7 +4,7 @@ import type { PluginFileReference, PluginStorage, PluginStorageOptions, TaskPrin
 import { prisma } from '@/config/database';
 import { env } from '@/config/env';
 import { ApiError } from '@/utils/api-errors';
-import { AdminAuditService } from '@/core/admin/audit-events/service';
+import { AuditService } from '@/core/audit/service';
 import { PluginStorageAdmissionService } from '@/core/extensions/runtime/storage-admission-service';
 import { assertTaskOperation, lockTaskScheduler, validateTaskPrincipal, taskDatabaseTime, type TaskTransaction } from '@/core/plugins/tasks';
 import { uploadedObjectStore, type UploadedObjectStore } from '@/core/storage/uploaded-object-store';
@@ -102,7 +102,7 @@ export class PluginStorageService {
       await tx.pluginFile.update({ where: { id: file.id }, data: { publicationRevision: revision } });
       const publication = await tx.pluginFilePublication.create({ data: { installationId: authority.installationId, fileId: file.id,
         revision, publishedBy: authority.principal.id } });
-      await AdminAuditService.record(tx, { actorId: authority.principal.id, action: 'PLUGIN_FILE_PUBLISHED', targetType: 'plugin-file', targetId: file.id, summary: { publicationId: publication.id } });
+      await AuditService.write(tx, { actorId: authority.principal.id, action: 'PLUGIN_FILE_PUBLISHED', targetType: 'plugin-file', targetId: file.id, summary: { publicationId: publication.id } });
       return { publicationId: publication.id };
     });
   }
@@ -119,7 +119,7 @@ export class PluginStorageService {
         data: { status: 'REVOKED', revokedAt: await taskDatabaseTime(tx) } });
       if (result.count) {
         await tx.pluginFile.update({ where: { id: file.id }, data: { publicationRevision: { increment: 1 } } });
-        await AdminAuditService.record(tx, { actorId: authority.principal.id, action: 'PLUGIN_FILE_UNPUBLISHED', targetType: 'plugin-file', targetId: file.id, summary: {} });
+        await AuditService.write(tx, { actorId: authority.principal.id, action: 'PLUGIN_FILE_UNPUBLISHED', targetType: 'plugin-file', targetId: file.id, summary: {} });
       }
       return { revoked: true as const };
     });
@@ -199,7 +199,7 @@ export class PluginStorageService {
       await tx.pluginFilePublication.updateMany({ where: { installationId: authority.installationId, fileId: file.id, status: 'PUBLISHED' }, data: { status: 'REVOKED', revokedAt: await taskDatabaseTime(tx) } });
       await queueCleanup(tx, file);
       await tx.pluginFileCleanup.update({ where: { objectKey: file.objectKey }, data: { operationId: operation.id, nextAttemptAt: await taskDatabaseTime(tx) } });
-      await AdminAuditService.record(tx, { actorId: authority.principal.id, action: 'PLUGIN_FILE_DELETION_REQUESTED', targetType: 'plugin-file', targetId: file.id, summary: { operationId: operation.id } });
+      await AuditService.write(tx, { actorId: authority.principal.id, action: 'PLUGIN_FILE_DELETION_REQUESTED', targetType: 'plugin-file', targetId: file.id, summary: { operationId: operation.id } });
       return { operationId: operation.id, status: operation.status };
     });
   }
@@ -323,7 +323,7 @@ export class PluginStorageService {
     await tx.pluginFilePublication.updateMany({ where: { installationId, status: 'PUBLISHED' }, data: { status: 'REVOKED', revokedAt: await taskDatabaseTime(tx) } });
     const files = await tx.pluginFile.findMany({ where: { installationId } });
     for (const file of files) await queueCleanup(tx, file);
-    await AdminAuditService.record(tx, { actorId, action: 'PLUGIN_FILES_PURGED', targetType: 'plugin', targetId: installationId, summary: { files: files.length } });
+    await AuditService.write(tx, { actorId, action: 'PLUGIN_FILES_PURGED', targetType: 'plugin', targetId: installationId, summary: { files: files.length } });
   }
 
   async cleanup(isStopping: () => boolean = () => false) {
@@ -407,7 +407,7 @@ export class PluginStorageService {
       } });
       const cleanup = await tx.pluginFileCleanup.findUniqueOrThrow({ where: { id: row.id } });
       if (cleanup.operationId) await tx.pluginFileOperation.updateMany({ where: { id: cleanup.operationId }, data: { status: 'PENDING', lastError: null, completedAt: null } });
-      await AdminAuditService.record(tx, { actorId, action: 'PLUGIN_FILE_CLEANUP_RETRIED', targetType: 'plugin', targetId: row.installationId,
+      await AuditService.write(tx, { actorId, action: 'PLUGIN_FILE_CLEANUP_RETRIED', targetType: 'plugin', targetId: row.installationId,
         summary: { objectKey, fileId: row.fileId } });
       return { objectKey, action: 'retry' as const, status: 'PENDING' };
     });
@@ -452,7 +452,7 @@ export class PluginStorageService {
       const cleanup = await tx.pluginFileCleanup.findUniqueOrThrow({ where: { id: row.id } });
       if (cleanup.operationId) await tx.pluginFileOperation.updateMany({ where: { id: cleanup.operationId }, data: { status: 'DELETED', lastError: null, completedAt: await taskDatabaseTime(tx), result: { erasureScope: 'active-object' } } });
       await tx.pluginFileCleanup.delete({ where: { id: row.id } });
-      await AdminAuditService.record(tx, { actorId, action: 'PLUGIN_FILE_CLEANUP_RELEASED', targetType: 'plugin', targetId: row.installationId,
+      await AuditService.write(tx, { actorId, action: 'PLUGIN_FILE_CLEANUP_RELEASED', targetType: 'plugin', targetId: row.installationId,
         summary: { objectKey, fileId: row.fileId } });
       return { objectKey, action: 'release' as const, status: 'RELEASED' };
     });
@@ -475,7 +475,7 @@ export function createStorageApi(installationId: string): PluginStorage {
           || Object.keys(selected).sort().join(',') !== 'id,type') throw new ApiError('PLUGIN_TASK_PRINCIPAL_INVALID');
         await validateTaskPrincipal(tx, installationId, selected);
         principal = selected;
-        await AdminAuditService.record(tx, { actorId: scope.actorId, action: 'PLUGIN_STORAGE_PRINCIPAL_BOUND', targetType: 'plugin-task', targetId: scope.claim.task.id,
+        await AuditService.write(tx, { actorId: scope.actorId, action: 'PLUGIN_STORAGE_PRINCIPAL_BOUND', targetType: 'plugin-task', targetId: scope.claim.task.id,
           summary: { installationId, principal: { type: principal.type, id: principal.id }, claimId: scope.claim.claimId } });
       }
       if (!principal) throw new ApiError('PLUGIN_TASK_PRINCIPAL_REQUIRED');

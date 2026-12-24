@@ -542,6 +542,28 @@ module.exports = { register(ctx) {
     expect((await attempts()).map((entry) => entry.eventId)).toEqual([event.id, event.id]);
   });
 
+  it('records a terminal lease expiry with the delivery timestamp without touching installation lifecycle metadata', async () => {
+    const installation = await plugin();
+    const event = await emit();
+    const row = await delivery(event.id, installation.id);
+    const before = await prisma.pluginInstallation.findUniqueOrThrow({ where: { id: installation.id } });
+    await prisma.eventDelivery.update({ where: { id: row.id }, data: {
+      status: 'RUNNING', attempts: 8, claimToken: randomUUID(), claimedBy: randomUUID(), leaseUntil: new Date(0),
+    } });
+
+    expect(await recoverEventLeases()).toBe(1);
+    const terminal = await delivery(event.id, installation.id);
+    await expectDelivery(terminal, { status: 'FAILED', attempts: 8, claimToken: null, lastError: 'Event delivery lease expired' });
+    expect(terminal.finishedAt).not.toBeNull();
+    expect(await prisma.pluginInstallation.findUniqueOrThrow({ where: { id: installation.id } })).toMatchObject({
+      lastFailureAt: terminal.finishedAt,
+      lastFailureMessage: terminal.lastError,
+      updatedAt: before.updatedAt,
+      enabled: before.enabled,
+    });
+    expect(await recoverEventLeases()).toBe(0);
+  });
+
   it('K: disabled, deleted and removed subscriptions are permanently skipped even after re-enable', async () => {
     const disabled = await plugin();
     const deleted = await plugin();

@@ -2,7 +2,7 @@ import { registerHostCapabilityAdapters } from './core/extensions/host-capabilit
 import { CatalogReadService } from './core/product';
 import { AuthIdentityService } from './core/auth/identity-service';
 import { requirePluginAction } from './core/auth/plugin-action-authorization';
-import { AdminAuditService } from './core/admin/audit-events/service';
+import { AuditService } from './core/audit/service';
 import { assertTaskOperation, requireTaskPrincipal, validateTaskPrincipal } from './core/plugins/tasks';
 
 /** Wire public domain projections at the process composition root. */
@@ -14,6 +14,6 @@ export function initializePluginHostCapabilities(): void {
     principal: requireTaskPrincipal,
     validatePrincipal: validateTaskPrincipal,
     customers: (tx, input) => AuthIdentityService.customerDirectory(tx, input),
-    audit: (tx, event) => AdminAuditService.record(tx, event),
+    audit: AuditService.write,
   });
 }

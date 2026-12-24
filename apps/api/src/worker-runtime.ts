@@ -19,17 +19,9 @@ import { PaymentReconciliationJob } from './jobs/payment-reconciliation';
 import { hostname } from 'node:os';
 import { createServer } from 'node:http';
 import { env } from './config/env';
-import { WORKER_HEARTBEAT_PREFIX, WORKER_HEARTBEAT_TTL_SECONDS, WORKER_HEARTBEAT_INTERVAL_MS, WORKER_LAST_BEAT_PREFIX, WORKER_LAST_BEAT_TTL_SECONDS, WORKER_TASKS } from './infra/worker-health';
-import { pluginSecretsKey } from '@/core/extensions/shared/config-crypto';
-import { assertTestRootEnvironment } from 'shared/plugin-signing';
-import { syncBuiltinPlugins } from './core/admin/extension-installer/builtin-sync';
-import { prewarmPluginPackages } from './core/storage/prewarm-plugin-packages';
+import { WORKER_HEARTBEAT_PREFIX, WORKER_HEARTBEAT_TTL_SECONDS, WORKER_HEARTBEAT_INTERVAL_MS, WORKER_LAST_BEAT_PREFIX, WORKER_LAST_BEAT_TTL_SECONDS } from './infra/worker-health';
 import { prewarmThemePackages } from './core/storage/prewarm-theme-packages';
-import { assertThemeTestHooks } from './core/storage/theme-test-hooks';
-import { uploadedObjectStore } from './core/storage/uploaded-object-store';
-import path from 'node:path';
 import { PluginTaskWorker } from '@/core/plugins/task-worker';
-import { fileUrlSecret } from '@/core/plugin-storage/service';
 import { cleanPluginFiles } from '@/jobs/plugin-file-cleanup';
 import { validateDatabaseUrl, validateRedisUrl } from '@/config/test-lane';
 import { systemSettingsService } from '@/core/settings/service';
@@ -38,17 +30,15 @@ import { createWorkerProgress, type OperationStage } from '@/infra/operation-sta
 import { eventDeliveryBacklog } from '@/infra/events/backlog';
 import { notificationBacklog } from '@/core/notifications/lease';
 import { paymentReconciliationBacklog } from '@/core/payment/lease';
+import { disconnectHostRedis, initializeHostStorage, prepareHostPluginPackages, validateHostPluginSecrets } from './host-bootstrap';
+import { paymentReconciliationSchedule } from './config/worker';
 
 export async function startWorkerRuntime(options: { redisUrl?: string; healthPort?: number } = {}) {
   initializePluginHostCapabilities();
   if (env.NODE_ENV === 'test') { validateDatabaseUrl(env.DATABASE_URL); validateRedisUrl(options.redisUrl ?? env.REDIS_URL); }
   workerShutdownDeadlineMs();
-  assertThemeTestHooks();
-  await uploadedObjectStore.initialize();
-  assertTestRootEnvironment(env.EXTENSION_TEST_SIGNING_MODE);
-  if (env.EXTENSION_TEST_SIGNING_MODE) console.warn('Test signing mode is enabled for the worker');
-  pluginSecretsKey();
-  fileUrlSecret();
+  await initializeHostStorage();
+  validateHostPluginSecrets('worker');
   const instanceId = coreProcessIdentity.instanceId;
   let recovery: ReturnType<typeof startPluginRecoverySweeper> | undefined;
   const startedAt = new Date().toISOString();
@@ -96,7 +86,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     const healthy = started && readiness.status === 'ok';
     response.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(JSON.stringify({ status: healthy ? 'ok' : 'unavailable', checks: readiness.checks,
-      instanceId, tasks: WORKER_TASKS, progress: {
+      instanceId, tasks: Object.keys(taskState()), progress: {
         ...progress.snapshot(), ...eventDelivery.progress.snapshot(), ...pluginTasks.progress.snapshot(),
         ...PaymentReconciliationJob.progress.snapshot(),
       },
@@ -126,17 +116,19 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     void operation.finally(() => { pending.delete(operation); pendingLabels.delete(operation); });
     return operation;
   };
+  // Readiness declares hosted capabilities; runtime state reports which are active.
+  const taskState = () => ({
+    eventDelivery: eventDelivery.isRunning(),
+    eventCleanup: cleanupTimer !== null,
+    notifications: notificationTimer !== null,
+    unpaidOrders: unpaidTimer !== null,
+    paymentReconciliation: PaymentReconciliationJob.getStatus().hasScheduledUpdates,
+    pluginRecovery: recovery?.isRunning() ?? false,
+    pluginTasks: !stopping,
+    privateFiles: privateFilesTimer !== null,
+  });
   const state = () => ({
-    tasks: {
-      eventDelivery: eventDelivery.isRunning(),
-      eventCleanup: cleanupTimer !== null,
-      notifications: notificationTimer !== null,
-      unpaidOrders: unpaidTimer !== null,
-      paymentReconciliation: PaymentReconciliationJob.getStatus().hasScheduledUpdates,
-      pluginRecovery: recovery?.isRunning() ?? false,
-      pluginTasks: !stopping,
-      privateFiles: privateFilesTimer !== null,
-    },
+    tasks: taskState(),
     eventHandlerTimeoutMs: eventDelivery.timeoutMs,
     redisConnected: redisCache.getConnectionStatus(),
     redisConnections: redisConnections.map(({ name, client }) => ({ name, status: client.status })),
@@ -203,11 +195,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
       : new Promise<void>((resolve) => heartbeatRedis.once('end', resolve));
     heartbeatRedis.disconnect();
     await heartbeatEnded;
-    const cacheRedis = redisCache.getRawClient();
-    const cacheEnded = ['end', 'close', 'reconnecting'].includes(cacheRedis.status) ? Promise.resolve()
-      : new Promise<void>((resolve) => cacheRedis.once('end', resolve));
-    await redisCache.disconnect();
-    await cacheEnded;
+    await disconnectHostRedis();
     await prisma.$disconnect();
     sharedProtection.close();
     return 0;
@@ -219,8 +207,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     try { await heartbeatRedis.connect(); } catch { throw new Error('Redis unavailable at worker startup'); }
     redisConnections.push({ name: 'cache', client: redisCache.getRawClient() });
     await redisCache.connect();
-    await syncBuiltinPlugins(path.join(process.cwd(), 'builtin-plugins'));
-    await prewarmPluginPackages();
+    await prepareHostPluginPackages();
     await prewarmThemePackages();
     // The worker runs the reconciliation and the outbox delivery, so it needs
     // the fulfilment policies of the store before it starts its work.
@@ -242,13 +229,8 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     const sendNotifications = () => deliverPendingNotifications({ isStopping: () => stopping });
     await run('notification.batch', sendNotifications, 'Notification delivery failed');
     notificationTimer = setInterval(() => void run('notification.batch', sendNotifications, 'Notification delivery failed'), 10_000);
-    if (process.env.ENABLE_PAYMENT_RECONCILIATION_JOB !== 'false') {
-      PaymentReconciliationJob.start({
-        intervalMs: Number(process.env.PAYMENT_RECONCILIATION_INTERVAL_MS || 600_000) || 600_000,
-        limit: Number(process.env.PAYMENT_RECONCILIATION_LIMIT || 100) || 100,
-        minAgeMinutes: Number(process.env.PAYMENT_RECONCILIATION_MIN_AGE_MINUTES || 2) || 2,
-      });
-    }
+    const reconciliationSchedule = paymentReconciliationSchedule();
+    if (reconciliationSchedule) PaymentReconciliationJob.start(reconciliationSchedule);
     const beat = () => run('worker.heartbeat', async () => {
       const value = JSON.stringify({ instanceId, hostname: hostname(), pid: process.pid, startedAt, lastBeatAt: new Date().toISOString() });
       await heartbeatRedis.set(heartbeatKey, value, 'EX', WORKER_HEARTBEAT_TTL_SECONDS);
