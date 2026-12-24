@@ -150,14 +150,6 @@ function applyTranslation(
  */
 export class ProductService {
 
-  private static async getInStockVariantIds(): Promise<Set<string>> {
-    const variantIds = await InventoryService.getVariantIdsByAvailability({
-      minAvailable: 1,
-      onlyActiveVariants: true,
-    });
-    return new Set(variantIds);
-  }
-
   /**
    * Read the stock levels of a set of variants.
    *
@@ -346,22 +338,11 @@ export class ProductService {
     }
 
     if (filters.inStock) {
-      const inStockVariantIds = await this.getInStockVariantIds();
-      if (inStockVariantIds.size === 0) {
-        return {
-          items: [],
-          page,
-          limit,
-          total: 0,
-          totalPages: 0,
-        };
-      }
+      // Apply price and availability to the same variant without materializing IDs in Node.
       where.variants = {
-        ...where.variants,
         some: {
           ...(where.variants?.some || {}),
-          id: { in: [...inStockVariantIds] },
-          isActive: true
+          ...InventoryService.availableVariantPredicate(),
         }
       };
     }

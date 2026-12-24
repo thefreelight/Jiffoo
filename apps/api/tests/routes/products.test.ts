@@ -136,6 +136,24 @@ describe('Products Endpoints', () => {
       expect(response.statusCode).toBe(200);
     });
 
+    it('requires stock and price to match on the same active variant', async () => {
+      const prefix = `combined-stock-${uuidv4()}`;
+      const matching = await createTestProduct({ name: `${prefix}-matching`, price: 15, stock: 3 });
+      const split = await createTestProduct({ name: `${prefix}-split`, price: 15, stock: 0 });
+      const inactive = await createTestProduct({ name: `${prefix}-inactive`, price: 15, stock: 0 });
+      const db = getTestPrisma();
+      await db.productVariant.createMany({ data: [
+        { productId: split.id, name: 'Stock outside range', skuCode: `${prefix}-higher`, salePrice: 30, stock: 3 },
+        { productId: inactive.id, name: 'Inactive stock', skuCode: `${prefix}-archived`, salePrice: 15, stock: 3, isActive: false },
+      ] });
+      const response = await app.inject({ method: 'GET',
+        url: `/api/v1/products/?search=${prefix}&inStock=true&minPrice=10&maxPrice=20&limit=1&page=1` });
+      expect(response.statusCode).toBe(200);
+      const data = response.json().data;
+      expect(data.items.map((item: { id: string }) => item.id)).toEqual([matching.id]);
+      expect(data.total).toBe(1);
+    });
+
     it('should be accessible without authentication', async () => {
       const response = await app.inject({
         method: 'GET',

@@ -45,7 +45,7 @@ vi.mock('@/core/cache/service', () => ({
 vi.mock('@/core/inventory/service', () => ({
   InventoryService: {
     getAvailableStockByVariantIds: vi.fn(),
-    getVariantIdsByAvailability: vi.fn(),
+    availableVariantPredicate: () => ({ isActive: true, stock: { gte: 1 } }),
   },
 }));
 
@@ -91,7 +91,6 @@ const mockCache = CacheService as unknown as {
 
 const mockInventory = InventoryService as unknown as {
   getAvailableStockByVariantIds: ReturnType<typeof vi.fn>;
-  getVariantIdsByAvailability: ReturnType<typeof vi.fn>;
 };
 
 // ---------------------------------------------------------------------------
@@ -137,7 +136,6 @@ describe('ProductService', () => {
     mockCache.getProductVersion.mockResolvedValue(1);
     mockCache.get.mockResolvedValue(null);
     mockCache.set.mockResolvedValue(true);
-    mockInventory.getVariantIdsByAvailability.mockResolvedValue([]);
     mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map());
   });
 

@@ -164,25 +164,9 @@ export class InventoryService {
     return new Map(variants.map((variant) => [variant.id, variant.stock]));
   }
 
-  static async getVariantIdsByAvailability(options: {
-    minAvailable?: number;
-    maxAvailable?: number;
-    onlyActiveVariants?: boolean;
-  }): Promise<string[]> {
-    const { minAvailable, maxAvailable, onlyActiveVariants } = options;
-    if (minAvailable === undefined && maxAvailable === undefined) return [];
-
-    const variants = await prisma.productVariant.findMany({
-      where: {
-        ...(onlyActiveVariants ? { isActive: true } : {}),
-        stock: {
-          ...(minAvailable !== undefined ? { gte: minAvailable } : {}),
-          ...(maxAvailable !== undefined ? { lte: maxAvailable } : {}),
-        },
-      },
-      select: { id: true },
-    });
-    return variants.map((variant) => variant.id);
+  /** A database predicate for a variant that is sellable and has positive stock. */
+  static availableVariantPredicate(): Prisma.ProductVariantWhereInput {
+    return { isActive: true, stock: { gte: 1 } };
   }
 
   /**
