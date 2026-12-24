@@ -250,7 +250,7 @@ export class PluginTaskWorker {
     const policy = (scheduler?.policy as TaskPolicy | undefined) ?? DEFAULT_TASK_POLICY;
     const slots = await prisma.pluginTaskExecutionSlot.findMany({ where: { state: { in: occupiedTaskSlots } } });
     if (slots.length >= policy.globalSlots) return [];
-    const installations = await prisma.$queryRaw<Array<{ id: string }>>`
+    const installations = await prisma.$queryRaw<Array<{ id: string; declarations: PluginTaskDeclaration[] | null }>>`
       WITH ready_installations AS (
         SELECT "installationId" FROM public.plugin_tasks
         WHERE status = 'PENDING' AND "nextAttemptAt" <= statement_timestamp()
@@ -258,19 +258,21 @@ export class PluginTaskWorker {
         SELECT t."installationId" FROM public.plugin_task_final_failures h
         JOIN public.plugin_tasks t ON t.id = h."taskId" WHERE h.status = 'PENDING'
       )
-      SELECT i.id FROM ready_installations q JOIN public.plugin_installations i ON i.id = q."installationId"
+      SELECT i.id, p."manifestJson"->'tasks' AS declarations
+      FROM ready_installations q JOIN public.plugin_installations i ON i.id = q."installationId"
       JOIN public.plugin_installs p ON p.slug = i."pluginSlug"
       LEFT JOIN public.plugin_task_fairness f ON f."installationId" = i.id
       WHERE i.enabled AND i."deletedAt" IS NULL AND p."deletedAt" IS NULL AND NOT i."taskDependencyUnavailable"
+        AND NOT EXISTS (
+          SELECT 1 FROM public.plugin_migration_operations m WHERE m.slug = i."pluginSlug"
+            AND m.phase IN ('PAUSING', 'MIGRATING', 'PUBLISHING', 'NEEDS_RECOVERY')
+        )
       ORDER BY coalesce(f."lastServedSequence",0), i.id`;
     if (!installations.length) return [];
     const candidates: ClaimCandidate[] = [];
     for (const candidate of installations) {
       if (this.options.installationIds && !this.options.installationIds.includes(candidate.id) || slots.filter(s => s.installationId === candidate.id).length >= policy.installationSlots) continue;
-      const installation = await prisma.pluginInstallation.findUnique({ where: { id: candidate.id }, include: { plugin: true } });
-      if (!installation) continue;
-      if (await prisma.pluginMigrationOperation.findFirst({ where: { slug: installation.pluginSlug, phase: { in: ['PAUSING', 'MIGRATING', 'PUBLISHING', 'NEEDS_RECOVERY'] } }, select: { id: true } })) continue;
-      const declarations = (installation.plugin.manifestJson as unknown as { tasks?: PluginTaskDeclaration[] }).tasks ?? [];
+      const declarations = candidate.declarations ?? [];
       const tasks = await prisma.$queryRaw<StoredTask[]>`SELECT * FROM public.plugin_tasks WHERE id IN (SELECT DISTINCT ON (t.name,t.version) t.id FROM public.plugin_tasks t WHERE t."installationId" = ${candidate.id} AND t.status = 'PENDING' AND t."nextAttemptAt" <= clock_timestamp() AND ${principalEligible()} ORDER BY t.name,t.version,t."nextAttemptAt",t.id) ORDER BY "nextAttemptAt", id`;
       const hookIds = await prisma.$queryRaw<Array<{ taskId: string }>>`SELECT h."taskId" FROM public.plugin_task_final_failures h WHERE h."taskId" IN (SELECT DISTINCT ON (c.name,c.version) c."taskId" FROM public.plugin_task_final_failures c JOIN public.plugin_tasks t ON t.id=c."taskId" WHERE t."installationId"=${candidate.id} AND c.status='PENDING' AND ${principalEligible()} AND NOT EXISTS(SELECT 1 FROM public.plugin_task_execution_slots s WHERE s."taskId"=t.id AND s.kind='TASK' AND s.state IN ('ACTIVE','LINGERING')) ORDER BY c.name,c.version,c."createdAt",c."taskId") ORDER BY h."createdAt",h."taskId"`;
       const hooks = hookIds.length ? await prisma.pluginTaskFinalFailure.findMany({ where: { taskId: { in: hookIds.map(h => h.taskId) } }, orderBy: { createdAt: 'asc' }, include: { task: true } }) : [];
@@ -332,16 +334,18 @@ export class PluginTaskWorker {
     if (hook && runtime > scheduler.policy.hookSeconds) return null;
     const deadlineAt = new Date(now.getTime() + runtime * 1000);
     const leaseUntil = new Date(Math.min(deadlineAt.getTime(), now.getTime() + (this.options.leaseMs ?? 60_000)));
-    if (hook) await tx.pluginTaskFinalFailure.update({ where: { taskId: task.id }, data: { status: 'RUNNING', claimToken: claimId, fence, bootNonce, zipHash: installation.plugin.zipHash, generation: installation.protectionGeneration, leaseUntil, deadlineAt, startedAt: now } });
-    else {
-      await tx.pluginTask.update({ where: { id: task.id }, data: { status: 'RUNNING', claimToken: claimId, fence, claimedByBootNonce: bootNonce, zipHash: installation.plugin.zipHash, generation: installation.protectionGeneration, leaseUntil, deadlineAt, executionSequence: { increment: 1 }, startedAt: now, pauseReason: null, pausedAt: null } });
-      await tx.pluginTaskAttempt.create({ data: { taskId: task.id, executionSequence: task.executionSequence + 1, chargedAttempt: task.attemptsCharged + 1, claimToken: claimId, fence, bootNonce, startedAt: now } });
+    let claimedHook: PluginTaskFinalFailure | null = null;
+    if (hook) {
+      claimedHook = await tx.pluginTaskFinalFailure.update({ where: { taskId: task.id }, data: { status: 'RUNNING', claimToken: claimId, fence, bootNonce, zipHash: installation.plugin.zipHash, generation: installation.protectionGeneration, leaseUntil, deadlineAt, startedAt: now } });
+    } else {
+      task = await tx.pluginTask.update({ where: { id: task.id }, data: { status: 'RUNNING', claimToken: claimId, fence, claimedByBootNonce: bootNonce, zipHash: installation.plugin.zipHash, generation: installation.protectionGeneration, leaseUntil, deadlineAt, executionSequence: { increment: 1 }, startedAt: now, pauseReason: null, pausedAt: null } });
+      await tx.pluginTaskAttempt.create({ data: { taskId: task.id, executionSequence: task.executionSequence, chargedAttempt: task.attemptsCharged + 1, claimToken: claimId, fence, bootNonce, startedAt: now } });
     }
     const slot = await tx.pluginTaskExecutionSlot.create({ data: { installationId: candidate.installationId, taskId: task.id, kind: hook ? 'FINAL_FAILURE' : 'TASK', name: task.name, version: task.version, claimToken: claimId, fence, bootNonce, lastObservedAt: now } });
     const sequence = scheduler.roundSequence + 1n;
     await tx.pluginTaskScheduler.update({ where: { id: 'singleton' }, data: { roundSequence: sequence } });
     await tx.pluginTaskFairness.upsert({ where: { installationId: candidate.installationId }, create: { installationId: candidate.installationId, lastServedSequence: sequence }, update: { lastServedSequence: sequence } });
-    return { task: await tx.pluginTask.findUniqueOrThrow({ where: { id: task.id } }), hook: hook ? await tx.pluginTaskFinalFailure.findUniqueOrThrow({ where: { taskId: task.id } }) : null, claimId, fence, generation: installation.protectionGeneration, zipHash: installation.plugin.zipHash!, bootNonce, deadlineAt, slotId: slot.id };
+    return { task, hook: claimedHook, claimId, fence, generation: installation.protectionGeneration, zipHash: installation.plugin.zipHash!, bootNonce, deadlineAt, slotId: slot.id };
   }
   private async claim(): Promise<TaskClaim | null> {
     const bootNonce = await ensureCoreProcess('worker');

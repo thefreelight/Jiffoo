@@ -22,9 +22,7 @@ shop = ops["SHOP"]
 token = ops["login"](cfg, "customer")
 address = {"firstName":"Performance","lastName":"Fixture","phone":"+16175550100","country":"US",
            "state":"MA","city":"Boston","postalCode":"02108","addressLine1":"1 Fixture Street"}
-allowed = "('manual-payment','free-shipping','zero-tax','manual-fulfillment','console-email')"
-if int(sql(f'SELECT count(*) FROM plugin_installations WHERE enabled AND "deletedAt" IS NULL AND "pluginSlug" NOT IN {allowed};')):
-    raise SystemExit("An unexpected provider is enabled")
+ops["safe_provider_packages"]()
 settings = sql("SELECT current_setting('log_min_duration_statement')||'|'||current_setting('log_parameter_max_length')||'|'||current_setting('log_line_prefix');")
 if settings != "-1|-1|%m [%p]":
     raise SystemExit("Environment B PostgreSQL logging differs from the expected defaults")

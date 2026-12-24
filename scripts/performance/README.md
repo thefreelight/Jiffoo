@@ -16,6 +16,10 @@ python scripts/performance/environment-b.py observe-idle
 python scripts/performance/environment-b.py payment --batch r1
 python scripts/performance/environment-b.py bench
 python scripts/performance/profile-checkout.py
+python scripts/performance/profile-commit-waits.py --seconds 10 --rate 4 --concurrency 2 --rounds 2
+python scripts/performance/worker-qa-b.py --install
+python scripts/performance/active-worker-b.py --batch worker-r1 --seconds 30 --rates 1,3,6,10
+python scripts/performance/capacity-b.py --steps 8:2,16:4,24:6,40:10 --seconds 36 --inflight 12
 python scripts/performance/mixed-b.py
 python scripts/performance/environment-b.py recovery
 python scripts/performance/environment-b.py maintenance
@@ -28,6 +32,10 @@ The HTTP runner records one initial observation per case and 60 follow-up sample
 The idle sampler temporarily enables statement-duration logging for the B PostgreSQL instance only, without bind values, and restores the default settings in a finally block. Its evidence retains aggregates only; raw local DB logs for the window remain subject to the local protected retention policy. Keep API and fixture writes outside that window. The payment experiment has three permanently named eight-record batches, one use each, with a synthetic expired lifecycle through the built-in manual provider. It identifies the startup scheduling window separately from provider closure span and does not tune the default polling, lease batch, or pool. Never reset settled records to create a fresh batch. Use the same manual order idempotency keys when reusing the anchor.
 
 The checkout profile records ten serial quotes and at most one new order with a fixed idempotency key. It records API statement executions and completed PostgreSQL transaction wall times with health SQL filtered. Offered provider options are recorded separately from the SQL counts; this profile does not claim provider span timings or pool wait distributions.
+
+The commit wait profiler uses a read-only observer with a bounded sampling period. It correlates quote spans, API replica and PostgreSQL PID, and Docker VM pressure by time. Idle client collection and in-transaction client waits differ from PostgreSQL lock and WAL waits. Sampled overlap cannot establish a request identity or exact time spent in a wait event. The observer does not alter PostgreSQL configuration.
+
+Environment B retains the task-only `performance-worker-qa` ZIP and its only authorized namespace, `plugin_performance_worker_qa`. The installer verifies the exact package and ordinary Admin trust/preview result; it allows no database changes for a package upgrade. The active runner uses the authenticated task SDK batch endpoint, spreads scheduled times within three-second windows and requires a new batch identifier for every run. It records per-Worker completions, claim delay, queue samples, database statements and resource snapshots. The loopback capacity runner aborts escalation when admission, sender, host or shared-service guards trip. Run these three measurement tools separately; they reserve the existing certification sentinels for the measured windows.
 
 Recovery tests resolve exact B containers by Compose labels. An unexpected exit is injected inside the owned container; explicit Docker stop is separately verified as a maintenance action. Shop has its own unexposed address, and Edge resolves it through Docker DNS. After an API LB fault the test requires an HTTP 200 storefront without restarting Shop. Do not stop Docker Desktop, restart the WSL VM, run project teardown with volume deletion, or touch the separate gate databases. For planned maintenance do not run benchmarking concurrently; stop the B Edge before stopping downstream apps, retain the three named volumes, and wait for all serving roles plus both Worker heartbeats before reopening B.
 

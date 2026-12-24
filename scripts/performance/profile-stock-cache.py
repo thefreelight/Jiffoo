@@ -9,7 +9,6 @@ from urllib.parse import urlencode
 
 PRODUCT = "perf-v1-product-4"
 VARIANT = "perf-v1-variant-4-1"
-ALLOWED = "('manual-payment','free-shipping','zero-tax','manual-fulfillment','console-email')"
 ADDRESS = {"firstName": "Performance", "lastName": "Fixture", "phone": "+16175550100",
            "country": "US", "state": "MA", "city": "Boston", "postalCode": "02108",
            "addressLine1": "1 Fixture Street"}
@@ -22,8 +21,7 @@ def run(batch, expect_fresh):
     key = f"perf-v1-stock-cache-{manifest['source'][:12]}-{batch}"
     if int(sql(f"""SELECT count(*) FROM orders WHERE "idempotencyKey"='{key}';""")):
         raise RuntimeError("This stock benchmark batch already exists")
-    if int(sql(f"""SELECT count(*) FROM plugin_installations WHERE enabled AND "deletedAt" IS NULL AND "pluginSlug" NOT IN {ALLOWED};""")):
-        raise RuntimeError("An unexpected provider is enabled")
+    ops["safe_provider_packages"]()
     stock, price = sql(f"""SELECT stock,"salePrice" FROM product_variants WHERE id='{VARIANT}' AND "productId"='{PRODUCT}' AND "isActive";""").split("|")
     stock = int(stock)
     if not 1 <= stock <= 50:

@@ -2,17 +2,21 @@
 import argparse
 import base64
 import concurrent.futures
+from contextlib import contextmanager
 import datetime as dt
+import hashlib
 import http.client
 import json
 import math
 import os
 from pathlib import Path
 import re
+import runpy
 import socket
 import ssl
 import subprocess
 import threading
+import tempfile
 import time
 import uuid
 
@@ -23,6 +27,42 @@ SITE = ROOT / "site"
 ADMIN = "admin.performance.localhost"
 SHOP = "shop.performance.localhost"
 DB = "jiffoo_core"
+
+
+@contextmanager
+def certification_exclusion():
+    """Exclude overlapping shared certification while measuring B."""
+    held = []
+    try:
+        for resource in ("postgres-55432", "redis-56379"):
+            path = Path(tempfile.gettempdir()) / f"jiffoo-verify-{resource}.lock"
+            with path.open("x", encoding="ascii") as handle:
+                held.append(path)
+                handle.write(f"{os.getpid()}\n")
+        yield
+    finally:
+        for path in reversed(held):
+            path.unlink()
+
+
+def safe_provider_packages():
+    """Permit only the built-ins and the exact task-only B fixture."""
+    fixture = runpy.run_path(str(Path(__file__).with_name("worker-qa-b.py")))
+    digest = hashlib.sha256(fixture["package_bytes"]()).hexdigest()
+    rows = json.loads(sql("""SELECT COALESCE(json_agg(r),'[]') FROM (
+        SELECT DISTINCT p.slug,p."zipHash",p."source",p."runtimeType",
+          p."manifestJson"->'contracts' AS contracts,p."manifestJson"->'permissions' AS permissions
+        FROM plugin_installs p JOIN plugin_installations i ON i."pluginSlug"=p.slug
+        WHERE p."deletedAt" IS NULL AND i."deletedAt" IS NULL AND i.enabled) r;"""))
+    for row in rows:
+        if (row["slug"] in {"manual-payment", "free-shipping", "zero-tax", "manual-fulfillment", "console-email"}
+                and row["source"] == "builtin" and row["runtimeType"] == "internal-fastify"):
+            continue
+        if (row["slug"] == fixture["SLUG"] and row["source"] == "local-zip" and row["runtimeType"] == "internal-fastify"
+                and row["zipHash"] == digest and not row["contracts"] and not row["permissions"]):
+            continue
+        raise RuntimeError("An unexpected Environment B provider is enabled")
+    return {row["slug"]: row["zipHash"] for row in rows}
 
 
 def output(*cmd, text=None, timeout=75):
