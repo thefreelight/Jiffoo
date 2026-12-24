@@ -73,3 +73,128 @@ The product owner approved the [exact fixture scope](self-hosted-plugin-upgrade-
 The four operations had committed prefix 0. The two failed operations retained bytes matching the approved 1.3.0 hash; neither published a package, advanced the instance protection generation or left a lease. The sole current blob matched the approved 1.1.0 ZIP. From post-install configuration through both failures, installation ID `346d1b90-36e6-4e6d-9d15-3add96d6c954`, stored configuration SHA-256, schema OID `18677` and namespace ledger ID `2` stayed the same. Final Browser Use showed 1.1.0 enabled, the saved label and the masked configured secret. The schema was empty under its original `postgres` owner and default ACL, with zero additional objects or grants; exactly one successful `__namespace__` attempt, zero fixture SQL migration successes, and unchanged Core migration names, checksums and schema. No payment rows or Stripe plugin data changes were observed.
 
 Recommend sign-off for the complete canonical self-hosted **plugin lifecycle acceptance scope**, combining the browser evidence and earlier automated failure, migration recovery and purge evidence. The deployment 502 remains separate for central allocation. This closure did not rerun the shared integration gate, rebuild images, alter source or deployment files, or operate the shared Git index.
+
+## Runtime/installer ownership package — read-only review, 2026-12-24
+
+Source checkpoint: `f0ed57bf1a1b89123d644debd4bb8375096e9154` on shared
+`dev`. A still runs `cc4c91f4a75fc39eddc77bcbdd1f5c1e631b55a9`. This
+package is a plan, not a source change, a new runtime acceptance result, or
+permission to take over active performance or migration-lease files.
+
+### Ownership and interfaces
+
+Paths are relative to `apps/api/src/` unless noted.
+
+| Owner | Current file and evidence | Boundary to preserve |
+| --- | --- | --- |
+| Extensions registry | `core/extensions/registry/index.ts`, `service.ts`, `service-graph.ts`; runtime-specific projections in `core/extensions/runtime/runtime-registry.ts`. | Domain reads go through registry projections, not Admin lifecycle. Preserve the cache version plus freshness marker and direct reads on a caller's transaction. Keep service graph activation/dependency locks with the graph and task owners. |
+| Runtime reconciliation | `core/extensions/runtime/registry-refresh.ts` and `plugin-runtime.ts`; write side in `core/settings/service.ts` and Admin lifecycle writers. | Durable registry version advances in the publishing transaction. A host reads that version, updates its package resolver generation and reconciles process-local state. One in-flight reconciliation per process; an epoch reset cannot mark an older generation fresh. Package changes during reconciliation and failures remain explicit. Keep the Redis registry-cache bump and local refresh after commit, not inside it. |
+| Package bytes and materialization | `core/storage/plugin-package-blob-store.ts`, `current-plugin-package.ts`, `plugin-package-store.ts`, `prewarm-plugin-packages.ts`. | Committed ZIP bytes and stored identity are authoritative; the extracted directory is a cache. Preserve hash/size, manifest, signing root and publisher continuity checks, exact hash selection, temporary staging and atomic publication. Neither Runtime nor Admin should take ownership of the stored blobs or staging workspace. |
+| Runtime loading and registration | `core/extensions/runtime/plugin-runtime.ts:662` and `:1496`; implementation currently split across Admin's `plugin-module-loader.ts`, `contract-v1-runtime.ts`, `plugin-compatibility.ts`, and `payment-webhook-wire.ts`. | Existing runtime entrypoints for capability calls, events, tasks and gateway stay public to their callers. Registration internals, handler tables, CommonJS loading and wire encoding are host details. A candidate opens a temporary Fastify instance and closes it without calling the registration result's `publish`; live activation publishes handlers only after registration and readiness. Preserve acquired runtime references, replacement and close/drain behavior. |
+| Runtime SQL invocation | Admin's `plugin-database.ts`, `plugin-database-queue.ts`, `plugin-database-sql.ts`; `core/extensions/runtime/plugin-database-test-control.ts`; composition in `server.ts` and `worker-runtime.ts`. | Runtime owns invocation/handler scope, exported `PluginDatabase` capability, pool/queue and transaction lifetime. Keep one process-local owner of the pool and invocation scopes. Preserve provisioned namespace lookup, transaction-local search path and limits, task fencing, abort propagation, and graceful close/abandon behavior. The supported SDK API does not expose the pool or namespace provisioning. |
+| Admin installation and lifecycle | `core/admin/extension-installer/routes.ts`, `plugin-upload.ts`, `plugin-fs-installer.ts`, `builtin-sync.ts`; `core/admin/plugin-management/service.ts` and `lifecycle-hooks.ts`. | Admin owns the authenticated upload/confirmation/action surface and lifecycle write orchestration. Install/upgrade can consult runtime candidate checks and warm an installation; that caller direction is legitimate. `planInstanceUpdate` separates prepare, commit and after-commit work: keep plugin execution/provider replacement outside the caller's transaction, and recheck the graph at commit. Built-in setup remains host startup composition. |
+| Namespace, migration and recovery | Admin's `plugin-migration-operation.ts`, `plugin-migration-executor.ts`, `plugin-recovery.ts`, `repair-bootstrap.ts`; `core/extensions/runtime/plugin-migration-gate.ts`, `core/storage/plugin-operation-lease.ts`, `completed-plugin-markers.ts`. | Keep schema planning, publisher binding, retained archive and durable migration history distinct from runtime SQL invocation. Fenced publication commits the package pointer/blob, subscriptions, operation publication proof and registry generation together. Each SQL migration commit binds the exact file digest, success ledger and committed prefix; ambiguous commit is reconciled against durable evidence before continuing, never blindly replayed. |
+
+### Concrete reverse implementation dependencies
+
+- `plugin-runtime.ts:35–43,65` imports five implementation files from the
+  installer. The loader imports `assertNoLegacyPluginMigrations` from
+  registration and an error type from runtime. Registration imports runtime
+  gateway deadlines, error and service-registration implementations, plus
+  the Admin-path config crypto re-export; the actual config owner is
+  `core/extensions/shared/config-crypto.ts`. These dependencies are not needed
+  to authorize an installation or mutate its state.
+- The return direction is observable, not inferred from folder names:
+  `plugin-fs-installer.ts:318,456,601` and
+  `plugin-migration-operation.ts:135` dynamically call the runtime for candidate
+  validation or post-commit reconciliation. `plugin-management/service.ts:208,532`
+  also does so. Preserve those lifecycle calls; remove the reverse ownership
+  of the runtime implementations. The migration operation and filesystem
+  installer also coordinate via dynamic install invocation and transactional
+  `publishPluginMigrationOperation`; leave that publication handshake intact
+  during the first extraction.
+- There is a distinct audit-accounting gap: `plugin-marker-reclaim.ts:43–46`
+  writes leases, core process state and admin audit in a single operator
+  transaction. Its schema interpolation defaults to `public` but a guarded
+  test can substitute a fixture schema. The write scanner treats the
+  interpolated qualifier as a non-public identifier, so its reviewed
+  exception list does not account for these production writes. This is a
+  static coverage gap, not evidence that normal routes bypass authorization.
+  The operator path already requires a complete-stop proof, exclusive process
+  registration lock, database-session checks and an idempotent audit token.
+  Add an explicitly bounded, tested ownership entry or route it through
+  transaction-scoped owner APIs in a separately assigned package.
+- The namespace-only straight SQL audit insert at
+  `plugin-migration-executor.ts:193` is already an explicit exception. The
+  proof reader at `:220` requires both provisioning and the audit row.
+  Replace it only if the audit outlet accepts that same PG transaction,
+  retains failure behavior, and provides the identical durable proof.
+  The existing inventory stock-field exception is unrelated and stays owned
+  by Inventory.
+
+For authorization, retain gateway principal and scope admission, instance
+and generation/hash validation, host capability adapters, declared service
+and task permission, signed repair proof/idempotency, and failure redaction.
+For leases, retain the Order-independent plugin invocation marker until the
+actual handler settles, including outward timeout; finished marker cleanup
+uses the original owner boot nonce and token. Keep the migration gate's
+shared/exclusive lock relationship and each publishing transaction's fencing.
+The task Worker and capability discovery are separate ownership areas;
+re-confirm their file baseline before changing any shared import.
+
+### Minimal implementation sequence and verification
+
+1. **Transport and compatibility only.** Assign the byte-preserving
+   `payment-webhook-wire.ts` codec to Runtime and move
+   `plugin-compatibility.ts` to the shared extension package policy. Migrate
+   the actual callers in `plugin-runtime.ts`, `contract-v1-runtime.ts`,
+   `plugin-fs-installer.ts`, `plugin-upload.ts`, `marketplace-install.ts`,
+   `plugin-migration-operation.ts` and `routes.ts`. Keep the error-class
+   identity, status, validation order, wire byte limit and signed body
+   unchanged. Gate: `payment-webhook-http.test.ts`,
+   `plugin-compatibility.test.ts` (core and integration), and manifest/plugin
+   installation contract checks. This cuts low-risk imports, not the whole
+   runtime/installer cycle.
+2. **Admission and registration.** Move the legacy-entry shape check out of
+   registration into the runtime entry-loader boundary, so loading does not
+   need to initialize handlers or DB scope. Move the loader and contract
+   registration owners thereafter; keep Runtime's temporary candidate app
+   distinct from its live publish callback. Migrate
+   `plugin-management/lifecycle-hooks.ts` and the migration operation's
+   loader calls without changing their stage ordering. Use shared config
+   crypto directly when moving registration. Check
+   `plugin-module-loader.test.ts`, `contract-v1-runtime.test.ts`,
+   `plugin-runtime-deadline.test.ts`, `event-delivery.test.ts`,
+   `plugin-lifecycle-reconciliation.test.ts`, `immutable-plugin-packages.test.ts`,
+   `multi-instance-state.test.ts`, and typed Tax/Checkout quality. Preserve
+   CLI/legacy error mappings; do not broaden CommonJS support or conflate
+   candidate and live handler publication.
+3. **Runtime database component, after performance handoff.** Move
+   `plugin-database.ts` and `plugin-database-sql.ts` with the invocation
+   component; examine `plugin-database-queue.ts` separately because the
+   migration operation uses the queue class too. Preserve separate queue
+   instances and admission budgets if the class gains a neutral owner.
+   Rewire the API and Worker close/abandon imports and all direct test-helper
+   consumers in the same batch. Do not move the executor, namespace ledger,
+   recovery sweep, marker cleanup or task scheduling just to lower an SCC.
+   Gate: `plugin-database.test.ts`, `plugin-database-http.test.ts`,
+   `plugin-migrations.test.ts`, `plugin-recovery.test.ts`,
+   `plugin-recovery-shutdown.test.ts`, `api-shutdown-hard-deadline.test.ts`,
+   `plugin-repair-bootstrap.test.ts`, plugin task/service grant and action
+   authorization suites. Assert lost claim, stale generation/hash, and
+   unknown commit outcomes continue to fail closed.
+4. **Ratchet and evidence.** Before each move, list all imports, dynamic
+   imports, mocks, barrel exports and exact path-based state audit entries.
+   Update the module edge/cycle and module-state fixtures only after the new
+   owner is proven; add an exact reverse-import negative fixture for each
+   closed crossing. Run the normal scoped gate with planner additions, and
+   record A runtime/browser evidence for any lifecycle behavior changed.
+   Reclassify retained collaboration and operator exceptions explicitly.
+
+Benefit: runtime no longer needs Admin implementation modules to load,
+register or invoke plugins; the install/control plane still calls the
+runtime through intentional lifecycle entrypoints. Main risks are split
+singleton state or error identities, altered CommonJS resolution/cache
+behavior, publishing candidate handlers, mixing migration and invocation
+transactions, and changing retry/fence timing. A successful import count
+reduction is insufficient without those behavioral gates.

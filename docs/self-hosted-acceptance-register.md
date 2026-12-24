@@ -30,6 +30,36 @@ regressions include duplicate captures and webhook delivery, concurrent
 transitions, rollback, cancellation and stock return, manual receipts,
 existing refund registration, reconciliation, and historical event payloads.
 Local manual receipts record a QA fact only; they do not charge a provider.
+The Browser Use gap is closed for `cc4c91f4a75fc39eddc77bcbdd1f5c1e631b55a9`:
+order `JF-20261224-0001` moved from Pending to Processing/Paid with one
+payment attempt, one success ledger entry and one stock deduction. See the
+[transaction evidence and reuse IDs](self-hosted-orders-acceptance.md#environment-a-orderpayment-follow-up--2026-12-24).
+
+## Backend architecture consolidation — 2026-12-24
+
+The inspection baseline was shared `dev` at
+`f0ed57bf1a1b89123d644debd4bb8375096e9154`. Environment A continued to run the
+certified `cc4c91f4a75fc39eddc77bcbdd1f5c1e631b55a9` product snapshot;
+the newer Worker/performance changes were not deployed. See the
+[local Order/Payment follow-up](self-hosted-orders-acceptance.md#environment-a-orderpayment-follow-up--2026-12-24)
+for the distinct Browser Use verdict.
+
+| Boundary | Enforced and accepted evidence | Remaining disposition |
+| --- | --- | --- |
+| Checkout and Catalog | `scripts/architecture-fitness-policy.json` identifies public entrypoints, contracts, permitted composition and runtime direction. The proposal fixtures exercise aliases, dynamic imports, contracts and re-exports; the current ratchet is zero exceptions. | Retain. No new source violation was found in the reviewed surfaces. |
+| Order and Payment | Payment may use only `order/payment-boundary.ts` for Order imports; the checker rejects direct Order delegates from Payment and paths from the boundary back into orchestration. The database gate exercises rollback, deduplication, cancellation, and Outbox. | The synchronous Order-to-Payment cancellation call is intentional. Formal certification and deployment are accepted independently of the local browser verdict. |
+| Outbox, events, installation and audit writes | `scripts/backend-quality.test.mjs` and the runtime isolation policy keep producers on subscription metadata and handler assembly in the Worker. `apps/api/tests/core/module-boundary-audit.test.ts` checks declared owners and reviewed exceptions; terminal delivery failure goes through the Extensions owner inside the delivery transaction. | The namespace-only migration audit insert is an acknowledged transaction-local exception. The operator complete-stop path needs an explicit audit classification; see the linked package below. |
+| API and Worker bootstrap; storage and lease cleanup | Both process hosts compose through `host-bootstrap.ts`; runtime-path rules forbid reverse consumer imports and the process-registry import of marker cleanup. Storage owns cleanup and retries its completed markers with the original lease and boot fence. | Keep the storage-owned ZIP staging and package-integrity collaboration. No evidence warrants a new loop, retry policy or staging abstraction. |
+| Typed extension capability | Tax method, input and output types are compiled through the API quality fixture and validated against shared schemas at runtime. Contract registration checks the declared methods and manifest versions. | The typed check does not assign implementation ownership to the installer; separate those responsibilities without changing contract versions or broadening the invocation path. |
+| Workspace dependencies | API and Plugin SDK declare shared workspace usage; Turbo carries upstream build dependencies and the SDK and Bridge have standalone consumer checks. | No package or build inputs changed in this review. Standalone packaging evidence is inherited, not a new packaging result. |
+
+The [implementation-ready plugin runtime/installer package](self-hosted-plugin-lifecycle-acceptance.md#runtimeinstaller-ownership-package--read-only-review-2026-12-24)
+records the exact crossings, owners, invariants, sequence, and test impact.
+It does not authorize edits to the active performance area. The Order/Payment
+gate is complete; for broader closure, certify the reverse dependency and
+audit-accounting work or record explicit deferrals with a responsible owner,
+and resolve any observed regression without an unclassified exception.
+A cycle count by itself is not a closure gate.
 
 Candidate source: `2067d10b6058e36a30c420f8e228e966922c1c38`. The starting
 index and tracked tree were clean. `03cd1aeac5e0e9c5380e9912e1766f8d7f3681dd`

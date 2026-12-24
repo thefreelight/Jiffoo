@@ -40,3 +40,41 @@ Follow-up gate scope: the API order state machine covers delivery and invalid tr
 ## Provenance and later gate findings
 
 This document comes from local Order commit `01be68005624651530d37e9de9ddb69b64ea34ae`, whose parent is the source baseline above. Only this document was carried into shared dev. The 112 API, 98 Admin and 15 Shop test passes describe the historical selected run and its actual inputs. The matching-ledger statement above is preflight evidence: the subsequent Order resets wrote 49 CRLF file checksums and three LF checksums into the dedicated gate ledger. The shared dev SHA-256 comparison reported 98 unmatched rows, two per differing checksum; no migration names were missing or added. The canonical acceptance ledger matched the 52 Git blobs. Browser and read-only canonical evidence is separate from the historical gate result.
+
+## Environment A Order/Payment follow-up — 2026-12-24
+
+Implementation, formal certification and deployment at
+`cc4c91f4a75fc39eddc77bcbdd1f5c1e631b55a9` are accepted. This follow-up
+did not repeat the formal gate. Runtime and gate receipts are in
+`%LOCALAPPDATA%/JiffooLocalUse/inspection/backend-order-payment-xdRwJL`.
+The previous accepted manual order `JF-20261223-0001` remains historical
+evidence and is not a replay of this source's manual payment flow.
+
+Before the run: one order, one payment, two ledger entries, and stock 7 for
+the existing QA variant. Both origins returned HTTPS 200 with the pinned
+site certificate. The Chrome extension connection was unavailable, but
+normal in-app Browser Use opened both origins with their existing trust
+and reused the authorized buyer and Admin sessions.
+
+The buyer placed one unit of `LOCAL-MUG-01` with Free shipping and Manual
+payment for USD 12.50. Order `JF-20261224-0001` showed Pending; SQL
+confirmed one pending attempt, one `CREATED` ledger entry, and one sale
+adjustment of −1 (stock 7 → 6). Admin recorded the synthetic reference
+`QA-ORDERPAY-CC4C91F4` once. Both Admin and the reloaded buyer detail showed
+Processing/Paid. SQL confirmed that same attempt succeeded, one additional
+`SUCCEEDED` ledger entry and one `manual_payment_recorded` transition
+from PENDING/PENDING to PROCESSING/PAID. Stock remained 6 and the sale
+adjustment remained singular.
+
+The Outbox has one each of `order.created`, `order.confirmed`,
+`order.paid` and `payment.succeeded` (v1). The two events with Core
+subscriptions were delivered successfully on their first attempt, producing
+one confirmation and one payment notification. The other two had no
+subscriptions. The previous order remained Shipped/Paid. No refund or
+shipment was created for the new order, and no payment provider was contacted.
+
+The fixture was retained: order ID `cmy1bp7x0000it907th8dof5z`, payment ID
+`cmy1bp83x000hpk07o9po1gyt`, receipt ledger ID
+`cmy1by5iy000tt907zgcd25ze`. The evidence directory above contains
+`browser-pending-snapshot.json` and `browser-acceptance.json`. This closes the
+Order/Payment browser gap for the certified source on A.
