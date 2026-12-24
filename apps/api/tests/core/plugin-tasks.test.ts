@@ -112,22 +112,53 @@ it('retains idempotency keys and normalized delay requests through cancellation 
   expect((await f.run(() => f.api.list({ status: 'cancelled' }))).items).toHaveLength(1);
   expect((await prisma.pluginTask.findUniqueOrThrow({ where: { id: first.id } })).payload).toEqual({ a: 1, b: 2 });
 });
-it('discovers a committed burst after idle ticks without duplicate execution across workers', async () => {
+it('discovers recurring committed bursts after idle ticks without duplicate execution across workers', async () => {
   const f = await fixture();
   const seen: string[] = [];
-  const execute = async (claim: TaskClaim) => { seen.push(claim.task.id); return { done: true }; };
+  const execute = async (claim: TaskClaim) => {
+    seen.push(claim.task.id);
+    await delay(40);
+    return { done: true };
+  };
   const first = f.worker(execute);
   const second = f.worker(execute);
   await Promise.all([first.tick(), second.tick()]);
   first.start();
   second.start();
   const started = performance.now();
-  const queued = await Promise.all(Array.from({ length: 12 }, (_, i) => f.enqueue(`empty-to-busy-${i}`)));
+  const cpu = process.cpuUsage();
+  const rss = [process.memoryUsage.rss()];
+  const burstSizes = [4, 4, 4];
+  const intervalMs = 500;
+  const queued = [];
+  const samples = [];
+  for (const [burst, size] of burstSizes.entries()) {
+    await delay(Math.max(0, started + intervalMs * burst - performance.now()));
+    const pending = await prisma.pluginTask.findMany({ where: { installationId: f.installationId, status: 'PENDING' }, select: { createdAt: true } });
+    samples.push({ pending: pending.length, oldestPendingMs: Math.max(0, ...pending.map(task => Date.now() - +task.createdAt)) });
+    rss.push(process.memoryUsage.rss());
+    queued.push(...await Promise.all(Array.from({ length: size }, (_, i) => f.enqueue(`recurring-${burst}-${i}`))));
+  }
+  const lastBurstCommitted = performance.now();
   await eventually(async () => await prisma.pluginTask.count({ where: { installationId: f.installationId, status: 'SUCCEEDED' } }) === queued.length);
+  const drained = performance.now();
+  rss.push(process.memoryUsage.rss());
+  const cpuUsed = process.cpuUsage(cpu);
   await Promise.all([first.drain(), second.drain()]);
   expect(seen.sort()).toEqual(queued.map(row => row.id).sort());
-  console.info(JSON.stringify({ event: 'scheduler_fixture_burst', tasks: queued.length, workers: 2, enqueueToDrainMs: Math.round(performance.now() - started) }));
-});
+  const settled = await prisma.pluginTask.findMany({ where: { installationId: f.installationId }, select: { runAt: true, startedAt: true, finishedAt: true, executionSequence: true } });
+  expect(settled.every(task => task.startedAt && task.finishedAt && task.executionSequence === 1)).toBe(true);
+  const discoveries = settled.map(task => +task.startedAt! - +task.runAt).sort((a, b) => a - b);
+  console.info(JSON.stringify({
+    event: 'scheduler_fixture_recurring_bursts', environment: 'shared certification database with synthetic in-process handler',
+    tasks: queued.length, workers: 2, burstSizes, intervalMs, handlerDelayMs: 40, errors: 0,
+    tasksPerSecond: queued.length * 1000 / (drained - started),
+    discoveryP50Ms: discoveries[Math.ceil(discoveries.length / 2) - 1],
+    discoveryMaxMs: discoveries.at(-1), backlogClearanceMs: Math.round(drained - lastBurstCommitted),
+    enqueueToDrainMs: Math.round(drained - started), queueSamples: samples,
+    processCpuMs: (cpuUsed.user + cpuUsed.system) / 1000, processSampledPeakRssBytes: Math.max(...rss),
+  }));
+}, 75_000);
 
 it('reserves bootstrap keys and preserves ordinary replay after handler declaration removal', async () => {
   const f = await fixture();

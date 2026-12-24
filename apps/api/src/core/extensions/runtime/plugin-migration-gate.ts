@@ -5,6 +5,7 @@ import type { Prisma, PluginMigrationOperation } from '@prisma/client';
 import { fencePluginOperationLease, insertPluginOperationLease, releasePluginOperationLeaseWith } from '@/core/storage/plugin-operation-lease';
 import { ensureCoreProcess } from '@/infra/core-process';
 import { rememberCompletedPluginMarker } from '@/core/storage/completed-plugin-markers';
+import { timeCheckoutStage, type CheckoutStageObserver } from './checkout-timing';
 
 export const INCOMPLETE_PLUGIN_OPERATION_PHASES = ['QUEUED', 'VALIDATING', 'PAUSING', 'MIGRATING', 'PUBLISHING', 'PUBLISHED', 'NEEDS_RECOVERY'];
 const pausedPhases = ['PAUSING', 'MIGRATING', 'PUBLISHING', 'NEEDS_RECOVERY'];
@@ -60,11 +61,11 @@ export async function assertPluginOperationAvailable(slug: string): Promise<void
 }
 
 /** Register before invoking and retain the durable marker until actual settlement, including after an outward timeout. */
-export async function withPluginMigrationGate<T>(slug: string, invoke: () => Promise<T>): Promise<T> {
+export async function withPluginMigrationGate<T>(slug: string, invoke: () => Promise<T>, timing?: CheckoutStageObserver): Promise<T> {
   const ownerBootNonce = await ensureCoreProcess();
   const token = randomUUID();
   const marker = `invocation:${slug}:${token}`;
-  await prisma.$transaction(async tx => {
+  await timeCheckoutStage(timing, 'migration-lease-acquire', () => prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM public.plugin_installs WHERE slug = ${slug} FOR KEY SHARE`;
     const paused = () => tx.pluginMigrationOperation.findFirst({ where: { slug, phase: { in: pausedPhases } }, select: { id: true } });
     if (await paused()) throw new ApiError('PLUGIN_MAINTENANCE');
@@ -75,12 +76,12 @@ export async function withPluginMigrationGate<T>(slug: string, invoke: () => Pro
     }
     if (await paused()) throw new ApiError('PLUGIN_MAINTENANCE');
     await insertPluginOperationLease(tx, { slug: marker, token, operation: `plugin-invocation:${slug}`, ownerBootNonce });
-  }, { maxWait: 5_000, timeout: 5_000 });
+  }, { maxWait: 5_000, timeout: 5_000 }));
   let outcome: { ok: true; value: T } | { ok: false; error: unknown };
   try { outcome = { ok: true, value: await invoke() }; }
   catch (error) { outcome = { ok: false, error }; }
 
-  try { await releasePluginOperationLeaseWith(prisma, marker, token, ownerBootNonce); }
+  try { await timeCheckoutStage(timing, 'migration-lease-release', () => releasePluginOperationLeaseWith(prisma, marker, token, ownerBootNonce)); }
   catch (error) {
     rememberCompletedPluginMarker({ slug: marker, token, ownerBootNonce });
     // The marker can be reclaimed later; preserve the original invocation failure.

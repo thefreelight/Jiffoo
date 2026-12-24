@@ -70,8 +70,8 @@ vi.mock('@/core/logger/unified-logger', () => ({
 vi.mock('@/core/inventory/service', () => ({
   InventoryService: {
     getAvailableStockByVariantIds: vi.fn(),
-    decrementStock: vi.fn().mockResolvedValue(undefined),
-    incrementStock: vi.fn().mockResolvedValue(undefined),
+    decrementStock: vi.fn().mockResolvedValue({ productId: 'prod-1', membershipChanged: false }),
+    incrementStock: vi.fn().mockResolvedValue({ productId: 'prod-1', membershipChanged: false }),
   },
 }));
 

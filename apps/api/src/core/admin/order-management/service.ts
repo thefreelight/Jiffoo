@@ -615,6 +615,7 @@ export class AdminOrderService {
   }) {
     const reference = data.reference?.trim();
     if (!reference) throw new ApiError('PAYMENT_REFERENCE_REQUIRED');
+    const stockChanges: Awaited<ReturnType<typeof InventoryService.incrementStock>>[] = [];
     await prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await OrderService.getOrderProjection(tx, orderId);
@@ -665,17 +666,18 @@ export class AdminOrderService {
 
       if (restocksInventoryOnRefund(order.status)) {
         for (const item of order.items) {
-          await knownPrismaOperation(() => InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+          stockChanges.push(await knownPrismaOperation(() => InventoryService.incrementStock(tx, item.variantId, item.quantity, {
             type: 'return',
             reason: 'order_refunded',
             referenceId: order.id,
             userId: data.actorId,
             metadata: { orderNumber: order.orderNumber, refundId: refund.refundId },
-          }), { notFound: 'NOT_FOUND' });
+          }), { notFound: 'NOT_FOUND' }));
         }
       }
     });
 
+    if (stockChanges.length) await CacheService.invalidateCatalogStock(stockChanges);
     // Invalidate list cache
     await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
 
@@ -711,6 +713,7 @@ export class AdminOrderService {
   static async cancelOrder(orderId: string, data: {
     cancelReason: string;
   }) {
+    const stockChanges: Awaited<ReturnType<typeof InventoryService.incrementStock>>[] = [];
     await prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await OrderService.getOrderProjection(tx, orderId);
@@ -719,15 +722,16 @@ export class AdminOrderService {
       await OrderService.cancelOrderByAdmin(tx, { orderId, cancelReason: data.cancelReason });
 
       for (const item of order.items) {
-        await knownPrismaOperation(() => InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+        stockChanges.push(await knownPrismaOperation(() => InventoryService.incrementStock(tx, item.variantId, item.quantity, {
           type: 'return',
           reason: 'order_cancelled',
           referenceId: order.id,
           metadata: { orderNumber: order.orderNumber },
-        }), { notFound: 'NOT_FOUND' });
+        }), { notFound: 'NOT_FOUND' }));
       }
     });
 
+    if (stockChanges.length) await CacheService.invalidateCatalogStock(stockChanges);
     // Invalidate list cache
     await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });
 

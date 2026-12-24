@@ -691,36 +691,26 @@ export class CartService {
    * @param userId - The unique identifier of the user whose cart is projected
    * @returns Promise resolving to the fulfilment projection of every cart line
    */
-  static async getLineFulfillments(userId: string): Promise<CartLineFulfillment[]> {
+  static async getCheckoutLines(userId: string): Promise<Array<CartLineFulfillment & { price: string }>> {
     // The lines of the cart are read in the order of their identifiers, the
     // same order every read of the lines of a cart uses: the answer of the
     // cart and the consumption of the lines agree on it.
-    const cart = await prisma.cart.findUnique({
-      where: { userId },
-      include: { items: { orderBy: { id: 'asc' } } }
-    });
-    if (!cart) return [];
-
-    const catalog = await ProductService.getSellableCatalog(
-      prisma,
-      cart.items.map((item) => item.productId)
-    );
-
-    return cart.items.map((item) => {
-      const product = catalog.get(item.productId);
-      // A line the catalog does not know carries no product type, so the
-      // default policy of a product type applies to it.
-      const productType = product?.productType ?? '';
-      // The shipping requirement of a line is the shared address rule of a
-      // line, exactly as the public cart response reports it.
-      return {
-        productId: item.productId,
-        variantId: item.variantId,
-        quantity: item.quantity,
-        productType,
-        requiresShipping: lineRequiresShippingAddress(productType, product?.requiresShipping ?? true),
-      };
-    });
+    try {
+      const cart = await prisma.cart.findUnique({
+        where: { userId },
+        select: { items: { orderBy: { id: 'asc' }, select: { productId: true, variantId: true, quantity: true } } },
+      });
+      if (!cart?.items.length) return [];
+      const catalog = await ProductService.getCheckoutCatalog(cart.items.map(item => item.variantId));
+      return cart.items.map(item => {
+        const variant = catalog.get(item.variantId);
+        if (!variant || variant.productId !== item.productId) throw new ApiError('NOT_FOUND');
+        return { ...item, price: variant.price, ...variant.fulfillment };
+      });
+    } catch (error) {
+      console.error('Error getting checkout cart:', error);
+      return [];
+    }
   }
 
   // ============================================

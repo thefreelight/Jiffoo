@@ -299,19 +299,20 @@ export class OrderService {
       where.userId = userId;
     }
 
+    const stockChanges: Awaited<ReturnType<typeof InventoryService.incrementStock>>[] = [];
     const updatedOrder = await prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findFirst({ where, include: { items: true } });
       if (!order) throw new ApiError('NOT_FOUND');
       assertOrderTransition(order.status, OrderStatus.CANCELLED, order.paymentStatus);
       for (const item of order.items) {
-        await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+        stockChanges.push(await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
           type: 'return',
           reason: 'order_cancelled',
           referenceId: order.id,
           userId: userId || undefined,
           metadata: { orderNumber: order.orderNumber },
-        });
+        }));
       }
       await PaymentService.cancelPendingForOrder(tx, orderId);
 
@@ -349,6 +350,7 @@ export class OrderService {
     // bumped here: after the transaction resolved, so a rollback keeps the
     // cache correct, and before a reader can repopulate it with the state
     // that the write replaced.
+    if (stockChanges.length) await CacheService.invalidateCatalogStock(stockChanges);
     await CacheService.incrementOrderVersion({ scope: 'order.service', reference: updatedOrder.id });
 
     const currency = await systemSettingsService.getShopCurrency();
@@ -357,6 +359,7 @@ export class OrderService {
   }
 
   static async cancelExpiredUnpaidOrders(limit = 100): Promise<number> {
+    const stockChanges: Awaited<ReturnType<typeof InventoryService.incrementStock>>[] = [];
     const cancelled = await prisma.$transaction(async (tx) => {
       // The sweep reads the clock of the database once, so the selection of
       // the expired orders and the predicate of the write agree on the moment
@@ -378,12 +381,12 @@ export class OrderService {
           data: { status: OrderStatus.CANCELLED, cancelReason: 'unpaid timeout', cancelledAt: now },
         });
         if (result.count === 0) continue;
-        for (const item of order.items) await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+        for (const item of order.items) stockChanges.push(await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
           type: 'return',
           reason: 'order_cancelled_unpaid',
           referenceId: order.id,
           metadata: { orderNumber: order.orderNumber },
-        });
+        }));
         await PaymentService.cancelPendingForOrder(tx, order.id);
         await recordOrderStatusHistory(tx, {
           orderId: order.id,
@@ -412,6 +415,7 @@ export class OrderService {
     // The sweep cancels many orders at once, so there is no single order to
     // name: the reference is the operation and the number of orders it
     // cancelled, which is what the operator needs to find the lost bump.
+    if (stockChanges.length) await CacheService.invalidateCatalogStock(stockChanges);
     if (cancelled > 0) await CacheService.incrementOrderVersion({ scope: 'order.service', reference: `cancel-expired-unpaid:${cancelled}` });
     return cancelled;
   }

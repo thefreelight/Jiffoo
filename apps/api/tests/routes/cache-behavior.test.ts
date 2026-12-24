@@ -30,6 +30,9 @@ vi.mock('@/core/cache/redis', () => {
       }
       return JSON.parse(entry.value) as T;
     },
+    async versions(keys: string[]): Promise<number[]> {
+      return Promise.all(keys.map(async key => (await this.get<number>(key)) ?? 0));
+    },
     async set(key: string, value: any, ttl?: number): Promise<boolean> {
       const expiresAt = ttl ? Date.now() + ttl * 1000 : null;
       store.set(key, { value: JSON.stringify(value), expiresAt });
@@ -130,6 +133,7 @@ vi.mock('@/core/cache/redis', () => {
 
   return {
     redisCache: mockRedis,
+    catalogStockKey: (key: string, id?: string) => key === 'product' ? `pub:catalog-stock:product:${id}` : `pub:catalog-stock:${key}`,
     RedisCache: {
       getInstance: () => mockRedis,
     },
@@ -152,7 +156,7 @@ describe('Cache Behavior Tests', () => {
     expect(await read('asc')).toEqual(['Alpha cache ordering', 'Zeta cache ordering']);
     expect(await read('desc')).toEqual(['Zeta cache ordering', 'Alpha cache ordering']);
     expect(await read('asc')).toEqual(['Alpha cache ordering', 'Zeta cache ordering']);
-    const keys = [...store.keys()].filter((key) => /^pub:products:list:v\d+:en:1:12:[a-f0-9]{64}$/.test(key));
+    const keys = [...store.keys()].filter((key) => /^pub:products:list:stock:v\d+:en:1:12:[a-f0-9]{64}:-:0$/.test(key));
     expect(keys.length).toBeGreaterThanOrEqual(2);
   });
   let app: FastifyInstance;
@@ -279,21 +283,21 @@ describe('Cache Behavior Tests', () => {
       const res = await app.inject({ method: 'GET', url: '/api/v1/products' });
       expect(res.statusCode).toBe(200);
       expect(res.headers['cache-control']).toContain('public');
-      expect(res.headers['cache-control']).toContain('max-age=30');
+      expect(res.headers['cache-control']).toContain('no-cache');
       expect(res.headers['etag']).toBeDefined();
     });
 
     it('should return Cache-Control and ETag headers for product detail', async () => {
       const res = await app.inject({ method: 'GET', url: `/api/v1/products/${testProduct.id}` });
       expect(res.statusCode).toBe(200);
-      expect(res.headers['cache-control']).toContain('max-age=60');
+      expect(res.headers['cache-control']).toContain('no-cache');
       expect(res.headers['etag']).toBeDefined();
     });
 
     it('should return Cache-Control and ETag headers for product search', async () => {
       const res = await app.inject({ method: 'GET', url: '/api/v1/products/search?q=test' });
       expect(res.statusCode).toBe(200);
-      expect(res.headers['cache-control']).toContain('max-age=20');
+      expect(res.headers['cache-control']).toContain('no-cache');
       expect(res.headers['etag']).toBeDefined();
     });
 

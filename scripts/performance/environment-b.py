@@ -74,7 +74,7 @@ class LocalEdge(http.client.HTTPSConnection):
                                               server_hostname=self.host)
 
 
-def request(host, path, method="GET", data=None, token=None, connection=None):
+def request(host, path, method="GET", data=None, token=None, connection=None, *, profile_checkout=False, timing=None):
     assert host in (ADMIN, SHOP) and path.startswith("/") and not path.startswith("//")
     client = connection or LocalEdge(host, PORT, timeout=8, context=ssl.create_default_context(cafile=SITE / "edge.crt"))
     headers = {}
@@ -82,11 +82,15 @@ def request(host, path, method="GET", data=None, token=None, connection=None):
         headers["Authorization"] = "Bearer " + token
     if data is not None:
         headers["Content-Type"] = "application/json"
+    if profile_checkout:
+        headers["X-Jiffoo-Checkout-Profile"] = "1"
     start = time.perf_counter()
     try:
         client.request(method, path, body=json.dumps(data) if data is not None else None, headers=headers)
         res = client.getresponse()
         raw = res.read()
+        if timing is not None:
+            timing.update({name: float(value) for name, value in re.findall(r"([a-z-]+);dur=([\d.]+)", res.getheader("Server-Timing", ""))})
         return res.status, (time.perf_counter()-start)*1000, raw
     finally:
         if connection is None:

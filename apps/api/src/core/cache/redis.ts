@@ -10,6 +10,10 @@ const CACHE_CONNECT_BUDGET_MS = 10_000;
 /** The milliseconds between two attempts of the startup connection. */
 const CACHE_CONNECT_RETRY_MS = 500;
 
+export function catalogStockKey(key: 'clock' | 'membership' | 'recovery' | 'product', id?: string) {
+  return key === 'product' ? `pub:catalog-stock:product:${id}` : `pub:catalog-stock:${key}`;
+}
+
 /**
  * Writes a structured record of the cache client.
  *
@@ -45,6 +49,7 @@ export class RedisCache {
    * unreachable. It is completed as soon as the client is reachable again.
    */
   private pendingInvalidation: (() => Promise<boolean>) | undefined;
+  private catalogStockRecoveryPending = false;
   private static readonly SCAN_COUNT = 200;
 
   private constructor() {
@@ -96,6 +101,7 @@ export class RedisCache {
       // The client is reachable again, so an invalidation that was lost
       // during an outage is completed now.
       void this.completePendingInvalidation();
+      void this.recoverCatalogStockCache();
     });
 
     this.redis.on('error', (error) => {
@@ -217,6 +223,41 @@ export class RedisCache {
     } catch (error) {
       record('error', 'cache_redis_get_failed', { reason: error instanceof Error ? error.message : String(error) });
       return null;
+    }
+  }
+
+  public async versions(keys: string[]): Promise<number[] | null> {
+    if (!this.isConnected) return null;
+    try {
+      return (await this.redis.mget(...keys)).map(value => Number(value ?? 0));
+    } catch {
+      return null;
+    }
+  }
+
+  public async markCatalogStockChanges(productIds: string[], membershipChanged: boolean): Promise<void> {
+    try {
+      if (!this.isConnected) throw new Error('Cache unavailable');
+      const productKeys = productIds.map(id => catalogStockKey('product', id));
+      await this.redis.eval(`
+        local version = redis.call('INCR', KEYS[1])
+        if ARGV[1] == '1' then redis.call('SET', KEYS[2], version) end
+        for i = 3, #KEYS do redis.call('SET', KEYS[i], version, 'EX', 180) end
+        return version`, 2 + productKeys.length, catalogStockKey('clock'), catalogStockKey('membership'), ...productKeys, membershipChanged ? '1' : '0');
+    } catch {
+      this.catalogStockRecoveryPending = true;
+      record('warn', 'catalog_stock_invalidation_deferred', { products: productIds.length });
+    }
+    await this.recoverCatalogStockCache();
+  }
+
+  private async recoverCatalogStockCache(): Promise<void> {
+    if (!this.catalogStockRecoveryPending || !this.isConnected) return;
+    this.catalogStockRecoveryPending = false;
+    // Recover only stock-bearing entries after a missed invalidation. Their TTL
+    // bounds staleness if this process does not survive the outage.
+    if (await this.incr(catalogStockKey('recovery')) === null) {
+      this.catalogStockRecoveryPending = true;
     }
   }
 

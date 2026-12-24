@@ -185,6 +185,17 @@ export class ProductService {
     return this.getVariantStockMap(variantIds, client);
   }
 
+  /** Prices and fulfillment inputs for the variants in a checkout cart. */
+  static async getCheckoutCatalog(variantIds: string[]) {
+    const variants = await prisma.productVariant.findMany({
+      where: { id: { in: [...new Set(variantIds)] } },
+      select: { id: true, productId: true, salePrice: true, product: { select: { productType: true, requiresShipping: true } } },
+    });
+    // Use the same catalog price representation as Cart and Order. Changing it
+    // also requires changing the authoritative order pricing and persistence.
+    return new Map(variants.map(row => [row.id, { productId: row.productId, price: new Prisma.Decimal(Number(row.salePrice)).toFixed(), fulfillment: row.product }]));
+  }
+
   /**
    * Read projection for the sellable catalog.
    *
@@ -291,8 +302,7 @@ export class ProductService {
     filters: ProductSearchFilters = {},
     locale: Locale = DEFAULT_LOCALE
   ) {
-    // Read-through cache: check Redis first
-    const version = await CacheService.getProductVersion();
+    const snapshot = await CacheService.catalogStockSnapshot();
     // Sort filter keys for stable cache key regardless of parameter order
     const sortedFilter: Record<string, string | number | boolean | undefined> = {};
     for (const k of Object.keys(filters).sort()) {
@@ -302,8 +312,9 @@ export class ProductService {
     }
     const filterKey = JSON.stringify(sortedFilter);
     const filterHash = createHash('sha256').update(filterKey).digest('hex');
-    const cacheKey = `pub:products:list:v${version}:${locale}:${page}:${limit}:${filterHash}`;
-    const cached = await CacheService.get<Record<string, unknown>>(cacheKey);
+    const membership = filters.inStock ? snapshot?.membership : undefined;
+    const cacheKey = `pub:products:list:stock:v${snapshot?.product}:${locale}:${page}:${limit}:${filterHash}:${membership ?? '-'}:${snapshot?.recovery}`;
+    const cached = snapshot && await CacheService.readCatalogStock<Record<string, unknown>>(cacheKey, snapshot.clock, membership);
     if (cached) return cached;
 
     const skip = (page - 1) * limit;
@@ -437,7 +448,7 @@ export class ProductService {
       totalPages: Math.ceil(total / limit)
     };
 
-    await CacheService.set(cacheKey, result, { ttl: 30 });
+    if (snapshot) await CacheService.writeCatalogStock(cacheKey, snapshot.clock, products.map(product => product.id), result, 30);
 
     return result;
   }
@@ -468,9 +479,9 @@ export class ProductService {
     identifier: { id?: string; slug?: string },
     locale: Locale
   ) {
-    const version = await CacheService.getProductVersion();
-    const cacheKey = `pub:products:detail:v${version}:${identifier.id || identifier.slug}:${locale}`;
-    const cached = await CacheService.get<Record<string, unknown>>(cacheKey);
+    const snapshot = await CacheService.catalogStockSnapshot();
+    const cacheKey = `pub:products:detail:stock:v${snapshot?.product}:${identifier.id === undefined ? 'slug' : 'id'}:${identifier.id ?? identifier.slug}:${locale}:${snapshot?.recovery}`;
+    const cached = snapshot && await CacheService.readCatalogStock<Record<string, unknown>>(cacheKey, snapshot.clock);
     if (cached) return cached;
 
     const product = await prisma.product.findFirst({
@@ -536,7 +547,7 @@ export class ProductService {
       }))
     };
 
-    await CacheService.set(cacheKey, dto, { ttl: 60 });
+    if (snapshot) await CacheService.writeCatalogStock(cacheKey, snapshot.clock, [product.id], dto, 60);
     return dto;
   }
 
@@ -617,10 +628,10 @@ export class ProductService {
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 10));
 
     // Read-through cache
-    const version = await CacheService.getProductVersion();
+    const snapshot = await CacheService.catalogStockSnapshot();
     const qHash = createHash('sha256').update(query || '').digest('hex');
-    const searchCacheKey = `pub:products:search:v${version}:${locale}:${safePage}:${safeLimit}:${qHash}`;
-    const cached = await CacheService.get<Record<string, unknown>>(searchCacheKey);
+    const searchCacheKey = `pub:products:search:stock:v${snapshot?.product}:${locale}:${safePage}:${safeLimit}:${qHash}:${snapshot?.recovery}`;
+    const cached = snapshot && await CacheService.readCatalogStock<Record<string, unknown>>(searchCacheKey, snapshot.clock);
     if (cached) return cached;
 
     const skip = (safePage - 1) * safeLimit;
@@ -709,7 +720,7 @@ export class ProductService {
       totalPages: Math.ceil(total / safeLimit),
     };
 
-    await CacheService.set(searchCacheKey, searchResult, { ttl: 20 });
+    if (snapshot) await CacheService.writeCatalogStock(searchCacheKey, snapshot.clock, products.map(product => product.id), searchResult, 20);
     return searchResult;
   }
 }

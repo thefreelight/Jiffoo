@@ -3,13 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The checkout quote resolves the shipping and the tax providers of the
 // store. Only those two boundaries are replaced here: the quote itself and
 // the fulfilment plan stay real.
-vi.mock('@/core/extensions/registry', () => ({
-  declaresContract: vi.fn(),
-  getAllPluginPackages: vi.fn(),
-  getDefaultInstance: vi.fn(),
-  listProviders: vi.fn(),
-  resolveSingleProvider: vi.fn(),
-}));
+vi.mock('@/core/extensions/registry', () => ({ createCheckoutProviderDiscovery: vi.fn(), resolveSingleProvider: vi.fn() }));
 
 vi.mock('@/core/extensions/runtime/plugin-runtime', () => ({
   callContract: vi.fn(),
@@ -32,7 +26,7 @@ import {
   UNTRACKED_INVENTORY_QUANTITY,
 } from '@/core/shared/fulfillment-policy';
 import { CheckoutService } from '@/core/checkout/service';
-import { getAllPluginPackages, listProviders, resolveSingleProvider } from '@/core/extensions/registry';
+import { createCheckoutProviderDiscovery, resolveSingleProvider } from '@/core/extensions/registry';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 
 /**
@@ -214,11 +208,12 @@ describe('the stock ceiling of a line', () => {
 describe('the quote of a plan that needs no shipping option', () => {
   const items = [{ productId: 'product', variantId: 'variant', quantity: 2, unitPriceMinor: 1000 }];
   const address = { country: 'US' };
+  const shipping = vi.fn();
 
   beforeEach(() => {
-    vi.mocked(getAllPluginPackages).mockResolvedValue([] as never);
-    vi.mocked(listProviders).mockResolvedValue([{ pluginSlug: 'fixture-shipping' }] as never);
-    vi.mocked(resolveSingleProvider).mockResolvedValue({ pluginSlug: 'fixture-tax' } as never);
+    shipping.mockResolvedValue([{ pluginSlug: 'fixture-shipping' }]);
+    vi.mocked(resolveSingleProvider).mockResolvedValue({ pluginSlug: 'fixture-tax' });
+    vi.mocked(createCheckoutProviderDiscovery).mockReturnValue({ payment: async () => [], shipping });
     vi.mocked(callContract).mockImplementation(async (_slug: string, contract: string, _version: number, method: string, input: any) => {
       if (contract === 'shipping' && method === 'quote') return { options: [{ id: 'free', label: 'Free shipping', amountMinor: 500 }] };
       if (contract === 'tax' && method === 'calculate') {
@@ -248,17 +243,17 @@ describe('the quote of a plan that needs no shipping option', () => {
 
   it('quotes an address-free digital cart without a tax provider and requires a real address when tax is configured', async () => {
     vi.mocked(callContract).mockClear();
-    vi.mocked(listProviders).mockClear();
+    shipping.mockClear();
     vi.mocked(resolveSingleProvider).mockResolvedValue(null);
     const result = await CheckoutService.quoteItems('USD', items, {}, true, { requiresShippingQuote: false });
     expect(result).toMatchObject({ total: '20.00', tax: '0', shippingOptions: [] });
-    expect(listProviders).not.toHaveBeenCalled();
-    vi.mocked(resolveSingleProvider).mockResolvedValue({ pluginSlug: 'fixture-tax' } as never);
+    expect(shipping).not.toHaveBeenCalled();
+    vi.mocked(resolveSingleProvider).mockResolvedValue({ pluginSlug: 'fixture-tax' });
     await expect(CheckoutService.quoteItems('USD', items, {}, true, { requiresShippingQuote: false })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', safeDetails: { issues: [{ path: 'taxAddress.country', code: 'TAX_ADDRESS_REQUIRED' }] } });
     expect(callContract).not.toHaveBeenCalled();
     const taxed = await CheckoutService.quoteItems('USD', items, { taxAddress: { country: 'US' } }, true, { requiresShippingQuote: false });
     expect(taxed.total).toBe('22.50');
-    expect(callContract).toHaveBeenCalledWith('fixture-tax', 'tax', expect.any(Number), 'calculate', expect.objectContaining({ address: expect.objectContaining({ country: 'US' }) }));
+    expect(callContract).toHaveBeenCalledWith('fixture-tax', 'tax', expect.any(Number), 'calculate', expect.objectContaining({ address: expect.objectContaining({ country: 'US' }) }), undefined, undefined);
   });
 
   it('keeps the quote of a shipping plan unchanged', async () => {

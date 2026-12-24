@@ -12,9 +12,9 @@ import { productSchemas } from './schemas';
 import { CacheService } from '@/core/cache/service';
 import { sendKnownError } from '@/utils/api-errors';
 
-function setHttpCache(reply: FastifyReply, data: any, maxAge: number, swr: number) {
+function setHttpCache(reply: FastifyReply, data: any, categoryCache = false) {
   const etag = `"${createHash('md5').update(JSON.stringify(data)).digest('hex')}"`;
-  reply.header('Cache-Control', `public, max-age=${maxAge}, stale-while-revalidate=${swr}`);
+  reply.header('Cache-Control', categoryCache ? 'public, max-age=60, stale-while-revalidate=120' : 'public, no-cache');
   reply.header('ETag', etag);
   return etag;
 }
@@ -41,7 +41,7 @@ export async function productRoutes(fastify: FastifyInstance) {
         filters,
         locale || DEFAULT_LOCALE
       );
-      const etag = setHttpCache(reply, result, 30, 60);
+      const etag = setHttpCache(reply, result);
       if (request.headers['if-none-match'] === etag) {
         return reply.code(304).send();
       }
@@ -65,7 +65,7 @@ export async function productRoutes(fastify: FastifyInstance) {
     try {
       const { page, limit, locale } = request.query as { page?: number; limit?: number; locale?: Locale };
       const categories = await ProductService.getCategories(page, limit, locale || DEFAULT_LOCALE);
-      const etag = setHttpCache(reply, categories, 60, 120);
+      const etag = setHttpCache(reply, categories, true);
       if (request.headers['if-none-match'] === etag) {
         return reply.code(304).send();
       }
@@ -83,6 +83,7 @@ export async function productRoutes(fastify: FastifyInstance) {
     const { slug } = request.params as { slug: string };
     const { locale } = request.query as { locale?: Locale };
     const product = await ProductService.getProductBySlug(slug, locale || DEFAULT_LOCALE);
+    if (product) reply.header('Cache-Control', 'public, no-cache');
     return product ? sendSuccess(reply, product) : sendError(reply, 404, 'NOT_FOUND', 'Product not found');
   });
 
@@ -107,7 +108,7 @@ export async function productRoutes(fastify: FastifyInstance) {
         limit || 10,
         locale || DEFAULT_LOCALE
       );
-      const etag = setHttpCache(reply, products, 20, 40);
+      const etag = setHttpCache(reply, products);
       if (request.headers['if-none-match'] === etag) {
         return reply.code(304).send();
       }
@@ -135,7 +136,7 @@ export async function productRoutes(fastify: FastifyInstance) {
       if (!product) {
         return sendError(reply, 404, 'NOT_FOUND', 'Product not found');
       }
-      const etag = setHttpCache(reply, product, 60, 120);
+      const etag = setHttpCache(reply, product);
       if (request.headers['if-none-match'] === etag) {
         return reply.code(304).send();
       }

@@ -1,4 +1,5 @@
-"""Collect a short quote and placement SQL window in Environment B."""
+"""Collect matched quote SQL and timing windows in Environment B."""
+import argparse
 import base64
 from collections import Counter
 import datetime as dt
@@ -11,6 +12,10 @@ import time
 import uuid
 
 ops = runpy.run_path(str(Path(__file__).with_name("environment-b.py")))
+parser = argparse.ArgumentParser()
+parser.add_argument("--quote-only", action="store_true", help="Never create a placement anchor")
+parser.add_argument("--rounds", type=int, choices=range(1, 6), default=1)
+args = parser.parse_args()
 cfg, manifest = ops["access"]()
 sql = ops["sql"]
 shop = ops["SHOP"]
@@ -37,14 +42,20 @@ def query_window(label, run):
     return observed
 
 
-def quotes():
+def quotes(shipping_option=None):
     result = []
+    payload = {"shippingAddress": address}
+    if shipping_option is not None:
+        payload["shippingOptionId"] = shipping_option
     for _ in range(10):
-        code, ms, body = ops["request"](shop, "/api/v1/checkout/quote", "POST", {"shippingAddress":address}, token)
-        assert code == 200
-        response = json.loads(body)["data"]
-        providers = [item["providerSlug"] for item in response["paymentMethods"] + response["shippingOptions"]]
-        result.append({"http":code,"ms":round(ms,3),"offeredProviders":sorted(set(providers))})
+        timing = {}
+        code, ms, body = ops["request"](shop, "/api/v1/checkout/quote", "POST", payload, token, profile_checkout=True, timing=timing)
+        row = {"http": code, "ms": round(ms, 3), "stageMs": timing}
+        if code == 200:
+            response = json.loads(body)["data"]
+            row["offeredProviders"] = sorted({item["providerSlug"] for item in response["paymentMethods"] + response["shippingOptions"]})
+            row["amounts"] = {key: response[key] for key in ("currency", "subtotal", "tax", "total", "taxInclusive", "taxUnavailable") if key in response}
+        result.append(row)
     return result
 
 
@@ -57,8 +68,10 @@ try:
     sql("ALTER SYSTEM SET log_min_duration_statement=0;")
     sql("SELECT pg_reload_conf();")
     time.sleep(1)
-    query_window("quotes", quotes)
-    if not exists:
+    for round_no in range(1, args.rounds + 1):
+        query_window(f"quotes-{round_no}", quotes)
+        query_window(f"quotesWithTax-{round_no}", lambda: quotes(shipping))
+    if not exists and not args.quote_only:
         def place():
             payload = {"items":[{"productId":"perf-v1-product-4","variantId":"perf-v1-variant-4-1","quantity":1}],
                        "expectedTotal":"1.21","shippingOptionId":shipping,"shippingAddress":address,
@@ -101,8 +114,9 @@ for label,start,end,data in windows:
             opened[pid]=moment
         if statement.startswith(("COMMIT","ROLLBACK")) and pid in opened:
             tx.append(round((moment-opened.pop(pid)).total_seconds()*1000,3))
-    result.append({"phase":label,"client":data,"apiStatementExecutions":count,"postgresExecutionMs":round(execution,3),
+    result.append({"phase":label,"windowStart":start.isoformat(),"windowEnd":end.isoformat(),"client":data,"apiStatementExecutions":count,"postgresExecutionMs":round(execution,3),
                    "databaseTransactionWallMs":tx,
                    "topRelationOperations":[[verb,table,n] for (verb,table),n in shapes.most_common(12)],
                    "topRepeatedShapes":[[verb,table,n] for ((verb,table),_),n in repeated.most_common(12)]})
-ops["write_result"]("checkout-sql",{"source":manifest["source"],"notes":"API statement counts are bounded-window observations; no raw logs retained in this evidence. Provider values show offered options, not timed spans.","results":result})
+ops["write_result"]("checkout-sql-v2", {"source": manifest["source"], "backendImageId": manifest["services"]["api-1"]["imageId"],
+    "workload": "Golden v1, ten serial quotes per phase, unchanged placement anchor", "notes": "API SQL counts are bounded-window observations; no raw PostgreSQL logs copied. Timings can overlap and nested spans are not additive.", "results": result})

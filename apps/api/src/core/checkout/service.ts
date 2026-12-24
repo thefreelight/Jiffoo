@@ -1,9 +1,9 @@
 import { ApiError } from '@/utils/api-errors';
 import { CartService } from '@/core/cart/service';
 import { systemSettingsService } from '@/core/settings/service';
-import { declaresContract, getAllPluginPackages, getDefaultInstance, listProviders, resolveSingleProvider } from '@/core/extensions/registry';
+import { createCheckoutProviderDiscovery, resolveSingleProvider } from '@/core/extensions/registry';
 import { PLUGIN_CONTRACT_VERSIONS, type PaymentV2Output, type TaxV1Output } from '@jiffoo/shared';
-import { callContract } from '@/core/extensions/runtime/plugin-runtime';
+import { callContract, type CheckoutStageObserver } from '@/core/extensions/runtime/plugin-runtime';
 import { ContractCallError } from '@/core/extensions/runtime/contract-errors';
 import { recordPluginFailure } from '@/core/extensions/runtime/failure';
 import { decimalToMinor, minorToDecimal, MoneyError } from '@/core/shared/money';
@@ -12,6 +12,15 @@ import { fulfillmentPlanForLines, type FulfillmentPlan } from '@/core/shared/ful
 import { buildTaxRequest, normalizeTaxAddress, type CommerceAddress as Address, type PricedLine as QuoteItem } from './tax-request';
 import { validateTaxInput } from './tax-validation';
 import type { OrderPricing } from './contracts';
+
+type ProviderDiscovery = ReturnType<typeof createCheckoutProviderDiscovery>;
+type CheckoutStage = 'cart' | 'currency' | 'fulfillment' | 'shipping-discovery' | 'shipping-provider' | 'payment-discovery' | 'payment-provider' | 'tax-discovery' | 'tax-provider';
+async function timed<T>(timing: CheckoutStageObserver | undefined, stage: CheckoutStage, work: () => T): Promise<Awaited<T>> {
+  if (!timing) return await work();
+  const start = performance.now();
+  try { return await work(); }
+  finally { timing(stage, performance.now() - start); }
+}
 
 /** A shipping option of a quote. */
 type QuoteShippingOption = {
@@ -72,17 +81,19 @@ export class CheckoutService {
     catch (error) { if (error instanceof MoneyError) throw new ApiError('VALIDATION_ERROR'); throw error; }
   }
 
-  static async quote(userId: string, input: { shippingAddress?: Address; taxAddress?: Address; shippingOptionId?: string }) {
-    const [cart, currency] = await Promise.all([CartService.getCart(userId), systemSettingsService.getShopCurrency()]);
-    if (!cart.items.length) throw new ApiError('BAD_REQUEST');
-    const items = cart.items.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity, unitPriceMinor: this.amount(() => decimalToMinor(item.price, currency)) }));
+  static async quote(userId: string, input: { shippingAddress?: Address; taxAddress?: Address; shippingOptionId?: string }, timing?: CheckoutStageObserver) {
+    const [lines, currency] = await Promise.all([
+      timed(timing, 'cart', () => CartService.getCheckoutLines(userId)),
+      timed(timing, 'currency', () => systemSettingsService.getShopCurrency()),
+    ]);
+    if (!lines.length) throw new ApiError('BAD_REQUEST');
+    const items = lines.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity, unitPriceMinor: this.amount(() => decimalToMinor(item.price, currency)) }));
     // The fulfilment plan of the cart comes from the product type of every
     // line, which the cart module projects. The quote of a cart that needs no
     // shipping quote offers no shipping option.
-    const lines = await CartService.getLineFulfillments(userId);
-    const plan = fulfillmentPlanForLines(lines);
+    const plan = await timed(timing, 'fulfillment', () => fulfillmentPlanForLines(lines));
     if (plan.requiresShippingAddress && !input.shippingAddress) throw new ApiError('VALIDATION_ERROR', { issues: [{ path: 'shippingAddress.country', code: 'required' }] });
-    return this.quoteItems(currency, items, input, false, plan);
+    return this.quoteItems(currency, items, input, false, plan, timing);
   }
 
   static async quoteItems(
@@ -91,15 +102,17 @@ export class CheckoutService {
     input: { shippingAddress?: Address; taxAddress?: Address; shippingOptionId?: string },
     allowUnavailableForOrder = false,
     plan?: Pick<FulfillmentPlan, 'requiresShippingQuote'>,
+    timing?: CheckoutStageObserver,
   ) {
     const requiresShippingQuote = plan?.requiresShippingQuote ?? true;
     const subtotalMinor = items.reduce((total, item) => total + item.unitPriceMinor * item.quantity, 0);
-    const { shippingOptions, failedShippingSlugs } = await this.shippingQuotes(currency, items, input.shippingAddress, requiresShippingQuote);
-    const paymentPackages = await getAllPluginPackages();
-    const paymentMethods = (await Promise.all(paymentPackages.map(async ({ slug, manifestJson }) => {
-      const description = await this.describePayment(slug, manifestJson, currency);
+    const providers = createCheckoutProviderDiscovery();
+    const { shippingOptions, failedShippingSlugs } = await this.shippingQuotes(currency, items, input.shippingAddress, requiresShippingQuote, providers, timing);
+    const paymentSlugs = await timed(timing, 'payment-discovery', () => providers.payment());
+    const paymentMethods = (await timed(timing, 'payment-provider', () => Promise.all(paymentSlugs.map(async slug => {
+      const description = await this.describePayment(slug, currency, timing);
       return description && { providerSlug: slug, displayName: description.displayName, requiresManualConfirmation: description.requiresManualConfirmation };
-    }))).filter((method): method is NonNullable<typeof method> => method !== null);
+    })))).filter((method): method is NonNullable<typeof method> => method !== null);
     if (!allowUnavailableForOrder && ((requiresShippingQuote && !shippingOptions.length) || !paymentMethods.length)) unavailableProvider();
     // A quote that needs no shipping quote offers no shipping option, so a
     // shipping option of the request is not resolved either. The quote still
@@ -107,7 +120,7 @@ export class CheckoutService {
     // need a shipping option, and the order compares the expected total of
     // the request with the tax the order computes.
     if (!requiresShippingQuote) {
-      return this.quoteWithTax(currency, items, input, shippingOptions, paymentMethods, 0);
+      return this.quoteWithTax(currency, items, input, shippingOptions, paymentMethods, 0, timing);
     }
     if (!input.shippingOptionId) return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods };
     const selected = shippingOptions.find((option) => option.id === input.shippingOptionId);
@@ -116,7 +129,7 @@ export class CheckoutService {
         return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods };
       throw new ApiError('SHIPPING_OPTION_UNAVAILABLE');
     }
-    return this.quoteWithTax(currency, items, input, shippingOptions, paymentMethods, selected.amountMinor);
+    return this.quoteWithTax(currency, items, input, shippingOptions, paymentMethods, selected.amountMinor, timing);
   }
 
   /** Price the selected providers against Order's authoritative lines before it starts its write transaction. */
@@ -127,7 +140,8 @@ export class CheckoutService {
     requiresShippingQuote: boolean,
   ): Promise<OrderPricing> {
     const taxAddress = validateTaxInput(() => normalizeTaxAddress(input.taxAddress, input.shippingAddress));
-    const { shippingOptions, failedShippingSlugs } = await this.shippingQuotes(currency, items, input.shippingAddress, requiresShippingQuote);
+    const providers = createCheckoutProviderDiscovery();
+    const { shippingOptions, failedShippingSlugs } = await this.shippingQuotes(currency, items, input.shippingAddress, requiresShippingQuote, providers);
     const shipping = requiresShippingQuote ? shippingOptions.find(option => option.id === input.shippingOptionId) : undefined;
     if (requiresShippingQuote && !shipping) {
       if (!input.shippingOptionId || failedShippingSlugs.has(input.shippingOptionId.split(':')[0])) {
@@ -135,8 +149,8 @@ export class CheckoutService {
       }
       throw new ApiError('SHIPPING_OPTION_UNAVAILABLE');
     }
-    const pkg = (await getAllPluginPackages()).find(candidate => candidate.slug === input.paymentMethod);
-    const payment = pkg ? await this.describePayment(pkg.slug, pkg.manifestJson, currency) : null;
+    const [paymentSlug] = await providers.payment(input.paymentMethod);
+    const payment = paymentSlug ? await this.describePayment(paymentSlug, currency) : null;
     if (!payment) throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
     if (shipping) this.assertNonNegativePluginAmount(shipping.amountMinor, 'shipping');
     const tax = await this.calculateTax(currency, items, shipping?.amountMinor ?? 0, () => taxAddress, 'order');
@@ -147,11 +161,9 @@ export class CheckoutService {
     return { shipping: shipping ?? null, unpaidTimeoutMinutes: payment.unpaidTimeoutMinutes, tax: amounts };
   }
 
-  private static async describePayment(slug: string, manifest: Parameters<typeof declaresContract>[0], currency: string): Promise<PaymentV2Output<'describe'> | null> {
-    const instance = await getDefaultInstance(slug);
-    if (!instance?.enabled || !declaresContract(manifest, 'payment')) return null;
+  private static async describePayment(slug: string, currency: string, timing?: CheckoutStageObserver): Promise<PaymentV2Output<'describe'> | null> {
     try {
-      const description = await callContract(slug, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', { storeCurrency: currency }) as PaymentV2Output<'describe'>;
+      const description = await callContract(slug, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', { storeCurrency: currency }, undefined, timing) as PaymentV2Output<'describe'>;
       return description.supportedCurrencies.includes(currency) ? description : null;
     } catch (error) {
       await excludeFailedProvider(slug, 'payment', error);
@@ -159,23 +171,23 @@ export class CheckoutService {
     }
   }
 
-  private static async shippingQuotes(currency: string, items: QuoteItem[], address: Address | undefined, requiresShippingQuote: boolean) {
+  private static async shippingQuotes(currency: string, items: QuoteItem[], address: Address | undefined, requiresShippingQuote: boolean, providers: ProviderDiscovery, timing?: CheckoutStageObserver) {
     if (!requiresShippingQuote) return { shippingOptions: [], failedShippingSlugs: new Set<string>() };
     if (!address) throw new ApiError('VALIDATION_ERROR', { issues: [{ path: 'shippingAddress.country', code: 'required' }] });
     const subtotalMinor = items.reduce((total, item) => total + item.unitPriceMinor * item.quantity, 0);
-    const shippingProviders = await listProviders('shipping');
+    const shippingProviders = await timed(timing, 'shipping-discovery', () => providers.shipping());
     const failedShippingSlugs = new Set<string>();
-    const shippingOptions = (await Promise.all(shippingProviders.map(async (provider) => {
+    const shippingOptions = (await timed(timing, 'shipping-provider', () => Promise.all(shippingProviders.map(async (provider) => {
       let result: { options: Array<{ id: string; label: string; amountMinor: number; estimatedDays?: { min: number; max: number } }> };
       try {
-        result = await callContract(provider.pluginSlug, 'shipping', PLUGIN_CONTRACT_VERSIONS.shipping, 'quote', { currency, items, subtotalMinor, address: contractAddress(address) }) as typeof result;
+        result = await callContract(provider.pluginSlug, 'shipping', PLUGIN_CONTRACT_VERSIONS.shipping, 'quote', { currency, items, subtotalMinor, address: contractAddress(address) }, undefined, timing) as typeof result;
       } catch (error) {
         await excludeFailedProvider(provider.pluginSlug, 'shipping', error);
         failedShippingSlugs.add(provider.pluginSlug);
         return [];
       }
       return result.options.map((option) => ({ id: `${provider.pluginSlug}:${option.id}`, providerSlug: provider.pluginSlug, label: option.label, amount: this.amount(() => minorToDecimal(option.amountMinor, currency)), amountMinor: option.amountMinor, estimatedDays: option.estimatedDays }));
-    }))).flat();
+    })))).flat();
     return { shippingOptions, failedShippingSlugs };
   }
 
@@ -200,9 +212,10 @@ export class CheckoutService {
     shippingOptions: QuoteShippingOption[],
     paymentMethods: QuotePaymentMethod[],
     shippingMinor: number,
+    timing?: CheckoutStageObserver,
   ) {
     const subtotalMinor = items.reduce((total, item) => total + item.unitPriceMinor * item.quantity, 0);
-    const tax = await this.calculateTax(currency, items, shippingMinor, () => normalizeTaxAddress(input.taxAddress, input.shippingAddress), 'checkout');
+    const tax = await this.calculateTax(currency, items, shippingMinor, () => normalizeTaxAddress(input.taxAddress, input.shippingAddress), 'checkout', timing);
     if (tax === undefined) return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, tax: '0', taxInclusive: false, total: this.amount(() => minorToDecimal(subtotalMinor + shippingMinor, currency)) };
     if (tax === null) return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, taxUnavailable: true as const };
     return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, tax: this.amount(() => minorToDecimal(tax.totalTaxMinor, currency)), taxInclusive: tax.pricesIncludeTax, total: this.amount(() => minorToDecimal(subtotalMinor + shippingMinor + (tax.pricesIncludeTax ? 0 : tax.totalTaxMinor), currency)) };
@@ -220,12 +233,14 @@ export class CheckoutService {
    */
   private static async calculateTax(
     currency: string, items: QuoteItem[], shippingMinor: number, address: () => Address | undefined, source: 'checkout' | 'order',
+    timing?: CheckoutStageObserver,
   ): Promise<TaxV1Output<'calculate'> | undefined | null> {
-    const provider = await resolveSingleProvider('tax');
+    // A missing provider means zero tax. Verify this after the earlier provider calls.
+    const provider = await timed(timing, 'tax-discovery', () => resolveSingleProvider('tax'));
     if (!provider) return undefined;
     const request = validateTaxInput(() => buildTaxRequest(currency, items, shippingMinor, address()));
     try {
-      return await callContract(provider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request);
+      return await timed(timing, 'tax-provider', () => callContract(provider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request, undefined, timing));
     } catch (error) {
       await excludeFailedProvider(provider.pluginSlug, 'tax', error, source);
       if (source === 'order') {

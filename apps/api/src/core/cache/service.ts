@@ -1,4 +1,7 @@
-import { redisCache } from './redis';
+import { catalogStockKey, redisCache } from './redis';
+
+export type CatalogStockChange = { productId: string; membershipChanged: boolean };
+type StockCacheEntry<T> = { clock: number; productIds: string[]; value: T };
 
 export interface CacheOptions {
   ttl?: number; // Time to live in seconds
@@ -263,6 +266,33 @@ export class CacheService {
   static async incrementProductVersion(): Promise<number> {
     const key = `${this.PREFIXES.PRODUCT}version`;
     return await redisCache.incr(key);
+  }
+
+  static async invalidateCatalogStock(changes: readonly CatalogStockChange[]): Promise<void> {
+    if (!changes.length) return;
+    await redisCache.markCatalogStockChanges([...new Set(changes.map(change => change.productId))], changes.some(change => change.membershipChanged));
+  }
+
+  /** Capture the watermark before reading PostgreSQL, including on cache misses. */
+  static async catalogStockSnapshot(): Promise<{ product: number; clock: number; membership: number; recovery: number } | null> {
+    const versions = await redisCache.versions([`${this.PREFIXES.PRODUCT}version`, catalogStockKey('clock'), catalogStockKey('membership'), catalogStockKey('recovery')]);
+    return versions && { product: versions[0], clock: versions[1], membership: versions[2], recovery: versions[3] };
+  }
+
+  static async readCatalogStock<T>(key: string, clock: number, membership?: number): Promise<T | null> {
+    const entry = await this.get<StockCacheEntry<T>>(key);
+    if (!entry || !Array.isArray(entry.productIds) || entry.clock > clock) return null;
+    const dependencies = entry.productIds.map(id => catalogStockKey('product', id));
+    if (membership !== undefined) dependencies.unshift(catalogStockKey('membership'));
+    if (!dependencies.length) return entry.value;
+    const versions = await redisCache.versions(dependencies);
+    if (!versions || (membership !== undefined && versions.shift() !== membership)
+      || versions.some(version => version > entry.clock)) return null;
+    return entry.value;
+  }
+
+  static async writeCatalogStock<T>(key: string, clock: number, productIds: string[], value: T, ttl: number): Promise<void> {
+    await this.set(key, { clock, productIds, value }, { ttl });
   }
 
   // Order Versioning for Cache Invalidation

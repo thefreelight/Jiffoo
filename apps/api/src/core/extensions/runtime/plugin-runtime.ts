@@ -27,6 +27,8 @@ import { assertTaskClaim, recordTaskPrincipal, withTaskScope, taskDeclarationIde
 import type { TaskInput, PluginTasks, TaskHandlerOptions } from '@jiffoo/shared';
 import { getPluginPackage, getInstanceById, getInstanceByKey, getPluginInstances } from './runtime-registry';
 import { getDefaultInstance } from '@/core/extensions/registry';
+import { timeCheckoutStage, type CheckoutStageObserver } from './checkout-timing';
+export type { CheckoutStageObserver } from './checkout-timing';
 import type { PluginManifest } from '@/core/extensions/shared/types';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { resolveCurrentPluginPackage, PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
@@ -841,6 +843,7 @@ export function callContract<M extends TaxV1Method>(
   method: M,
   input: NoInfer<TaxV1Input<M>>,
   invocationLabel?: ContractInvocationLabel,
+  timing?: CheckoutStageObserver,
 ): Promise<TaxV1Output<M>>;
 export function callContract<C extends Exclude<PluginContractName, 'tax'>>(
   slug: string,
@@ -849,6 +852,7 @@ export function callContract<C extends Exclude<PluginContractName, 'tax'>>(
   method: string,
   input: unknown,
   invocationLabel?: ContractInvocationLabel,
+  timing?: CheckoutStageObserver,
 ): Promise<unknown>;
 export async function callContract(
   slug: string,
@@ -857,27 +861,28 @@ export async function callContract(
   method: string,
   input: unknown,
   invocationLabel?: ContractInvocationLabel,
+  timing?: CheckoutStageObserver,
 ): Promise<unknown> {
   if (!Object.hasOwn(contractMethods, contractKey) || contractVersion !== PLUGIN_CONTRACT_VERSIONS[contractKey]
     || !Object.hasOwn(contractMethods[contractKey], method)) {
     throw new ContractCallError('CONTRACT_CALL_FAILED', `Unsupported contract ${contractKey} v${contractVersion}/${method}`);
   }
-  await assertPluginNotPaused(slug);
+  await timeCheckoutStage(timing, 'migration-preflight', () => assertPluginNotPaused(slug));
   if (contractKey === 'tax') {
     const parsed = taxV1Methods[method as TaxV1Method].input.safeParse(input);
     if (!parsed.success) throw new ContractCallError('VALIDATION_ERROR', 'Tax contract input is invalid');
     input = parsed.data;
   }
   try {
-    await ensurePluginRegistryFresh(slug);
+    await timeCheckoutStage(timing, 'runtime-registry', () => ensurePluginRegistryFresh(slug));
   } catch (error) {
     await recordPluginFailure(slug, error, 'contract');
     if (error instanceof PluginPackageResolutionError) throw new ContractCallError(error.code, error.message);
     if (error instanceof PluginGatewayError) throw contractGatewayError(error);
     throw error;
   }
-  const pkg = await getPluginPackage(slug);
-  const instance = await getDefaultInstance(slug);
+  const pkg = await timeCheckoutStage(timing, 'runtime-package', () => getPluginPackage(slug));
+  const instance = await timeCheckoutStage(timing, 'runtime-installation', () => getDefaultInstance(slug));
   if (!pkg || !instance) throw new ContractCallError('PLUGIN_NOT_FOUND', `Plugin ${slug} is not installed`);
   if (!instance.enabled || instance.deletedAt) throw new ContractCallError('PLUGIN_DISABLED', `Plugin ${slug} is not enabled`);
   const signingError = pluginSigningError(pkg);
@@ -927,12 +932,12 @@ export async function callContract(
       }, pluginDatabaseLimit('invocationMs', getPluginTimeoutMs()));
     });
     try {
-      const latest = await prisma.pluginInstallation.findUnique({ where: { id: instance.id } });
+      const latest = await timeCheckoutStage(timing, 'runtime-reauthorize', () => prisma.pluginInstallation.findUnique({ where: { id: instance.id } }));
       if (!latest?.enabled || latest.deletedAt || latest.protectionGeneration !== instance.protectionGeneration) {
         throw new ContractCallError('PLUGIN_DISABLED', 'Plugin is disabled');
       }
       const webhook = contractKey === 'payment' && method === 'handleWebhook';
-      const invocation = withPluginMigrationGate(slug, () => withPluginDatabaseInvocation(slug, instance.id, async () => activeRuntime.app.inject({ method: 'POST', url: `/__contracts/${contractKey}/v${contractVersion}/${method}`, payload: webhook ? encodePaymentWebhook(input) : input as Record<string, unknown> }), databaseAbort.signal));
+      const invocation = withPluginMigrationGate(slug, () => withPluginDatabaseInvocation(slug, instance.id, () => timeCheckoutStage(timing, 'provider-execution', () => activeRuntime.app.inject({ method: 'POST', url: `/__contracts/${contractKey}/v${contractVersion}/${method}`, payload: webhook ? encodePaymentWebhook(input) : input as Record<string, unknown> })), databaseAbort.signal), timing);
       const invocationKey = Symbol();
       contractInvocations.set(invocationKey, { ...invocationLabel ?? { kind: `contract-${contractKey}`, id: instance.id }, installationId: instance.id, promise: invocation });
       void invocation.finally(() => contractInvocations.delete(invocationKey)).catch(() => undefined);

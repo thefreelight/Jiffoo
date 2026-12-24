@@ -39,6 +39,9 @@ vi.mock('@/core/cache/service', () => ({
     getProductVersion: vi.fn().mockResolvedValue(1),
     get: vi.fn().mockResolvedValue(null),
     set: vi.fn().mockResolvedValue(true),
+    catalogStockSnapshot: vi.fn().mockResolvedValue({ product: 1, clock: 0, membership: 0, recovery: 0 }),
+    readCatalogStock: vi.fn().mockResolvedValue(null),
+    writeCatalogStock: vi.fn(),
   },
 }));
 
@@ -87,6 +90,8 @@ const mockCache = CacheService as unknown as {
   getProductVersion: ReturnType<typeof vi.fn>;
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
+  readCatalogStock: ReturnType<typeof vi.fn>;
+  writeCatalogStock: ReturnType<typeof vi.fn>;
 };
 
 const mockInventory = InventoryService as unknown as {
@@ -136,6 +141,7 @@ describe('ProductService', () => {
     mockCache.getProductVersion.mockResolvedValue(1);
     mockCache.get.mockResolvedValue(null);
     mockCache.set.mockResolvedValue(true);
+    mockCache.readCatalogStock.mockResolvedValue(null);
     mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map());
   });
 
@@ -155,10 +161,10 @@ describe('ProductService', () => {
       await ProductService.getPublicProducts(2, 12, created, 'en');
       await ProductService.getPublicProducts(2, 12, named, 'en');
       await ProductService.getPublicProducts(2, 12, { sortOrder: 'asc', sortBy: 'name', category }, 'en');
-      const keys = mockCache.get.mock.calls.map(([key]) => key);
+      const keys = mockCache.readCatalogStock.mock.calls.map(([key]) => key);
       expect(keys[0]).not.toBe(keys[1]);
       expect(keys[1]).toBe(keys[2]);
-      expect(keys[0]).toMatch(/^pub:products:list:v1:en:2:12:[a-f0-9]{64}$/);
+      expect(keys[0]).toMatch(/^pub:products:list:stock:v1:en:2:12:[a-f0-9]{64}:-:0$/);
     });
 
     it('separates search queries sharing the old encoded prefix', async () => {
@@ -167,9 +173,9 @@ describe('ProductService', () => {
       const prefix = 'a'.repeat(48);
       await ProductService.searchProducts(`${prefix} first`, 2, 12, 'en');
       await ProductService.searchProducts(`${prefix} second`, 2, 12, 'en');
-      const keys = mockCache.get.mock.calls.map(([key]) => key);
+      const keys = mockCache.readCatalogStock.mock.calls.map(([key]) => key);
       expect(keys[0]).not.toBe(keys[1]);
-      expect(keys[0]).toMatch(/^pub:products:search:v1:en:2:12:[a-f0-9]{64}$/);
+      expect(keys[0]).toMatch(/^pub:products:search:stock:v1:en:2:12:[a-f0-9]{64}:0$/);
     });
 
     it('should return paginated products with correct page/limit metadata', async () => {
@@ -248,7 +254,7 @@ describe('ProductService', () => {
         total: 1,
         totalPages: 1,
       };
-      mockCache.get.mockResolvedValue(cachedResult);
+      mockCache.readCatalogStock.mockResolvedValue(cachedResult);
 
       const result = await ProductService.getPublicProducts(1, 10);
 
@@ -302,7 +308,7 @@ describe('ProductService', () => {
 
       expect(result).toBeNull();
       // Should not attempt to cache a null result
-      expect(mockCache.set).not.toHaveBeenCalled();
+      expect(mockCache.writeCatalogStock).not.toHaveBeenCalled();
     });
 
     it('should apply translation when locale differs from default', async () => {

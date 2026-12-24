@@ -246,8 +246,8 @@ async function writeRegistryEntry(generation: string, key: string, value: unknow
  * runs stores the entry under the old generation, which no reader asks for any
  * more, instead of under the new generation of the stale data.
  */
-async function readEnabledInstallations(): Promise<RegistryInstallationRow[]> {
-  const generation = await registryGeneration();
+async function readEnabledInstallations(generation?: string): Promise<RegistryInstallationRow[]> {
+  generation ??= await registryGeneration();
   const cached = await readRegistryEntry<RegistryInstallationRow[]>(generation, 'enabled-installations');
   if (cached) return cached;
 
@@ -269,6 +269,33 @@ export async function listProviders(contract: 'payment' | 'shipping' | 'identity
   return installations
     .filter((installation) => declaresContract(installation.manifestJson, contract) && !installation.taskDependencyUnavailable)
     .map((installation) => ({ pluginSlug: installation.pluginSlug }));
+}
+
+/** A discovery view scoped to one quote or order price. Runtime reauthorizes each call. */
+export function createCheckoutProviderDiscovery() {
+  let snapshotGeneration: Promise<string> | undefined;
+  const generation = () => snapshotGeneration ??= registryGeneration();
+  let operational: Promise<RegistryInstallationRow[]> | undefined;
+  const installations = () => operational ??= generation().then(readEnabledInstallations);
+
+  return {
+    async shipping(): Promise<ProviderProjection[]> {
+      return (await installations())
+        .filter(row => !row.taskDependencyUnavailable && declaresContract(row.manifestJson, 'shipping'))
+        .map(row => ({ pluginSlug: row.pluginSlug }));
+    },
+    async payment(selectedSlug?: string): Promise<string[]> {
+      const packages = await readPluginPackages(await generation(), false);
+      const eligible = packages.filter(pkg => (selectedSlug === undefined || pkg.slug === selectedSlug) && declaresContract(pkg.manifestJson, 'payment'));
+      if (!eligible.length) return [];
+      const rows = await prisma.pluginInstallation.findMany({
+        where: { pluginSlug: { in: eligible.map(pkg => pkg.slug) }, instanceKey: 'default', enabled: true, deletedAt: null },
+        select: { pluginSlug: true },
+      });
+      const enabled = new Set(rows.map(row => row.pluginSlug));
+      return eligible.filter(pkg => enabled.has(pkg.slug)).map(pkg => pkg.slug);
+    },
+  };
 }
 
 export type IdentityProviderSnapshot = Readonly<{ pluginSlug: string; installationId: string; token: string }>;
@@ -312,8 +339,10 @@ export async function resolveSingleProvider(contract: 'tax' | 'fulfillment' | 'n
  * registry, exactly like the enabled installations above.
  */
 export async function getAllPluginPackages(options?: { includeDeleted?: boolean }): Promise<PluginPackageProjection[]> {
-  const includeDeleted = options?.includeDeleted ?? false;
-  const generation = await registryGeneration();
+  return readPluginPackages(await registryGeneration(), options?.includeDeleted ?? false);
+}
+
+async function readPluginPackages(generation: string, includeDeleted: boolean): Promise<PluginPackageProjection[]> {
   const key = includeDeleted ? 'packages-all' : 'packages-live';
   const cached = await readRegistryEntry<PluginPackageProjection[]>(generation, key);
   if (cached) return cached;

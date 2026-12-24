@@ -510,6 +510,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
       name: 'write-order',
       run: async context => {
         const { userId, data, currency } = context;
+        const stockChanges: Awaited<ReturnType<typeof InventoryService.decrementStock>>[] = [];
         let placement: { order: any; replayed: boolean };
         try {
           // Create order + deduct stock atomically
@@ -619,13 +620,13 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
               left.variantId < right.variantId ? -1 : left.variantId > right.variantId ? 1 : 0
             );
             for (const item of stockDeductions) {
-              await InventoryService.decrementStock(tx, item.variantId, item.quantity, {
+              stockChanges.push(await InventoryService.decrementStock(tx, item.variantId, item.quantity, {
                 type: 'sale',
                 reason: 'order_placed',
                 referenceId: created.id,
                 userId,
                 metadata: { orderNumber: created.orderNumber },
-              });
+              }));
             }
             await CartService.consumePurchasedItems(tx, userId, context.orderItems);
 
@@ -670,6 +671,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
           return;
         }
         context.result = placement;
+        if (stockChanges.length) await CacheService.invalidateCatalogStock(stockChanges);
         // The cached admin order list is stale after the write, so its version
         // is bumped here: after the transaction resolved, so a rollback keeps
         // the cache correct, and before a reader can repopulate it with the

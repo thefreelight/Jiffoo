@@ -1,6 +1,6 @@
 import { prisma } from '@/config/database';
 import { ApiError, knownPrismaOperation } from '@/utils/api-errors';
-import { CacheService } from '@/core/cache/service';
+import { CacheService, type CatalogStockChange } from '@/core/cache/service';
 import type { Prisma } from '@prisma/client';
 import type { InventoryListItem } from './types';
 import { emitEvent, type EventTransaction } from '@/infra/events/emit';
@@ -13,16 +13,21 @@ import { productSnapshot } from '@/infra/events/snapshots';
  * stock level and the `inventory_adjustments` ledger row inside the caller's
  * transaction, and both writes use the same variant and the same quantity.
  */
+type StockMoveRow = { productId: string; stock: number; isActive: boolean };
+function stockMoveSelect() { return { productId: true, stock: true, isActive: true } as const; }
+
 export type InventoryLedgerStockTx = {
   productVariant: {
     update(args: {
       where: { id: string };
       data: { stock: { increment: number } };
-    }): Promise<{ id: string }>;
-    updateMany(args: {
+      select: ReturnType<typeof stockMoveSelect>;
+    }): Promise<StockMoveRow>;
+    updateManyAndReturn(args: {
       where: { id: string; stock: { gte: number } };
       data: { stock: { decrement: number } };
-    }): Promise<{ count: number }>;
+      select: ReturnType<typeof stockMoveSelect>;
+    }): Promise<StockMoveRow[]>;
   };
   inventoryAdjustment: {
     create(args: {
@@ -183,13 +188,15 @@ export class InventoryService {
    * @param quantity Amount taken out of the sellable level
    * @param details Ledger details of the movement
    */
-  static async decrementStock(tx: InventoryLedgerStockTx, variantId: string, quantity: number, details: InventoryAdjustmentDetails): Promise<void> {
-    const result = await tx.productVariant.updateMany({
+  static async decrementStock(tx: InventoryLedgerStockTx, variantId: string, quantity: number, details: InventoryAdjustmentDetails): Promise<CatalogStockChange> {
+    const [result] = await tx.productVariant.updateManyAndReturn({
       where: { id: variantId, stock: { gte: quantity } },
       data: { stock: { decrement: quantity } },
+      select: stockMoveSelect(),
     });
-    if (result.count === 0) throw new ApiError('BAD_REQUEST');
+    if (!result) throw new ApiError('BAD_REQUEST');
     await tx.inventoryAdjustment.create({ data: { variantId, quantity: -quantity, ...details } });
+    return { productId: result.productId, membershipChanged: result.isActive && (result.stock > 0) !== (result.stock + quantity > 0) };
   }
 
   /**
@@ -205,12 +212,14 @@ export class InventoryService {
    * @param quantity Amount put back into the sellable level
    * @param details Ledger details of the movement
    */
-  static async incrementStock(tx: InventoryLedgerStockTx, variantId: string, quantity: number, details: InventoryAdjustmentDetails): Promise<void> {
-    await tx.productVariant.update({
+  static async incrementStock(tx: InventoryLedgerStockTx, variantId: string, quantity: number, details: InventoryAdjustmentDetails): Promise<CatalogStockChange> {
+    const result = await tx.productVariant.update({
       where: { id: variantId },
       data: { stock: { increment: quantity } },
+      select: stockMoveSelect(),
     });
     await tx.inventoryAdjustment.create({ data: { variantId, quantity, ...details } });
+    return { productId: result.productId, membershipChanged: result.isActive && (result.stock > 0) !== (result.stock - quantity > 0) };
   }
 
   /**
