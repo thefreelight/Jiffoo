@@ -30,7 +30,11 @@ export function declareErrorSchemas(app: FastifyInstance): void {
     const gateway = pluginGatewayPath.test(options.url);
     const existingResponse = options.schema?.response;
     const response: Record<string, unknown> = existingResponse && typeof existingResponse === 'object' ? { ...existingResponse } : {};
-    for (const status of statuses) response[String(status)] = errorResponseSchema;
+    for (const status of statuses) {
+      // Dependency readiness has a dedicated 503 report, not a business error envelope.
+      if (status === 503 && options.url === '/health/ready' && response['503']) continue;
+      response[String(status)] = errorResponseSchema;
+    }
     if (gateway) {
       for (let status = 400; status < 500; status++) response[String(status)] = {};
       response['502'] = errorResponseSchema;

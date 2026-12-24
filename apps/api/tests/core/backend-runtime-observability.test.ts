@@ -5,8 +5,27 @@ import { createWorkerProgress, currentOperationStage, withOperationStage } from 
 import { createRouteLatencyRecorder } from '@/infra/route-latency';
 import traceContextPlugin, { getTraceId } from '@/core/logger/trace-context';
 import { readinessCheck, livenessCheck } from '@/utils/health-check';
+import { declareErrorSchemas } from '@/utils/error-schemas';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it('preserves the declared readiness report through the global 503 serializer', async () => {
+  const app = Fastify();
+  declareErrorSchemas(app);
+  const report = { status: 'not_ready', checks: { database: true, redis: false } };
+  const schema = { response: { 503: { type: 'object', additionalProperties: true } } };
+  app.get('/health/ready', { schema }, async (_, reply) => reply.code(503).send(report));
+  app.get('/business', { schema }, async (_, reply) =>
+    reply.code(503).send({ success: false, error: { code: 'SHARED_PROTECTION_UNAVAILABLE', message: 'Unavailable' } }));
+  try {
+    const probe = await app.inject('/health/ready');
+    expect(probe.statusCode).toBe(503);
+    expect(probe.json()).toEqual(report);
+    const business = await app.inject('/business');
+    expect(business.statusCode).toBe(503);
+    expect(business.json()).toMatchObject({ success: false, error: { code: 'SHARED_PROTECTION_UNAVAILABLE' } });
+  } finally { await app.close(); }
+});
 
 it('requires both dependencies, distinguishes worker cache readiness, and recovers independently of liveness', async () => {
   const ready = { status: 'ok' as const, latency_ms: 1 };
