@@ -121,6 +121,7 @@
   "author": "Jiffoo Team",
   "license": "MIT",
   "devDependencies": {
+    "@jiffoo/plugin-bridge": "workspace:*",
     "@eslint/js": "^9.36.0",
     "@types/node": "^22.9.0",
     "@types/react": "^19.0.0",

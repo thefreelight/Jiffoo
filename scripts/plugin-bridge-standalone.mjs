@@ -75,8 +75,15 @@ export async function verifyStandaloneBridge() {
     assert.equal(Object.keys(installedManifest.dependencies ?? {}).length, 0);
     assert.equal(Object.keys(installedManifest.devDependencies ?? {}).length, 0);
 
-    // 4. The installed package is the browser client the Core shell speaks to.
-    const client = await import(pathToFileURL(path.join(installed, 'dist/index.js')).href);
+    // Resolve both public entry points from a normal external consumer.
+    const consumer = path.join(temporary, 'consumer.mjs');
+    await writeFile(consumer, "export * from '@jiffoo/plugin-bridge';\nexport * as protocol from '@jiffoo/plugin-bridge/protocol';\n");
+    const client = await import(pathToFileURL(consumer).href);
+    const consumerRequire = createRequire(consumer);
+    assert.equal(consumerRequire('@jiffoo/plugin-bridge/package.json').name, installedManifest.name);
+    assert.equal(client.protocol.boundedPlain, client.boundedPlain);
+    await writeFile(path.join(temporary, 'consumer.mts'), "import { createPluginBridge } from '@jiffoo/plugin-bridge';\nimport { boundedPlain, type Plain } from '@jiffoo/plugin-bridge/protocol';\nconst value: Plain = 'ok'; void [createPluginBridge, boundedPlain(value)];\n");
+    run(require.resolve('typescript/bin/tsc'), ['--noEmit', '--strict', '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', 'consumer.mts']);
     assert.equal(typeof client.createPluginBridge, 'function');
     assert.equal(typeof client.parseEnvelope, 'function');
     assert.equal(typeof client.boundedPlain, 'function');
@@ -118,7 +125,7 @@ export async function verifyStandaloneBridge() {
     }
 
     // 5. The tarball hash is the token a consumer records beside the file.
-    console.log(`Standalone bridge: npm pack/install, dist bytes equal the tree build, tarball ${sha256(await readFile(tarball))}`);
+    console.log(`Standalone bridge: npm pack/install, public ESM entries and declarations, dist bytes equal the tree build, tarball ${sha256(await readFile(tarball))}`);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

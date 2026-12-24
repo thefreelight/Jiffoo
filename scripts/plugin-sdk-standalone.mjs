@@ -11,6 +11,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sdk = path.join(root, 'packages/plugin-sdk');
 const require = createRequire(import.meta.url);
 
+async function resolvePnpm(env) {
+  const runner = env.npm_execpath;
+  if (runner && /^pnpm(?:\.c?js)?$/i.test(path.basename(runner))) return runner;
+  for (const directory of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    for (const relative of ['node_modules/pnpm/bin/pnpm.cjs', '../lib/node_modules/pnpm/bin/pnpm.cjs', 'pnpm']) {
+      try {
+        const entry = await realpath(path.join(directory, relative));
+        if (/\.c?js$/i.test(entry)) return entry;
+      } catch { /* Try the next installed entry. */ }
+    }
+  }
+  throw new Error('Cannot find the pnpm JavaScript entry; run pnpm run test:extension-packages.');
+}
+
 export async function verifyStandaloneSdk() {
   // Only package-manager/CLI subprocesses and a private temporary tree; no services or database.
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'jiffoo-sdk-install with spaces-'));
@@ -35,20 +49,29 @@ export async function verifyStandaloneSdk() {
         : await realpath(path.join(nodeDirectory, 'npm'));
     }
     run(path.join(sdk, 'scripts/build.mjs'), [], root);
-    const packed = JSON.parse(run(npm, ['pack', sdk, '--json', '--pack-destination', temporary]));
+    // pnpm converts workspace build-only dependencies to portable package metadata.
+    const pnpm = await resolvePnpm(env);
+    const packOutput = run(pnpm, ['--dir', sdk, 'pack', '--pack-destination', temporary], root);
+    const filename = packOutput.trim().split(/\r?\n/).findLast(line => line.endsWith('.tgz'));
+    assert(filename, 'pnpm pack did not report an artifact');
+    const tarball = path.join(temporary, path.basename(filename));
+    const packed = JSON.parse(run(npm, ['pack', tarball, '--dry-run', '--json']));
     assert.equal(packed.length, 1);
     assert.equal(packed[0].name, '@jiffoo-core/plugin-sdk');
     assert.equal(packed[0].version, '1.0.0-alpha.11');
     assert(packed[0].files.every(file => /^(package\.json|dist\/|types\/|README\.md$|LICENSE$)/.test(file.path)));
-    const tarball = path.join(temporary, packed[0].filename);
-  run('--test', [path.join(sdk, 'test/private-key-material.test.cjs')], root);
+    run('--test', [path.join(sdk, 'test/private-key-material.test.cjs')], root);
     await writeFile(path.join(temporary, 'package.json'), '{"private":true}\n');
     run(npm, ['install', '--no-audit', '--no-fund', tarball, 'typescript@5.8.3']);
     const installed = path.join(temporary, 'node_modules/@jiffoo-core/plugin-sdk');
     const manifest = JSON.parse(await readFile(path.join(installed, 'package.json'), 'utf8'));
     assert(!JSON.stringify(manifest).includes('workspace:'));
     assert(!Object.hasOwn(manifest.dependencies, 'shared'));
+    assert.equal(manifest.name, '@jiffoo-core/plugin-sdk');
+    const sdkRequire = createRequire(path.join(installed, 'package.json'));
+    assert.throws(() => sdkRequire.resolve('shared'), { code: 'MODULE_NOT_FOUND' });
     const consumerRequire = createRequire(path.join(temporary, 'package.json'));
+    assert.equal(consumerRequire('@jiffoo-core/plugin-sdk/package.json').name, manifest.name);
     const publicSdk = consumerRequire('@jiffoo-core/plugin-sdk');
     assert.equal(new publicSdk.TaskPermanentError('RENDER_REJECTED', 'Rendering rejected').name, 'TaskPermanentError');
     assert.throws(() => new publicSdk.TaskPermanentError('invalid-code', 'Invalid'), /Invalid permanent task error/);
@@ -147,7 +170,7 @@ void projections;
 `);
     run(consumerRequire.resolve('typescript/bin/tsc'), ['--noEmit', '--strict', '--target', 'ES2022', '--module', 'Node16', '--moduleResolution', 'Node16', 'consumer.ts']);
     const hash = createHash('sha256').update(await readFile(tarball)).digest('hex');
-    console.log(`Standalone SDK: npm pack/install, installed bin create/pack/migrations, scaffold build and public projection types passed, tarball ${hash}`);
+    console.log(`Standalone SDK: pnpm pack/npm install, installed bin create/pack/migrations, scaffold build and public projection types passed, tarball ${hash}`);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

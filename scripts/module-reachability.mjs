@@ -20,7 +20,7 @@ const SOURCE_ROOTS = ['apps/api', 'apps/admin', 'apps/shop', 'packages/shared', 
 const IGNORED_DIRECTORIES = new Set(['node_modules', 'dist', 'out', 'coverage', '.next', '.turbo', 'test-results', 'visual-results', '.git']);
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
 const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx', '.json'];
-const PACKAGE_ROOTS = { '@jiffoo/shared': 'packages/shared', '@jiffoo-core/plugin-sdk': 'packages/plugin-sdk', '@jiffoo/plugin-bridge': 'packages/plugin-bridge', '@jiffoo/plugin-ui': 'packages/plugin-ui' };
+const PACKAGE_ROOTS = { 'shared': 'packages/shared', '@jiffoo/shared': 'packages/shared', '@jiffoo-core/plugin-sdk': 'packages/plugin-sdk', '@jiffoo/plugin-bridge': 'packages/plugin-bridge', '@jiffoo/plugin-ui': 'packages/plugin-ui' };
 
 function isSource(file) {
   return SOURCE_EXTENSIONS.includes(path.extname(file));
@@ -69,6 +69,8 @@ function specifiersOf(source, fileName) {
   const visit = node => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       found.add(node.moduleSpecifier.text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      found.add(node.argument.literal.text);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
       found.add(node.moduleReference.expression.text);
     } else if (ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])
@@ -111,7 +113,7 @@ function sourceBehind(resolved, root) {
 /** A specifier that can name a file of the workspace graph. */
 function isWorkspaceSpecifier(specifier) {
   return specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('@/')
-    || specifier.startsWith('shared/') || specifier.startsWith('@shared/')
+    || specifier === 'shared' || specifier.startsWith('shared/') || specifier.startsWith('@shared/')
     || specifier.startsWith('@jiffoo/') || specifier.startsWith('@jiffoo-core/');
 }
 
@@ -127,7 +129,7 @@ function workspacePackageSource(root, specifier) {
   for (const [name, prefix] of Object.entries(PACKAGE_ROOTS)) {
     if (specifier !== name && !specifier.startsWith(`${name}/`)) continue;
     const rest = specifier.slice(name.length).replace(/^\//, '');
-    const candidates = rest ? [`${prefix}/src/${rest}`] : [`${prefix}/src/index`];
+    const candidates = rest ? [`${prefix}/src/${rest}`] : [`${prefix}/index`, `${prefix}/src/index`];
     for (const candidate of candidates) {
       for (const extension of RESOLVE_EXTENSIONS) {
         if (existsSync(path.join(root, candidate + extension))) return candidate + extension;

@@ -33,6 +33,7 @@
     "db:reset": "pnpm --filter api db:reset",
     "db:seed": "pnpm --filter api db:seed",
     "test": "turbo run test",
+    "test:extension-packages": "node --test scripts/plugin-sdk-standalone.test.mjs scripts/plugin-bridge-standalone.test.mjs",
     "test:api:quality": "pnpm --filter api test:quality",
     "verify": "node scripts/verify.mjs",
     "verify:quick": "node scripts/verify.mjs --quick",

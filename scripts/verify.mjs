@@ -8,7 +8,7 @@ import { resetTestPluginSchemas } from './reset-test-plugin-schemas.mjs';
 import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan } from './verify-steps.mjs';
 import { parseShardArgs } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
-import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements } from './verify-selection.mjs';
+import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests } from './verify-selection.mjs';
 import { buildImportGraph, affectedSuites } from './module-reachability.mjs';
 import { assertIdleVerificationResources, assertMigrationFiles, assertPreResetLedger, assertReplayedMigrations, reserveVerificationPorts } from './verify-database-resources.mjs';
 
@@ -105,17 +105,17 @@ function gitFiles(args) {
 const changed = quick ? [...new Set([...gitFiles(['diff', '--name-only', '-z', 'HEAD']), ...gitFiles(['ls-files', '--others', '--exclude-standard', '-z'])])] : [];
 const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/shop/tests']))].filter(file => /\.(test|spec)\.[cm]?[jt]sx?$/.test(file)) : [];
 function sharedReachability() {
-  // The suites a shared change reaches. The workspace import graph decides it: a suite that
+  // The application suites a shared contract or extension package change reaches. The workspace import graph decides it: a suite that
   // cannot reach the changed module cannot be affected by it. The graph is built only when a
   // shared file changed, and an unresolved import keeps its application conservative.
-  const changedShared = changed.filter(file => file.startsWith('packages/shared/'));
-  if (!changedShared.length) return null;
+  const changedExtensions = changed.filter(isExtensionSourceChange);
+  if (!changedExtensions.length) return null;
   try {
     const graph = buildImportGraph(process.cwd());
-    return affectedSuites(graph, changedShared, catalogue);
+    return affectedSuites(graph, changedExtensions, catalogue);
   } catch (error) {
     // The planner never fails a gate: without the reachability the rule stays conservative.
-    console.error(`Shared reachability unavailable (${error.message}); the shared rule stays conservative.`);
+    console.error(`Extension reachability unavailable (${error.message}); the shared rule stays conservative.`);
     return null;
   }
 }
@@ -131,11 +131,21 @@ for (const { file, reason } of added) {
   console.log(`Mandatory suite added: ${file} (${reason})`);
 }
 if (shardMode) console.log(`Shard mode covers ${plannedSuites.length} planner-mandated suite(s) through the full API, Admin and Shop runs.`);
-if (selection.diagnostic) {
+if (selection.scopes.includes('extensions')) {
+  console.log('Extension package scope validates standalone packages only; application integration suites are outside this run.');
+}
+if (selection.diagnostic || selection.scopes.includes('extensions')) {
   for (const line of plannedSuiteLines(plannedSuites)) console.log(line);
 }
+if (!group && quick && !selection.diagnostic) {
+  for (const file of extensionConsumerTests(changed)) {
+    if (selectedFiles.scripts.includes(file)) continue;
+    selectedFiles.scripts.push(file);
+    console.log(`Extension consumer suite added: ${file}`);
+  }
+}
 const requirements = quickRequirements(selection);
-const scoped = !shardMode && quick && (selection.scopes.length || selectedFiles.scripts.length || added.length);
+const scoped = !shardMode && quick && (selection.scopes.length || selection.explicit && selectedFiles.scripts.length || added.length);
 const needsDatabase = !scoped || requirements.database;
 const pnpmExecPath = process.env.npm_execpath;
 const pnpm = process.platform === 'win32' && pnpmExecPath ? process.execPath : process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
@@ -289,6 +299,11 @@ if (!shardMode && quick && !selection.explicit && added.length) {
     : localSteps(databaseUrl, true);
   if (stepOptions.drift && !steps.some(([name]) => name === 'Check Prisma migration drift')) steps.splice(4, 0, ...localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions).filter(([name]) => name === 'Check Prisma migration drift'));
   steps.push(...localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions).filter(([name]) => name.startsWith('Run ')));
+}
+
+// Select package consumers even when the default or shard plan did not use scoped steps.
+if (quick && !scoped && selectedFiles.scripts.length) {
+  steps.unshift(['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]);
 }
 
 // A wide API selection runs in parallel shards.
@@ -478,6 +493,9 @@ function printSummary(summary, outputs) {
         ? `none (diagnostic run; the certifying gate would also run ${plannedSuites.length} planner-mandated suite(s)${plannedReasons.length ? `: ${plannedReasons.join('; ')}` : ''})`
         : added.map(item => `${item.file} (${item.reason})`).join('; ') || 'none';
     lines.push(`Scope: ${selection.diagnostic ? `${scopeLabel} (diagnostic run; this is not the certifying gate)` : scopeLabel}`, `Lane: ${config.laneId || 'integration'}`, `Database: ${needsDatabase ? databaseName : 'not used'}`, `Planner added suites: ${plannerLine}`);
+    if (selection.scopes.includes('extensions')) {
+      lines.push('Coverage: standalone packages and selected tooling tests; application integration not run');
+    }
     if (selection.diagnostic) {
       lines.push('Delivery status: DIAGNOSTIC (this run is not the certifying gate and is never delivery evidence)');
     }

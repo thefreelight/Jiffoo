@@ -69,6 +69,7 @@ return quick
   : [
       ['Install dependencies', [['install', '--frozen-lockfile']]],
       apiStaticStep,
+      ['Check standalone extension packages', [['run', 'test:extension-packages']]],
       ['Validate and generate Prisma client', [['--filter', 'api', 'exec', 'prisma', 'validate'], ['--filter', 'api', 'exec', 'prisma', 'generate']]],
       ['Build shared package', [['--filter', 'shared', 'build']]],
       ['Build admin application', [['--filter', 'admin', 'build']]],

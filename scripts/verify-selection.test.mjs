@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions } from './verify-selection.mjs';
+import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions } from './verify-selection.mjs';
 import { apiStaticStep, localSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold } from './verify-steps.mjs';
 
 test('Vitest execution uses the real Node executable and retains long selections verbatim', () => {
@@ -215,7 +215,7 @@ test('existing invocation catalogues retain their committed behavior', async () 
   const original = execFileSync('git', ['show', 'HEAD:scripts/verify-steps.mjs'], { encoding: 'utf8' });
   const executable = original.replace(/^import \{ localQuickVitestExclusions \} from '\.\/verify-selection\.mjs';\r?\n/m, '');
   const previous = await import(`data:text/javascript;base64,${Buffer.from('const localQuickVitestExclusions = () => [];\n' + executable).toString('base64')}`);
-  const withoutExclusions = plan => plan.filter(([name]) => name !== 'Build Shop application' && name !== apiStaticStep[0]).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
+  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
   assert.deepEqual(withoutExclusions(localSteps('url')), withoutExclusions(previous.localSteps('url')));
   assert.deepEqual(withoutExclusions(localSteps('url', true)), withoutExclusions(previous.localSteps('url', true)));
   for (const app of ['api', 'admin', 'shop']) {
@@ -245,4 +245,39 @@ test('the backend gate is mandatory for API and CI quality but not for browser o
     if (previous === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = previous;
   }
+});
+
+test('package verification follows SDK source composition without selecting unrelated packages', () => {
+  const sdk = 'scripts/plugin-sdk-standalone.test.mjs';
+  const bridge = 'scripts/plugin-bridge-standalone.test.mjs';
+  assert.deepEqual(extensionConsumerTests(['packages/shared/src/extensions/plugin-contract.ts']), [sdk]);
+  assert.deepEqual(extensionConsumerTests(['packages/plugin-sdk/scripts/build.mjs']), [sdk]);
+  assert.deepEqual(extensionConsumerTests(['packages/plugin-bridge/src/protocol.ts']), [sdk, bridge]);
+  assert.deepEqual(extensionConsumerTests(['pnpm-lock.yaml']), [sdk, bridge]);
+  assert.deepEqual(extensionConsumerTests(['apps/api/src/core/order/service.ts']), []);
+  assert.deepEqual(mandatorySuites(['packages/plugin-bridge/src/protocol.ts'], ['api'], [], {
+    sharedSuites: new Map([['apps/shop/tests/bridge.test.ts', 'packages/plugin-bridge/src/protocol.ts']]),
+  }), [{ file: 'apps/shop/tests/bridge.test.ts', reason: 'Extension package changed; the suite reaches packages/plugin-bridge/src/protocol.ts' }]);
+});
+
+test('pack-and-install checks are part of CI quality, not repeated in API shards', () => {
+  const prior = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  try {
+    const step = ['Check standalone extension packages', [['run', 'test:extension-packages']]];
+    assert.deepEqual(ciSteps('url', 'quality').find(([name]) => name === step[0]), step);
+    assert.ok(!ciSteps('url', 'api', '1/4').some(([name]) => name === step[0]));
+  } finally {
+    if (prior === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = prior;
+  }
+});
+
+test('the explicit extension package scope always packs both packages and cannot select API tests', () => {
+  const scope = parseSelection(['--quick', '--scope=extensions', '--test-files=scripts/architecture-fitness-proposal.test.mjs'], () => true);
+  assert.deepEqual(quickRequirements(scope), { apps: [], database: false, scriptOnly: true });
+  assert.deepEqual(scope.files.scripts, ['scripts/plugin-sdk-standalone.test.mjs', 'scripts/plugin-bridge-standalone.test.mjs', 'scripts/architecture-fitness-proposal.test.mjs']);
+  assert.deepEqual(mandatoryAdditions(scope, [{ file: 'apps/api/tests/core/test.test.ts', reason: 'application-only' }]), []);
+  assert.throws(() => parseSelection(['--quick', '--scope=extensions', '--scope=api'], () => true), /cannot be combined/);
+  assert.throws(() => parseSelection(['--quick', '--scope=extensions', '--test-files=apps/api/tests/core/test.test.ts'], () => true), /only runs package/);
 });

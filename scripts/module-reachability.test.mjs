@@ -123,3 +123,22 @@ test('the API reads the record labels and not the assembled message catalogue', 
   assert.ok(readers.includes('apps/api/src/core/admin/product-management/batch.ts'));
   assert.ok(readers.includes('apps/api/src/core/admin/user-management/export.ts'));
 });
+
+test('a Bridge protocol change reaches both a Shared user and an SDK declaration consumer', async () => {
+  const root = await fixture();
+  try {
+    const bridge = 'packages/plugin-bridge/src/protocol.ts';
+    for (const dir of ['packages/plugin-bridge/src', 'packages/plugin-sdk/src']) {
+      await mkdir(path.join(root, dir), { recursive: true });
+    }
+    await writeFile(path.join(root, bridge), 'export type Plain = string;');
+    await writeFile(path.join(root, 'packages/shared/src/leaf.ts'), "import type { Plain } from '../../plugin-bridge/src/protocol'; export const leaf: Plain = 'value';");
+    await writeFile(path.join(root, 'packages/plugin-sdk/src/index.ts'), "export type Message = typeof import('../../shared/src/leaf').leaf;");
+    await writeFile(path.join(root, 'apps/api/tests/core/sdk.test.ts'), "import type { Message } from '@jiffoo-core/plugin-sdk'; export type Local = Message;");
+    const graph = buildImportGraph(root);
+    const catalogue = ['apps/api/tests/core/leaf.test.ts', 'apps/api/tests/core/other.test.ts', 'apps/api/tests/core/sdk.test.ts', 'apps/admin/tests/only.test.ts'];
+    assert.deepEqual(affectedTests(graph, [bridge], catalogue).sort(), ['apps/api/tests/core/leaf.test.ts', 'apps/api/tests/core/sdk.test.ts']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

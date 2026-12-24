@@ -14,6 +14,7 @@ export const localScriptTests = new Set([
   'scripts/maintenance-proof.test.mjs',
   'scripts/verify-lane-shards.test.mjs',
   'scripts/backend-quality.test.mjs',
+  'scripts/architecture-fitness-proposal.test.mjs',
 ]);
 export const ciOnlyScriptTests = new Set(['scripts/verify-ci.test.mjs', 'scripts/update.test.mjs', 'scripts/local-trial.test.mjs']);
 export const ciOnlyVitestWrappers = new Set([
@@ -30,6 +31,13 @@ export function localQuickVitestExclusions(app) {
   return [...ciOnlyVitestWrappers].filter(file => file.startsWith(prefix)).map(file => `--exclude=${file.slice(prefix.length)}`);
 }
 
+const sdkConsumer = 'scripts/plugin-sdk-standalone.test.mjs';
+const bridgeConsumer = 'scripts/plugin-bridge-standalone.test.mjs';
+const extensionScopeScripts = new Set([
+  sdkConsumer, bridgeConsumer, 'scripts/verify-selection.test.mjs',
+  'scripts/module-reachability.test.mjs', 'scripts/architecture-fitness-proposal.test.mjs',
+]);
+
 export function parseSelection(args, exists) {
   const selections = args.filter(arg => arg.startsWith('--test-files='));
   const scopeArgs = args.filter(arg => arg.startsWith('--scope='));
@@ -40,10 +48,15 @@ export function parseSelection(args, exists) {
   if (diagnostic && args.some(arg => arg.startsWith('--shards='))) throw new Error('--diagnostic cannot be combined with --shards=N: the shard mode is the certifying full-suite run.');
   if (selections.length > 1 || (selections.length || scopeArgs.length) && !args.includes('--quick')) throw new Error('Local selection requires --quick and at most one --test-files.');
   const scopes = [...new Set(scopeArgs.flatMap(arg => arg.slice(8).split(',')))];
-  if (scopes.some(scope => !['api', 'admin', 'shop'].includes(scope))) throw new Error('Unknown verification scope.');
+  if (scopes.some(scope => !['api', 'admin', 'shop', 'extensions'].includes(scope))) throw new Error('Unknown verification scope.');
+  const extensions = scopes.includes('extensions');
+  if (extensions && (scopes.length !== 1 || diagnostic)) {
+    throw new Error('The extension package scope cannot be combined with other scopes or diagnostic mode.');
+  }
   const files = { api: [], admin: [], shop: [], scripts: [] };
   for (const file of selections.length ? selections[0].slice(13).split(',') : []) {
     if (file.split('/').some(part => part === '.' || part === '..') || !exists(file)) throw new Error(`Invalid explicit test file: ${file}`);
+    if (extensions && !extensionScopeScripts.has(file)) throw new Error('The extension package scope only runs package verification scripts.');
     if (ciOnlyVitestWrappers.has(file)) throw new Error(`${file} is CI-only and cannot run through local quick verification.`);
     if (/^scripts\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.test\.mjs$/.test(file)) {
       if (ciOnlyScriptTests.has(file)) throw new Error(`${file} is CI-only and cannot run through local quick verification.`);
@@ -56,6 +69,7 @@ export function parseSelection(args, exists) {
       files[match[1]].push(match[2]);
     }
   }
+  if (extensions) files.scripts = [...new Set([sdkConsumer, bridgeConsumer, ...files.scripts])];
   if (diagnostic && !scopes.length && !files.api.length && !files.admin.length && !files.shop.length && !files.scripts.length) {
     throw new Error('--diagnostic requires --scope= and/or --test-files=: a diagnostic run without a selection has no meaning.');
   }
@@ -66,11 +80,26 @@ export function parseSelection(args, exists) {
 // adds all of them that the selection does not already name. A diagnostic run adds none of them:
 // it prints them instead, so the operator still sees what the certifying gate would cover.
 export function mandatoryAdditions(selection, planned) {
-  if (selection.diagnostic) return [];
+  if (selection.diagnostic || selection.scopes.includes('extensions')) return [];
   return planned.filter(({ file }) => {
     const [, app, ...parts] = file.split('/');
     return !selection.files[app].includes(parts.join('/'));
   });
+}
+
+
+export function extensionConsumerTests(changed) {
+  const all = changed.some(file => ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json'].includes(file));
+  const sdk = all || changed.some(file => /^packages\/(?:plugin-sdk|plugin-bridge|shared)\//.test(file)
+    || /^scripts\/plugin-sdk-standalone(?:\.test)?\.mjs$/.test(file));
+  const bridge = all || changed.some(file => /^packages\/plugin-bridge\//.test(file)
+    || /^scripts\/plugin-bridge-standalone(?:\.test)?\.mjs$/.test(file));
+  return [...(sdk ? [sdkConsumer] : []), ...(bridge ? [bridgeConsumer] : [])];
+}
+
+export function isExtensionSourceChange(file) {
+  return /^packages\/(?:shared|plugin-sdk|plugin-bridge)\/.*\.(?:[cm]?tsx?|json)$/.test(file)
+    && !/(?:^|\/)(?:package|tsconfig)\.json$/.test(file);
 }
 
 export function mandatorySuites(changed, scopes, catalogue, options = {}) {
@@ -87,12 +116,15 @@ export function mandatorySuites(changed, scopes, catalogue, options = {}) {
   if (changed.some(file => /^apps\/api\/(?!prisma\/|tests\/).*(?:routes?\/|schemas?\/|openapi|error.code)/i.test(file))) {
     for (const file of catalogue.filter(file => file.startsWith('apps/api/tests/contract/'))) add(file, 'API contract surface changed');
   }
-  if (changed.some(file => file.startsWith('packages/shared/'))) {
+  if (changed.some(isExtensionSourceChange)) {
     // The reachability of the workspace decides the coverage: a suite that cannot reach the
     // changed module cannot be affected by it. Without that reachability the rule stays
     // conservative and covers every suite of every consumer of the package.
     if (sharedSuites) {
-      for (const [file, origin] of sharedSuites) add(file, `Shared package changed; the suite reaches ${origin}`);
+      for (const [file, origin] of sharedSuites) {
+        const label = origin.startsWith('packages/shared/') ? 'Shared package' : 'Extension package';
+        add(file, `${label} changed; the suite reaches ${origin}`);
+      }
     } else {
       for (const file of catalogue.filter(file => sharedConsumerApps.includes(file.split('/')[1]))) add(file, 'Shared package changed; conservative transitive-import coverage');
     }
@@ -118,6 +150,7 @@ export function plannedSuiteLines(suites) {
 }
 
 export function quickRequirements(selection) {
+  if (selection.scopes.includes('extensions')) return { apps: [], database: false, scriptOnly: true };
   const scriptOnly = selection.explicit && selection.files.scripts.length > 0 && !['api', 'admin', 'shop'].some(app => selection.files[app].length) && !selection.scopes.length;
   const apps = scriptOnly ? [] : [...new Set([...(selection.scopes.length ? selection.scopes : ['api', 'admin', 'shop']), ...['api', 'admin', 'shop'].filter(app => selection.files[app].length)])];
   const shopFiles = selection.files.shop;
