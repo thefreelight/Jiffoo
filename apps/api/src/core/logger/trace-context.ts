@@ -9,6 +9,8 @@ import { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify'
 import fp from 'fastify-plugin'
 import { AsyncLocalStorage } from 'async_hooks'
 import { v4 as uuidv4 } from 'uuid'
+import { performance } from 'node:perf_hooks'
+import { createRouteLatencyRecorder } from '@/infra/route-latency'
 
 export const REQUEST_ID_HEADER = 'X-Request-Id'
 export const REQUEST_ID_HEADER_LOWERCASE = 'x-request-id'
@@ -27,6 +29,7 @@ export interface TraceContext {
   parentSpanId?: string     // Parent span ID
   serviceName: string       // Service name
   startTime: number         // Request start time
+  monotonicStart?: number
   attributes: Record<string, any>  // Custom attributes
 }
 
@@ -49,7 +52,7 @@ export function getTraceContext(): TraceContext | undefined {
  */
 export function getRequestId(request?: FastifyRequest): string {
   if (request) {
-    return (request as any).requestId || 'unknown'
+    return (request as any).requestId || request.id
   }
   return getTraceContext()?.requestId || 'unknown'
 }
@@ -72,11 +75,7 @@ export function getRequestIdFromHeaders(
     headers[REQUEST_ID_HEADER] ||
     headers[LEGACY_TRACE_ID_HEADER]
 
-  if (Array.isArray(requestId)) {
-    return requestId[0] || null
-  }
-
-  return requestId || null
+  return typeof requestId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(requestId) ? requestId : null
 }
 
 /**
@@ -121,11 +120,26 @@ const traceContextPlugin: FastifyPluginAsync<{
   serviceName?: string
   headerName?: string
   generateIfMissing?: boolean
+  routeLatency?: ReturnType<typeof createRouteLatencyRecorder>
 }> = async (fastify, options) => {
   const {
     serviceName = 'jiffoo-backend',
     generateIfMissing = true
   } = options
+  const recorder = options.routeLatency ?? (process.env.NODE_ENV === 'production' ? createRouteLatencyRecorder() : undefined)
+  if (recorder && !options.routeLatency) {
+    const { logger } = await import('./logger')
+    let windowStart = Date.now()
+    const flush = () => {
+      const windowEnd = Date.now()
+      const { boundsMs, rows } = recorder.drain()
+      for (const row of rows) logger.info('API route latency window', { event: 'api_route_latency', windowStart, windowEnd, boundsMs, ...row })
+      windowStart = windowEnd
+    }
+    const timer = setInterval(flush, 60_000)
+    timer.unref()
+    fastify.addHook('onClose', async () => { clearInterval(timer); flush() })
+  }
 
   // Decorate request object
   fastify.decorateRequest('requestId', null)
@@ -133,20 +147,17 @@ const traceContextPlugin: FastifyPluginAsync<{
   fastify.decorateRequest('traceContext', null)
 
   // Request entry hook - Initialize trace context
-  fastify.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.addHook('onRequest', (request: FastifyRequest, reply: FastifyReply, done) => {
     // Get or generate requestId from request headers
     let requestId = getRequestIdFromHeaders(request.headers)
     let parentSpanId: string | undefined
 
     // Support W3C Trace Context format (traceparent header)
-    const traceparent = request.headers['traceparent'] as string
-    if (traceparent) {
-      const parts = traceparent.split('-')
-      if (parts.length >= 3) {
-        // Use traceId from traceparent if no X-Request-Id present, or just as correlation
-        if (!requestId) requestId = parts[1]
-        parentSpanId = parts[2]
-      }
+    const traceparent = request.headers.traceparent
+    const parent = typeof traceparent === 'string' && /^00-([a-f0-9]{32})-([a-f0-9]{16})-[a-f0-9]{2}$/.exec(traceparent)
+    if (parent && !/^0+$/.test(parent[1]) && !/^0+$/.test(parent[2])) {
+      if (!requestId) requestId = parent[1]
+      parentSpanId = parent[2]
     }
 
     // If no requestId and auto-generation is configured
@@ -162,12 +173,10 @@ const traceContextPlugin: FastifyPluginAsync<{
       parentSpanId,
       serviceName,
       startTime: Date.now(),
+      monotonicStart: performance.now(),
       attributes: {
         'http.method': request.method,
-        'http.url': request.url,
-        'http.host': request.hostname,
-        'http.user_agent': request.headers['user-agent'],
-        'client.ip': request.ip
+        'http.route': request.routeOptions.url
       }
     }
 
@@ -177,16 +186,13 @@ const traceContextPlugin: FastifyPluginAsync<{
       ; (request as any).traceContext = context
 
     // Set response headers
-    reply.header(REQUEST_ID_HEADER, requestId)
-    // Legacy support (optional, can be removed if strict cleanup desired)
-    // reply.header(LEGACY_TRACE_ID_HEADER, requestId) 
+    reply.header(REQUEST_ID_HEADER, context.requestId)
+    reply.header(LEGACY_TRACE_ID_HEADER, context.requestId)
 
     // Set logger context
     request.log = request.log.child({ requestId })
 
-    // Run subsequent processing in AsyncLocalStorage
-    // Note: traceStorage.run() cannot be used directly here due to Fastify's async model
-    // We pass the context through the request object
+    withTraceContext(context, done)
   })
 
   // Response completion hook - Record request completion
@@ -195,6 +201,9 @@ const traceContextPlugin: FastifyPluginAsync<{
     if (!context) return
 
     const duration = Date.now() - context.startTime
+    if (recorder && context.monotonicStart !== undefined) {
+      recorder.record(request.method, request.routeOptions.url, reply.statusCode, performance.now() - context.monotonicStart)
+    }
 
     // Add response attributes
     context.attributes['http.status_code'] = reply.statusCode
@@ -209,11 +218,11 @@ const traceContextPlugin: FastifyPluginAsync<{
         parent_span_id: context.parentSpanId,
         service: context.serviceName,
         method: request.method,
-        url: request.url,
+        route: request.routeOptions.url,
         status: reply.statusCode,
         duration_ms: duration,
         user_id: (request as any).user?.id
-      }, `${request.method} ${request.url} ${reply.statusCode} ${duration}ms`)
+      }, 'Request completed')
     }
   })
 
@@ -236,9 +245,9 @@ const traceContextPlugin: FastifyPluginAsync<{
         error: error.message,
         stack: error.stack,
         method: request.method,
-        url: request.url,
+        route: request.routeOptions.url,
         user_id: (request as any).user?.id
-      }, `Error in ${request.method} ${request.url}: ${error.message}`)
+      }, 'Request failed')
     }
   })
 

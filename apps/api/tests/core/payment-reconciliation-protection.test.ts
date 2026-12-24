@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fork, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -51,6 +51,7 @@ describe('worker payment reconciliation shared protection', () => {
         child.once('message', resolve); child.once('error', reject); child.once('exit', (code) => reject(new Error(`Worker exited before ready: ${code}`)));
       });
       expect(ready.kind).toBe('ready'); heartbeatKey = ready.heartbeatKey;
+      const workerOrigin = `http://127.0.0.1:${ready.healthPort}`;
       await command(child, { kind: 'warm', namespace });
       const manifest = { schemaVersion: 1, slug, name: slug, description: 'Worker payment test', version: '1.0.0', runtimeType: 'internal-fastify', hostProtocol: 'internal-fastify-v1', entryModule: 'server/index.js', permissions: [], contracts: [{ name: 'payment', version: 2 }] };
       await fs.mkdir(path.join(directory, 'server'));
@@ -70,28 +71,32 @@ describe('worker payment reconciliation shared protection', () => {
       const account = await prisma.paymentProviderAccount.create({ data: { namespace: 'fixture', merchantAccount: 'fixture', environment: 'test' } });
       await prisma.paymentProviderBinding.create({ data: { installationId: installation.id, providerKey: account.providerKey } });
       const sessionId = randomUUID();
-      const payment = await prisma.payment.create({ data: { providerKey: account.providerKey, idempotencyKey: sessionId, orderId, paymentMethod: slug, amount: 10, sessionId, status: 'PENDING', createdAt: new Date(Date.now() - 6 * 24 * 60 * 60000) } });
+      const payment = await prisma.payment.create({ data: { providerKey: account.providerKey, idempotencyKey: sessionId, orderId, paymentMethod: slug, amount: 10, sessionId, status: 'PENDING', attempts: 9, createdAt: new Date(Date.now() - 6 * 24 * 60 * 60000) } });
       await relay.drop();
       const unavailable = await command(child, { kind: 'reconcile' });
       expect(unavailable.result).toEqual({ scanned: 1, updated: 0, failed: 0, skipped: 1 });
       expect(unavailable.state.tasks.paymentReconciliation).toBe(true); expect(child.exitCode).toBeNull();
-      expect((await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('PENDING');
+      // The persisted counter charges a claim, even when the provider was never invoked.
+      expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: 'PENDING', attempts: 10, claimToken: null, leaseUntil: null });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus).toBe('PENDING');
       expect((await prisma.pluginInstallation.findUniqueOrThrow({ where: { id: installation.id } })).lastFailureMessage).toBeNull();
       expect(await client.zcard(`${scope}:samples`)).toBe(0); expect(await client.zcard(`${scope}:failures`)).toBe(0);
       await expect(fs.readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-      await relay.recover(2);
+      await relay.recover(1);
+      await vi.waitFor(async () => {
+        expect((await fetch(`${workerOrigin}/healthz`)).status).toBe(200);
+      }, { timeout: 5_000, interval: 100 });
       const recovered = await command(child, { kind: 'reconcile', offsetMs: 61_000 });
       expect(recovered.result).toEqual({ scanned: 1, updated: 1, failed: 0, skipped: 0 });
       expect(child.exitCode).toBeNull();
-      expect((await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('SUCCEEDED');
+      expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: 'SUCCEEDED', attempts: 0 });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus).toBe('PAID');
       expect(await client.zcard(`${scope}:samples`)).toBe(1); expect(await client.zcard(`${scope}:failures`)).toBe(0);
       expect(await fs.readFile(marker, 'utf8')).toBe('invoked\n');
     } finally {
+      await relay.drop();
       if (child.connected) child.send({ kind: 'stop' });
       const [code] = await exited; expect(code).toBe(0);
-      await relay.drop();
       const keys = await client.keys(`${namespace}:*`); if (scope) keys.push(...await client.keys(`${scope}:*`)); if (heartbeatKey) keys.push(heartbeatKey, heartbeatKey.replace('worker:heartbeat:', 'worker:last-beat:'));
       if (keys.length) await client.del(...keys); client.disconnect();
       if (orderId) {

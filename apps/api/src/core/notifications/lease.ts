@@ -1,5 +1,6 @@
 import { Prisma, type Notification } from '@prisma/client';
 import { prisma } from '@/config/database';
+import { BACKLOG_SAMPLE_SIZE, sampleDueQueue } from '@/infra/queue-backlog';
 import { CORE_PROCESS_ALIVE_STATES } from '@/infra/core-process';
 import { getPluginTimeoutMs } from '@/core/extensions/runtime/gateway-protection';
 
@@ -53,6 +54,13 @@ export function notificationClaimLimit(sendTimeoutMs: number): number {
   return Math.max(1, Math.floor(NOTIFICATION_LEASE_MS / (sendTimeoutMs + NOTIFICATION_SEND_MARGIN_MS)));
 }
 export interface NotificationLeaseClient { query(text: string, values?: unknown[]): Promise<{ rows: any[] }>; }
+export const notificationBacklog = () => sampleDueQueue(Prisma.sql`
+  SELECT extract(epoch FROM (statement_timestamp() AT TIME ZONE 'UTC') - "nextAttemptAt") AS age
+  FROM public.notifications
+  WHERE status = 'PENDING' AND "nextAttemptAt" <= statement_timestamp() AT TIME ZONE 'UTC'
+    AND attempts < ${NOTIFICATION_MAX_ATTEMPTS}
+  ORDER BY "nextAttemptAt", id LIMIT ${BACKLOG_SAMPLE_SIZE + 1}
+`);
 const stale = (id: string, write: string) => console.warn(JSON.stringify({ event: 'notification-stale-claim', kind: 'notification', id, write }));
 
 /**

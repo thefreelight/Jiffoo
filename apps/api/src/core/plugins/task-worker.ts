@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { PluginTaskDeclaration, TaskInput } from '@jiffoo/shared';
 import { Prisma, type PluginTask as StoredTask, type PluginTaskFinalFailure } from '@prisma/client';
 import { prisma } from '@/config/database';
+import { createWorkerProgress, withOperationStage } from '@/infra/operation-stage';
+import { observeTransactionEntry } from '@/infra/prisma-slow-query-extension';
 import { ensureCoreProcess, confirmDeadCoreProcesses, coreProcessSuspectMs, CORE_PROCESS_ALIVE_STATES, CORE_PROCESS_DEAD_STATES } from '@/infra/core-process';
 import { ApiError } from '@/utils/api-errors';
 import { recordPluginFailure, redactPluginFailure } from '@/core/extensions/runtime/failure';
@@ -159,6 +161,7 @@ async function releaseStaleTaskSlots(tx: TaskTransaction, policy: TaskPolicy, no
   await tx.$executeRaw`UPDATE public.plugin_task_execution_slots s SET state = 'RELEASED', "releasedAt" = ${now}, "updatedAt" = clock_timestamp() WHERE s.state IN (${Prisma.join(occupiedTaskSlots)}) AND s."lastObservedAt" < ${now} - ${staleMs} * interval '1 millisecond' AND NOT EXISTS (SELECT 1 FROM public.core_processes p WHERE p."bootNonce" = s."bootNonce" AND p.state IN (${Prisma.join(CORE_PROCESS_ALIVE_STATES)}) AND COALESCE(CASE WHEN s.kind = 'FINAL_FAILURE' THEN (SELECT h."deadlineAt" FROM public.plugin_task_final_failures h WHERE h."taskId" = s."taskId") ELSE (SELECT t."deadlineAt" FROM public.plugin_tasks t WHERE t.id = s."taskId") END, 'epoch'::timestamptz) > ${now})`;
 }
 export class PluginTaskWorker {
+  readonly progress = createWorkerProgress();
   private stopping = false;
   private abandoning = false;
   private readonly pending = new Map<string, { claim: TaskClaim; controller: AbortController; work: Promise<void> }>();
@@ -197,9 +200,9 @@ export class PluginTaskWorker {
   async tick(): Promise<void> {
     if (this.stopping) return;
     if (this.poll) return this.poll;
-    this.poll = (async () => {
+    this.poll = this.progress.run('plugin_task.poll', async () => {
       await this.releaseSettledSlots();
-      await this.recover();
+      await withOperationStage('plugin_task.recover', () => this.recover());
       await Promise.all([...this.pending.values()].filter(p => !p.controller.signal.aborted).map(async p => {
         try { await prisma.$transaction(tx => assertTaskClaim(tx, p.claim)); }
         catch { p.controller.abort(); }
@@ -208,11 +211,11 @@ export class PluginTaskWorker {
         const claim = await this.claim();
         if (!claim) break;
         const controller = new AbortController();
-        const work = Promise.resolve().then(() => this.execute(claim, controller));
+        const work = Promise.resolve().then(() => this.progress.run('plugin_task.execute', () => this.execute(claim, controller)));
         this.pending.set(claim.slotId, { claim, controller, work });
         void work.finally(() => this.pending.delete(claim.slotId)).catch(error => console.error('Plugin task execution failed', error instanceof Error ? error.name : 'UnknownError'));
       }
-    })().finally(() => { this.poll = undefined; });
+    }).finally(() => { this.poll = undefined; });
     return this.poll;
   }
   private async releaseSettledSlots(): Promise<void> {
@@ -316,9 +319,10 @@ export class PluginTaskWorker {
   }
   private async claim(): Promise<TaskClaim | null> {
     const bootNonce = await ensureCoreProcess('worker');
-    const candidates = await this.scanCandidates();
+    const candidates = await withOperationStage('plugin_task.scan', () => this.scanCandidates());
     for (const candidate of candidates) {
-      const claim = await prisma.$transaction(async tx => this.claimCandidate(tx, candidate, bootNonce));
+      const claim = await withOperationStage('plugin_task.claim', () => observeTransactionEntry(entered =>
+        prisma.$transaction(async tx => { entered(); return this.claimCandidate(tx, candidate, bootNonce); })));
       if (claim) return claim;
     }
     return null;

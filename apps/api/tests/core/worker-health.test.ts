@@ -146,18 +146,25 @@ describe('worker heartbeat and health', () => {
     expect(await admin.summary()).toEqual({ running: false, instances: 0, lastBeatAt: null });
   });
 
-  it('D: worker HTTP health checks Redis, lists six tasks, rejects other routes and closes on stop', async () => {
+  it('D: worker readiness and queue diagnostics are separate from liveness', async () => {
     const runtime = await startWorkerRuntime({ healthPort: 0 });
     stops.push(runtime.stop);
     const url = `http://127.0.0.1:${runtime.healthPort}`;
     const response = await fetch(`${url}/healthz`);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok', instanceId: runtime.instanceId, tasks: [...WORKER_TASKS] });
+    expect(await response.json()).toMatchObject({ status: 'ok', instanceId: runtime.instanceId, tasks: [...WORKER_TASKS],
+      checks: { database: true, redis: true }, progress: { 'event.poll': { completed: expect.any(Number) }, 'worker.heartbeat': { lastSuccessAt: expect.any(String) } } });
+    const queues = await (await fetch(`${url}/health/queues`)).json();
+    for (const queue of ['events', 'notifications', 'paymentReconciliation']) {
+      expect(queues[queue]).toMatchObject({ due: expect.any(Number), capped: false });
+    }
     expect((await fetch(`${url}/other`)).status).toBe(404);
     expect((await fetch(`${url}/healthz`, { method: 'POST' })).status).toBe(404);
     await disconnectRedis();
     expect((await fetch(`${url}/healthz`)).status).toBe(503);
+    expect((await fetch(`${url}/health/live`)).status).toBe(200);
     await redisCache.connect();
+    expect((await fetch(`${url}/healthz`)).status).toBe(200);
     await runtime.stop();
     stops.pop();
     await expect(fetch(`${url}/healthz`)).rejects.toMatchObject({ cause: { code: 'ECONNREFUSED' } });

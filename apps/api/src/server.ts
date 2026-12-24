@@ -54,7 +54,7 @@ import { LoggerService, logger, unifiedLogger } from '@/core/logger/unified-logg
 import { accessLogMiddleware, errorLogMiddleware } from '@/core/logger/middleware';
 import { registerRoutes } from '@/routes';
 import { performHealthCheck, livenessCheck, readinessCheck } from '@/utils/health-check';
-import traceContextPlugin from '@/core/logger/trace-context';
+import traceContextPlugin, { getRequestId } from '@/core/logger/trace-context';
 import { uploadedObjectStore } from '@/core/storage/uploaded-object-store';
 import { readMediaFile } from '@/core/storage/uploaded-media-set';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
@@ -294,17 +294,9 @@ async function buildApp() {
     fastify.addHook('onRequest', accessLogMiddleware);
     fastify.addHook('onError', errorLogMiddleware);
 
-    // R5: x-trace-id response header
-    fastify.addHook('onResponse', async (request, reply) => {
-      // Propagate trace ID to frontend for error correlation
-      const traceId = request.id;
-      reply.header('x-trace-id', traceId);
-
-    });
-
     // The only exception-to-HTTP boundary; public messages come from the catalog.
     fastify.setErrorHandler((error, request, reply) => {
-      LoggerService.logError(error instanceof Error ? error : new Error('Unhandled exception'), { context: 'Global error handler', method: request.method, requestId: request.id });
+      LoggerService.logError(error instanceof Error ? error : new Error('Unhandled exception'), { context: 'Global error handler', method: request.method, requestId: getRequestId(request) });
       return sendMappedError(reply, error);
     });
 

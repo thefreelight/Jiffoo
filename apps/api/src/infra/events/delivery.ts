@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type EventDelivery } from '@prisma/client';
 import { prisma } from '@/config/database';
+import { createWorkerProgress, withOperationStage } from '@/infra/operation-stage';
+import { observeTransactionEntry } from '@/infra/prisma-slow-query-extension';
 import { parseEventPayload, type EventKey, type PluginEvent } from '@jiffoo/shared';
 import { deliverInstallationEvent } from '@/core/extensions/runtime/plugin-runtime';
 import type { EventTransaction } from './emit';
@@ -99,12 +101,13 @@ WHERE d.ctid = ANY(ARRAY(SELECT ctid FROM picked)) AND d.status = 'PENDING' RETU
 export async function claimEventDeliveries(
   workerId: string, excluded: string[] = [], limit = EVENT_BATCH_SIZE,
 ): Promise<EventDelivery[]> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe(EVENT_CLAIM_PLANNER_SQL);
+  return observeTransactionEntry(entered => prisma.$transaction(async (tx) => {
+    entered();
+    await withOperationStage('event.claim.prepare', async () => tx.$executeRawUnsafe(EVENT_CLAIM_PLANNER_SQL));
     return tx.$queryRawUnsafe<EventDelivery[]>(
       CLAIM_EVENT_DELIVERIES_SQL, excluded, Math.min(EVENT_BATCH_SIZE, Math.max(0, limit)), workerId, randomUUID(),
     );
-  }, { maxWait: EVENT_TRANSACTION_MAX_WAIT_MS, timeout: EVENT_TRANSACTION_TIMEOUT_MS });
+  }, { maxWait: EVENT_TRANSACTION_MAX_WAIT_MS, timeout: EVENT_TRANSACTION_TIMEOUT_MS }));
 }
 
 /**
@@ -201,6 +204,7 @@ export async function recoverEventLeases(): Promise<number> {
 }
 
 export class EventDeliveryEngine {
+  readonly progress = createWorkerProgress();
   readonly timeoutMs: number;
   readonly renewalIntervalMs: number;
   private readonly renewLease: EventDeliveryLeaseRenewal;
@@ -255,7 +259,7 @@ export class EventDeliveryEngine {
 
   runOnce(): Promise<number> {
     if (this.claiming || this.stopped) return Promise.resolve(0);
-    const operation = this.claimAndDispatch();
+    const operation = this.progress.run('event.poll', () => this.claimAndDispatch());
     this.claimOperation = operation;
     void operation.finally(() => {
       if (this.claimOperation === operation) this.claimOperation = null;
@@ -266,14 +270,14 @@ export class EventDeliveryEngine {
   private async claimAndDispatch(): Promise<number> {
     this.claiming = true;
     try {
-      await recoverEventLeases();
+      await withOperationStage('event.recover', recoverEventLeases);
       if (process.env.NODE_ENV === 'test' && process.env.JIFFOO_TEST_EVENT_CLAIM_OBSERVE === '1' && process.send) {
         process.send({ kind: 'event-claim-start' });
       }
-      const deliveries = await claimEventDeliveries(this.workerId, [...this.installations], EVENT_BATCH_SIZE - this.installations.size);
+      const deliveries = await withOperationStage('event.claim', () => claimEventDeliveries(this.workerId, [...this.installations], EVENT_BATCH_SIZE - this.installations.size));
       for (const delivery of deliveries) {
         this.installations.add(delivery.installationId);
-        const operation = this.deliver(delivery);
+        const operation = this.progress.run('event.deliver', () => this.deliver(delivery));
         this.pending.add(operation);
         void operation.finally(() => this.pending.delete(operation)).catch(() => undefined);
       }

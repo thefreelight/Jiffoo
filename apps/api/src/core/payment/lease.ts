@@ -1,4 +1,5 @@
-import type { Payment } from '@prisma/client';
+import { Prisma, type Payment } from '@prisma/client';
+import { BACKLOG_SAMPLE_SIZE, sampleDueQueue } from '@/infra/queue-backlog';
 import { paymentClockOffsetMs } from './clock';
 import { paymentAttemptStatusSets } from './service';
 import { getPluginTimeoutMs } from '@/core/extensions/runtime/gateway-protection';
@@ -18,7 +19,17 @@ export function paymentQueryTimeoutMs(): number { return pluginDatabaseLimit('in
 function leaseStatusList(): string {
   return paymentAttemptStatusSets().leasableStatuses.map(status => `'${status}'`).join(',');
 }
+
+// This is the unleased due population before the configurable minimum age filter.
+export const paymentReconciliationBacklog = () => sampleDueQueue(Prisma.sql`
+  SELECT extract(epoch FROM statement_timestamp() - "nextReconcileAt") AS age
+  FROM public.payments
+  WHERE status IN (${Prisma.raw(leaseStatusList())}) AND "closureObservationId" IS NULL
+    AND "nextReconcileAt" <= statement_timestamp() AND ("leaseUntil" IS NULL OR "leaseUntil" <= statement_timestamp())
+  ORDER BY "nextReconcileAt", id LIMIT ${BACKLOG_SAMPLE_SIZE + 1}
+`);
 export async function claimPaymentReconciliations(client: PaymentLeaseClient, claimedBy: string, options: { limit?: number; minAgeMinutes?: number } = {}): Promise<Payment[]> {
+  // attempts counts claims, including work later released before provider dispatch.
   const budget = Math.max(1, Math.floor(PAYMENT_RECONCILIATION_LEASE_MS / (paymentQueryTimeoutMs() + PAYMENT_RECONCILIATION_MARGIN_MS)));
   const result = await client.query(`WITH clock AS (SELECT clock_timestamp() + $1 * interval '1 millisecond' AS now), picked AS (
     SELECT p.id FROM public.payments p, clock c

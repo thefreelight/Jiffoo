@@ -7,7 +7,7 @@ import { guardState, sealBackup, verifyBackup, fileHash, space } from '../deploy
 import { deploymentFiles, roles, sha256 } from '../deploy/release/identity.mjs';
 import { guardBackupDatabase } from './verify-backup.mjs';
 import { businessRowsHash, paymentRuntimeFields } from '../deploy/compose/backup-snapshot.mjs';
-import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isWorkerRestartAdoption, planDigest } from '../deploy/release/update.mjs';
+import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isRestartPolicyAdoption, planDigest } from '../deploy/release/update.mjs';
 import { auditDatabase } from '../deploy/release/audit-policy.mjs';
 
 test('restored image references must resolve to the same verified immutable running image', () => {
@@ -43,28 +43,39 @@ test('application environment upgrades allow only explicit additions and preserv
   for (const target of [{}, { ...current, JWT_SECRET: 'changed' }, { ...current, ADMIN_URL: 'https://other.example' }]) assert.throws(() => assertEnvironmentUpgrade(current, target), /cannot be changed or removed/);
 });
 
-test('only the worker recovery services can adopt the maintenance-preserving restart policy', () => {
-  for (const service of ['worker-1', 'worker-2', 'postgres', 'redis', 'silo']) {
-    assert.equal(isWorkerRestartAdoption(service, undefined, 'unless-stopped'), true);
-    assert.equal(isWorkerRestartAdoption(service, 'no', 'unless-stopped'), true);
-    assert.equal(isWorkerRestartAdoption(service, 'always', 'unless-stopped'), false);
-    assert.equal(isWorkerRestartAdoption(service, 'unless-stopped', 'no'), false);
-    assert.equal(isWorkerRestartAdoption(service, 'no', 'always'), false);
+test('only the declared runtime roles can adopt the maintenance-preserving restart policy', () => {
+  for (const service of ['api-1', 'api-2', 'api-lb', 'edge', 'worker-1', 'worker-2', 'postgres', 'redis', 'silo']) {
+    assert.equal(isRestartPolicyAdoption(service, undefined, 'unless-stopped'), true);
+    assert.equal(isRestartPolicyAdoption(service, 'no', 'unless-stopped'), true);
+    assert.equal(isRestartPolicyAdoption(service, 'always', 'unless-stopped'), false);
+    assert.equal(isRestartPolicyAdoption(service, 'unless-stopped', 'no'), false);
+    assert.equal(isRestartPolicyAdoption(service, 'no', 'always'), false);
   }
-  for (const service of ['db-init', 'silo-init', 'silo-volume-init', 'api-1', 'edge']) {
-    assert.equal(isWorkerRestartAdoption(service, 'no', 'unless-stopped'), false);
+  for (const service of ['db-init', 'silo-init', 'silo-volume-init', 'shop', 'admin']) {
+    assert.equal(isRestartPolicyAdoption(service, 'no', 'unless-stopped'), false);
   }
 });
 
-test('worker restart adoption requires the exact plan confirmation even without migrations', () => {
+test('runtime restart adoption requires the exact plan confirmation even without migrations', () => {
   const plan = { paths: {}, migrations: [], packages: [], environmentAdditions: [],
-    workerRestartChanges: [{ service: 'worker-1', from: 'no', to: 'unless-stopped' }] };
+    restartPolicyChanges: [{ service: 'api-1', from: 'no', to: 'unless-stopped' }] };
   plan.digest = planDigest(plan);
-  assert.throws(() => confirmedPlan(plan), /Worker recovery confirmation/);
+  assert.throws(() => confirmedPlan(plan), /Runtime recovery confirmation/);
   plan.paths.confirmation = plan.digest;
   confirmedPlan(plan);
-  plan.workerRestartChanges[0].service = 'worker-2';
+  plan.restartPolicyChanges[0].service = 'edge';
   assert.throws(() => confirmedPlan(plan), /Plan digest mismatch/);
+});
+
+test('Compose recovery does not flow through the shared bootstrap backend anchor', () => {
+  const compose = readFileSync(new URL('../deploy/compose/compose.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(compose.split('x-nginx:')[0], /restart:/);
+  for (const role of ['api-1', 'api-2']) {
+    assert.match(compose, new RegExp(`^  ${role}: \\{ <<: \\*backend, restart: unless-stopped \\}$`, 'm'));
+  }
+  assert.match(compose, /x-nginx:[\s\S]*?restart: unless-stopped[\s\S]*?^services:/m);
+  assert.match(compose, /^  api-lb:\r?\n    <<: \*nginx$/m);
+  assert.match(compose, /^  edge:\r?\n    <<: \*nginx$/m);
 });
 
 test('new application environment requires the exact plan confirmation even without migrations', () => {

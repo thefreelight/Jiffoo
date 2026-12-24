@@ -1,4 +1,6 @@
 import { prisma } from '@/config/database';
+import { withOperationStage } from '@/infra/operation-stage';
+import { observeTransactionEntry } from '@/infra/prisma-slow-query-extension';
 import { resolveSingleProvider } from '@/core/extensions/registry';
 import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
@@ -64,11 +66,12 @@ export async function deliverPendingNotifications(options: { isStopping?: () => 
 async function deliverBatch(options: { isStopping?: () => boolean }): Promise<number> {
   // Match callContract's actual invocation timeout, including its protected test control.
   const sendTimeoutMs = pluginDatabaseLimit('invocationMs', getPluginTimeoutMs());
-  const notifications = await prisma.$transaction(async tx => {
+  const notifications = await observeTransactionEntry(entered => prisma.$transaction(async tx => {
+    entered();
     const leaseClient: NotificationLeaseClient = { query: async (text, values = []) => ({ rows: await tx.$queryRawUnsafe<any[]>(text, ...values) }) };
-    await reclaimNotificationLeases(leaseClient);
-    return claimNotifications(leaseClient, coreProcessIdentity.instanceId, notificationClaimLimit(sendTimeoutMs));
-  }, { maxWait: NOTIFICATION_TRANSACTION_MAX_WAIT_MS, timeout: NOTIFICATION_TRANSACTION_TIMEOUT_MS });
+    await withOperationStage('notification.recover', () => reclaimNotificationLeases(leaseClient));
+    return withOperationStage('notification.claim', () => claimNotifications(leaseClient, coreProcessIdentity.instanceId, notificationClaimLimit(sendTimeoutMs)));
+  }, { maxWait: NOTIFICATION_TRANSACTION_MAX_WAIT_MS, timeout: NOTIFICATION_TRANSACTION_TIMEOUT_MS }));
   for (const notification of notifications) claimed.add(notification.id);
   // The provider is resolved once for the whole batch, not once per
   // notification: every notification of the batch is sent by the same enabled

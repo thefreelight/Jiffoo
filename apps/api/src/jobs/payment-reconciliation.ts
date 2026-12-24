@@ -1,5 +1,6 @@
 import { logger } from '@/core/logger/unified-logger';
 import { reconcilePendingPayments, type PaymentReconciliationOptions, type PaymentReconciliationResult } from '@/core/payment/reconciliation';
+import { createWorkerProgress } from '@/infra/operation-stage';
 
 type PaymentReconciliationJobOptions = PaymentReconciliationOptions & {
   intervalMs?: number;
@@ -12,6 +13,7 @@ type PaymentReconciliationJobOptions = PaymentReconciliationOptions & {
  * to reconcile provider status with local records.
  */
 export class PaymentReconciliationJob {
+  static readonly progress = createWorkerProgress();
   private static isRunning = false;
   private static updateInterval: NodeJS.Timeout | null = null;
   private static options: PaymentReconciliationJobOptions = {};
@@ -64,21 +66,24 @@ export class PaymentReconciliationJob {
     const startTime = Date.now();
     try {
       const { limit, minAgeMinutes } = this.options;
-      const { scanned, updated, failed, skipped } = await reconcilePendingPayments({
+      const skipCounts = { lease_budget: 0, provider_disabled: 0, protection_unavailable: 0 };
+      const { scanned, updated, failed, skipped } = await this.progress.run('payment.round', () => reconcilePendingPayments({
         limit,
         minAgeMinutes,
-      });
+        skipCounts,
+      }));
       const duration = Date.now() - startTime;
       logger.info('Payment reconciliation completed', {
         scanned,
         updated,
         failed,
         skipped,
+        skipCounts,
         durationMs: duration,
       });
       return { scanned, updated, failed, skipped };
-    } catch (error) {
-      logger.error('Payment reconciliation failed', { error });
+    } catch {
+      logger.error('Payment reconciliation failed', { stage: 'payment.round' });
     }
   }
 

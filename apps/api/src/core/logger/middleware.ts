@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { LoggerService, OperationType } from './unified-logger';
+import { getRequestId } from './trace-context';
 
 // Access log middleware
 export async function accessLogMiddleware(request: FastifyRequest, reply: FastifyReply) {
@@ -66,7 +67,7 @@ export async function errorLogMiddleware(request: FastifyRequest, reply: Fastify
   LoggerService.logError(error, {
     method: request.method,
     route: request.routeOptions.url,
-    requestId: request.id,
+    requestId: getRequestId(request),
     userId: user?.id,
     ip: request.ip
   });

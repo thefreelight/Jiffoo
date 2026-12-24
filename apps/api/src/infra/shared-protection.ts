@@ -146,6 +146,11 @@ export class SharedProtection {
     finally { if (deadline) clearTimeout(deadline); }
   }
 
+  async ready(): Promise<boolean> {
+    try { return Number(await this.evaluate('return 1', [], [])) === 1; }
+    catch { return false; }
+  }
+
   async rate(key: string, windowMs: number, limit: number) {
     if (!Number.isSafeInteger(windowMs) || windowMs <= 0 || !Number.isSafeInteger(limit) || limit <= 0) throw new Error('Invalid protection policy');
     const [allowed, remaining, retryMs] = await this.evaluate(RATE_PERMIT_SQL, [key], [windowMs, limit, randomUUID()]) as number[];

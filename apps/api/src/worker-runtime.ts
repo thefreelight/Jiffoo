@@ -33,6 +33,11 @@ import { fileUrlSecret } from '@/core/plugin-storage/service';
 import { cleanPluginFiles } from '@/jobs/plugin-file-cleanup';
 import { validateDatabaseUrl, validateRedisUrl } from '@/config/test-lane';
 import { systemSettingsService } from '@/core/settings/service';
+import { livenessCheck, readinessCheck } from '@/utils/health-check';
+import { createWorkerProgress, type OperationStage } from '@/infra/operation-stage';
+import { eventDeliveryBacklog } from '@/infra/events/backlog';
+import { notificationBacklog } from '@/core/notifications/lease';
+import { paymentReconciliationBacklog } from '@/core/payment/lease';
 
 export async function startWorkerRuntime(options: { redisUrl?: string; healthPort?: number } = {}) {
   initializePluginHostCapabilities();
@@ -48,20 +53,54 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
   let recovery: ReturnType<typeof startPluginRecoverySweeper> | undefined;
   const startedAt = new Date().toISOString();
   const heartbeatKey = `${WORKER_HEARTBEAT_PREFIX}${instanceId}`;
-  const heartbeatRedis = new Redis(options.redisUrl ?? env.REDIS_URL, { lazyConnect: true, retryStrategy: () => null, maxRetriesPerRequest: 1, connectTimeout: 1000 });
+  const heartbeatRedis = new Redis(options.redisUrl ?? env.REDIS_URL, {
+    lazyConnect: true, retryStrategy: attempt => Math.min(attempt * 100, 1_000),
+    enableOfflineQueue: false, autoResendUnfulfilledCommands: false,
+    maxRetriesPerRequest: 1, connectTimeout: 1_000, commandTimeout: 1_000,
+  });
+  // The heartbeat operation reports failures; avoid a second log for each reconnect attempt.
+  heartbeatRedis.on('error', () => undefined);
   const eventDelivery = createWorkerEventDelivery(instanceId);
   const pluginTasks = new PluginTaskWorker();
   let cleanupTimer: NodeJS.Timeout | null = null;
   let started = false;
   let heartbeatTimer: NodeJS.Timeout | null = null;
+  const progress = createWorkerProgress();
+  const sampleQueues = async () => {
+    const [events, notifications, paymentReconciliation] = await Promise.all([
+      eventDeliveryBacklog(), notificationBacklog(), paymentReconciliationBacklog(),
+    ]);
+    return { events, notifications, paymentReconciliation };
+  };
+  let queueSnapshot: { expiresAt: number; result: ReturnType<typeof sampleQueues> } | undefined;
   const healthServer = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/health/live') {
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(JSON.stringify(livenessCheck()));
+      return;
+    }
+    if (request.method === 'GET' && request.url === '/health/queues') {
+      if (!started) { response.writeHead(503).end(); return; }
+      if (!queueSnapshot || queueSnapshot.expiresAt <= Date.now()) {
+        queueSnapshot = { expiresAt: Date.now() + 10_000, result: sampleQueues() };
+      }
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(JSON.stringify(await queueSnapshot.result));
+      return;
+    }
     if (request.method !== 'GET' || request.url !== '/healthz') {
       response.writeHead(404).end();
       return;
     }
-    const healthy = started && await redisCache.ping();
-    response.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ status: healthy ? 'ok' : 'unavailable', instanceId, tasks: [...WORKER_TASKS] }));
+    const readiness = await readinessCheck('worker');
+    const healthy = started && readiness.status === 'ok';
+    response.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    response.end(JSON.stringify({ status: healthy ? 'ok' : 'unavailable', checks: readiness.checks,
+      instanceId, tasks: WORKER_TASKS, progress: {
+        ...progress.snapshot(), ...eventDelivery.progress.snapshot(), ...pluginTasks.progress.snapshot(),
+        ...PaymentReconciliationJob.progress.snapshot(),
+      },
+    }));
   });
   let notificationTimer: NodeJS.Timeout | null = null;
   let unpaidTimer: NodeJS.Timeout | null = null;
@@ -78,9 +117,9 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     void work.finally(() => drainItems.delete(work)).catch(() => undefined);
     return work;
   };
-  const run = (task: () => Promise<unknown>, context: string) => {
-    const operation = task().then(() => undefined).catch((error) => {
-      winstonLogger.error(context, { component: 'Worker', error: error instanceof Error ? error.message : String(error) });
+  const run = (stage: OperationStage, task: () => Promise<unknown>, context: string) => {
+    const operation = progress.run(stage, task).then(() => undefined).catch(() => {
+      winstonLogger.error(context, { component: 'Worker', stage });
     });
     pending.add(operation);
     pendingLabels.set(operation, context);
@@ -157,14 +196,15 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     }
     await finishCoreProcess();
     if (heartbeatRedis.status === 'ready') {
-      await run(() => heartbeatRedis.del(heartbeatKey), 'Worker heartbeat deletion failed');
+      await run('worker.heartbeat_cleanup', () => heartbeatRedis.del(heartbeatKey), 'Worker heartbeat deletion failed');
     }
-    const heartbeatEnded = heartbeatRedis.status === 'end' ? Promise.resolve()
+    // A reconnecting socket has already closed. Cancelling its retry cannot emit a second end event.
+    const heartbeatEnded = ['end', 'close', 'reconnecting'].includes(heartbeatRedis.status) ? Promise.resolve()
       : new Promise<void>((resolve) => heartbeatRedis.once('end', resolve));
     heartbeatRedis.disconnect();
     await heartbeatEnded;
     const cacheRedis = redisCache.getRawClient();
-    const cacheEnded = cacheRedis.status === 'end' ? Promise.resolve()
+    const cacheEnded = ['end', 'close', 'reconnecting'].includes(cacheRedis.status) ? Promise.resolve()
       : new Promise<void>((resolve) => cacheRedis.once('end', resolve));
     await redisCache.disconnect();
     await cacheEnded;
@@ -193,15 +233,15 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
       privateFilesRunning = true;
       try { await cleanPluginFiles(() => stopping); } finally { privateFilesRunning = false; }
     };
-    void run(cleanPrivateFiles, 'Private file cleanup failed');
-    privateFilesTimer = setInterval(() => void run(cleanPrivateFiles, 'Private file cleanup failed'), 10_000);
-    await run(cleanupEvents, 'Event cleanup failed');
-    cleanupTimer = setInterval(() => void run(cleanupEvents, 'Event cleanup failed'), EVENT_CLEANUP_INTERVAL_MS);
-    await run(() => OrderService.cancelExpiredUnpaidOrders(), 'Unpaid order timeout failed');
-    unpaidTimer = setInterval(() => void run(() => OrderService.cancelExpiredUnpaidOrders(), 'Unpaid order timeout failed'), 60_000);
+    void run('worker.private_files', cleanPrivateFiles, 'Private file cleanup failed');
+    privateFilesTimer = setInterval(() => void run('worker.private_files', cleanPrivateFiles, 'Private file cleanup failed'), 10_000);
+    await run('event.cleanup', cleanupEvents, 'Event cleanup failed');
+    cleanupTimer = setInterval(() => void run('event.cleanup', cleanupEvents, 'Event cleanup failed'), EVENT_CLEANUP_INTERVAL_MS);
+    await run('worker.unpaid_orders', () => OrderService.cancelExpiredUnpaidOrders(), 'Unpaid order timeout failed');
+    unpaidTimer = setInterval(() => void run('worker.unpaid_orders', () => OrderService.cancelExpiredUnpaidOrders(), 'Unpaid order timeout failed'), 60_000);
     const sendNotifications = () => deliverPendingNotifications({ isStopping: () => stopping });
-    await run(sendNotifications, 'Notification delivery failed');
-    notificationTimer = setInterval(() => void run(sendNotifications, 'Notification delivery failed'), 10_000);
+    await run('notification.batch', sendNotifications, 'Notification delivery failed');
+    notificationTimer = setInterval(() => void run('notification.batch', sendNotifications, 'Notification delivery failed'), 10_000);
     if (process.env.ENABLE_PAYMENT_RECONCILIATION_JOB !== 'false') {
       PaymentReconciliationJob.start({
         intervalMs: Number(process.env.PAYMENT_RECONCILIATION_INTERVAL_MS || 600_000) || 600_000,
@@ -209,7 +249,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
         minAgeMinutes: Number(process.env.PAYMENT_RECONCILIATION_MIN_AGE_MINUTES || 2) || 2,
       });
     }
-    const beat = () => run(async () => {
+    const beat = () => run('worker.heartbeat', async () => {
       const value = JSON.stringify({ instanceId, hostname: hostname(), pid: process.pid, startedAt, lastBeatAt: new Date().toISOString() });
       await heartbeatRedis.set(heartbeatKey, value, 'EX', WORKER_HEARTBEAT_TTL_SECONDS);
       await heartbeatRedis.set(`${WORKER_LAST_BEAT_PREFIX}${instanceId}`, value, 'EX', WORKER_LAST_BEAT_TTL_SECONDS);

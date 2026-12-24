@@ -1,5 +1,7 @@
 import { prisma } from '@/config/database';
 import { redisCache } from '@/core/cache/redis';
+import { sharedProtection } from '@/infra/shared-protection';
+import { dependencyProbe } from '@/infra/dependency-probe';
 import { env } from '@/config/env';
 import { getRuntimeBuildInfo } from './runtime-build-info';
 
@@ -38,59 +40,16 @@ const startTime = Date.now();
 /**
  * Check database connectivity and measure latency
  */
-async function checkDatabase(): Promise<ComponentHealth> {
-  const start = Date.now();
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    return {
-      status: 'ok',
-      latency_ms: Date.now() - start,
-    };
-  } catch (error) {
-    return {
-      status: 'error',
-      latency_ms: Date.now() - start,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
-}
+const checkDatabase = dependencyProbe(async () => { await prisma.$queryRaw`SELECT 1`; return true; }, 1_500);
 
 /**
  * Check Redis connectivity and measure latency
  */
-async function checkRedis(): Promise<ComponentHealth> {
-  const start = Date.now();
-  try {
-    const isConnected = redisCache.getConnectionStatus();
-    if (!isConnected) {
-      return {
-        status: 'error',
-        latency_ms: Date.now() - start,
-        error: 'Redis not connected',
-      };
-    }
-
-    const pong = await redisCache.ping();
-    if (!pong) {
-      return {
-        status: 'error',
-        latency_ms: Date.now() - start,
-        error: 'Redis ping failed',
-      };
-    }
-
-    return {
-      status: 'ok',
-      latency_ms: Date.now() - start,
-    };
-  } catch (error) {
-    return {
-      status: 'error',
-      latency_ms: Date.now() - start,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
-  }
-}
+const checkRedis = dependencyProbe(() => sharedProtection.ready(), 1_500);
+const checkWorkerRedis = dependencyProbe(async () => {
+  const [protection, cache] = await Promise.all([sharedProtection.ready(), redisCache.ping()]);
+  return protection && cache;
+}, 1_500);
 
 /**
  * Check plugin loading status
@@ -119,7 +78,7 @@ export async function performHealthCheck(fastify?: any): Promise<HealthCheckResu
   if (dbHealth.status === 'error') {
     status = 'unhealthy'; // DB is critical
   } else if (redisHealth.status === 'error' || pluginHealth.failed > 0) {
-    status = 'degraded'; // Redis/plugins are non-critical but important
+    status = 'degraded'; // This describes components; readiness separately gates serving traffic.
   }
 
   return {
@@ -153,16 +112,18 @@ export function livenessCheck(): { status: 'ok'; timestamp: string } {
  * Readiness check - checks if app can serve traffic
  * Used by the readiness endpoint.
  */
-export async function readinessCheck(): Promise<{
+export async function readinessCheck(kind: 'api' | 'worker' = 'api', probes = {
+  database: checkDatabase, redis: checkRedis, workerRedis: checkWorkerRedis,
+}): Promise<{
   status: 'ok' | 'not_ready';
   checks: { database: boolean; redis: boolean };
 }> {
   const [dbHealth, redisHealth] = await Promise.all([
-    checkDatabase(),
-    checkRedis(),
+    probes.database(),
+    kind === 'worker' ? probes.workerRedis() : probes.redis(),
   ]);
 
-  const isReady = dbHealth.status === 'ok';
+  const isReady = dbHealth.status === 'ok' && redisHealth.status === 'ok';
 
   return {
     status: isReady ? 'ok' : 'not_ready',

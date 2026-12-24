@@ -54,6 +54,7 @@ x-nginx: &nginx
   tmpfs: [/tmp]
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
+  restart: unless-stopped
   healthcheck:
     test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/health']
     interval: 5s
@@ -135,8 +136,8 @@ services:
       postgres: { condition: service_healthy }
     healthcheck: { disable: true }
     command: [node, /app/deploy/compose/db-init.mjs]
-  api-1: { <<: *backend }
-  api-2: { <<: *backend }
+  api-1: { <<: *backend, restart: unless-stopped }
+  api-2: { <<: *backend, restart: unless-stopped }
   worker-1: &worker
     <<: *backend
     restart: unless-stopped

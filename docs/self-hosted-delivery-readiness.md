@@ -652,3 +652,42 @@ maintenance on the actual target are still pending target details and
 authorization. Prior GitHub-hosted fixture backup/update results at this
 exact source are inherited; there is no certified legacy conversion.
 Leave the existing legacy installer and update URLs unchanged.
+## Runtime recovery and diagnostics contract
+
+- Canonical Compose applies `unless-stopped` to both API replicas, API LB, and Edge.
+  The host tools retain their explicit maintenance stops and bounded drain. Adoption
+  during an update is limited to the named services and requires exact plan confirmation.
+- API `/health/live` is process liveness. API `/health/ready` returns 503 when
+  PostgreSQL or Redis request protection is unavailable. API LB and Edge use
+  `/health` for readiness and `/health/live` for their own process liveness.
+- Worker `/health/live` is liveness; `/healthz` combines dependency readiness
+  with process-local stage progress. A successful empty poll is proof of a
+  completed poll, not a completed delivery. The internal Worker `/health/queues`
+  reports due depth up to 1,000 and age. `capped: true` denotes a lower bound;
+  a null queue denotes a failed or timed-out sample. Payment depth is sampled
+  before applying the configurable minimum age filter. Keep these ports internal.
+- `prisma_operation_wall` includes client overhead, and may include pool and
+  server waits. `prisma_transaction_entry_wall` ends when the interactive
+  callback starts; it includes pool admission and transaction setup and cannot
+  isolate pool time. P2024 identifies a pool timeout. Use PostgreSQL wait samples
+  and statement deltas to separate server execution and lock contention.
+- Request correlation is established before response headers are sent. Central
+  integration point: persist the selected correlation context through the
+  architecture-owned Order/Outbox boundary and restore it during delivery.
+  This package does not change that composition or event payloads.
+- Payment `attempts` counts claims in the current reconciliation sequence, not
+  provider dispatch or provider failures. An accepted success observation
+  resets it. Known skips are reported per round without changing the ledger.
+  A separate durable dispatch or failure budget needs a central decision on
+  the counting event, historical interpretation, and how a crash between its
+  persistence and remote dispatch is accounted for under the lease fence.
+
+Use `node scripts/backend-baseline.mjs --plan` for the reproducible fixture and
+workload matrix, `node scripts/backend-baseline.mjs --overhead` for the local
+histogram microbenchmark, and `scripts/backend-baseline-postgres.sql` with
+`psql` at approved benchmark window boundaries. PostgreSQL statement totals
+require the optional extension already provisioned in the approved target;
+never enable it or reset counters on a shared service. Collect process CPU,
+RSS, GC and the Node event loop histogram alongside API route histograms.
+Submit the fixture seed, route mix, origins, duration, abort budgets, and
+approval for any provider or dependency fault before executing the live matrix.

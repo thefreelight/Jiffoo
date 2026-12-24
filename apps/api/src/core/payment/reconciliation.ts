@@ -14,6 +14,8 @@ import { paymentNow, PAYMENT_SESSION_LIFETIME_MS } from './clock';
 import { decimalToMinor } from '@/core/shared/money';
 import { writePaymentAudit } from './service';
 import { claimPaymentReconciliations, paymentLeaseAllowsQuery, releasePaymentReconciliation, type PaymentLeaseClient } from './lease';
+import { withOperationStage } from '@/infra/operation-stage';
+import { observeTransactionEntry } from '@/infra/prisma-slow-query-extension';
 import { coreProcessIdentity } from '@/infra/core-process-identity';
 import type { PaymentFact } from '@jiffoo/shared';
 import { observePaymentFact } from './observations';
@@ -415,7 +417,8 @@ export async function queryPaymentByRequestKey(paymentId: string, claimToken?: s
   return observePaymentFact(payment.paymentMethod, fact, 'query', claimToken, payment.id);
 }
 
-export type PaymentReconciliationOptions = { limit?: number; minAgeMinutes?: number };
+export type ReconciliationSkip = 'lease_budget' | 'provider_disabled' | 'protection_unavailable';
+export type PaymentReconciliationOptions = { limit?: number; minAgeMinutes?: number; skipCounts?: Record<ReconciliationSkip, number> };
 export type PaymentReconciliationResult = { scanned: number; updated: number; failed: number; skipped: number };
 const client: PaymentLeaseClient = { query: async (sql, values = []) => ({ rows: await prisma.$queryRawUnsafe<any[]>(sql, ...values) }) };
 export const PAYMENT_RECONCILIATION_MAX_ATTEMPTS = 10;
@@ -470,10 +473,17 @@ export function paymentNextReconcileAt(attempts: number, now: Date, delayMs: num
   return new Date(now.getTime() + delayMs);
 }
 export async function reconcilePendingPayments(options: PaymentReconciliationOptions = {}): Promise<PaymentReconciliationResult> {
-  const payments = await prisma.$transaction(async tx => claimPaymentReconciliations({
-    query: async (sql, values = []) => ({ rows: await tx.$queryRawUnsafe<any[]>(sql, ...values) }),
-  }, coreProcessIdentity.instanceId, options), { maxWait: PAYMENT_TRANSACTION_MAX_WAIT_MS, timeout: PAYMENT_TRANSACTION_TIMEOUT_MS });
+  const payments = await withOperationStage('payment.claim', () => observeTransactionEntry(entered => prisma.$transaction(async tx => {
+    entered();
+    return claimPaymentReconciliations({
+      query: async (sql, values = []) => ({ rows: await tx.$queryRawUnsafe<any[]>(sql, ...values) }),
+    }, coreProcessIdentity.instanceId, options);
+  }, { maxWait: PAYMENT_TRANSACTION_MAX_WAIT_MS, timeout: PAYMENT_TRANSACTION_TIMEOUT_MS })));
   const result = { scanned: payments.length, updated: 0, failed: 0, skipped: 0 };
+  const skip = (reason: ReconciliationSkip) => {
+    result.skipped++;
+    if (options.skipCounts) options.skipCounts[reason]++;
+  };
   let stopBatch = false;
   for (const payment of payments) {
     // The delay of the next reconciliation of a payment whose provider could
@@ -482,16 +492,16 @@ export async function reconcilePendingPayments(options: PaymentReconciliationOpt
     // not queried by the whole fleet on the same schedule.
     let failureDelayMs: number | undefined;
     try {
-      if (stopBatch || !await paymentLeaseAllowsQuery(client, payment)) { stopBatch = true; result.skipped++; continue; }
-      const instance = await getDefaultInstallationRowWithPackage(payment.paymentMethod);
-      if (instance && (!instance.enabled || instance.deletedAt || instance.plugin.deletedAt)) { result.skipped++; continue; }
-      if (await queryPaymentByRequestKey(payment.id, payment.claimToken!)) result.updated++;
+      if (stopBatch || !await withOperationStage('payment.admission', () => paymentLeaseAllowsQuery(client, payment))) { stopBatch = true; skip('lease_budget'); continue; }
+      const instance = await withOperationStage('payment.admission', () => getDefaultInstallationRowWithPackage(payment.paymentMethod));
+      if (instance && (!instance.enabled || instance.deletedAt || instance.plugin.deletedAt)) { skip('provider_disabled'); continue; }
+      if (await withOperationStage('payment.provider', () => queryPaymentByRequestKey(payment.id, payment.claimToken!))) result.updated++;
     } catch (error) {
-      if (error instanceof SharedProtectionUnavailable) result.skipped++; else result.failed++;
+      if (error instanceof SharedProtectionUnavailable) skip('protection_unavailable'); else result.failed++;
       if (!(error instanceof SharedProtectionUnavailable)) {
         const delayMs = paymentReconcileDelayMs(payment.attempts);
         failureDelayMs = delayMs;
-        await prisma.$transaction(async tx => {
+        await withOperationStage('payment.settle', () => prisma.$transaction(async tx => {
         await lockOrder(tx, payment.orderId); await lockPayment(tx, payment.id);
         const changed = await tx.payment.updateMany({ where: { id: payment.id, claimToken: payment.claimToken,
           status: { in: ['CREATING', 'PENDING', 'UNKNOWN', 'SUCCEEDED', 'CANCELLED'] } }, data: {
@@ -502,7 +512,7 @@ export async function reconcilePendingPayments(options: PaymentReconciliationOpt
         if (changed.count && payment.attempts >= PAYMENT_RECONCILIATION_MAX_ATTEMPTS) await writePaymentAudit(tx, {
           actorId: 'system', action: 'PAYMENT_REVIEW_REQUIRED', targetType: 'payment', targetId: payment.id, summary: { reason: 'query_budget_exhausted' },
         });
-      }, { maxWait: PAYMENT_TRANSACTION_MAX_WAIT_MS, timeout: PAYMENT_TRANSACTION_TIMEOUT_MS });
+      }, { maxWait: PAYMENT_TRANSACTION_MAX_WAIT_MS, timeout: PAYMENT_TRANSACTION_TIMEOUT_MS }));
       }
     }
     finally {
@@ -511,7 +521,7 @@ export async function reconcilePendingPayments(options: PaymentReconciliationOpt
       // the same backed off interval that the failure path stored, and a
       // successful round keeps the business cadence of one minute.
       const releaseDelayMs = stopBatch ? 0 : failureDelayMs ?? PAYMENT_RECONCILE_BASE_INTERVAL_MS;
-      await releasePaymentReconciliation(client, payment, releaseDelayMs);
+      await withOperationStage('payment.release', () => releasePaymentReconciliation(client, payment, releaseDelayMs));
     }
   }
   return result;

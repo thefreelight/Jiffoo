@@ -1,4 +1,5 @@
 import { prisma } from '@/config/database';
+import { withOperationStage } from '@/infra/operation-stage';
 
 export const EVENT_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -51,14 +52,14 @@ async function deleteEventsBatch(): Promise<number | null> {
 export async function cleanupEvents(): Promise<{ deliveries: number; events: number }> {
   let deliveries = 0;
   for (;;) {
-    const deleted = await deleteDeliveriesBatch();
+    const deleted = await withOperationStage('event.cleanup.deliveries', deleteDeliveriesBatch);
     if (deleted === null) return { deliveries, events: 0 };
     deliveries += deleted;
     if (deleted < CLEANUP_BATCH_SIZE) break;
   }
   let events = 0;
   for (;;) {
-    const deleted = await deleteEventsBatch();
+    const deleted = await withOperationStage('event.cleanup.records', deleteEventsBatch);
     if (deleted === null) return { deliveries, events };
     events += deleted;
     if (deleted < CLEANUP_BATCH_SIZE) break;
