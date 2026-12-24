@@ -202,12 +202,25 @@ export class PluginTaskWorker {
     if (this.poll) return this.poll;
     this.poll = this.progress.run('plugin_task.poll', async () => {
       await this.releaseSettledSlots();
-      await withOperationStage('plugin_task.recover', () => this.recover());
+      // The database is still checked every tick. Empty queues do not need a
+      // scheduler lock or an installation-by-installation pass.
+      const [work] = await withOperationStage('plugin_task.scan', () =>
+        prisma.$queryRaw<Array<{ due: boolean; recoverable: boolean }>>`
+          SELECT
+            (EXISTS (SELECT 1 FROM public.plugin_tasks WHERE status = 'PENDING' AND "nextAttemptAt" <= statement_timestamp())
+              OR EXISTS (SELECT 1 FROM public.plugin_task_final_failures WHERE status = 'PENDING')) AS due,
+            (EXISTS (SELECT 1 FROM public.plugin_tasks WHERE status IN ('PENDING', 'RUNNING'))
+              OR EXISTS (SELECT 1 FROM public.plugin_task_final_failures WHERE status IN ('PENDING', 'RUNNING'))
+              OR EXISTS (SELECT 1 FROM public.plugin_task_execution_slots WHERE state IN ('ACTIVE', 'LINGERING'))) AS recoverable
+        `);
+      if (work.recoverable || deathScanDue(this.lastDeathScan, Date.now())) {
+        await withOperationStage('plugin_task.recover', () => this.recover());
+      }
       await Promise.all([...this.pending.values()].filter(p => !p.controller.signal.aborted).map(async p => {
         try { await prisma.$transaction(tx => assertTaskClaim(tx, p.claim)); }
         catch { p.controller.abort(); }
       }));
-      for (let count = 0; count < 256 && !this.stopping; count++) {
+      for (let count = 0; (work.due || work.recoverable) && count < 256 && !this.stopping; count++) {
         const claim = await this.claim();
         if (!claim) break;
         const controller = new AbortController();
@@ -237,7 +250,20 @@ export class PluginTaskWorker {
     const policy = (scheduler?.policy as TaskPolicy | undefined) ?? DEFAULT_TASK_POLICY;
     const slots = await prisma.pluginTaskExecutionSlot.findMany({ where: { state: { in: occupiedTaskSlots } } });
     if (slots.length >= policy.globalSlots) return [];
-    const installations = await prisma.$queryRaw<Array<{ id: string }>>`SELECT i.id FROM public.plugin_installations i JOIN public.plugin_installs p ON p.slug = i."pluginSlug" LEFT JOIN public.plugin_task_fairness f ON f."installationId" = i.id WHERE i.enabled AND i."deletedAt" IS NULL AND p."deletedAt" IS NULL AND NOT i."taskDependencyUnavailable" ORDER BY coalesce(f."lastServedSequence",0), i.id`;
+    const installations = await prisma.$queryRaw<Array<{ id: string }>>`
+      WITH ready_installations AS (
+        SELECT "installationId" FROM public.plugin_tasks
+        WHERE status = 'PENDING' AND "nextAttemptAt" <= statement_timestamp()
+        UNION
+        SELECT t."installationId" FROM public.plugin_task_final_failures h
+        JOIN public.plugin_tasks t ON t.id = h."taskId" WHERE h.status = 'PENDING'
+      )
+      SELECT i.id FROM ready_installations q JOIN public.plugin_installations i ON i.id = q."installationId"
+      JOIN public.plugin_installs p ON p.slug = i."pluginSlug"
+      LEFT JOIN public.plugin_task_fairness f ON f."installationId" = i.id
+      WHERE i.enabled AND i."deletedAt" IS NULL AND p."deletedAt" IS NULL AND NOT i."taskDependencyUnavailable"
+      ORDER BY coalesce(f."lastServedSequence",0), i.id`;
+    if (!installations.length) return [];
     const candidates: ClaimCandidate[] = [];
     for (const candidate of installations) {
       if (this.options.installationIds && !this.options.installationIds.includes(candidate.id) || slots.filter(s => s.installationId === candidate.id).length >= policy.installationSlots) continue;
@@ -521,7 +547,14 @@ export class PluginTaskWorker {
         // A slot that stopped being observed is stale, whatever the state of
         // its owner: its invocation is gone, or its handler never settles.
         await releaseStaleTaskSlots(tx, scheduler.policy, now);
-        const installations = await tx.pluginInstallation.findMany({ where: this.options.installationIds ? { id: { in: this.options.installationIds } } : {}, include: { plugin: true }, orderBy: { id: 'asc' }, take: RECOVERY_INSTALLATION_BATCH + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+        const installations = await tx.pluginInstallation.findMany({
+          where: {
+            ...(this.options.installationIds ? { id: { in: this.options.installationIds } } : {}),
+            tasks: { some: { OR: [{ status: { in: ['PENDING', 'RUNNING'] } }, { finalFailure: { is: { status: { in: ['PENDING', 'RUNNING'] } } } }] } },
+          },
+          include: { plugin: true }, orderBy: { id: 'asc' }, take: RECOVERY_INSTALLATION_BATCH + 1,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        });
         const page = installations.slice(0, RECOVERY_INSTALLATION_BATCH);
         const recovered: RecoveredClaim[] = [];
         // The budget of this transaction: the number of tasks the recovery may

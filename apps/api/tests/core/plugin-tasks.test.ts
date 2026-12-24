@@ -112,6 +112,23 @@ it('retains idempotency keys and normalized delay requests through cancellation 
   expect((await f.run(() => f.api.list({ status: 'cancelled' }))).items).toHaveLength(1);
   expect((await prisma.pluginTask.findUniqueOrThrow({ where: { id: first.id } })).payload).toEqual({ a: 1, b: 2 });
 });
+it('discovers a committed burst after idle ticks without duplicate execution across workers', async () => {
+  const f = await fixture();
+  const seen: string[] = [];
+  const execute = async (claim: TaskClaim) => { seen.push(claim.task.id); return { done: true }; };
+  const first = f.worker(execute);
+  const second = f.worker(execute);
+  await Promise.all([first.tick(), second.tick()]);
+  first.start();
+  second.start();
+  const started = performance.now();
+  const queued = await Promise.all(Array.from({ length: 12 }, (_, i) => f.enqueue(`empty-to-busy-${i}`)));
+  await eventually(async () => await prisma.pluginTask.count({ where: { installationId: f.installationId, status: 'SUCCEEDED' } }) === queued.length);
+  await Promise.all([first.drain(), second.drain()]);
+  expect(seen.sort()).toEqual(queued.map(row => row.id).sort());
+  console.info(JSON.stringify({ event: 'scheduler_fixture_burst', tasks: queued.length, workers: 2, enqueueToDrainMs: Math.round(performance.now() - started) }));
+});
+
 it('reserves bootstrap keys and preserves ordinary replay after handler declaration removal', async () => {
   const f = await fixture();
   await expect(f.enqueue('admin-repair-bootstrap:forged')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
