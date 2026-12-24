@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, assertFullUpdateEvidence, sourceDeploymentPolicy, deploymentFiles, roles, requiredJobs, sha256 } from '../deploy/release/identity.mjs';
+import { checkPrivateBundleInventory } from './check-private-bundle-inventory.mjs';
 
 const commit = 'a'.repeat(40), digest = 'sha256:' + 'b'.repeat(64);
 function fixture() {
@@ -11,6 +12,49 @@ function fixture() {
     images: Object.fromEntries(roles.map(role => [role, { reference: digest, digest, platformDigest: digest }])),
     deployment: deploymentFiles.map(path => ({ path, size: 1, sha256: sha256(Buffer.from('x')) })) };
 }
+
+function offlineBundle(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'private-bundle-inventory-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const items = new Map([
+    ...['INSTALL.md', 'check-compose.mjs', 'image-identities.json', 'images.tar', 'private-host.sh', 'private.env.example'].map(name => [name, 'fixture']),
+    ['release/release.json', JSON.stringify(fixture())],
+    ...deploymentFiles.map(name => [`release/${name}`, 'x']),
+  ]);
+  for (const [name, bytes] of items) {
+    const filename = join(directory, name);
+    mkdirSync(dirname(filename), { recursive: true });
+    writeFileSync(filename, bytes);
+  }
+  const sums = [...items].map(([name, bytes]) => `${sha256(Buffer.from(bytes))}  ${name}\n`).join('');
+  writeFileSync(join(directory, 'SHA256SUMS'), sums);
+  return { directory, sums, counted: items.size };
+}
+
+test('clean private bundle has a complete inventory and checksums for the chosen commit', async t => {
+  const { directory, counted } = offlineBundle(t);
+  assert.deepEqual(await checkPrivateBundleInventory(directory, commit), { commit, checkedMembers: counted });
+  await assert.rejects(checkPrivateBundleInventory(directory, 'c'.repeat(40)), /private release metadata/);
+});
+
+test('private bundle rejects an unlisted extra deployment environment even when all known files match', async t => {
+  const { directory } = offlineBundle(t);
+  writeFileSync(join(directory, 'release', 'deploy', 'compose', '.env'), 'SYNTHETIC_FIXTURE=only');
+  await assert.rejects(checkPrivateBundleInventory(directory, commit), /Unexpected or non-regular/);
+});
+
+test('private bundle rejects incomplete, duplicated, or modified checksum members', async t => {
+  const { directory, sums } = offlineBundle(t);
+  const file = join(directory, 'SHA256SUMS');
+  const [first, ...rest] = sums.trimEnd().split('\n');
+  writeFileSync(file, rest.join('\n') + '\n');
+  await assert.rejects(checkPrivateBundleInventory(directory, commit), /Incomplete checksum/);
+  writeFileSync(file, sums + first + '\n');
+  await assert.rejects(checkPrivateBundleInventory(directory, commit), /Invalid checksum/);
+  writeFileSync(file, sums);
+  writeFileSync(join(directory, 'images.tar'), 'modified fixture');
+  await assert.rejects(checkPrivateBundleInventory(directory, commit), /Bundle member checksum mismatch/);
+});
 test('release schema rejects unknown fields, mismatched source and production use of local fixtures', () => {
   assertManifest(fixture(), commit, true);
   for (const mutate of [value => { value.extra = true; }, value => { value.sourceCommit = 'c'.repeat(40); }, value => { value.images.backend.reference = 'mutable:latest'; }, value => { value.deployment.pop(); }]) {

@@ -47,6 +47,13 @@ Use a new installation directory: do not extract over an installed release.
 `load` checks each file, restores the Docker image archive, sets the
 edge startup script's executable bit and runs the stock local verifier.
 
+For an engineering review from a trusted source checkout, the optional
+read-only `node scripts/check-private-bundle-inventory.mjs CLEAN_EXTRACTED_DIR FULL_SOURCE_SHA`
+also checks for extra, unlisted files before site configuration is added.
+Use it on the untouched extraction, not the installed release containing
+`.env` or site overlays. It does not load images, replace the existing
+installer, or authenticate the source of the archive.
+
 Edit `release/deploy/compose/.env` locally. Replace the sample project
 name, edge port, bucket, DNS origins and absolute TLS paths. Supply
 independent secrets for JWT, the URL-safe PostgreSQL password, S3 root and

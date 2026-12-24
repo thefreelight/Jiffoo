@@ -691,3 +691,103 @@ never enable it or reset counters on a shared service. Collect process CPU,
 RSS, GC and the Node event loop histogram alongside API route histograms.
 Submit the fixture seed, route mix, origins, duration, abort budgets, and
 approval for any provider or dependency fault before executing the live matrix.
+
+## Self-Hosted security and supply-chain baseline — 2026-12-24
+
+This is a passive review of A, `jiffoo-local-use:18447`, on deployed source
+`e4f6d88c6d58a914967c5c6b1a50e9abf9e40813`. Shared `dev` was
+`482edf5d62cc3c8ef4b343de5269f00ca9e640e3` when inspected; the reviewed
+lockfile, application manifests, build, and deployment inputs matched that
+deployed source. This review is not a release or penetration test. Evidence
+without secret values is under
+`%LOCALAPPDATA%/JiffooLocalUse/inspection/security-baseline-ZRhjSt`.
+
+### Verified controls and limits
+
+- The private builder feeds Docker a Git archive of the selected commit.
+  Packing rechecks its fingerprint, pins base-image upstream references,
+  verifies app revision/role and Linux architecture, and writes immutable
+  local image IDs plus inner and outer checksums. The original A bundle's
+  outer digest matched its sidecar. Running Backend, Admin and Shop image
+  IDs matched the accepted deployment. Local IDs and self-consistent hashes
+  bind bytes to expected evidence; they do not identify an independent
+  signer or authenticate a bundle and sidecar received together.
+- `deploy/compose/Dockerfile` pins the Node base by digest and pnpm to 9.0.0.
+  Both dependency installations use `--frozen-lockfile`; the runtime copies
+  the production installation and built assets. The reviewed npm resolutions
+  carry integrity hashes. All 38 remote action uses in the reviewed workflow
+  files were commit-pinned. CI has lint, type, contract, SDK, backup, update
+  and artifact checks. These controls do not make builds bit-reproducible:
+  the apt index is live and dependency lifecycle scripts can run. No
+  repository-host security setting or unpublished provenance was assumed.
+- A exposes only loopback HTTPS. Its services are on one non-internal
+  Docker bridge, with no Docker socket mounts or privileged containers.
+  Sampled main processes ran as UID 1000 or 999 with zero effective
+  capabilities and seccomp filtering. API, Worker, Admin and Shop had a
+  read-only root filesystem. Edge and API LB additionally dropped all
+  capabilities and used `no-new-privileges`; the application processes did
+  not have that last control. Storage ports were not published. Single-bridge
+  isolation does not equal a per-service ingress or outbound policy.
+- Secret inspection emitted only metadata and counts. Tracked high-confidence
+  credential-format matches were test/fixture material and marker strings
+  in the owner helper, not an identified live key. The tracked npm config
+  had no credential directives. A sample of up to 200 recent lines per
+  selected service and application image history had no matches for the
+  sampled credential formats; this is not a general secret scan. The 35
+  unique saved application image layers contained no matching app
+  environment/key-file paths outside dependencies; a base npm config was
+  present. Deployment credentials are injected at runtime and should still
+  be protected from Docker daemon and backup readers.
+
+### Advisory scope and prioritized disposition
+
+The [npm registry bulk advisory service](https://docs.npmjs.com/cli/audit.html)
+received only public package names and versions extracted from the exact
+lockfile. It returned 215 matching advisory/package pairs across 1,047
+versions; 170 intersected at least one application production closure.
+The checked production graphs contained 463 API, 275 Admin and 227 Shop
+package/version entries, with no unresolved lock references. The remaining
+45 findings are outside those three production closures; some are
+development-only and others belong to non-runtime workspace consumers.
+These are matching versions and dependency paths, not confirmed exploits.
+Selected paths and versions were corroborated with installed image metadata.
+
+| Priority | Finding and evidence | Practical impact and approval-ready next step |
+| --- | --- | --- |
+| P1 | **Next.js 16.2.10** is direct in Admin/Shop, with Sharp 0.34.5 present. Effective image optimization is enabled; AVIF output is not configured and SVG allowance is off. Admin allows several remote origins and Shop uses local patterns. [AVIF](https://github.com/advisories/GHSA-2xp9-vwfh-vxw4), [SVG](https://github.com/advisories/GHSA-2464-fhr4-w9xw) and [image-fetch SSRF](https://github.com/advisories/GHSA-cjq9-62q9-8jv4) apply to the version with feature/input conditions. | The Edge routes reach the frontends; loopback and patterns narrow the surface. Output format alone does not exclude decoding a supported input. No live trigger was attempted. Neither deployed frontend showed registered Server Actions, and no app use of `next/og` or `use cache` was located. Do not count those feature-specific matches as demonstrated reachable. Review Next 16.5.3 as an advisory-filtered candidate, not a blanket latest upgrade. Change only the relevant app/shared manifests, overrides and lock entries after approval; verify image policy, App Router proxy/auth, the Shop custom server, Admin standalone, assets and rollback. |
+| P1 | **Fastify 5.6.2** is a direct API runtime dependency. Multipart 9.3.0 loads **Busboy 3.2.0**; Fastify registers the parser. [Busboy advisory](https://github.com/advisories/GHSA-xjh9-v7x6-24jw) lists 3.2.1. [Fastify validation advisory](https://github.com/advisories/GHSA-247c-9743-5963) lists 5.8.5 for one issue; later findings have higher floors, e.g. [5.12.2](https://github.com/fastify/fastify/security/advisories/GHSA-667r-xxjv-c9mm). | API routing and multipart registration are confirmed; endpoint authorization, edge limits and each advisory's exact affected code path still matter. Swagger UI, the audited static-file consumer, is registered only outside production; do not equate its package presence to an exposed production route. Propose a compatible Fastify 5.x and Busboy resolution, recheck related plugin peer ranges and avoid unnecessary major bumps. Validate authenticated uploads, file limits, schema guards, webhooks and API response parity. A catalog-wide advisory scan must pass again against proposed exact versions. |
+| P1 | **Node v24.13.1** in all three application images predates the [Node 24.24.0 security release](https://nodejs.org/en/blog/release/v24.24.0). Backend Debian sample: libc6 2.36-9+deb12u13, ca-certificates 20250419~deb12u2, openssl/libssl3 3.0.22-1~deb12u2. | This is a runtime refresh need, not a demonstrated A exploit. Confirm current LTS patch and the matching Linux digest, and review support for native Sharp/Prisma and SDK tests. Review Debian/vendor status for the actual OS packages and pinned service images; test a cold install, existing-volume upgrade/rollback and readiness before promoting. |
+| P2 | **Axios 1.13.2** is linked through shared code and resolvable in images. The shared client imports it; the reviewed Admin/Shop proxy routes use Fetch. [Axios HTTP-adapter advisory](https://github.com/advisories/GHSA-q8qp-cvcw-x6jj) lists 1.15.2 for that issue. | Package presence and use of the shared client do not establish the server-side precondition. Review client vs Node call paths and input provenance, then validate authentication refresh, headers and redirects on an approved fixed resolution. **Vite 7.3.0/Vitest 4.0.15** are tooling, not deployed listeners; [Vite](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) concerns exposed development service. [Cross-spawn](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) has a Windows-specific condition even though the matching package is present in Linux images. Keep dev tooling isolated and review Windows test/CLI inputs and compatible fixed tooling separately. |
+| P2 | **Secret scope and containment:** the stopped DB and Silo-volume initializers inherit Backend credentials through the shared Compose anchor. The supplied Console email implementation records recipient, subject and content to its logger; absence of matching markers in the recent A sample does not prove past or other deployments are safe. | Propose role-specific init environment allowlists in `deploy/compose/compose.yml` and corresponding example/runbook changes; keep operator initialization, backup, restore and updates interoperable. Restrict live Console mail to synthetic or specifically approved use; decide log access, content masking and retention before changing defaults. Separately validate application `no-new-privileges` and capability/bridge isolation with plugin, TLS, S3, DB and Redis connectivity checks; do not change A from this audit. |
+| P2 | **Provenance vs reproducibility:** commit-bound local archives and frozen npm installs exist, but the base build executes an apt update and installs from a moving repository. Private bundles have integrity checks without an independent signature. | Review a dated package-index policy or pinned snapshot, installation script restrictions tested against Prisma/Sharp/SDK, application and OS SBOMs, and attestations tied to exact image digests. A compatible bind/verification plan and trusted expected archive digests belong in the separate centrally approved delivery work; do not add a signing service or alter release workflows in this review. |
+
+Registry metadata confirmed candidate tags including Next 16.5.3,
+Fastify 5.12.10 and Busboy 3.2.7 at the time of the query. Their versions
+fall outside the respective ranges returned for the **currently pinned
+versions**, not necessarily their own complete advisory sets. No candidate
+was installed. Re-query proposed versions and fresh resolved graphs before
+approval. A full Debian/OS, native dependency, host kernel, plugin payload,
+or historical log advisory/secret census was not made.
+
+### Independent check and closure
+
+`scripts/check-private-bundle-inventory.mjs` optionally checks an already
+extracted, clean private bundle. The normal checksum command verifies listed
+members; the independent check also rejects extra members such as an
+omitted `.env`, duplicate/incomplete checksum lists and non-regular members,
+then verifies the exact expected commit and deployment hashes. It does not
+run a loader, extract untrusted archives, authenticate provenance or contain
+an installation requirement. The existing release-identity test suite
+covers the positive package, omitted member, invalid checksum inventory,
+modified content and wrong revision cases. The actual A source bundle also
+passed all 23 checksum members. No deployment was rebuilt or changed.
+
+Before closing the security baseline, review the P1 version plan and run a
+fresh advisory match on each candidate's exact committed lockfile and image
+inventory. Record feature/configuration predicates or a justified exception
+with a responsible owner; verify trusted build inputs and a clean bundle,
+and confirm the scope and expiry of any credential or privilege exception.
+Require an exact-source certification and persistent-data smoke/rollback
+check before a separately approved upgrade. Preserve findings that could
+not be resolved with the available metadata; zero advisory count is not a
+closure criterion.
