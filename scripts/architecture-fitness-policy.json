@@ -1,4 +1,10 @@
 {
+  "runtimeIsolation": {
+    "src/host-bootstrap.ts": ["src/server.ts", "src/worker.ts", "src/worker-runtime.ts"],
+    "src/infra/core-process.ts": ["src/core/storage/completed-plugin-markers.ts"],
+    "src/infra/events/emit.ts": ["src/infra/events/delivery.ts", "src/infra/events/core-subscribers.ts", "src/worker-events.ts"],
+    "src/infra/events/delivery.ts": ["src/infra/events/core-subscribers.ts", "src/worker-events.ts"]
+  },
   "modules": {
     "checkout": {
       "root": "src/core/checkout",

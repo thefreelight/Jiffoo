@@ -3,7 +3,6 @@ import { Prisma } from '@prisma/client';
 import { coreProcessIdentity, PROCESS_REGISTRATION_LOCK_CLASS, PROCESS_REGISTRATION_LOCK_KEY } from './core-process-identity';
 import { recoveryLimit, observeRecovery } from './recovery-test-control';
 import { ApiError } from '@/utils/api-errors';
-import { flushCompletedPluginMarkers } from '@/core/storage/completed-plugin-markers';
 
 export const CORE_PROCESS_HEARTBEAT_MS = 10_000;
 export const CORE_PROCESS_RETENTION_DAYS = 30;
@@ -53,13 +52,17 @@ export async function heartbeatCoreProcess(): Promise<void> {
   // refutes a suspicion, so a suspect process may still prove that it lives.
   await prisma.$executeRaw`UPDATE public.core_processes SET "heartbeatAt" = clock_timestamp() AT TIME ZONE 'UTC' WHERE "bootNonce" = ${bootNonce}::uuid AND state IN (${Prisma.join(CORE_PROCESS_ALIVE_STATES)})`;
   observeRecovery('heartbeat', bootNonce);
-  await flushCompletedPluginMarkers();
 }
-export async function startCoreProcess(kind: 'api' | 'worker'): Promise<void> {
-  await ensureCoreProcess(kind); await heartbeatCoreProcess();
+export async function startCoreProcess(kind: 'api' | 'worker', afterHeartbeat?: () => Promise<void>): Promise<void> {
+  const tick = async () => {
+    await heartbeatCoreProcess();
+    await afterHeartbeat?.();
+  };
+  await ensureCoreProcess(kind);
+  await tick();
   if (!heartbeat) heartbeat = setInterval(() => {
     if (pending) return;
-    pending = heartbeatCoreProcess().catch(() => undefined).finally(() => { pending = undefined; });
+    pending = tick().catch(() => undefined).finally(() => { pending = undefined; });
   }, recoveryLimit('heartbeatMs', CORE_PROCESS_HEARTBEAT_MS));
 }
 export async function drainCoreProcess(): Promise<void> {

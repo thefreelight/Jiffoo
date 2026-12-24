@@ -5,6 +5,7 @@ import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { withRecoveryTestControl, assertRecoveryTestControl } from '@/core/admin/extension-installer/plugin-recovery-test-control';
 import { startPluginRecoverySweeper } from '@/core/admin/extension-installer/plugin-recovery';
 import { withPluginMigrationGate } from '@/core/extensions/runtime/plugin-migration-gate';
+import { flushCompletedPluginMarkers } from '@/core/storage/completed-plugin-markers';
 import { createPluginDatabase, withPluginDatabaseInvocation, withPluginDatabaseHandler, closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
 import { withPluginDatabaseTestControl } from '@/core/extensions/runtime/plugin-database-test-control';
 import { startPluginInstallOperation, drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
@@ -15,7 +16,7 @@ async function main() {
   validateDatabaseUrl(process.env.DATABASE_URL!);
   if (!process.send) throw new Error('Unsafe recovery fixture');
   const role = process.argv[2] === 'worker' ? 'worker' : 'api';
-  await withRecoveryTestControl({ heartbeatMs: 20 }, () => startCoreProcess(role));
+  await withRecoveryTestControl({ heartbeatMs: 20 }, () => startCoreProcess(role, flushCompletedPluginMarkers));
   const sweeper = withRecoveryTestControl({ sweepMs: 20 }, () => startPluginRecoverySweeper());
   const held = new Map<string, () => void>();
   const pending = new Set<Promise<unknown>>();

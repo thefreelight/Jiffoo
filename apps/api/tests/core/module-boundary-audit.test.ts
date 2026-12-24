@@ -222,7 +222,6 @@ const LEGAL_EDGES: Record<string, string> = {
   'extensions/shared -> storage': 'the neutral extension helpers resolve package roots through the public plugin package store.',
   'infra/core-process -> infra/core-process-identity': 'the process registry reads its own identity and lock constants from the neighbouring identity helper.',
   'infra/core-process -> infra/recovery-test-control': 'the process registry observes the recovery limit through the public recovery helper.',
-  'infra/core-process -> storage': 'the process registry flushes the completed plugin markers through the public storage store.',
   'infra/events/core-subscribers -> infra/events/core-subscriptions': 'the worker bindings use the declared event versions.',
   'infra/events/delivery -> infra/events/core-subscriptions': 'the engine identifies the durable Core destination without importing its handlers.',
   'infra/events/emit -> infra/events/core-subscriptions': 'the producer reads only the durable Core subscription metadata.',
@@ -585,10 +584,6 @@ const KNOWN_CYCLES: KnownCycle[] = [
     reason: 'the neutral extension helpers resolve package roots through the public plugin package store, and the storage module uses the neutral extension types and helpers.',
   },
   {
-    modules: ['infra/core-process', 'storage'],
-    reason: 'the process registry flushes the completed plugin markers through the public storage store, and the plugin package store registers its core process through the public process registry.',
-  },
-  {
     modules: ['notifications', 'order', 'payment'],
     reason: 'the notification service reads the order through the order module\'s public projection and the payment module emits notifications through the public notification service.',
   },
@@ -924,7 +919,7 @@ function exportedNames(file: string): Set<string> {
 
 type TableWrite = { file: string; module: string; table: string; line: number; call: string };
 
-const WRITE_METHODS = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany', 'upsert'];
+const WRITE_METHODS = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'delete', 'deleteMany', 'upsert']);
 
 function schemaTables(): Map<string, string> {
   const tables = new Map<string, string>();
@@ -941,24 +936,29 @@ function schemaTables(): Map<string, string> {
   return tables;
 }
 
-function collectWrites(): TableWrite[] {
+function staticProperty(node: ts.Expression): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+  return undefined;
+}
+
+function collectWrites(sources: readonly ts.SourceFile[]): TableWrite[] {
   const tables = schemaTables();
   const clientNames = new Map<string, string>();
   for (const [table, model] of tables) clientNames.set(model[0].toLowerCase() + model.slice(1), table);
   const writes: TableWrite[] = [];
-  for (const file of scannedFiles) {
-    const source = program.getSourceFile(file);
-    if (!source) continue;
+  for (const source of sources) {
+    const file = source.fileName;
     const module = moduleOf(file);
     const visit = (node: ts.Node) => {
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      if (ts.isCallExpression(node) && (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression))) {
         const target = node.expression.expression;
-        if (ts.isPropertyAccessExpression(target) && clientNames.has(target.name.text)
-          && WRITE_METHODS.includes(node.expression.name.text)) {
+        const table = clientNames.get(staticProperty(target) ?? '');
+        if (table && WRITE_METHODS.has(staticProperty(node.expression) ?? '')) {
           const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
           writes.push({
-            file: relative(file), module, table: clientNames.get(target.name.text)!,
-            line: line + 1, call: `${target.expression.getText(source)}.${target.name.text}.${node.expression.name.text}`,
+            file: relative(file), module, table,
+            line: line + 1, call: node.expression.getText(source),
           });
         }
       }
@@ -991,7 +991,12 @@ function collectWrites(): TableWrite[] {
 const importSites = collectImports();
 const crossModuleImports = importSites.filter(site => site.from !== site.to);
 const edges = [...new Set(crossModuleImports.map(site => `${site.from} -> ${site.to}`))].sort();
-const writes = collectWrites();
+const writes = collectWrites(scannedFiles.flatMap(file => program.getSourceFile(file) ?? []));
+
+function isOwnedWrite(write: TableWrite): boolean {
+  const owner = TABLE_OWNERS[write.table];
+  return owner === write.module || Boolean(DOMAIN_MEMBERS[owner]?.includes(write.module));
+}
 
 /** Rotate a cycle so that its lexicographically smallest module comes first. */
 function canonicalCycle(modules: string[]): string[] {
@@ -1130,15 +1135,36 @@ describe('module boundary audit', () => {
         violations.push(`${write.file}:${write.line} writes "${write.table}" which has no owning module`);
         continue;
       }
-      if (owner === write.module) continue;
-      // A domain owner is satisfied by every module of that domain.
-      const domainMembers = DOMAIN_MEMBERS[owner];
-      if (domainMembers && domainMembers.includes(write.module)) continue;
+      if (isOwnedWrite(write)) continue;
       const known = KNOWN_VIOLATIONS.find(entry => matchesKnown(entry, write.file, undefined, write.table));
       if (known) continue;
       violations.push(`${write.file}:${write.line} writes "${write.table}" (${write.call}) but the table is owned by "${owner}"`);
     }
     expect(violations, `Cross-domain table writes:\n${violations.join('\n')}\n\nKnown violations still open:\n${knownList}`).toEqual([]);
+  });
+
+  it('enforces event, installation and audit ownership while allowing owner calls and plugin schemas', () => {
+    const fixtures = [
+      ['infra/events/delivery.ts', [
+        'tx.eventDelivery.updateMany({});',
+        'recordTerminalEventDeliveryFailure(tx, id, finishedAt, message);',
+        'tx["pluginInstallation"]["updateManyAndReturn"]({});',
+        'tx.$executeRaw`UPDATE "public"."plugin_installations" SET "lastFailureAt" = null`;',
+        'tx.$executeRaw`UPDATE plugin_namespace.plugin_installations SET ignored = true`;',
+      ].join('\n')],
+      ['core/extensions/runtime/failure.ts', 'tx.pluginInstallation.updateMany({}); tx.eventDelivery.deleteMany({});'],
+      ['core/admin/audit-events/service.ts', 'tx.adminAuditEvent.create({});'],
+      ['core/audit/service.ts', 'tx.adminAuditEvent.create({});'],
+      ['core/plugin-storage/service.ts', 'AuditService.write(tx, event);'],
+    ].map(([file, body]) => ts.createSourceFile(path.join(SRC_ROOT, file), body, ts.ScriptTarget.Latest, true));
+    const found = collectWrites(fixtures);
+    expect(found.filter(isOwnedWrite).map(({ table }) => table)).toEqual(['event_deliveries', 'plugin_installations', 'admin_audit_events']);
+    expect(found.filter(write => !isOwnedWrite(write)).map(({ module, table }) => [module, table])).toEqual([
+      ['infra/events/delivery', 'plugin_installations'],
+      ['infra/events/delivery', 'plugin_installations'],
+      ['extensions/runtime', 'event_deliveries'],
+      ['admin/audit-events', 'admin_audit_events'],
+    ]);
   });
 
   it('keeps the domain model safe and free of loopholes', () => {

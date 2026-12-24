@@ -61,6 +61,7 @@ export function findBoundaryViolations(api, policy) {
     }
   }
   const violations = [];
+  const runtimeEdges = new Map();
   const cache = ts.createModuleResolutionCache(api, file => ts.sys.useCaseSensitiveFileNames ? file : file.toLowerCase(), options);
   for (const absolute of fileNames) {
     const file = rootRelative(api, absolute);
@@ -84,6 +85,12 @@ export function findBoundaryViolations(api, policy) {
         : specifier.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier)) : '';
       for (const binding of bindings) {
         const kind = binding.type ? 'type' : 'runtime';
+        if (!binding.type && target.startsWith('src/')) {
+          const edges = runtimeEdges.get(file) ?? new Map();
+          const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
+          edges.set(target, { specifier, binding: binding.name, line: line + 1, column: character + 1 });
+          runtimeEdges.set(file, edges);
+        }
         if (binding.local && (from || to)) imported.set(binding.local, { target, specifier, binding: binding.name, kind, cross });
         const fail = rule => record(rule, node, target || guessed, specifier, binding.name, kind);
         if (!resolved && guessed && (from || ownedBy(guessed))) fail('unresolved-pilot-edge');
@@ -118,7 +125,9 @@ export function findBoundaryViolations(api, policy) {
           ts.isIdentifier(element.name) ? [{ name: (element.propertyName ?? element.name).getText(source), local: element.name.text, type: false }] : [])
           : [{ name: '*', local: declaration && ts.isIdentifier(declaration) ? declaration.text : undefined, type: false }];
         if (literal(node.arguments[0])) edge(node, node.arguments[0], bindings, ts.isExportAssignment(parent));
-        else if (from) record('undeclared-dynamic-target', node, '', node.arguments[0]?.getText(source) ?? '', '*', 'runtime');
+        else if (from || Object.hasOwn(policy.runtimeIsolation ?? {}, file)) {
+          record('undeclared-dynamic-target', node, '', node.arguments[0]?.getText(source) ?? '', '*', 'runtime');
+        }
       }
       ts.forEachChild(node, visit);
     }
@@ -168,6 +177,23 @@ export function findBoundaryViolations(api, policy) {
           || ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) continue;
         if (ts.isExportDeclaration(node) && exportBindings(node).every(binding => binding.type)) continue;
         record('contract-runtime', node, file, '', node.name?.getText(source) ?? '*', 'runtime');
+      }
+    }
+  }
+  for (const [root, forbidden] of Object.entries(policy.runtimeIsolation ?? {})) {
+    if (![root, ...forbidden].every(file => ts.sys.fileExists(path.join(api, file)))) {
+      throw new Error('Missing runtime isolation endpoint: ' + root);
+    }
+    const visited = new Set([root]);
+    const queue = [{ file: root, dependencyPath: [root] }];
+    for (const item of queue) {
+      for (const [target, edge] of runtimeEdges.get(item.file) ?? []) {
+        if (visited.has(target)) continue;
+        visited.add(target);
+        const dependencyPath = [...item.dependencyPath, target];
+        if (forbidden.includes(target)) {
+          violations.push({ ...edge, rule: 'forbidden-runtime-path', file: item.file, target, kind: 'runtime', dependencyPath });
+        } else queue.push({ file: target, dependencyPath });
       }
     }
   }

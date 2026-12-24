@@ -41,7 +41,7 @@ import { isProtectionExempt } from '@/plugins/rate-limiter';
 import { assertProductionSafety } from '@/config/production-safety';
 import { prisma } from '@/config/database';
 import { closePluginDatabase, abandonPluginDatabase } from '@/core/admin/extension-installer/plugin-database';
-import { startCoreProcess, drainCoreProcess, finishCoreProcess, stopCoreProcessHeartbeat, drainCoreProcessHeartbeat } from '@/infra/core-process';
+import { drainCoreProcess, finishCoreProcess, stopCoreProcessHeartbeat, drainCoreProcessHeartbeat } from '@/infra/core-process';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { drainContractInvocations, unsettledContractInvocations } from '@/core/extensions/runtime/plugin-runtime';
 import { releaseEventDeliveryLeases } from '@/infra/events/delivery';
@@ -62,7 +62,7 @@ import { loadEnabledPluginRuntimes } from '@/core/extensions/runtime/plugin-runt
 import { syncBuiltinThemes } from '@/core/admin/extension-installer/builtin-theme-sync';
 import { registerPluginProcessFailureHandlers } from '@/core/admin/extension-installer/plugin-process-failure';
 import { systemSettingsService } from '@/core/settings/service';
-import { disconnectHostRedis, initializeHostStorage, prepareHostPluginPackages, validateHostPluginSecrets } from './host-bootstrap';
+import { disconnectHostRedis, initializeHostStorage, prepareHostPluginPackages, startHostProcess, validateHostPluginSecrets } from './host-bootstrap';
 
 const trustedProxies = parseTrustedProxies(process.env.TRUSTED_PROXIES);
 console.info(`TRUSTED_PROXIES: ${trustedProxies.join(', ') || '(none)'}`);
@@ -494,7 +494,7 @@ export async function startApiRuntime(options: { port?: number; host?: string } 
     const app = await buildApp();
 
     await prisma.$connect();
-    await startCoreProcess('api');
+    await startHostProcess('api');
     app.log.info('Database connected successfully');
 
     await prepareHostPluginPackages();

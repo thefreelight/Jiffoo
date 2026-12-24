@@ -28,6 +28,9 @@ function fixture(t) {
     source(at + 'contracts.ts', 'export type Input = string;');
     source(at + 'routes.ts', 'export const route = 1;');
   }
+  for (const file of new Set(Object.entries(policy.runtimeIsolation).flatMap(([root, blocked]) => [root, ...blocked]))) {
+    source(file, 'export type Shape = string; export const run = () => undefined;');
+  }
   return { api, source };
 }
 
@@ -37,6 +40,25 @@ const rules = api => findBoundaryViolations(api, policy).map(item => item.rule).
 test('the API has exactly the reviewed Checkout and Catalog exceptions', t => {
   const api = fileURLToPath(new URL('../apps/api/', import.meta.url));
   t.diagnostic('Active binding-level exceptions: ' + checkPilotBoundaries(api, policy, baseline));
+});
+
+test('composition can use shared facilities without introducing a reverse runtime dependency', t => {
+  const { api, source } = fixture(t);
+  source('src/server.ts', "import { run } from './host-bootstrap'; run(); export type Shape = string;");
+  source('src/host-bootstrap.ts', "import type { Shape } from './server'; import { run } from './helper'; export { run };");
+  source('src/helper.ts', 'export const run = () => undefined;');
+  source('src/worker-events.ts', "import { run } from './infra/events/core-subscribers'; run();");
+  assert.equal(checkPilotBoundaries(api, policy, noExceptions), 0);
+  source('src/helper.ts', "export const run = () => import('@/worker-runtime');");
+  source('src/infra/events/delivery.ts', "import { run } from './adapter'; run();");
+  source('src/infra/events/adapter.ts', "export { run } from './core-subscribers';");
+  source('src/infra/core-process.ts', "import { run } from '../core/storage/completed-plugin-markers'; run();");
+  const findings = findBoundaryViolations(api, policy).filter(x => x.rule === 'forbidden-runtime-path');
+  assert.deepEqual(findings.map(x => x.dependencyPath), [
+    ['src/host-bootstrap.ts', 'src/helper.ts', 'src/worker-runtime.ts'],
+    ['src/infra/core-process.ts', 'src/core/storage/completed-plugin-markers.ts'],
+    ['src/infra/events/delivery.ts', 'src/infra/events/adapter.ts', 'src/infra/events/core-subscribers.ts'],
+  ]);
 });
 
 test('public runtime and type-contract imports pass, including authorized HTTP composition', t => {

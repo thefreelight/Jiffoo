@@ -3,11 +3,18 @@ import { assertTestRootEnvironment } from 'shared/plugin-signing';
 import { env } from './config/env';
 import { syncBuiltinPlugins } from './core/admin/extension-installer/builtin-sync';
 import { redisCache } from './core/cache/redis';
+import { flushCompletedPluginMarkers } from './core/storage/completed-plugin-markers';
+import { startCoreProcess } from './infra/core-process';
 import { pluginSecretsKey } from './core/extensions/shared/config-crypto';
 import { fileUrlSecret } from './core/plugin-storage/service';
 import { prewarmPluginPackages } from './core/storage/prewarm-plugin-packages';
 import { assertThemeTestHooks } from './core/storage/theme-test-hooks';
 import { uploadedObjectStore } from './core/storage/uploaded-object-store';
+
+/** Both hosts retry their own settled lease markers after publishing a heartbeat. */
+export function startHostProcess(role: 'api' | 'worker'): Promise<void> {
+  return startCoreProcess(role, flushCompletedPluginMarkers);
+}
 
 export async function initializeHostStorage(): Promise<void> {
   assertThemeTestHooks();

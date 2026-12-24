@@ -1,7 +1,7 @@
 import { prisma } from './config/database';
 import { initializePluginHostCapabilities } from './plugin-host-capabilities';
 import { closePluginDatabase, abandonPluginDatabase } from '@/core/admin/extension-installer/plugin-database';
-import { startCoreProcess, drainCoreProcess, finishCoreProcess, stopCoreProcessHeartbeat, drainCoreProcessHeartbeat } from '@/infra/core-process';
+import { drainCoreProcess, finishCoreProcess, stopCoreProcessHeartbeat, drainCoreProcessHeartbeat } from '@/infra/core-process';
 import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { startPluginRecoverySweeper } from '@/core/admin/extension-installer/plugin-recovery';
 import { drainPluginInstallOperations, unsettledPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
@@ -30,7 +30,7 @@ import { createWorkerProgress, type OperationStage } from '@/infra/operation-sta
 import { eventDeliveryBacklog } from '@/infra/events/backlog';
 import { notificationBacklog } from '@/core/notifications/lease';
 import { paymentReconciliationBacklog } from '@/core/payment/lease';
-import { disconnectHostRedis, initializeHostStorage, prepareHostPluginPackages, validateHostPluginSecrets } from './host-bootstrap';
+import { disconnectHostRedis, initializeHostStorage, prepareHostPluginPackages, startHostProcess, validateHostPluginSecrets } from './host-bootstrap';
 import { paymentReconciliationSchedule } from './config/worker';
 
 export async function startWorkerRuntime(options: { redisUrl?: string; healthPort?: number } = {}) {
@@ -201,7 +201,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     return 0;
   })();
   try {
-    await startCoreProcess('worker');
+    await startHostProcess('worker');
     recovery = startPluginRecoverySweeper();
     redisConnections.push({ name: 'heartbeat', client: heartbeatRedis });
     try { await heartbeatRedis.connect(); } catch { throw new Error('Redis unavailable at worker startup'); }
