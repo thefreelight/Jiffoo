@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import archiver from 'archiver';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '@/config/database';
-import { registerContractV1Runtime } from '@/core/admin/extension-installer/contract-v1-runtime';
+import { registerContractV1Runtime } from '@/core/extensions/runtime/contract-v1-runtime';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, deleteTestUser } from '../helpers/auth';
 import { clearTestPluginCache } from '../helpers/plugin-cache';

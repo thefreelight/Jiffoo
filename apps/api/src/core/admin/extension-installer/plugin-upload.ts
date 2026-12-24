@@ -10,7 +10,7 @@ import { BUILTIN_PLUGIN_SLUGS } from '@jiffoo/shared';
 import { migrationPlan } from './plugin-migration-executor';
 import { validateFileExtension, validateFileSize } from '@/core/extensions/shared/security';
 import { validatePluginManifest } from '@/core/extensions/shared/utils';
-import { checkPluginApiCompatibility } from './plugin-compatibility';
+import { checkPluginApiCompatibility } from '@/core/extensions/shared/plugin-compatibility';
 import { compareVersions } from '@/core/extensions/shared/version-utils';
 import type { PluginManifest } from '@/core/extensions/shared/types';
 import { writePluginAudit } from './plugin-audit';

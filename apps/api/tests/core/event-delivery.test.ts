@@ -16,7 +16,7 @@ import { startWorkerRuntime } from '@/worker-runtime';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { publishTestPlugin } from '../helpers/plugin-cache';
 import { dropInternalRuntime, callContract, deliverInstallationEvent, ensurePluginRegistryFresh } from '@/core/extensions/runtime/plugin-runtime';
-import { hasEventHandler } from '@/core/admin/extension-installer/contract-v1-runtime';
+import { hasEventHandler } from '@/core/extensions/runtime/contract-v1-runtime';
 import { eventRegistry, getPluginManifestIssues, type EventKey, type EventSubscription } from '@jiffoo/shared';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteTestUser } from '../helpers/auth';

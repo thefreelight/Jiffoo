@@ -32,13 +32,12 @@ export type { CheckoutStageObserver } from './checkout-timing';
 import type { PluginManifest } from '@/core/extensions/shared/types';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { resolveCurrentPluginPackage, PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
-import { loadPluginEntryModule, PLUGIN_MODULE_LOAD_TIMEOUT_MS } from '@/core/admin/extension-installer/plugin-module-loader';
-import { validatePluginCompatibility, PluginLoaderError } from '@/core/admin/extension-installer/plugin-compatibility';
+import { isContractV1Runtime, loadPluginEntryModule, PLUGIN_MODULE_LOAD_TIMEOUT_MS } from './plugin-module-loader';
+import { validatePluginCompatibility, PluginLoaderError } from '@/core/extensions/shared/plugin-compatibility';
 import {
   clearContractV1EventHandlers,
-  isContractV1Runtime,
   registerContractV1Runtime,
-} from '@/core/admin/extension-installer/contract-v1-runtime';
+} from './contract-v1-runtime';
 import { withPluginMigrationGate, assertPluginNotPaused } from './plugin-migration-gate';
 import { withPluginDatabaseInvocation, withPluginDatabaseHandler, isPluginDatabaseError } from '@/core/admin/extension-installer/plugin-database';
 import { pluginDatabaseLimit } from './plugin-database-test-control';
@@ -62,7 +61,7 @@ import { observeWorkerShutdownForTest } from '@/infra/worker-shutdown';
 import { sharedProtection, pluginProtectionScope, SharedProtectionUnavailable, sendProtectionUnavailable } from '@/infra/shared-protection';
 import { decryptPluginConfig, redactPluginText } from '@/core/extensions/shared/config-crypto';
 import { pluginSigningError } from './plugin-signing-policy';
-import { encodePaymentWebhook } from '@/core/admin/extension-installer/payment-webhook-wire';
+import { encodePaymentWebhook } from './payment-webhook-wire';
 import { pluginPageAdmission } from '@/core/plugin-pages/origin-policy';
 
 // ============================================================================

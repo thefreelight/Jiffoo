@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { assertNoLegacyPluginMigrations } from './contract-v1-runtime';
-import { PluginGatewayError } from '@/core/extensions/runtime/contract-errors';
+import type { PluginEntryModule } from '@jiffoo/shared';
+import { ApiError } from '@/utils/api-errors';
+import { PluginGatewayError } from './contract-errors';
 
 const runtimeRequire = createRequire(__filename);
 const ESM_PLUGIN_ERROR = 'ESM plugin packages are not supported in Core V1; the entry module must be CommonJS.';
@@ -16,6 +17,14 @@ const ESM_PLUGIN_ERROR = 'ESM plugin packages are not supported in Core V1; the 
  * that is used forever.
  */
 export const PLUGIN_MODULE_LOAD_TIMEOUT_MS = 5000;
+
+export function isContractV1Runtime(value: unknown): value is PluginEntryModule { return !!value && typeof value === 'object' && typeof (value as PluginEntryModule).register === 'function'; }
+
+export function assertNoLegacyPluginMigrations(value: unknown): void {
+  if ((typeof value === 'object' && value !== null || typeof value === 'function') && 'migrations' in value) {
+    throw new ApiError('PLUGIN_MIGRATION_LEGACY_FORMAT');
+  }
+}
 
 function findNearestPackageJson(startDir: string): string | null {
   let currentDir = startDir;

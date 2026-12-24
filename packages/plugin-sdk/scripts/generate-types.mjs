@@ -10,7 +10,7 @@ const files = [
   ...['payment', 'shipping', 'tax', 'fulfillment', 'notification', 'identity', 'attribution'].map(name => `extensions/contracts/${name}-v${name === 'notification' ? 3 : name === 'payment' ? 2 : 1}.ts`),
 ].map(name => path.join(shared, name));
 const lifecyclePath = path.join(root, 'apps/api/src/core/admin/plugin-management/lifecycle-hooks.ts');
-const runtimePath = path.join(root, 'apps/api/src/core/admin/extension-installer/contract-v1-runtime.ts');
+const runtimePath = path.join(root, 'apps/api/src/core/extensions/runtime/contract-v1-runtime.ts');
 const errorCodesPath = path.join(shared, 'error-codes.ts');
 
 export function generateSnapshot() {

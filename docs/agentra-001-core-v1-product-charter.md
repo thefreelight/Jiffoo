@@ -320,7 +320,7 @@ locations are `apps/api/src/core/admin/extension-installer/plugin-database.ts`
 (the plugin transaction and its `search_path` default),
 `apps/api/src/core/admin/extension-installer/plugin-database-sql.ts` (the SQL
 admission rules) and
-`apps/api/src/core/admin/extension-installer/plugin-module-loader.ts` (the
+`apps/api/src/core/extensions/runtime/plugin-module-loader.ts` (the
 in-process module loader).
 
 ### Event Layer

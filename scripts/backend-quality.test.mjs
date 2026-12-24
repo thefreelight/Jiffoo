@@ -26,7 +26,7 @@ test('Tax capability callers compile against the shared method, input and output
   assert.deepEqual(errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, ' ')), []);
 });
 
-test('Commerce, Order/Payment, host startup and event delivery respect the reviewed boundaries', t => {
+test('Commerce, Order/Payment, extension runtime, host startup and event delivery respect the reviewed boundaries', t => {
   const readJson = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
   const count = checkPilotBoundaries(api, readJson('./architecture-fitness-policy.json'), readJson('./architecture-fitness-baseline.json'));
   t.diagnostic('Active binding-level exceptions: ' + count);

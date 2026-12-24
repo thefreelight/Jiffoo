@@ -10,7 +10,7 @@ import { assertCurrentDatabase } from '@/config/test-lane';
 import { cleanupPluginMigrationFixture } from '../helpers/plugin-migration-cleanup';
 import { ensureCoreProcess } from '@/infra/core-process';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
-import * as contractRuntime from '@/core/admin/extension-installer/contract-v1-runtime';
+import * as contractRuntime from '@/core/extensions/runtime/contract-v1-runtime';
 import { createUserWithToken } from '../helpers/auth';
 import { pageFiles, pageManifest, pageZip } from '../fixtures/plugin-pages';
 

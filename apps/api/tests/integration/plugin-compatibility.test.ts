@@ -23,7 +23,7 @@ import {
   getCompatibilityReport,
   checkMultiplePlugins,
   PluginLoaderError,
-} from '@/core/admin/extension-installer/plugin-compatibility';
+} from '@/core/extensions/shared/plugin-compatibility';
 import type { PluginManifest } from '@/core/extensions/shared/types';
 
 describe('Plugin Compatibility Integration', () => {

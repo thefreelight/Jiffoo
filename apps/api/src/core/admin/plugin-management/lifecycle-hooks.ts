@@ -2,7 +2,7 @@ import { prisma } from '@/config/database';
 import { LoggerService } from '@/core/logger/unified-logger';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { resolveCurrentPluginPackage, PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
-import { loadPluginEntryModule } from '@/core/admin/extension-installer/plugin-module-loader';
+import { loadPluginEntryModule } from '@/core/extensions/runtime/plugin-module-loader';
 import type { LifecycleHookName, PluginManifest } from '@jiffoo/shared';
 import { recordPluginFailure, redactPluginFailure } from '@/core/admin/extension-installer/plugin-failure';
 import { assertPluginSigningAllowed } from '@/core/extensions/runtime/plugin-signing-policy';

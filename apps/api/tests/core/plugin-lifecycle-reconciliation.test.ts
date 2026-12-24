@@ -16,7 +16,7 @@ import Fastify from 'fastify';
 import Redis from 'ioredis';
 import { env } from '@/config/env';
 import { sharedProtection, pluginProtectionScope } from '@/infra/shared-protection';
-import { hasEventHandler } from '@/core/admin/extension-installer/contract-v1-runtime';
+import { hasEventHandler } from '@/core/extensions/runtime/contract-v1-runtime';
 import { emitEvent, syncEventSubscriptions } from '@/infra/events/emit';
 const protectionRedis = new Redis(env.REDIS_URL);
 

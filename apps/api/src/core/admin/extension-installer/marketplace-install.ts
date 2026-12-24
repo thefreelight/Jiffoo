@@ -6,7 +6,7 @@ import { env } from '@/config/env';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { acquirePluginOperationLease, releasePluginOperationLease } from '@/core/storage/plugin-operation-lease';
 import { PLUGIN_MAX_ZIP_SIZE } from 'shared/plugin-signing';
-import { checkPluginApiCompatibility } from './plugin-compatibility';
+import { checkPluginApiCompatibility } from '@/core/extensions/shared/plugin-compatibility';
 import { startPluginInstallOperation } from './plugin-migration-operation';
 import { previewPluginUpload, inspectPluginUpload } from './plugin-upload';
 import { fetchMarketplaceCatalog, MarketplaceError, marketplaceUrl, type CatalogVersion } from './marketplace-catalog';

@@ -15,7 +15,7 @@ import {
   checkMultiplePlugins,
   PluginLoaderError,
   type VersionCheckResult
-} from '@/core/admin/extension-installer/plugin-compatibility';
+} from '@/core/extensions/shared/plugin-compatibility';
 import type { PluginManifest } from '@/core/extensions/shared/types';
 
 // Mock the API version configuration

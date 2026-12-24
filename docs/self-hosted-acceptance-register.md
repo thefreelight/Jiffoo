@@ -61,6 +61,17 @@ audit-accounting work or record explicit deferrals with a responsible owner,
 and resolve any observed regression without an unclassified exception.
 A cycle count by itself is not a closure gate.
 
+## Plugin Runtime/Installer Ownership Phase I
+
+See the [Phase I ownership and Phase II conditions](self-hosted-plugin-lifecycle-acceptance.md#runtimeinstaller-ownership-phase-i--2026-12-24).
+Phase I scope is transport, compatibility, loading and registration. A
+single database implementation entry is still allowed from two exact runtime
+callers. Migration/audit persistence and Worker execution remain separately
+owned. The local Phase I evidence directory is
+`%LOCALAPPDATA%/JiffooLocalUse/inspection/backend-runtime-ownership-ixszVb`;
+its gate summary and deployment/browser receipts describe the exact inputs
+and outcomes. Historical Order/Payment browser acceptance is not repeated.
+
 Candidate source: `2067d10b6058e36a30c420f8e228e966922c1c38`. The starting
 index and tracked tree were clean. `03cd1aeac5e0e9c5380e9912e1766f8d7f3681dd`
 and the candidate commit were both present. Local and remote `origin/dev`

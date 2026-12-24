@@ -110,7 +110,7 @@ function builtinManifests(root, filename) {
 }
 
 async function pluginPlan(client, packages) {
-  const { checkPluginApiCompatibility } = require('/app/apps/api/dist/core/admin/extension-installer/plugin-compatibility.js');
+  const { checkPluginApiCompatibility } = require('/app/apps/api/dist/core/extensions/shared/plugin-compatibility.js');
   const installed = (await client.query('SELECT slug, version, "zipHash", "manifestJson", "publisherId", "trustLevel" FROM public.plugin_installs WHERE "deletedAt" IS NULL ORDER BY slug')).rows;
   const targets = new Map();
   const { inspectPluginUpload, uploadOperation, assertPluginPackageHistory } = packages ? require('/app/apps/api/dist/core/admin/extension-installer/plugin-upload.js') : {};

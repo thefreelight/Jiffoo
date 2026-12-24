@@ -2,9 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { attributionV1Methods } from '@jiffoo/shared';
 import { ApiError } from '@/utils/api-errors';
 import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, paymentV2Methods, shippingV1Methods, taxV1Methods, isEventKey, PLUGIN_CONTRACT_VERSIONS, type PluginContext, type PluginEntryModule, type EventSubscription, type PluginEvent, type PluginEventHandler } from '@jiffoo/shared';
-import { redactPluginText } from '@/core/admin/plugin-management/config-crypto';
+import { redactPluginText } from '@/core/extensions/shared/config-crypto';
 import { decodePaymentWebhook, PAYMENT_WEBHOOK_WIRE_LIMIT } from './payment-webhook-wire';
-import { createPluginDatabase, withPluginDatabaseHandler } from './plugin-database';
+import { assertNoLegacyPluginMigrations } from './plugin-module-loader';
+import { createPluginDatabase, withPluginDatabaseHandler } from '@/core/admin/extension-installer/plugin-database';
 import { ContractCallError } from '@/core/extensions/runtime/contract-errors';
 import { getPluginTimeoutMs, PLUGIN_REGISTER_TIMEOUT_MS } from '@/core/extensions/runtime/gateway-protection';
 import { createTaskApi, withInstallationTaskHandler } from '@/core/plugins/tasks';
@@ -39,12 +40,6 @@ export function hasEventHandler(installationId: string, eventType: string, versi
   return eventHandlers.get(installationId)?.has(`${eventType}:${version}`) ?? false;
 }
 export function clearContractV1EventHandlers(installationId: string): void { eventHandlers.delete(installationId); }
-export function isContractV1Runtime(value: unknown): value is PluginEntryModule { return !!value && typeof value === 'object' && typeof (value as PluginEntryModule).register === 'function'; }
-export function assertNoLegacyPluginMigrations(value: unknown): void {
-  if ((typeof value === 'object' && value !== null || typeof value === 'function') && 'migrations' in value) {
-    throw new ApiError('PLUGIN_MIGRATION_LEGACY_FORMAT');
-  }
-}
 export async function registerContractV1Runtime(app: FastifyInstance, runtime: PluginEntryModule, options: RuntimeOptions): Promise<{
   publish: () => void;
   handlers: ReadonlyMap<string, PluginEventHandler>;

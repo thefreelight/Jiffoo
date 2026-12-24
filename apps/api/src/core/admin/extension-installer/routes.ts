@@ -26,7 +26,7 @@ import { Prisma } from '@prisma/client';
 import { PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
 import { PLUGIN_MAX_ZIP_SIZE } from 'shared/plugin-signing';
 import { fetchMarketplaceCatalog, marketplaceUrl, MarketplaceError } from './marketplace-catalog';
-import { checkPluginApiCompatibility, PluginLoaderError } from './plugin-compatibility';
+import { checkPluginApiCompatibility, PluginLoaderError } from '@/core/extensions/shared/plugin-compatibility';
 import { compareVersions } from '@/core/extensions/shared/version-utils';
 import { listPluginRecovery } from './plugin-recovery';
 import { pluginStorage } from '@/core/plugin-storage/service';

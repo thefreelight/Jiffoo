@@ -1,11 +1,52 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { decimalToMinor, minorToDecimal } from '@/core/shared/money';
-import { isContractV1Runtime, registerContractV1Runtime } from '@/core/admin/extension-installer/contract-v1-runtime';
+import { isContractV1Runtime } from '@/core/extensions/runtime/plugin-module-loader';
+import { clearContractV1EventHandlers, hasEventHandler, registerContractV1Runtime } from '@/core/extensions/runtime/contract-v1-runtime';
+import { decodePaymentWebhook, encodePaymentWebhook } from '@/core/extensions/runtime/payment-webhook-wire';
 
 vi.mock('@/config/database', () => ({ prisma: { $executeRawUnsafe: vi.fn(), $queryRawUnsafe: vi.fn(), $transaction: vi.fn() } }));
 
 describe('contract v1 plugin runtime', () => {
+  it('preserves exact webhook bytes and multi-value metadata across the internal wire format', () => {
+    const rawBody = Uint8Array.of(0, 0x80, 0xff, 0x0d, 0x0a);
+    const metadata = { contentType: 'application/octet-stream', headers: { 'x-fixture': ['a', 'b'] }, query: { tag: ['one', 'two'] } };
+    const encoded = encodePaymentWebhook({ ...metadata, rawBody });
+    expect(encoded).toEqual({ ...metadata, rawBodyBase64: 'AID/DQo=' });
+    const decoded = decodePaymentWebhook(encoded);
+    expect([...decoded.rawBody]).toEqual([...rawBody]);
+    expect(decoded).toMatchObject(metadata);
+    expect(() => decodePaymentWebhook({ ...encoded, rawBodyBase64: 'Zh==' })).toThrow('Invalid webhook byte encoding');
+    expect(() => encodePaymentWebhook({ ...metadata, rawBody: new Uint8Array(1024 * 1024 + 1) })).toThrow();
+  });
+
+  it('keeps installed event handlers after validating or rejecting an unpublished candidate', async () => {
+    const live = Fastify(), staged = Fastify(), rejected = Fastify();
+    const installationId = 'ownership-isolation-installation';
+    const options = { slug: 'ownership-isolation', installationId, generation: 1n, zipHash: 'live', version: '1.0.0', config: {}, declaredContracts: [] };
+    try {
+      const registered = await registerContractV1Runtime(live, { register(ctx) {
+        ctx.events.subscribe('order.created', 1, async () => {});
+      } }, { ...options, subscriptions: [{ type: 'order.created', version: 1 }] });
+      await live.ready();
+      registered.publish();
+      await registerContractV1Runtime(staged, { register(ctx) {
+        ctx.events.subscribe('order.paid', 1, async () => {});
+      } }, { ...options, zipHash: 'candidate', subscriptions: [{ type: 'order.paid', version: 1 }] });
+      await staged.ready();
+      await staged.close();
+      await expect(registerContractV1Runtime(rejected, { register(ctx) {
+        ctx.events.subscribe('order.paid', 1, async () => {});
+        throw new Error('Candidate failed after staging');
+      } }, { ...options, zipHash: 'rejected', subscriptions: [{ type: 'order.paid', version: 1 }] }))
+        .rejects.toThrow('Candidate failed after staging');
+      expect(hasEventHandler(installationId, 'order.created', 1)).toBe(true);
+      expect(hasEventHandler(installationId, 'order.paid', 1)).toBe(false);
+    } finally {
+      clearContractV1EventHandlers(installationId);
+      await Promise.all([live.close(), staged.close(), rejected.close()]);
+    }
+  });
   it.each(['describe', 'resolve'])('rejects attribution providers missing required %s', async missing => {
     const app = Fastify();
     const implementation: Record<string, () => unknown> = { describe: () => ({ ready: true }), resolve: () => ({ outcome: 'ignored' }) };

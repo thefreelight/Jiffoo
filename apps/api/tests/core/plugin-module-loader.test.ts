@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import path from 'path';
 import os from 'os';
 import { promises as fs } from 'fs';
-import { loadPluginEntryModule } from '@/core/admin/extension-installer/plugin-module-loader';
+import { loadPluginEntryModule } from '@/core/extensions/runtime/plugin-module-loader';
 
 const tempDirs: string[] = [];
 
@@ -15,6 +15,13 @@ async function createTempPluginDir(prefix: string): Promise<string> {
 describe('Plugin module loader', () => {
   afterAll(async () => {
     await Promise.all(tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
+
+  it('rejects legacy migrations on the default export before registration can run', async () => {
+    const pluginDir = await createTempPluginDir('plugin-loader-legacy-');
+    const entryPath = path.join(pluginDir, 'index.cjs');
+    await fs.writeFile(entryPath, 'module.exports = { default: { register() {}, migrations: [] } };');
+    await expect(loadPluginEntryModule(entryPath)).rejects.toMatchObject({ code: 'PLUGIN_MIGRATION_LEGACY_FORMAT' });
   });
 
   it('reloads CommonJS plugin modules without using unsupported file URL query parameters', async () => {

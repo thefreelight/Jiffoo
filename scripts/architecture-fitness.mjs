@@ -100,8 +100,12 @@ export function findBoundaryViolations(api, policy) {
         const fail = rule => record(rule, node, target || guessed, specifier, binding.name, kind);
         if (!resolved && guessed && (from || ownedBy(guessed))) fail('unresolved-pilot-edge');
         for (const boundary of policy.importBoundaries ?? []) {
-          if (inside(file, boundary.consumer) && inside(target || guessed, boundary.owner)
-            && !boundary.entries.includes(target)) fail('unapproved-domain-entry');
+          if (inside(file, boundary.consumer) && inside(target || guessed, boundary.owner)) {
+            const allowedConsumers = boundary.entryConsumers?.[target];
+            if (!boundary.entries.includes(target) || allowedConsumers && !allowedConsumers.includes(file)) {
+              fail('unapproved-domain-entry');
+            }
+          }
         }
         if (contract && !binding.type) fail('contract-runtime');
         if (resolved && cross && (from || to) && exported && !binding.type) fail('implementation-reexport');
@@ -142,7 +146,8 @@ export function findBoundaryViolations(api, policy) {
           ts.isIdentifier(element.name) ? [{ name: (element.propertyName ?? element.name).getText(source), local: element.name.text, type: false }] : [])
           : [{ name: '*', local: declaration && ts.isIdentifier(declaration) ? declaration.text : undefined, type: false }];
         if (literal(node.arguments[0])) edge(node, node.arguments[0], bindings, ts.isExportAssignment(parent));
-        else if (from || Object.hasOwn(policy.runtimeIsolation ?? {}, file)) {
+        else if (from || Object.hasOwn(policy.runtimeIsolation ?? {}, file)
+          || (policy.importBoundaries ?? []).some(boundary => inside(file, boundary.consumer) && boundary.entryConsumers)) {
           record('undeclared-dynamic-target', node, '', node.arguments[0]?.getText(source) ?? '', '*', 'runtime');
         }
       }

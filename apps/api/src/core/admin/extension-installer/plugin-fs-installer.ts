@@ -70,7 +70,7 @@ import { pluginPackageBlobStore } from '@/core/storage/plugin-package-blob-store
 import { resolveCurrentPluginPackage } from '@/core/storage/current-plugin-package';
 import { acquirePluginOperationLease, fencePluginOperationLease, releasePluginOperationLease } from '@/core/storage/plugin-operation-lease';
 import { assertUploadPreview, assertUploadSnapshot, inspectPluginUpload, PluginUploadError, uploadOperation, writePluginInstallAudit, type UploadInspection, type UploadSnapshot } from './plugin-upload';
-import { checkPluginApiCompatibility } from './plugin-compatibility';
+import { checkPluginApiCompatibility } from '@/core/extensions/shared/plugin-compatibility';
 import { startPluginInstallOperation, waitPluginInstallOperation, publishPluginMigrationOperation } from './plugin-migration-operation';
 import { recoveryTestBarrier } from './plugin-recovery-test-control';
 

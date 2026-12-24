@@ -37,6 +37,23 @@ function fixture(t) {
 const noExceptions = { exceptions: [] };
 const rules = api => findBoundaryViolations(api, policy).map(item => item.rule).sort();
 
+test('Runtime keeps only the existing database seam and Installer can call Runtime', t => {
+  const { api, source } = fixture(t);
+  source('src/core/admin/extension-installer/plugin-database.ts', 'export const invoke = () => undefined;');
+  source('src/core/extensions/runtime/plugin-runtime.ts', "import { invoke } from '@/core/admin/extension-installer/plugin-database'; export const validate = () => invoke();");
+  source('src/core/extensions/runtime/contract-v1-runtime.ts', "export const bind = () => import('../../admin/extension-installer/plugin-database.js');");
+  source('src/core/admin/extension-installer/plugin-fs-installer.ts', "import { validate } from '@/core/extensions/runtime/plugin-runtime'; validate();");
+  assert.equal(checkPilotBoundaries(api, policy, noExceptions), 0);
+
+  source('src/core/admin/extension-installer/payment-webhook-wire.ts', 'export const wire = 1;');
+  source('src/core/extensions/runtime/accidental.ts', [
+    "import { wire } from '../../admin/extension-installer/payment-webhook-wire';",
+    "void import('@/core/admin/extension-installer/plugin-database.js');",
+    'void import(dynamicPath);',
+  ].join('\n'));
+  assert.deepEqual(rules(api), ['unapproved-domain-entry', 'unapproved-domain-entry', 'undeclared-dynamic-target']);
+});
+
 test('Payment uses the Order boundary and the Order boundary does not load Payment or Order orchestration', t => {
   const { api, source } = fixture(t);
   source('src/core/payment/session.ts', "import { run } from '../order/payment-boundary'; run();");

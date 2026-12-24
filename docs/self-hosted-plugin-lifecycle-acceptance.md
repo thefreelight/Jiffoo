@@ -198,3 +198,48 @@ singleton state or error identities, altered CommonJS resolution/cache
 behavior, publishing candidate handlers, mixing migration and invocation
 transactions, and changing retry/fence timing. A successful import count
 reduction is insufficient without those behavioral gates.
+
+## Runtime/installer ownership Phase I — 2026-12-24
+
+This package implements the transport, compatibility, entry loading and
+registration ownership steps above on shared `dev`. Runtime owns
+`core/extensions/runtime/payment-webhook-wire.ts`,
+`plugin-module-loader.ts` and `contract-v1-runtime.ts`. Extensions owns
+compatibility policy in `core/extensions/shared/plugin-compatibility.ts`.
+The former Installer entrypoints were removed; current callers use the new
+owners, including Installer preflight and post-publication refresh.
+The private update verifier resolves compatibility from the built Extensions
+policy, and the SDK type snapshot reads the required methods from Runtime.
+Both references move with their owners; the wire and published SDK contracts
+remain unchanged.
+
+The only retained Runtime-to-Installer entry is
+`core/admin/extension-installer/plugin-database.ts`, from
+`plugin-runtime.ts` (invocation, handler and error identity) and
+`contract-v1-runtime.ts` (database capability and handler scope).
+The boundary fixture rejects the former transport, loader, compatibility and
+registration dependency direction, and rejects another consumer of the
+database exception. The queue, pool, SQL scope, close/drain, leases, migration
+executor and audit persistence are outside Phase I.
+
+Registration still stages handler and service state and only live
+publication installs it. The loader checks the CommonJS entry and its
+default export for the existing migration guard, without importing
+registration. The wire codec, compatibility behavior, and durable registry
+refresh retain their contracts. The module audit records the newly explicit
+Runtime dependency on the Plugin Storage and host capability APIs;
+that legitimate ownership edge is not suppressed to improve cycle counts.
+
+The immutable certification, deployment, health, and browser verdicts are
+kept under `%LOCALAPPDATA%/JiffooLocalUse/inspection/backend-runtime-ownership-ixszVb`.
+The source baseline includes the already committed Worker change
+`f0ed57bf1a1b89123d644debd4bb8375096e9154`; Phase I does not edit or
+make a performance claim about it. The Worker task suite covers the
+inherited source delta before deploying it with the same committed tree.
+
+Phase II needs a coordinated database ownership handoff before moving the
+shared invocation component. Certify one pool and scope owner, identical
+lease fences and commit/abort/drain behavior, existing migration uncertainty
+and package integrity handling, and a negative fixture with no Runtime
+imports from Installer. Namespace-only and complete-stop audit ownership
+remain separately listed debt; neither is considered closed by moving code.
