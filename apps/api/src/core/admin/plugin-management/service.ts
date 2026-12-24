@@ -12,7 +12,8 @@ import { assertTaskPolicy, lockTaskScheduler, transitionInstallationTasks } from
 import { ApiError } from '@/utils/api-errors';
 import { CacheService } from '@/core/cache/service';
 import type { PluginMeta, PluginState, PluginConfig, InstalledPluginsResponse } from './types';
-import { validateInstanceConfig, validateInstanceKeyFormat } from '@/core/extensions/shared/utils';
+import { validateInstanceConfig } from '@/core/extensions/shared/utils';
+import { getPluginPackage, getInstanceById, getInstanceByKey, getPluginInstances, validateInstanceKey } from '@/core/extensions/runtime/runtime-registry';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { resolveCurrentPluginPackage, PluginPackageResolutionError } from '@/core/storage/current-plugin-package';
 import { recordPluginFailure } from '@/core/extensions/runtime/failure';
@@ -22,7 +23,7 @@ import { acquirePluginOperationLease, fencePluginOperationLease, releasePluginOp
 import { assertPluginOperationAvailable } from '@/core/extensions/runtime/plugin-migration-gate';
 import { systemSettingsService } from '@/core/settings/service';
 import { assertPluginConfigReadyForEnable } from '@/core/admin/extension-installer/config-readiness';
-import type { PluginInstall, PluginInstallation } from '@prisma/client';
+import type { PluginInstallation } from '@prisma/client';
 import { executeLifecycleHook, hasLifecycleHook } from './lifecycle-hooks';
 import { mergeSecretConfigForUpdate } from './config-secrets';
 import { decryptPluginConfig, encryptPluginConfig, redactPluginText, PluginConfigDecryptionError } from './config-crypto';
@@ -195,7 +196,7 @@ async function waitForLifecycleLease(slug: string, operation: string): Promise<v
 }
 
 async function reconcilePluginState(slug: string): Promise<void> {
-  const { reconcilePluginState: reconcile } = await import('@/core/admin/extension-installer/plugin-reconciliation');
+  const { reconcilePluginState: reconcile } = await import('@/core/extensions/runtime/plugin-runtime');
   await reconcile(slug);
 }
 
@@ -206,16 +207,6 @@ async function warmPluginInstanceRuntime(
 ): Promise<void> {
   const { warmPluginInstanceRuntime: warm } = await import('@/core/extensions/runtime/plugin-runtime');
   await warm(slug, installationId, config);
-}
-
-/**
- * Validate instanceKey format (delegates to utils for consistency)
- */
-function validateInstanceKey(instanceKey: string): void {
-  if (instanceKey !== 'default') {
-    throw Object.assign(new ApiError('UPDATE_ERROR'), { message: 'Only the default plugin instance is supported' });
-  }
-  validateInstanceKeyFormat(instanceKey);
 }
 
 /**
@@ -259,68 +250,6 @@ async function assertNotLastEnabledProvider(pluginSlug: string, enabled: boolean
   }
 }
 
-
-// ============================================================================
-// Plugin Package Operations (PluginInstall table)
-// ============================================================================
-
-/**
- * Get plugin package by slug (excludes soft-deleted)
- */
-async function getPluginPackage(slug: string): Promise<PluginInstall | null> {
-  let plugin = await prisma.pluginInstall.findUnique({
-    where: { slug },
-  });
-  
-  // Filter out soft-deleted plugins
-  if (plugin && plugin.deletedAt) {
-    return null;
-  }
-
-  return plugin;
-}
-
-// ============================================================================
-// Plugin Instance Operations (PluginInstallation table)
-// ============================================================================
-
-/**
- * Get plugin instance by installationId
- */
-async function getInstanceById(installationId: string): Promise<PluginInstallation | null> {
-  return prisma.pluginInstallation.findUnique({
-    where: { id: installationId },
-  });
-}
-
-/**
- * Get plugin instance by slug and instanceKey
- */
-async function getInstanceByKey(slug: string, instanceKey: string): Promise<PluginInstallation | null> {
-  validateInstanceKey(instanceKey);
-  return prisma.pluginInstallation.findUnique({
-    where: {
-      pluginSlug_instanceKey: {
-        pluginSlug: slug,
-        instanceKey,
-      },
-    },
-  });
-}
-
-/**
- * Get all instances for a plugin (excluding soft-deleted)
- */
-async function getPluginInstances(slug: string): Promise<PluginInstallation[]> {
-  return prisma.pluginInstallation.findMany({
-    where: {
-      pluginSlug: slug,
-      instanceKey: 'default',
-      deletedAt: null,
-    },
-    orderBy: { createdAt: 'asc' },
-  });
-}
 
 /**
  * Create the default plugin instance during installation.

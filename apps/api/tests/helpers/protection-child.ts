@@ -26,7 +26,7 @@ async function main() {
           value = { generation: installation.protectionGeneration.toString(), ...await protection.rate(`${pluginProtectionScope(installation.id, installation.protectionGeneration)}:http`, 60000, 1) };
         }
         if (message.kind === 'reload') {
-          const { ensurePluginRegistryFresh } = await import('../../src/core/admin/extension-installer/plugin-registry-freshness');
+          const { ensurePluginRegistryFresh } = await import('../../src/core/extensions/runtime/plugin-runtime');
           await ensurePluginRegistryFresh(message.slug);
         }
         process.send?.({ kind: 'result', id: message.id, value: value ?? null });

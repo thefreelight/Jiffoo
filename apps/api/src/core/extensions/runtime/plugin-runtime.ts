@@ -25,7 +25,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { randomUUID } from 'crypto';
 import { assertTaskClaim, recordTaskPrincipal, withTaskScope, taskDeclarationIdentity, currentTaskPrincipal, taskPrincipalAllowed, type TaskClaim } from '@/core/plugins/tasks';
 import type { TaskInput, PluginTasks, TaskHandlerOptions } from '@jiffoo/shared';
-import { PluginManagementService } from '@/core/admin/plugin-management/service';
+import { getPluginPackage, getInstanceById, getInstanceByKey, getPluginInstances } from './runtime-registry';
 import { getDefaultInstance } from '@/core/extensions/registry';
 import type { PluginManifest } from '@/core/extensions/shared/types';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
@@ -43,7 +43,7 @@ import { pluginDatabaseLimit } from './plugin-database-test-control';
 import { registerPluginStateReset } from '@/core/extensions/runtime/plugin-state';
 import { recordPluginFailure, redactPluginFailure } from '@/core/extensions/runtime/failure';
 import { readStoredPluginManifest } from '@/core/extensions/runtime/stored-manifest';
-import { identityV1Methods, fulfillmentV1Methods, getPluginManifestIssues, isPluginBusinessError, isPluginManifest, notificationV3Methods, paymentV2Methods, PLUGIN_CONTRACT_VERSIONS, shippingV1Methods, taxV1Methods, validateServicePayload, validateServicePayloadSize, type BoundPrincipal, type PluginContractName, type PluginEvent, type PluginEventHandler, type PluginServiceCall, type PluginServiceDependencyDeclaration, type ServiceResult } from '@jiffoo/shared';
+import { identityV1Methods, fulfillmentV1Methods, getPluginManifestIssues, isPluginBusinessError, isPluginManifest, notificationV3Methods, paymentV2Methods, PLUGIN_CONTRACT_VERSIONS, shippingV1Methods, taxV1Methods, validateServicePayload, validateServicePayloadSize, type TaxV1Method, type TaxV1Input, type TaxV1Output, type BoundPrincipal, type PluginContractName, type PluginEvent, type PluginEventHandler, type PluginServiceCall, type PluginServiceDependencyDeclaration, type ServiceResult } from '@jiffoo/shared';
 import { providerInvocation, providerOutcomeToResult, providerRejection, serviceCoreError, serviceKey, servicePermission, serviceRegistrationsOf, SERVICE_CALL_DEFAULT_TIMEOUT_MS, SERVICE_CALL_MAX_DEPTH, SERVICE_CALL_MAX_TIMEOUT_MS, SERVICE_CALL_MIN_TIMEOUT_MS, type ServiceMethodSchemas } from '@/core/extensions/runtime/service-runtime';
 import { listPaidOrders } from '@/core/extensions/commerce/commerce-query';
 import { getPurchasableVariants } from '@/core/extensions/commerce/product-query';
@@ -51,7 +51,7 @@ import { readPluginCustomers } from '@/core/extensions/customers/customer-query'
 import { claimServiceCall, fenceNotExecuted, markServiceCallUnknown, releaseServiceCallClaim, settleServiceCall, type ServiceCallHandle, type ServiceCallRow } from '@/core/extensions/runtime/service-ledger';
 import { prisma } from '@/config/database';
 import type { PluginInstall } from '@prisma/client';
-import { ensurePluginRegistryFresh } from '@/core/admin/extension-installer/plugin-registry-freshness';
+import { createRegistryRefresh } from './registry-refresh';
 import { getPluginTimeoutMs, MAX_RESPONSE_SIZE_BYTES, PLUGIN_REGISTER_TIMEOUT_MS } from '@/core/extensions/runtime/gateway-protection';
 import { ContractCallError, PluginGatewayError, contractGatewayError, type PluginGatewayErrorCode } from '@/core/extensions/runtime/contract-errors';
 import { type ContractName, type PluginContractVersion } from '@/core/extensions/runtime/contract-versions';
@@ -539,7 +539,7 @@ async function resolveGatewayContext(
   }
 
   // CRITICAL: Check if plugin package is soft-deleted (treat as NOT_FOUND)
-  const pluginPackage = await PluginManagementService.getPluginPackage(slug);
+  const pluginPackage = await getPluginPackage(slug);
   if (!pluginPackage) {
     // getPluginPackage already filters deletedAt=null, so null means not found or deleted
     throw new PluginGatewayError(
@@ -574,7 +574,7 @@ async function resolveGatewayContext(
 
   if (installationId) {
     // Lookup by installationId
-    instance = await PluginManagementService.getInstanceById(installationId);
+    instance = await getInstanceById(installationId);
     if (!instance || instance.pluginSlug !== slug) {
       throw new PluginGatewayError(
         `Installation "${installationId}" not found for plugin "${slug}"`,
@@ -584,7 +584,7 @@ async function resolveGatewayContext(
     }
   } else if (instanceKeyParam) {
     // Lookup by instanceKey
-    instance = await PluginManagementService.getInstanceByKey(slug, instanceKeyParam);
+    instance = await getInstanceByKey(slug, instanceKeyParam);
     if (!instance) {
       throw new PluginGatewayError(
         `Instance "${instanceKeyParam}" not found for plugin "${slug}"`,
@@ -663,7 +663,7 @@ async function ensureInternalRuntime(
   ctx: GatewayContext,
   hold = false,
 ): Promise<InternalRuntime> {
-  const plugin = await PluginManagementService.getPluginPackage(slug);
+  const plugin = await getPluginPackage(slug);
   // Never use the trust decision for a newer package to admit an older cached runtime.
   if (!plugin?.zipHash || plugin.zipHash !== ctx.zipHash) {
     throw new PluginPackageResolutionError('PLUGIN_PACKAGE_UNAVAILABLE', 503, slug);
@@ -831,18 +831,43 @@ function isValidTaxResult(input: unknown, output: unknown): boolean {
   return result.totalTaxMinor === result.shippingTaxMinor + result.lines.reduce((sum, line) => sum + line.taxMinor, 0);
 }
 
-export async function callContract<C extends PluginContractName>(
+type ContractInvocationLabel = { kind: string; id: string };
+
+/** Tax uses the ordinary, schema-validated capability transport. */
+export function callContract<M extends TaxV1Method>(
+  slug: string,
+  contractName: 'tax',
+  version: PluginContractVersion<'tax'>,
+  method: M,
+  input: NoInfer<TaxV1Input<M>>,
+  invocationLabel?: ContractInvocationLabel,
+): Promise<TaxV1Output<M>>;
+export function callContract<C extends Exclude<PluginContractName, 'tax'>>(
   slug: string,
   contractName: C,
   version: PluginContractVersion<C>,
   method: string,
   input: unknown,
-  invocationLabel?: { kind: string; id: string },
+  invocationLabel?: ContractInvocationLabel,
+): Promise<unknown>;
+export async function callContract(
+  slug: string,
+  contractKey: ContractName,
+  contractVersion: number,
+  method: string,
+  input: unknown,
+  invocationLabel?: ContractInvocationLabel,
 ): Promise<unknown> {
-  const contractKey = contractName as ContractName;
-  const contractVersion = version as number;
-  if (contractVersion !== PLUGIN_CONTRACT_VERSIONS[contractKey] || !(contractKey in contractMethods) || !(method in contractMethods[contractKey])) throw new ContractCallError('CONTRACT_CALL_FAILED', `Unsupported contract ${contractKey} v${contractVersion}/${method}`);
+  if (!Object.hasOwn(contractMethods, contractKey) || contractVersion !== PLUGIN_CONTRACT_VERSIONS[contractKey]
+    || !Object.hasOwn(contractMethods[contractKey], method)) {
+    throw new ContractCallError('CONTRACT_CALL_FAILED', `Unsupported contract ${contractKey} v${contractVersion}/${method}`);
+  }
   await assertPluginNotPaused(slug);
+  if (contractKey === 'tax') {
+    const parsed = taxV1Methods[method as TaxV1Method].input.safeParse(input);
+    if (!parsed.success) throw new ContractCallError('VALIDATION_ERROR', 'Tax contract input is invalid');
+    input = parsed.data;
+  }
   try {
     await ensurePluginRegistryFresh(slug);
   } catch (error) {
@@ -851,7 +876,7 @@ export async function callContract<C extends PluginContractName>(
     if (error instanceof PluginGatewayError) throw contractGatewayError(error);
     throw error;
   }
-  const pkg = await PluginManagementService.getPluginPackage(slug);
+  const pkg = await getPluginPackage(slug);
   const instance = await getDefaultInstance(slug);
   if (!pkg || !instance) throw new ContractCallError('PLUGIN_NOT_FOUND', `Plugin ${slug} is not installed`);
   if (!instance.enabled || instance.deletedAt) throw new ContractCallError('PLUGIN_DISABLED', `Plugin ${slug} is not enabled`);
@@ -1028,7 +1053,7 @@ export async function callService(
     return serviceCoreError('PLUGIN_SERVICE_PERMISSION_DENIED', `The method ${permission} is not granted to this plugin`);
   }
 
-  const pkg = await PluginManagementService.getPluginPackage(request.plugin);
+  const pkg = await getPluginPackage(request.plugin);
   const instance = await getDefaultInstance(request.plugin);
   if (!pkg || !instance) return serviceCoreError('PLUGIN_SERVICE_DEPENDENCY_UNAVAILABLE', `The provider ${request.plugin} is not installed`);
   if (!instance.enabled || instance.deletedAt) return serviceCoreError('PLUGIN_SERVICE_DEPENDENCY_UNAVAILABLE', `The provider ${request.plugin} is not enabled`);
@@ -1634,7 +1659,7 @@ async function forwardToInternalFastify(
  * With hot upgrade support, restartRequired is ALWAYS false (no restart needed)
  */
 export async function warmPluginRuntime(slug: string): Promise<{ restartRequired: boolean }> {
-  const plugin = await PluginManagementService.getPluginPackage(slug);
+  const plugin = await getPluginPackage(slug);
   if (!plugin) throw new PluginGatewayError(`Plugin "${slug}" not found`, 'PLUGIN_NOT_FOUND', 404);
   const signingError = pluginSigningError(plugin);
   if (signingError) throw new PluginGatewayError(signingError.message, signingError.code as PluginGatewayErrorCode, 503);
@@ -1644,7 +1669,7 @@ export async function warmPluginRuntime(slug: string): Promise<{ restartRequired
   }
 
   // Get all enabled instances for this plugin
-  const instances = await PluginManagementService.getPluginInstances(slug);
+  const instances = await getPluginInstances(slug);
   const enabledInstances = instances.filter(inst => inst.enabled && !inst.deletedAt);
 
   for (const instance of enabledInstances) {
@@ -1680,9 +1705,9 @@ export async function warmPluginInstanceRuntime(
   installationId: string,
   config?: Record<string, unknown>,
 ): Promise<{ restartRequired: boolean }> {
-  const plugin = await PluginManagementService.getPluginPackage(slug);
+  const plugin = await getPluginPackage(slug);
   if (!plugin) throw new PluginGatewayError(`Plugin "${slug}" not found`, 'PLUGIN_NOT_FOUND', 404);
-  const instance = await PluginManagementService.getInstanceById(installationId);
+  const instance = await getInstanceById(installationId);
   if (!instance || instance.pluginSlug !== slug) {
     throw new PluginGatewayError(
       `Instance "${installationId}" not found for plugin "${slug}"`,
@@ -1714,6 +1739,12 @@ export async function warmPluginInstanceRuntime(
   return { restartRequired: false };
 }
 
+const registryRefresh = createRegistryRefresh(warmPluginInstanceRuntime);
+export const ensurePluginRegistryFresh = registryRefresh.ensurePluginRegistryFresh;
+export const resetPluginRegistryFreshness = registryRefresh.resetPluginRegistryFreshness;
+export const reconcilePluginState = registryRefresh.reconcilePluginState;
+export const loadEnabledPluginRuntimes = registryRefresh.loadEnabledPluginRuntimes;
+
 export async function handlePluginGateway(
   request: FastifyRequest<{ Params: { slug: string } | { slug: string; '*': string } }>,
   reply: FastifyReply,
@@ -1739,7 +1770,7 @@ export async function handlePluginGateway(
     ctx = await resolveGatewayContext(slug, request, options);
 
     // Read manifest
-    const plugin = await PluginManagementService.getPluginPackage(slug);
+    const plugin = await getPluginPackage(slug);
     if (!plugin) throw new PluginGatewayError(`Plugin "${slug}" not found`, 'PLUGIN_NOT_FOUND', 404);
     if (ctx.zipHash !== (plugin.zipHash || '')) ctx = await resolveGatewayContext(slug, request, options);
     trustLevel = plugin.trustLevel;

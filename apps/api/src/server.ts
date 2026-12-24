@@ -62,7 +62,7 @@ import { prewarmPluginPackages } from '@/core/storage/prewarm-plugin-packages';
 import { prewarmThemePackages } from '@/core/storage/prewarm-theme-packages';
 import { assertThemeTestHooks } from '@/core/storage/theme-test-hooks';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
-import { loadEnabledPluginRuntimes } from '@/core/admin/extension-installer/plugin-reconciliation';
+import { loadEnabledPluginRuntimes } from '@/core/extensions/runtime/plugin-runtime';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { syncBuiltinThemes } from '@/core/admin/extension-installer/builtin-theme-sync';
 import { registerPluginProcessFailureHandlers } from '@/core/admin/extension-installer/plugin-process-failure';

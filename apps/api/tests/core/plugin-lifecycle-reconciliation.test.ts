@@ -11,16 +11,13 @@ import { pageZip } from '../fixtures/plugin-pages';
 import { pluginPackageBlobStore } from '@/core/storage/plugin-package-blob-store';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
 import { listProviders, resolveSingleProvider } from '@/core/extensions/registry';
-import { warmPluginInstanceRuntime } from '@/core/extensions/runtime/plugin-runtime';
-import { callContract, handlePluginGateway } from '@/core/extensions/runtime/plugin-runtime';
+import { warmPluginInstanceRuntime, callContract, handlePluginGateway, resetPluginRegistryFreshness, loadEnabledPluginRuntimes } from '@/core/extensions/runtime/plugin-runtime';
 import Fastify from 'fastify';
 import Redis from 'ioredis';
 import { env } from '@/config/env';
 import { sharedProtection, pluginProtectionScope } from '@/infra/shared-protection';
 import { hasEventHandler } from '@/core/admin/extension-installer/contract-v1-runtime';
 import { emitEvent, syncEventSubscriptions } from '@/infra/events/emit';
-import { resetPluginRegistryFreshness } from '@/core/admin/extension-installer/plugin-registry-freshness';
-import { loadEnabledPluginRuntimes } from '@/core/admin/extension-installer/plugin-reconciliation';
 const protectionRedis = new Redis(env.REDIS_URL);
 
 const prisma = getTestPrisma();
@@ -277,8 +274,24 @@ module.exports = { register(ctx) {
     await createPlugin(validSlug, source("{ pricesIncludeTax: false, lines: [{ lineId: 'line-1', taxMinor: 100 }], shippingTaxMinor: 20, totalTaxMinor: 120 }"), true, [{ name: 'tax', version: 1 }]);
     await createPlugin(totalSlug, source("{ pricesIncludeTax: false, lines: [{ lineId: 'line-1', taxMinor: 100 }], shippingTaxMinor: 20, totalTaxMinor: 119 }"), true, [{ name: 'tax', version: 1 }]);
     await createPlugin(lineSlug, source("{ pricesIncludeTax: false, lines: [], shippingTaxMinor: 20, totalTaxMinor: 20 }"), true, [{ name: 'tax', version: 1 }]);
-    const input = { lines: [{ lineId: 'line-1' }] };
+    const input = {
+      currency: 'USD', address: { country: 'US', region: 'CA' },
+      lines: [{ lineId: 'line-1', productId: 'product', variantId: 'variant', quantity: 1, amountMinor: 1000 }],
+      shippingAmountMinor: 200,
+    };
 
+    const breaker = vi.spyOn(sharedProtection, 'breaker');
+    try {
+      await expect(callContract(validSlug, 'tax', 1, 'calculate', {
+        ...input, address: { country: '' },
+      })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      await expect(callContract(validSlug, 'tax', 1, 'calculate', {
+        ...input, shippingAmountMinor: 0.5,
+      })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(breaker).not.toHaveBeenCalled();
+    } finally {
+      breaker.mockRestore();
+    }
     await expect(callContract(validSlug, 'tax', 1, 'calculate', input)).resolves.toMatchObject({ totalTaxMinor: 120 });
     await expect(callContract(totalSlug, 'tax', 1, 'calculate', input)).rejects.toMatchObject({ code: 'CONTRACT_RESPONSE_INVALID' });
     await expect(callContract(lineSlug, 'tax', 1, 'calculate', input)).rejects.toMatchObject({ code: 'CONTRACT_RESPONSE_INVALID' });

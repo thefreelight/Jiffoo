@@ -453,7 +453,7 @@ export class PluginFsInstaller implements IPluginInstaller {
           try {
           await deployment.commit();
           deployment = null;
-          const { reconcilePluginState } = await import('./plugin-reconciliation');
+          const { reconcilePluginState } = await import('@/core/extensions/runtime/plugin-runtime');
           await reconcilePluginState(manifest.slug);
           const upgradedDefaultInstance = await prisma.pluginInstallation.findUnique({
             where: { pluginSlug_instanceKey: { pluginSlug: manifest.slug, instanceKey: 'default' } },
@@ -598,7 +598,7 @@ export class PluginFsInstaller implements IPluginInstaller {
           deployment = null;
           try {
           await CacheService.incrementPluginVersion();
-          const { reconcilePluginState } = await import('./plugin-reconciliation');
+          const { reconcilePluginState } = await import('@/core/extensions/runtime/plugin-runtime');
           await reconcilePluginState(manifest.slug);
           } catch { warnings.push('PLUGIN_POST_COMMIT_WARNING'); }
           return { ...installedPlugin, warnings };

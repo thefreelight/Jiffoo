@@ -13,6 +13,19 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const api = join(root, 'apps/api');
 const baseline = JSON.parse(readFileSync(new URL('./api-lint-baseline.json', import.meta.url), 'utf8'));
 
+test('Tax capability callers compile against the shared method, input and output types', () => {
+  const configPath = join(api, 'tsconfig.json');
+  const config = ts.readConfigFile(configPath, ts.sys.readFile);
+  assert.equal(config.error, undefined);
+  const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, api);
+  const file = join(api, 'tests/types/tax-invocation.ts');
+  const program = ts.createProgram([file], { ...options, noEmit: true, strictNullChecks: true, rootDir: api });
+  const source = program.getSourceFile(file);
+  assert.ok(source);
+  const errors = [...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)];
+  assert.deepEqual(errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, ' ')), []);
+});
+
 test('Checkout and Catalog respect the reviewed module boundaries', t => {
   const readJson = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
   const count = checkPilotBoundaries(api, readJson('./architecture-fitness-policy.json'), readJson('./architecture-fitness-baseline.json'));
@@ -63,6 +76,15 @@ function valueImports(file) {
   return [...new Set(imports)].sort();
 }
 
+test('Plugin registry freshness no longer routes runtime reads through Admin lifecycle implementations', () => {
+  const imports = valueImports('core/extensions/runtime/plugin-runtime.ts');
+  assert.ok(imports.includes('./runtime-registry'));
+  assert.ok(imports.includes('./registry-refresh'));
+  assert.ok(!imports.some(name => /admin\/plugin-management|admin\/extension-installer\/plugin-registry-freshness|admin\/extension-installer\/plugin-reconciliation/.test(name)));
+  assert.ok(!valueImports('core/extensions/runtime/registry-refresh.ts').some(name => name.includes('plugin-runtime') || name.includes('/admin/')));
+  assert.ok(!valueImports('core/extensions/runtime/runtime-registry.ts').some(name => name.includes('/admin/')));
+});
+
 test('Outbox producers use only pure subscription metadata and the Worker owns the handler binding', () => {
   assert.deepEqual(valueImports('infra/events/emit.ts'), ['./core-subscriptions', '@jiffoo/shared', 'node:crypto']);
   assert.deepEqual(valueImports('infra/events/core-subscriptions.ts'), []);
@@ -70,7 +92,7 @@ test('Outbox producers use only pure subscription metadata and the Worker owns t
   assert.ok(!valueImports('infra/events/delivery.ts').some(name => name.includes('core-subscribers')));
 });
 
-test('Checkout, tax and lease cleanup checks run without database setup', t => {
+test('Checkout, Tax and lease cleanup checks run without database setup', t => {
   const require = createRequire(join(api, 'package.json'));
   const vitest = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs');
   const env = { ...process.env, VITEST_MAX_WORKERS: '1' };

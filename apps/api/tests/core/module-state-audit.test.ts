@@ -362,7 +362,6 @@ const runtimeHandles = [
   'core/admin/extension-installer/plugin-migration-operation.ts:running',
   'infra/recovery-test-control.ts:controls',
   'core/admin/extension-installer/plugin-recovery.ts:cursor',
-  'core/admin/extension-installer/plugin-registry-freshness.ts:inFlight',
   'core/extensions/runtime/plugin-runtime.ts:contractInvocations',
   'core/extensions/runtime/service-runtime.ts:providerRegistrations',
   'core/extensions/commerce/commerce-query.ts:itemSchema',
@@ -421,6 +420,7 @@ const runtimeHandles = [
   'server.ts:shutdownDeadlineExceeded',
 ] as const;
 const pluginState: Record<string, Entry> = {
+  'core/extensions/runtime/plugin-runtime.ts:registryRefresh': { category: 1, reason: 'Process-local refresh coordinator holds one registry generation and one reconciliation promise; no retained request data.', rebuild: { file: 'core/extensions/runtime/registry-refresh.ts', functions: ['resetPluginRegistryFreshness', 'reconcileAllPluginState'] } },
   'core/extensions/host-capabilities/service.ts:adapters': { category: 2, reason: 'Process composition registry contains frozen public service callbacks only, never request or principal data; initialization replaces the complete adapter set.' },
   'core/admin/extension-installer/routes.ts:repairBootstrapErrors': { category: 2, reason: 'Weak request keys retain only the current repair admission error code until response auditing; no cross-request outcome cache or durable authority.' },
   'core/auth/middleware.ts:verifiedSessions': { category: 2, reason: 'Weak request keys retain the signature-verified subject and session version only for that request; transactional admission rechecks the live user row and this is not a reusable session cache.' },
@@ -439,8 +439,6 @@ const pluginState: Record<string, Entry> = {
   'core/admin/extension-installer/plugin-module-loader.ts:runtimeRequire': { category: 1, reason: 'Registry-version reconciliation resets and rebuilds plugin-derived state.', rebuild: { file: 'core/admin/extension-installer/plugin-module-loader.ts', functions: ["loadPluginEntryModule","delete runtimeRequire.cache"] } },
   'core/storage/current-plugin-package.ts:corrupt': { category: 1, reason: 'Registry-version reconciliation resets and rebuilds plugin-derived state.', rebuild: { file: 'core/storage/current-plugin-package.ts', functions: ["setPluginPackageRegistryVersion","corrupt.clear"] } },
   'core/storage/current-plugin-package.ts:registryVersion': { category: 1, reason: 'Registry-version reconciliation resets and rebuilds plugin-derived state.', rebuild: { file: 'core/storage/current-plugin-package.ts', functions: ["setPluginPackageRegistryVersion","corrupt.clear"] } },
-  'core/admin/extension-installer/plugin-registry-freshness.ts:reconciledVersion': { category: 1, reason: 'Registry-version reconciliation resets and rebuilds plugin-derived state.', rebuild: { file: 'core/admin/extension-installer/plugin-registry-freshness.ts', functions: ["ensurePluginRegistryFresh","reconcileAllPluginState"] } },
-  'core/admin/extension-installer/plugin-registry-freshness.ts:resetEpoch': { category: 1, reason: 'Registry-version reconciliation resets and rebuilds plugin-derived state.', rebuild: { file: 'core/admin/extension-installer/plugin-registry-freshness.ts', functions: ["resetPluginRegistryFreshness","reconciledVersion = null"] } },
   'core/shared/fulfillment-policy.ts:policies': { category: 2, reason: 'Process wide runtime registry of the fulfilment policies of the product types; it holds the policy flags of a product type only, no user, IP, session or order payload, and a reset path clears it.' },
 };
 const allowlist: Record<string, Entry> = {
@@ -464,12 +462,11 @@ it('Scenarios 12 and 15 enumerate every module container and reject new unreview
       for (const name of entry.rebuild!.functions) expect(code).toContain(name);
     }
   }
-  const reconciliation = readFileSync(path.resolve('src/core/admin/extension-installer/plugin-reconciliation.ts'), 'utf8');
+  const reconciliation = readFileSync(path.resolve('src/core/extensions/runtime/registry-refresh.ts'), 'utf8');
   expect(reconciliation).toContain('await resetPluginState(slug)');
   expect(reconciliation).toContain('await warmPluginInstanceRuntime(slug, installation.id)');
-  const freshness = readFileSync(path.resolve('src/core/admin/extension-installer/plugin-registry-freshness.ts'), 'utf8');
-  expect(freshness).toContain('setPluginPackageRegistryVersion(version)');
-  expect(freshness).toContain('reconcileAllPluginState()');
+  expect(reconciliation).toContain('setPluginPackageRegistryVersion(version)');
+  expect(reconciliation).toContain('reconcileAllPluginState()');
 });
 
 it('the audit detects multiline containers, inferred factories, mutable scalars and class state while excluding request locals', () => {

@@ -225,7 +225,7 @@ export class CheckoutService {
     if (!provider) return undefined;
     const request = validateTaxInput(() => buildTaxRequest(currency, items, shippingMinor, address()));
     try {
-      return await callContract(provider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request) as TaxV1Output<'calculate'>;
+      return await callContract(provider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request);
     } catch (error) {
       await excludeFailedProvider(provider.pluginSlug, 'tax', error, source);
       if (source === 'order') {
