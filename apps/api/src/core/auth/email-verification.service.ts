@@ -12,12 +12,8 @@ export class EmailVerificationService {
   }
 
   static async sendVerificationEmail(userId: string, email: string, username: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      await prisma.$transaction((tx) => this.createVerification(tx, userId, email, username));
-      return { success: true };
-    } catch (error) {
-      throw error;
-    }
+    await prisma.$transaction((tx) => this.createVerification(tx, userId, email, username));
+    return { success: true };
   }
 
   static async createVerification(tx: NotificationTransaction, userId: string, email: string, username: string, resentFromId?: string): Promise<void> {
@@ -91,12 +87,8 @@ export class EmailVerificationService {
   }
 
   static async sendStaffInvitationEmail(userId: string, email: string, username: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      await prisma.$transaction((tx) => this.createStaffInvitation(tx, userId, email, username));
-      return { success: true };
-    } catch (error) {
-      throw error;
-    }
+    await prisma.$transaction((tx) => this.createStaffInvitation(tx, userId, email, username));
+    return { success: true };
   }
 
   static async createStaffInvitation(tx: NotificationTransaction, userId: string, email: string, username: string, resentFromId?: string): Promise<void> {

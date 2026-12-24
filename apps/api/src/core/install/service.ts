@@ -133,35 +133,27 @@ function resolveInstalledVersion(storedVersion: string | null | undefined, runti
 
 export class InstallService {
   static async checkInstallationStatus(): Promise<InstallationStatus> {
-    try {
-      const settings = await prisma.systemSettings.findUnique({
-        where: { id: 'system' }
-      });
+    const settings = await prisma.systemSettings.findUnique({
+      where: { id: 'system' }
+    });
 
-      if (!settings) {
-        return { isInstalled: false };
-      }
-
-      const runtimeVersion = resolveCurrentVersion();
-
-      return {
-        isInstalled: settings.isInstalled,
-        version: resolveInstalledVersion(settings.version, runtimeVersion),
-        installedAt: settings.installedAt || undefined,
-        siteName: (settings.settings as Record<string, unknown> | null)?.['branding.platform_name'] as string | undefined
-      };
-    } catch (error) {
-      throw error;
+    if (!settings) {
+      return { isInstalled: false };
     }
+
+    const runtimeVersion = resolveCurrentVersion();
+
+    return {
+      isInstalled: settings.isInstalled,
+      version: resolveInstalledVersion(settings.version, runtimeVersion),
+      installedAt: settings.installedAt || undefined,
+      siteName: (settings.settings as Record<string, unknown> | null)?.['branding.platform_name'] as string | undefined
+    };
   }
 
   static async checkDatabaseConnection(): Promise<{ connected: boolean }> {
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-      return { connected: true };
-    } catch (error) {
-      throw error;
-    }
+    await prisma.$queryRaw`SELECT 1`;
+    return { connected: true };
   }
 
   static async completeInstallation(data: InstallData): Promise<{ success: true; siteName: string; adminUsername: string; adminEmail: string; timezone: string }> {

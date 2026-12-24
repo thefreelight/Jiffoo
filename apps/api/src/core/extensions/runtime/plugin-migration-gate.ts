@@ -76,9 +76,16 @@ export async function withPluginMigrationGate<T>(slug: string, invoke: () => Pro
     if (await paused()) throw new ApiError('PLUGIN_MAINTENANCE');
     await insertPluginOperationLease(tx, { slug: marker, token, operation: `plugin-invocation:${slug}`, ownerBootNonce });
   }, { maxWait: 5_000, timeout: 5_000 });
-  try { return await invoke(); }
-  finally {
-    try { await releasePluginOperationLeaseWith(prisma, marker, token, ownerBootNonce); }
-    catch (error) { rememberCompletedPluginMarker({ slug: marker, token, ownerBootNonce }); throw error; }
+  let outcome: { ok: true; value: T } | { ok: false; error: unknown };
+  try { outcome = { ok: true, value: await invoke() }; }
+  catch (error) { outcome = { ok: false, error }; }
+
+  try { await releasePluginOperationLeaseWith(prisma, marker, token, ownerBootNonce); }
+  catch (error) {
+    rememberCompletedPluginMarker({ slug: marker, token, ownerBootNonce });
+    // The marker can be reclaimed later; preserve the original invocation failure.
+    if (outcome.ok) throw error;
   }
+  if (outcome.ok === false) throw outcome.error;
+  return outcome.value;
 }
