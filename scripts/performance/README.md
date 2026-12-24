@@ -1,0 +1,30 @@
+# Jiffoo Environment B runbook
+
+Environment B is the persistent `jiffoo-performance` Docker Compose project on loopback port `18448`, operated by Jiffoo-BE-02. Environment A (`18447`) remains assigned to Jiffoo-BE-01. Never target A from these commands. Both use the shared `dev` source line. Repository verification retains its separate existing PostgreSQL/Redis exclusive locks. Do not run a repository reset against either persistent environment.
+
+- Admin: `https://admin.performance.localhost:18448/`; Shop: `https://shop.performance.localhost:18448/en`.
+- Log in with `performance-admin@example.test` or `performance-customer@example.test`. The ACL-protected `%LOCALAPPDATA%/JiffooPerformance/qa-access.json` holds local credentials and the isolated certificate path. Do not print or commit credentials. Clients pin B's certificate while connecting to loopback and checking the expected hostname.
+- `%LOCALAPPDATA%/JiffooPerformance/site` holds the B-specific Compose rendering, protected environment values, certificate, and resource limits. It is a configuration overlay of the frozen committed deployment, not an application fork. B has a separate `172.30.71.0/24` Docker network, private PostgreSQL and Redis listeners, and three project-owned persistent volumes. Only the Edge port is published.
+- `provenance.json` records the source SHA, archive fingerprint, deployment image IDs, PostgreSQL system identity, volume names, and Core migration inventory. Record the image identities at every rollout. Recheck migration names, bytes, final statuses, and a read-only Prisma schema diff before benchmarking new images. Stop if drift exists.
+- All retained evidence is under `%LOCALAPPDATA%/JiffooPerformance/evidence`. Copy selected sanitized summaries into the central evidence record; keep route samples and private access material local. Never replace `site/.env`, private keys, or existing volumes when building a new image.
+
+From the repository root:
+
+```text
+python scripts/performance/environment-b.py fixtures
+python scripts/performance/environment-b.py observe-idle
+python scripts/performance/environment-b.py payment --batch r1
+python scripts/performance/environment-b.py bench
+python scripts/performance/environment-b.py recovery
+python scripts/performance/environment-b.py maintenance
+```
+
+Run one measurement or fault window at a time, with no backup, gate or image build contending on the host when collecting a comparable performance baseline. `fixtures` reuses accounts and the benchmark cart, and inserts missing records by deterministic ID without overwriting existing data. Golden v1 uses 10,000 products, 57,000 SKUs (200 products have 40 SKUs, the remaining products have five), 20 categories, 30,000 reporting orders and 30,000 immutable order line snapshots. Stock, inactive flags, names, search selectivity, price, and timestamps follow the checked-in formulas. Reporting orders are synthetic and contain neither captures nor shipments. The test providers are the in-process built-ins: manual payment, free shipping, zero tax, manual fulfilment, and console notification.
+
+The HTTP runner records one initial observation per case and 60 follow-up samples with four reusable connections, then compares isolated storefront traffic with a concurrent Admin workload. A first observation is cold only if the scoped key was absent; do not flush a whole Redis database to make a benchmark cold. If a case fails, report its error rate and do not calculate successful latency percentiles from errors. The four-client short bursts are regressions and probes, not capacity or latency SLOs. Compare the same fixture, script, host conditions, source-image identities, and workload order. For an actual saturation estimate, stage constant-rate tests separately and measure load-sender headroom, admitted load, pool and lock waits, and queue age.
+
+The idle sampler temporarily enables statement-duration logging for the B PostgreSQL instance only, without bind values, and restores the default settings in a finally block. Its evidence retains aggregates only; raw local DB logs for the window remain subject to the local protected retention policy. Keep API and fixture writes outside that window. The payment experiment has three permanently named eight-record batches, one use each, with a synthetic expired lifecycle through the built-in manual provider. It identifies the startup scheduling window separately from provider closure span and does not tune the default polling, lease batch, or pool. Never reset settled records to create a fresh batch. Use the same manual order idempotency keys when reusing the anchor.
+
+Recovery tests resolve exact B containers by Compose labels. An unexpected exit is injected inside the owned container; explicit Docker stop is separately verified as a maintenance action. API LB recovery can leave Shop attached to the old shared network namespace; the routine records this failure separately and restarts only the same Shop container if needed. Restore the same labelled containers, not a replacement database. Do not stop Docker Desktop, restart the WSL VM, run project teardown with volume deletion, or touch the separate gate databases. For planned maintenance do not run benchmarking concurrently; stop the B Edge before stopping downstream apps, retain the three named volumes, and wait for all serving roles plus both Worker heartbeats before reopening B.
+
+To roll forward without a migration, use `python scripts/performance/rollout-b.py <full-reviewed-dev-commit>`. It builds from a Git archive, checks the unchanged deployment and migration lineage, resolves all image IDs, applies the B image overlay in place, verifies the database and volume identities, and records the overlay location in `provenance.json`. Keep that overlay in the Compose command for any later operation; using the pre-upgrade Compose files alone can select the original tags. If an in-place rollout stops partway, inspect the protected rollout log and installed image IDs before attempting recovery. Never use a reset or volume deletion to recover from an image failure.
