@@ -6,8 +6,7 @@ import { ApiError, type ErrorCode } from '@/utils/api-errors';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { redactPluginFailure } from '@/core/extensions/runtime/failure';
 import { emitEvent, type EventTransaction } from '@/infra/events/emit';
-import { OrderService } from '@/core/order/service';
-import { OrderStatus, PaymentStatus } from '@/core/order/policy';
+import { readPayableOrder, readPaymentOrderCurrency, recordPaymentAttempt } from '@/core/order/payment-boundary';
 import { lockOrder, lockPayment } from '@/core/shared/locks';
 import { paymentNow, PAYMENT_SESSION_LIFETIME_MS } from './clock';
 import { decimalToMinor } from '@/core/shared/money';
@@ -130,10 +129,7 @@ const PAYMENT_SESSION_TRANSACTION_TIMEOUT_MS = 30_000;
 export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug' | 'idempotencyKey'>) {
   const selection = await prisma.$transaction(async tx => {
     await lockOrder(tx, input.orderId);
-    const order = await tx.order.findUnique({ where: { id: input.orderId } });
-    if (!order || order.userId !== input.userId) throw new ApiError('NOT_FOUND');
-    if (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED) throw new ApiError('ORDER_ALREADY_PAID');
-    if (order.status !== OrderStatus.PENDING) throw new ApiError('ORDER_NOT_PAYABLE');
+    const order = await readPayableOrder(tx, input.orderId, input.userId);
     const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
     if (previous) {
       if (previous.paymentMethod !== order.paymentMethod) throw new ApiError('PAYMENT_METHOD_MISMATCH');
@@ -162,17 +158,14 @@ export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug
 }
 
 export async function createPaymentSession(input: SessionInput) {
-  const orderIdentity = await prisma.order.findFirst({ where: { id: input.orderId, userId: input.userId }, select: { currency: true } });
+  const orderIdentity = await readPaymentOrderCurrency(prisma, input.orderId, input.userId);
   if (!orderIdentity) throw new ApiError('NOT_FOUND');
   const { account } = await bindPaymentProviderAccount(input.pluginSlug, orderIdentity.currency);
   const accountIdentity = { namespace: account.namespace, merchantAccount: account.merchantAccount, environment: account.environment as 'live' | 'test' };
   const requestKey = input.idempotencyKey?.trim() || randomUUID();
   const reservation = await prisma.$transaction(async tx => {
     await lockOrder(tx, input.orderId);
-    const order = await tx.order.findUnique({ where: { id: input.orderId } });
-    if (!order || order.userId !== input.userId) throw new ApiError('NOT_FOUND');
-    if (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED) throw new ApiError('ORDER_ALREADY_PAID');
-    if (order.status !== OrderStatus.PENDING) throw new ApiError('ORDER_NOT_PAYABLE');
+    const order = await readPayableOrder(tx, input.orderId, input.userId);
     if (order.paymentMethod !== input.pluginSlug) throw new ApiError('PAYMENT_METHOD_MISMATCH');
     const existing = await tx.payment.findUnique({ where: { idempotencyKey: requestKey } });
     if (existing) {
@@ -201,7 +194,7 @@ export async function createPaymentSession(input: SessionInput) {
       expiresAt: new Date(now.getTime() + PAYMENT_SESSION_LIFETIME_MS),
     } });
     await tx.paymentLedger.create({ data: { paymentId: payment.id, orderId: order.id, eventType: 'CREATED', amount: payment.amount, currency: payment.currency, provider: payment.paymentMethod, idempotencyKey: requestKey, createdAt: now } });
-    await OrderService.recordPaymentAttempt(tx, { orderId: order.id, attemptNumber, at: now, method: input.pluginSlug });
+    await recordPaymentAttempt(tx, { orderId: order.id, attemptNumber, at: now, method: input.pluginSlug });
     return { payment, order, owner: true };
   });
   if (!reservation.owner) return response(reservation.payment);

@@ -192,6 +192,31 @@ async function reviewPayment(orderId: string) {
 const resolveReview = (orderId: string, paymentId: string, outcome: 'PAID' | 'NOT_CHARGED', reference: string) =>
   AdminOrderService.resolvePaymentReview(orderId, paymentId, admin.user.id, outcome, reference);
 
+it.each(['succeeded', 'failed'] as const)('rolls back a %s result across Order, Payment, ledger and Outbox', async outcome => {
+  const item = await order(), row = await payment(item.id);
+  const providerEventId = randomUUID();
+  const abort = new Error('Caller rolled back');
+  const history = await prisma.orderStatusHistory.count({ where: { orderId: item.id } });
+  await expect(prisma.$transaction(async tx => {
+    const applied = outcome === 'succeeded'
+      ? await recordPaymentSucceeded({ paymentId: row.id, providerPaymentId: randomUUID(), providerEventId }, tx)
+      : await recordPaymentFailed({ paymentId: row.id, providerEventId }, tx);
+    expect(applied).toBe(true);
+    expect(await tx.orderStatusHistory.count({ where: { orderId: item.id } })).toBe(history + 1);
+    expect(await tx.paymentLedger.count({ where: { paymentId: row.id, providerEventId } })).toBe(1);
+    expect(await tx.eventRecord.count({ where: { aggregateId: row.id, type: `payment.${outcome}` } })).toBe(1);
+    throw abort;
+  })).rejects.toBe(abort);
+  expect(await prisma.order.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ status: 'PENDING', paymentStatus: 'PENDING' });
+  expect(await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: row.status, providerEventId: row.providerEventId });
+  expect(await prisma.orderStatusHistory.count({ where: { orderId: item.id } })).toBe(history);
+  expect(await prisma.paymentLedger.count({ where: { paymentId: row.id, providerEventId } })).toBe(0);
+  expect(await prisma.eventRecord.count({ where: { OR: [
+    { aggregateId: row.id, type: `payment.${outcome}` },
+    { aggregateId: item.id, type: 'order.paid' },
+  ] } })).toBe(0);
+});
+
 it.each(['PAID', 'NOT_CHARGED'] as const)('B13 %s requires a reference and resolves idempotently with one audit', async outcome => {
   const item = await order(), row = await reviewPayment(item.id), reference = randomUUID();
   const endpoint = '/api/v1/admin/orders/' + item.id + '/' + (outcome === 'PAID' ? 'confirm-review-payment' : 'close-review-payment');

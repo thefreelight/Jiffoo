@@ -32,7 +32,6 @@ vi.mock('@/core/payment/observations', () => ({
   preparePaymentFact: vi.fn(),
   applyPreparedPaymentFact: vi.fn(),
 }));
-vi.mock('@/core/order/service', () => ({ OrderService: { recordPaymentAttempt: vi.fn(async () => undefined) } }));
 vi.mock('@/infra/events/emit', () => ({ emitEvent: vi.fn(async () => ({ id: 'event-1' })) }));
 vi.mock('@/core/cache/service', () => ({ CacheService: { incrementOrderVersion: vi.fn(async () => undefined) } }));
 vi.mock('@/core/logger/unified-logger', () => ({ LoggerService: { logPayment: vi.fn() } }));
@@ -170,6 +169,10 @@ describe('the payment session and the order confirmation', () => {
     const result = await createPaymentSession(INPUT);
 
     expect(result.sessionId).toBe('session-1');
+    expect(tx.order.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'order-1' },
+      data: { paymentAttempts: 1, lastPaymentAttemptAt: expect.any(Date), lastPaymentMethod: 'manual-payment' },
+    });
     // The fact is applied in the transaction of the session, not in a
     // transaction of its own.
     expect(observed).toEqual([tx]);

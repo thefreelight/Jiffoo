@@ -12,6 +12,25 @@ This is the integration sign-off index for the Docker/PostgreSQL product on
 below retain their original case IDs, image IDs and scope. A prior business
 pass applies to its recorded runtime; a candidate smoke test does not replay it.
 
+## Order and Payment transaction boundary
+
+This checkpoint applies to the active local A deployment on 18447. Order owns
+payable-order reads, order transitions, order history, and the order snapshot
+in paid events. Payment owns payment attempts, provider observations,
+reconciliation, and the payment ledger. They share the caller's transaction:
+the order effect, payment result, ledger, and Outbox must commit together.
+Order cancellation retains its synchronous call to the Payment owner.
+
+The exact certification, deployed image IDs and browser verdict are recorded
+locally under `%LOCALAPPDATA%/JiffooLocalUse/inspection/backend-order-payment-xdRwJL`
+in `verify-summary.txt`, `runtime-acceptance.json` and
+`browser-acceptance.json`. `dependency-graph.json` distinguishes the retained
+domain collaboration from the removed implementation dependency. Required
+regressions include duplicate captures and webhook delivery, concurrent
+transitions, rollback, cancellation and stock return, manual receipts,
+existing refund registration, reconciliation, and historical event payloads.
+Local manual receipts record a QA fact only; they do not charge a provider.
+
 Candidate source: `2067d10b6058e36a30c420f8e228e966922c1c38`. The starting
 index and tracked tree were clean. `03cd1aeac5e0e9c5380e9912e1766f8d7f3681dd`
 and the candidate commit were both present. Local and remote `origin/dev`

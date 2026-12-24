@@ -1,5 +1,14 @@
 {
+  "importBoundaries": [
+    {
+      "consumer": "src/core/payment",
+      "owner": "src/core/order",
+      "entries": ["src/core/order/payment-boundary.ts"],
+      "delegates": ["order", "orderItem", "orderStatusHistory"]
+    }
+  ],
   "runtimeIsolation": {
+    "src/core/order/payment-boundary.ts": ["src/core/payment/", "src/core/order/service.ts", "src/core/order/pipeline.ts"],
     "src/host-bootstrap.ts": ["src/server.ts", "src/worker.ts", "src/worker-runtime.ts"],
     "src/infra/core-process.ts": ["src/core/storage/completed-plugin-markers.ts"],
     "src/infra/events/emit.ts": ["src/infra/events/delivery.ts", "src/infra/events/core-subscribers.ts", "src/worker-events.ts"],

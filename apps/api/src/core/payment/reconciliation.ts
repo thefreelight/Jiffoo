@@ -1,6 +1,6 @@
 import { prisma } from '@/config/database';
 import { SharedProtectionUnavailable } from '@/infra/shared-protection';
-import { OrderService } from '@/core/order/service';
+import { applyPaymentFailed, applyPaymentSucceeded, readPaymentOrderCustomer } from '@/core/order/payment-boundary';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { getDefaultInstallationRowWithPackage } from '@/core/extensions/registry';
 import { emitOrderPaidEvent } from './order-paid-event';
@@ -259,7 +259,7 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
       });
       if (!changed.count) return false;
       // The order module owns the order state machine and records the outcome.
-      const decision = await OrderService.applyPaymentSucceeded(tx, {
+      const decision = await applyPaymentSucceeded(tx, {
         orderId: identity.orderId,
         reason: input.reason,
         actorType: input.actorType || 'system',
@@ -332,7 +332,7 @@ export async function recordPaymentFailed(input: { paymentId: string; providerEv
   try {
     const run = async (tx: NotificationTransaction) => {
       await lockOrder(tx, identity.orderId); await lockPayment(tx, input.paymentId);
-      const projection = await OrderService.getOrderProjection(tx, identity.orderId);
+      const projection = await readPaymentOrderCustomer(tx, identity.orderId);
       if (!projection) throw new ApiError('NOT_FOUND');
       const payment = await tx.payment.findUniqueOrThrow({ where: { id: input.paymentId } });
       if (['SUCCEEDED','FAILED','CANCELLED','EXPIRED'].includes(payment.status) || input.claimToken && payment.claimToken !== input.claimToken) return false;
@@ -347,7 +347,7 @@ export async function recordPaymentFailed(input: { paymentId: string; providerEv
         provider: payment.paymentMethod, providerEventId: input.providerEventId, actorType: input.actorType || 'system', createdAt: await paymentNow(tx),
       } });
       // The order module owns the order state machine and records the outcome.
-      await OrderService.applyPaymentFailed(tx, {
+      await applyPaymentFailed(tx, {
         orderId: identity.orderId, actorType: input.actorType || 'system', actorId: input.actorId,
       });
       await emitEvent(tx, 'payment.failed', 1, payment.id, { paymentId: payment.id, orderId: identity.orderId, userId: projection.userId, amount: Number(payment.amount), currency: payment.currency, metadata: payment.metadata || {} }, { actorId: input.actorId });

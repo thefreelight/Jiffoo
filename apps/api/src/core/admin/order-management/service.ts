@@ -12,6 +12,7 @@ import { getTodayAndYesterdayRangeUtc } from '@/utils/timezone';
 import { OrderStatus, PaymentStatus, canRefundOrder, closedOrderStatuses, restocksInventoryOnRefund } from '@/core/order/policy';
 import { AuditService } from '@/core/audit/service';
 import { OrderService } from '@/core/order/service';
+import { getOrderPaidPayload } from '@/core/order/payment-boundary';
 import { InventoryService } from '@/core/inventory/service';
 import { emitEvent } from '@/infra/events/emit';
 import { recordPaymentNotCharged, recordPaymentSucceeded } from '@/core/payment/reconciliation';
@@ -639,7 +640,7 @@ export class AdminOrderService {
       });
       if (!refund.created) return;
 
-      const paidSnapshot = await OrderService.getOrderPaidPayload(tx, order.id);
+      const paidSnapshot = await getOrderPaidPayload(tx, order.id);
       if (!paidSnapshot) throw new ApiError('NOT_FOUND');
 
       await emitEvent(tx, 'order.refunded', 1, order.id, {

@@ -92,6 +92,7 @@ vi.mock('@/core/extensions/runtime/plugin-runtime', () => ({
 // ---------------------------------------------------------------------------
 
 import { OrderService } from '@/core/order/service';
+import { applyPaymentFailed, applyPaymentSucceeded } from '@/core/order/payment-boundary';
 import { systemSettingsService } from '@/core/settings/service';
 import { prisma } from '@/config/database';
 import { InventoryService } from '@/core/inventory/service';
@@ -425,7 +426,7 @@ describe('OrderService', () => {
       mockPrisma.order.findUnique.mockResolvedValue(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }));
       mockPrisma.order.updateMany.mockResolvedValue({ count: 1 });
 
-      const decision = await OrderService.applyPaymentSucceeded(mockPrisma as any, {
+      const decision = await applyPaymentSucceeded(mockPrisma as any, {
         orderId: 'order-1', actorType: 'system',
       });
 
@@ -445,7 +446,7 @@ describe('OrderService', () => {
         .mockResolvedValueOnce(makeCreatedOrder({ status: 'PROCESSING', paymentStatus: 'PAID' }));
       mockPrisma.order.updateMany.mockResolvedValue({ count: 0 });
 
-      const decision = await OrderService.applyPaymentSucceeded(mockPrisma as any, {
+      const decision = await applyPaymentSucceeded(mockPrisma as any, {
         orderId: 'order-1', actorType: 'system',
       });
 
@@ -468,7 +469,7 @@ describe('OrderService', () => {
       mockPrisma.order.findUnique.mockResolvedValue(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }));
       mockPrisma.order.updateMany.mockResolvedValue({ count: 1 });
 
-      const decision = await OrderService.applyPaymentFailed(mockPrisma as any, {
+      const decision = await applyPaymentFailed(mockPrisma as any, {
         orderId: 'order-1', actorType: 'system',
       });
 
@@ -485,7 +486,7 @@ describe('OrderService', () => {
         .mockResolvedValueOnce(makeCreatedOrder({ status: 'PROCESSING', paymentStatus: 'PAID' }));
       mockPrisma.order.updateMany.mockResolvedValue({ count: 0 });
 
-      const decision = await OrderService.applyPaymentFailed(mockPrisma as any, {
+      const decision = await applyPaymentFailed(mockPrisma as any, {
         orderId: 'order-1', actorType: 'system',
       });
 

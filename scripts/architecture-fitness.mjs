@@ -39,6 +39,11 @@ function referencedBinding(expr) {
   return ts.isIdentifier(expr) ? expr.text : undefined;
 }
 
+function namedProperty(node) {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && literal(node.argumentExpression)) return node.argumentExpression.text;
+}
+
 export function findBoundaryViolations(api, policy) {
   const configPath = path.join(api, 'tsconfig.json');
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -94,6 +99,10 @@ export function findBoundaryViolations(api, policy) {
         if (binding.local && (from || to)) imported.set(binding.local, { target, specifier, binding: binding.name, kind, cross });
         const fail = rule => record(rule, node, target || guessed, specifier, binding.name, kind);
         if (!resolved && guessed && (from || ownedBy(guessed))) fail('unresolved-pilot-edge');
+        for (const boundary of policy.importBoundaries ?? []) {
+          if (inside(file, boundary.consumer) && inside(target || guessed, boundary.owner)
+            && !boundary.entries.includes(target)) fail('unapproved-domain-entry');
+        }
         if (contract && !binding.type) fail('contract-runtime');
         if (resolved && cross && (from || to) && exported && !binding.type) fail('implementation-reexport');
         if (!to || !cross) continue;
@@ -108,6 +117,14 @@ export function findBoundaryViolations(api, policy) {
       }
     }
     function visit(node) {
+      if (ts.isCallExpression(node) && (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression))) {
+        const model = namedProperty(node.expression.expression);
+        for (const boundary of policy.importBoundaries ?? []) {
+          if (inside(file, boundary.consumer) && boundary.delegates?.includes(model)) {
+            record('foreign-domain-delegate', node, boundary.owner, '', model, 'runtime');
+          }
+        }
+      }
       if (ts.isImportDeclaration(node) && literal(node.moduleSpecifier)) {
         edge(node, node.moduleSpecifier, importBindings(node.importClause));
       } else if (ts.isExportDeclaration(node) && literal(node.moduleSpecifier)) {
@@ -181,7 +198,8 @@ export function findBoundaryViolations(api, policy) {
     }
   }
   for (const [root, forbidden] of Object.entries(policy.runtimeIsolation ?? {})) {
-    if (![root, ...forbidden].every(file => ts.sys.fileExists(path.join(api, file)))) {
+    if (!ts.sys.fileExists(path.join(api, root)) || !forbidden.every(file => file.endsWith('/')
+      ? ts.sys.directoryExists(path.join(api, file)) : ts.sys.fileExists(path.join(api, file)))) {
       throw new Error('Missing runtime isolation endpoint: ' + root);
     }
     const visited = new Set([root]);
@@ -191,7 +209,7 @@ export function findBoundaryViolations(api, policy) {
         if (visited.has(target)) continue;
         visited.add(target);
         const dependencyPath = [...item.dependencyPath, target];
-        if (forbidden.includes(target)) {
+        if (forbidden.some(file => file.endsWith('/') ? target.startsWith(file) : file === target)) {
           violations.push({ ...edge, rule: 'forbidden-runtime-path', file: item.file, target, kind: 'runtime', dependencyPath });
         } else queue.push({ file: target, dependencyPath });
       }

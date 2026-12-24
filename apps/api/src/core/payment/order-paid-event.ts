@@ -1,5 +1,5 @@
 import { emitEvent } from '@/infra/events/emit';
-import { OrderService } from '@/core/order/service';
+import { getOrderPaidPayload } from '@/core/order/payment-boundary';
 
 type EmitOrderPaidInput = {
   paymentId?: string;
@@ -22,7 +22,7 @@ export async function emitOrderPaidEvent(
   orderId: string,
   input: EmitOrderPaidInput = {},
 ) {
-  const order = await OrderService.getOrderPaidPayload(tx, orderId);
+  const order = await getOrderPaidPayload(tx, orderId);
 
   if (!order) {
     return null;

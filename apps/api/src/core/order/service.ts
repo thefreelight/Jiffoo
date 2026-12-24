@@ -27,13 +27,12 @@ import {
   PaymentStatusType,
   OrderCreationResult,
   OrderProjection,
-  OrderPaidPayload,
 } from './types';
 import { OrderStatus, PaymentStatus, ShipmentStatus } from './policy';
 import { recordOrderStatusHistory, type OrderStatusHistoryWriter } from './status-history';
 import { assertOrderTransition } from './transition';
 import { lockOrder } from '@/core/shared/locks';
-import { paidOrderItems } from '@/core/shared/paid-order';
+import { rereadOrder, writeOrderState } from './state-write';
 import { PaymentService } from '@/core/payment/service';
 import { CacheService } from '@/core/cache/service';
 
@@ -421,177 +420,6 @@ export class OrderService {
   }
 
   /**
-   * Apply a successful capture to the order.
-   *
-   * The order module owns the order state machine: it evaluates the outcome
-   * against the (locked) order row, applies the transition, writes the status
-   * history and returns the decision so the payment module can record the
-   * matching payment ledger entry.
-   *
-   * The write carries the state that was read as its own predicate, so a
-   * transition that lost the race never overwrites a newer state. A write
-   * that lost the race re-reads the order and recomputes the decision, so the
-   * returned decision stays truthful and the refund decision is never lost.
-   */
-  static async applyPaymentSucceeded(tx: OrderTransitionTx, input: {
-    orderId: string;
-    reason?: string;
-    actorType: string;
-    actorId?: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<{
-    status: OrderStatusType;
-    paymentStatus: PaymentStatusType;
-    changed: boolean;
-    refundRequired: boolean;
-    refundReason: string | null;
-  }> {
-    const maxAttempts = 3;
-    let order = await tx.order.findUnique({ where: { id: input.orderId } });
-    if (!order) throw new ApiError('NOT_FOUND');
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const firstPaid = order.status === OrderStatus.PENDING
-        && order.paymentStatus !== PaymentStatus.PAID
-        && order.paymentStatus !== PaymentStatus.REFUNDED;
-      if (firstPaid) assertOrderTransition(order.status, OrderStatus.PROCESSING, order.paymentStatus);
-      const refundRequired = !firstPaid;
-      const refundReason = refundRequired
-        ? order.status === OrderStatus.CANCELLED ? 'cancelled_order_payment' : 'additional_successful_payment'
-        : null;
-
-      let status = order.status as OrderStatusType;
-      let paymentStatus = order.paymentStatus as PaymentStatusType;
-      let changed = false;
-      if (firstPaid) {
-        const written = await this.writeOrderState(tx, order, {
-          status: OrderStatus.PROCESSING,
-          paymentStatus: PaymentStatus.PAID,
-        });
-        if (written === 0) {
-          order = await this.rereadOrder(tx, input.orderId);
-          continue;
-        }
-        status = OrderStatus.PROCESSING as OrderStatusType;
-        paymentStatus = PaymentStatus.PAID as PaymentStatusType;
-        changed = true;
-      } else if (order.status === OrderStatus.CANCELLED && order.paymentStatus !== PaymentStatus.REFUNDED) {
-        const written = await this.writeOrderState(tx, order, { paymentStatus: PaymentStatus.PAID });
-        if (written === 0) {
-          order = await this.rereadOrder(tx, input.orderId);
-          continue;
-        }
-        status = order.status as OrderStatusType;
-        paymentStatus = PaymentStatus.PAID as PaymentStatusType;
-        changed = true;
-      }
-
-      await recordOrderStatusHistory(tx, {
-        orderId: order.id,
-        fromStatus: order.status as PrismaOrderStatus,
-        toStatus: status as PrismaOrderStatus,
-        fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
-        toPaymentStatus: paymentStatus as PrismaOrderPaymentStatus,
-        reason: refundRequired
-          ? order.status === OrderStatus.CANCELLED
-            ? 'refund_required_after_cancelled_order_payment'
-            : 'refund_required_after_additional_payment'
-          : input.reason || 'payment_succeeded',
-        actorType: input.actorType,
-        actorId: input.actorId,
-        metadata: { ...input.metadata, refundRequired },
-      });
-
-      return { status, paymentStatus, changed, refundRequired, refundReason };
-    }
-    // The state of the order kept changing under the writer: the capture is
-    // not applied to the order, so the payment needs a refund. The decision
-    // says so instead of reporting a transition that did not happen.
-    const fresh = await this.rereadOrder(tx, input.orderId);
-    return {
-      status: fresh.status as OrderStatusType,
-      paymentStatus: fresh.paymentStatus as PaymentStatusType,
-      changed: false,
-      refundRequired: true,
-      refundReason: fresh.status === OrderStatus.CANCELLED ? 'cancelled_order_payment' : 'additional_successful_payment',
-    };
-  }
-
-  /**
-   * Apply a failed capture to the order. The order status itself is unchanged,
-   * only the payment status moves to FAILED when the order is not paid or
-   * refunded yet.
-   *
-   * The write carries the state that was read as its own predicate, so a
-   * failure that lost the race never downgrades an order that was paid in the
-   * meantime. A write that lost the race re-reads the order and recomputes
-   * the decision, so the returned decision stays truthful.
-   */
-  static async applyPaymentFailed(tx: OrderTransitionTx, input: {
-    orderId: string;
-    actorType: string;
-    actorId?: string;
-  }): Promise<{ status: OrderStatusType; paymentStatus: PaymentStatusType; changed: boolean }> {
-    const maxAttempts = 3;
-    let order = await tx.order.findUnique({ where: { id: input.orderId } });
-    if (!order) throw new ApiError('NOT_FOUND');
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      if (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED) {
-        return {
-          status: order.status as OrderStatusType,
-          paymentStatus: order.paymentStatus as PaymentStatusType,
-          changed: false,
-        };
-      }
-      const written = await this.writeOrderState(tx, order, { paymentStatus: PaymentStatus.FAILED });
-      if (written === 0) {
-        order = await this.rereadOrder(tx, input.orderId);
-        continue;
-      }
-      await recordOrderStatusHistory(tx, {
-        orderId: order.id,
-        fromStatus: order.status as PrismaOrderStatus,
-        toStatus: order.status as PrismaOrderStatus,
-        fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
-        toPaymentStatus: PaymentStatus.FAILED as PrismaOrderPaymentStatus,
-        reason: 'payment_failed',
-        actorType: input.actorType,
-        actorId: input.actorId,
-      });
-      return {
-        status: order.status as OrderStatusType,
-        paymentStatus: PaymentStatus.FAILED as PaymentStatusType,
-        changed: true,
-      };
-    }
-    // The state of the order kept changing under the writer: the failure is
-    // not applied to the order and the decision reports the state that the
-    // order carries.
-    const fresh = await this.rereadOrder(tx, input.orderId);
-    return {
-      status: fresh.status as OrderStatusType,
-      paymentStatus: fresh.paymentStatus as PaymentStatusType,
-      changed: false,
-    };
-  }
-
-  /** Record a payment attempt on the order. */
-  static async recordPaymentAttempt(tx: OrderWriteTx, input: {
-    orderId: string;
-    attemptNumber: number;
-    at: Date;
-    method: string;
-  }): Promise<void> {
-    await tx.order.update({
-      where: { id: input.orderId },
-      data: {
-        paymentAttempts: input.attemptNumber,
-        lastPaymentAttemptAt: input.at,
-        lastPaymentMethod: input.method,
-      },
-    });
-  }
-
-  /**
    * Order side of a refund: the order becomes refunded and the status history
    * records the refund.
    *
@@ -611,12 +439,12 @@ export class OrderService {
     if (order.paymentStatus !== PaymentStatus.PAID) throw new ApiError('INVALID_ORDER_TRANSITION');
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       assertOrderTransition(order.status, OrderStatus.REFUNDED, order.paymentStatus);
-      const written = await this.writeOrderState(tx, order, {
+      const written = await writeOrderState(tx, order, {
         paymentStatus: PaymentStatus.REFUNDED,
         status: OrderStatus.REFUNDED,
       });
       if (written === 0) {
-        const fresh = await this.rereadOrder(tx, input.orderId);
+        const fresh = await rereadOrder(tx, input.orderId);
         // The payment of the order is not paid anymore, so the refund of
         // this order does not apply and the caller learns that the order
         // does not carry a refundable payment.
@@ -642,7 +470,7 @@ export class OrderService {
     }
     // The state of the order kept changing under the writer: the refund is
     // not applied to the order.
-    await this.rereadOrder(tx, input.orderId);
+    await rereadOrder(tx, input.orderId);
     throw new ApiError('INVALID_ORDER_TRANSITION');
   }
 
@@ -836,7 +664,7 @@ export class OrderService {
     if (!order) throw new ApiError('NOT_FOUND');
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       assertOrderTransition(order.status, OrderStatus.CANCELLED, order.paymentStatus);
-      const written = await this.writeOrderState(tx, order, {
+      const written = await writeOrderState(tx, order, {
         status: OrderStatus.CANCELLED,
         cancelReason: input.cancelReason,
         cancelledAt: new Date(),
@@ -872,35 +700,6 @@ export class OrderService {
     if (!fresh) throw new ApiError('NOT_FOUND');
     assertOrderTransition(fresh.status as OrderStatusType, OrderStatus.CANCELLED, fresh.paymentStatus as PaymentStatusType);
     throw new ApiError('INVALID_ORDER_TRANSITION');
-  }
-
-  /**
-   * A state transition write of the order state machine.
-   *
-   * The write only happens when the row still carries the state that was
-   * read, so a transition that lost the race never overwrites a newer state.
-   * The count tells the caller whether the write happened.
-   */
-  private static async writeOrderState(
-    tx: OrderWriteTx,
-    order: { id: string; status: unknown; paymentStatus: unknown },
-    data: Record<string, unknown>,
-  ): Promise<number> {
-    const written = await tx.order.updateMany({
-      where: { id: order.id, status: order.status, paymentStatus: order.paymentStatus },
-      data,
-    });
-    return written.count;
-  }
-
-  /**
-   * The order row after a state transition write that lost the race: the
-   * decision is recomputed from the state that the row carries now.
-   */
-  private static async rereadOrder(tx: OrderWriteTx, orderId: string) {
-    const fresh = await tx.order.findUnique({ where: { id: orderId } });
-    if (!fresh) throw new ApiError('NOT_FOUND');
-    return fresh;
   }
 
   /**
@@ -966,28 +765,6 @@ export class OrderService {
       orderNumber: order.orderNumber,
       customerEmail: order.customerEmail ?? null,
       accountEmail: identity?.email ?? null,
-    };
-  }
-
-  /**
-   * The order body of the order.paid event payload. The order module owns the
-   * catalog snapshot, so it also owns the payload that carries it.
-   */
-  static async getOrderPaidPayload(tx: OrderReadTx, orderId: string): Promise<OrderPaidPayload | null> {
-    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
-    if (!order) return null;
-    return {
-      id: order.id,
-      orderNumber: order.orderNumber,
-      userId: order.userId,
-      customerEmail: order.customerEmail ?? null,
-      totalAmount: Number(order.totalAmount),
-      currency: order.currency,
-      items: paidOrderItems(order.items),
-      attribution: (order as any).attribution as OrderPaidPayload['attribution'] ?? null,
-      subtotalAmount: order.subtotalAmount.toFixed(2),
-      shippingAmount: order.shippingAmount.toFixed(2),
-      taxAmount: order.taxAmount.toFixed(2),
     };
   }
 

@@ -4,7 +4,7 @@ import { getTestPrisma } from '../helpers/db';
 import { createTestUser, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, createTestOrder, createTestOrderItem, deleteAllTestProducts, deleteAllTestOrders } from '../helpers/fixtures';
 import { listPaidOrders } from '@/core/extensions/commerce/commerce-query';
-import { OrderService } from '@/core/order/service';
+import { getOrderPaidPayload } from '@/core/order/payment-boundary';
 
 const querySession = vi.hoisted(() => ({ timezone: null as string | null }));
 vi.mock('@/config/database', async (importOriginal) => {
@@ -136,7 +136,7 @@ describe('The paid-order read of G4-R', () => {
   it('reports the same items as the paid-order event of the order', async () => {
     const page = await listPaidOrders(installationId, { from, to });
     const item = page.items.find(entry => entry.orderId === orderId)!;
-    const payload = await OrderService.getOrderPaidPayload(prisma, orderId);
+    const payload = await getOrderPaidPayload(prisma, orderId);
     expect(item.items).toEqual(payload!.items);
   });
 

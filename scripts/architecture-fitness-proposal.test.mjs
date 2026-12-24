@@ -29,13 +29,29 @@ function fixture(t) {
     source(at + 'routes.ts', 'export const route = 1;');
   }
   for (const file of new Set(Object.entries(policy.runtimeIsolation).flatMap(([root, blocked]) => [root, ...blocked]))) {
-    source(file, 'export type Shape = string; export const run = () => undefined;');
+    source(file.endsWith('/') ? file + 'service.ts' : file, 'export type Shape = string; export const run = () => undefined;');
   }
   return { api, source };
 }
 
 const noExceptions = { exceptions: [] };
 const rules = api => findBoundaryViolations(api, policy).map(item => item.rule).sort();
+
+test('Payment uses the Order boundary and the Order boundary does not load Payment or Order orchestration', t => {
+  const { api, source } = fixture(t);
+  source('src/core/payment/session.ts', "import { run } from '../order/payment-boundary'; run();");
+  assert.equal(checkPilotBoundaries(api, policy, noExceptions), 0);
+  source('src/core/payment/reconciliation.ts', "void import('@/core/order/service'); tx.order.findUnique({}); tx['orderStatusHistory'].create({}); tx.payment.update({});");
+  source('src/core/order/payment-boundary.ts', "export { run } from './helper';");
+  source('src/core/order/helper.ts', "export { run } from '../payment/service';");
+  const violations = findBoundaryViolations(api, policy);
+  assert.deepEqual(violations.map(x => x.rule).sort(), [
+    'forbidden-runtime-path', 'foreign-domain-delegate', 'foreign-domain-delegate', 'unapproved-domain-entry',
+  ]);
+  assert.deepEqual(violations.find(x => x.rule === 'forbidden-runtime-path').dependencyPath, [
+    'src/core/order/payment-boundary.ts', 'src/core/order/helper.ts', 'src/core/payment/service.ts',
+  ]);
+});
 
 test('the API has exactly the reviewed Checkout and Catalog exceptions', t => {
   const api = fileURLToPath(new URL('../apps/api/', import.meta.url));

@@ -11,6 +11,7 @@ import { deliverCoreEvents } from '../helpers/core-events';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { loadOpenApiSpec } from '../helpers/openapi';
 import { OrderService } from '@/core/order/service';
+import { applyPaymentFailed, applyPaymentSucceeded } from '@/core/order/payment-boundary';
 import { lockOrder } from '@/core/shared/locks';
 import type { Prisma } from '@prisma/client';
 import { CartService } from '@/core/cart/service';
@@ -231,7 +232,7 @@ describe('ORD-1 order state machine routes', () => {
           return Reflect.get(target, key);
         },
       });
-      return OrderService.applyPaymentSucceeded(controlled as any, { orderId: id, actorType: 'system' });
+      return applyPaymentSucceeded(controlled as any, { orderId: id, actorType: 'system' });
     });
 
     // The capture did not overwrite the newer state of the order, and the
@@ -264,7 +265,7 @@ describe('ORD-1 order state machine routes', () => {
           return Reflect.get(target, key);
         },
       });
-      return OrderService.applyPaymentFailed(controlled as any, { orderId: id, actorType: 'system' });
+      return applyPaymentFailed(controlled as any, { orderId: id, actorType: 'system' });
     });
 
     expect(decision).toMatchObject({ status: 'PENDING', paymentStatus: 'PAID', changed: false });

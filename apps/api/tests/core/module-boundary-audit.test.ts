@@ -290,7 +290,7 @@ const LEGAL_EDGES: Record<string, string> = {
   'payment -> infra/shared-protection': 'the payment routes apply the shared protection through the public protection helpers.',
   'payment -> logger': 'the payment routes log through the unified logger.',
   'payment -> notifications': 'the payment module emits notifications through the public notification service.',
-  'payment -> order': 'the payment module reports payment outcomes through the order module\'s public service.',
+  'payment -> order': 'payment uses the Order-owned payment boundary for payable reads, attempts, outcomes and event snapshots in the caller transaction.',
   'payment -> settings': 'the payment routes read system settings through the public settings service.',
   'payment -> shared': 'the payment module uses the neutral money and row-lock helpers.',
   'plugin-pages -> cart': 'the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.',
@@ -589,7 +589,7 @@ const KNOWN_CYCLES: KnownCycle[] = [
   },
   {
     modules: ['order', 'payment'],
-    reason: 'the order service drives the payment module through its public service, and the payment module reports payment outcomes back through the public `OrderService` methods (`applyPaymentSucceeded`, `applyPaymentFailed`, `recordPaymentAttempt`, `getOrderRecipient`); the two modules share no internal helper file.',
+    reason: 'Order calls the public Payment service for summary and cancellation, while Payment uses the Order-owned transaction boundary without importing Order orchestration. Reclassify only if a future boundary removes a real domain responsibility or runtime dependency.',
   },
 ];
 

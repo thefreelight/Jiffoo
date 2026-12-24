@@ -2,20 +2,20 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import type { NotificationTransaction } from '@/core/notifications/service';
 
-const { prismaMock, orderServiceMock, emitOrderPaidEventMock, emitEventMock } = vi.hoisted(() => ({
+const { prismaMock, orderBoundaryMock, emitOrderPaidEventMock, emitEventMock } = vi.hoisted(() => ({
   prismaMock: {
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
     payment: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn() },
     paymentLedger: { findUnique: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
   },
-  orderServiceMock: { applyPaymentSucceeded: vi.fn(), applyPaymentFailed: vi.fn(), getOrderProjection: vi.fn() },
+  orderBoundaryMock: { applyPaymentSucceeded: vi.fn(), applyPaymentFailed: vi.fn(), readPaymentOrderCustomer: vi.fn() },
   emitOrderPaidEventMock: vi.fn(),
   emitEventMock: vi.fn(),
 }));
 
 vi.mock('@/config/database', () => ({ prisma: prismaMock }));
-vi.mock('@/core/order/service', () => ({ OrderService: orderServiceMock }));
+vi.mock('@/core/order/payment-boundary', () => orderBoundaryMock);
 vi.mock('@/core/payment/order-paid-event', () => ({ emitOrderPaidEvent: emitOrderPaidEventMock }));
 vi.mock('@/infra/events/emit', () => ({ emitEvent: emitEventMock }));
 
@@ -50,7 +50,7 @@ beforeEach(() => {
   // The transaction of the call hands its own client to the callback, like
   // the Prisma client does.
   prismaMock.$transaction.mockImplementation(async (run: (tx: unknown) => Promise<unknown>) => run(prismaMock));
-  orderServiceMock.applyPaymentSucceeded.mockResolvedValue({ refundRequired: false, refundReason: null });
+  orderBoundaryMock.applyPaymentSucceeded.mockResolvedValue({ refundRequired: false, refundReason: null });
   emitOrderPaidEventMock.mockResolvedValue({ userId: 'user-1' });
   emitEventMock.mockResolvedValue({});
 });
