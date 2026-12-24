@@ -7,9 +7,11 @@ import {
   OrderStatus as PrismaOrderStatus,
   OrderPaymentStatus as PrismaOrderPaymentStatus,
 } from '@prisma/client';
-import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
+import { PLUGIN_CONTRACT_VERSIONS, type TaxV1Output } from '@jiffoo/shared';
 import { CartService } from '@/core/cart/service';
 import { CheckoutService } from '@/core/checkout/service';
+import { buildTaxRequest, normalizeTaxAddress, type CommerceAddress } from '@/core/checkout/tax-request';
+import { validateTaxInput } from '@/core/checkout/tax-validation';
 import { CacheService } from '@/core/cache/service';
 import { ProductService, type CatalogProductProjection } from '@/core/product/service';
 import { InventoryService } from '@/core/inventory/service';
@@ -78,19 +80,6 @@ type ShippingOption = {
   amountMinor: number;
 };
 
-/** The description of the payment provider of the order. */
-type PaymentMethodDescription = {
-  unpaidTimeoutMinutes: number;
-  supportedCurrencies: string[];
-};
-
-/** The tax of the order. */
-type TaxResult = {
-  pricesIncludeTax: boolean;
-  lines: Array<{ lineId: string; taxMinor: number }>;
-  totalTaxMinor: number;
-};
-
 /**
  * The fulfilment plan of an order: the combination of the shipping flag of
  * the items and the fulfilment policy of their product types.
@@ -137,9 +126,10 @@ export type OrderPlacementContext = {
   stockItems: StockItem[];
   fulfillmentPlan: OrderPlacementFulfillmentPlan;
   selectedShipping: ShippingOption | null;
-  paymentMethodDescription: PaymentMethodDescription;
+  unpaidTimeoutMinutes: number;
+  taxAddress?: CommerceAddress;
   shippingMinor: number;
-  tax: TaxResult;
+  tax: TaxV1Output<'calculate'>;
   /**
    * The exact subtotal of the order in the minor units of the currency.
    *
@@ -547,73 +537,27 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
     {
       name: 'quote-order',
       run: async context => {
-        const data = context.data;
-        const plan = context.fulfillmentPlan;
-        const address = context.normalizedShippingAddress;
-
-        const taxAddress = data.taxAddress;
-        if (taxAddress && (typeof taxAddress.country !== 'string' || !/^[A-Za-z]{2}$/.test(taxAddress.country.trim()))) {
-          throw new ApiError('VALIDATION_ERROR', { issues: [{ path: 'taxAddress.country', code: 'invalid_string' }] });
-        }
-        const quote = await CheckoutService.quoteItems(context.currency, context.orderItems.map((item) => ({
-          productId: item.productId,
-          variantId: item.variantId,
-          quantity: item.quantity,
-          unitPriceMinor: item.unitPriceMinor,
-        })), {
-          shippingAddress: address ? {
-            country: address?.country ?? '',
-            state: address?.state,
-            city: address?.city ?? '',
-            postalCode: address?.postalCode,
-            addressLine1: address?.addressLine1 ?? '',
-            addressLine2: address?.addressLine2,
-          } : undefined,
-          shippingOptionId: data.shippingOptionId,
-          taxAddress: taxAddress ? { ...taxAddress, country: taxAddress.country.trim().toUpperCase() } : undefined,
-        }, true, { requiresShippingQuote: plan.requiresShippingQuote });
-        const selectedShipping = quote.shippingOptions.find((option) => option.id === data.shippingOptionId);
-        if (plan.requiresShippingQuote && !selectedShipping) {
-          throw new ApiError('SHIPPING_METHOD_UNAVAILABLE');
-        }
-        // The shipping amount is the answer of the shipping provider, so a
-        // negative amount is a provider defect and never a price of the order.
-        if (selectedShipping) assertNonNegativePluginAmount(selectedShipping.amountMinor, 'shipping');
-        context.selectedShipping = selectedShipping ?? null;
-        const payment = quote.paymentMethods.find((method) => method.providerSlug === data.paymentMethod);
-        if (!payment) {
-          throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
-        }
-      },
-    },
-    {
-      name: 'describe-payment-method',
-      run: async context => {
-        let description: PaymentMethodDescription;
-        try {
-          description = await callContract(context.data.paymentMethod, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', { storeCurrency: context.currency }) as PaymentMethodDescription;
-        } catch (error) {
-          if (error instanceof ContractCallError) {
-            throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
-          }
-          throw error;
-        }
-        if (!description.supportedCurrencies.includes(context.currency)) throw new ApiError('BAD_REQUEST');
-        context.paymentMethodDescription = description;
+        const { data, normalizedShippingAddress, fulfillmentPlan } = context;
+        context.taxAddress = validateTaxInput(() => normalizeTaxAddress(data.taxAddress, normalizedShippingAddress));
+        const { shipping, payment } = await CheckoutService.orderProviders(context.currency, context.orderItems.map(item => ({
+          productId: item.productId, variantId: item.variantId, quantity: item.quantity, unitPriceMinor: item.unitPriceMinor,
+        })), { shippingAddress: normalizedShippingAddress ? { ...normalizedShippingAddress, country: normalizedShippingAddress.country ?? '' } : undefined, shippingOptionId: data.shippingOptionId, paymentMethod: data.paymentMethod }, fulfillmentPlan.requiresShippingQuote);
+        if (shipping) assertNonNegativePluginAmount(shipping.amountMinor, 'shipping');
+        context.selectedShipping = shipping;
+        context.unpaidTimeoutMinutes = payment.unpaidTimeoutMinutes;
       },
     },
     {
       name: 'calculate-tax',
       run: async context => {
-        const address = context.normalizedShippingAddress;
         const taxProvider = await resolveSingleProvider('tax');
-        const taxLines = context.orderItems.map((item, index) => ({ lineId: String(index), productId: item.productId, variantId: item.variantId, quantity: item.quantity, amountMinor: item.unitPriceMinor * item.quantity }));
         const shippingMinor = context.selectedShipping?.amountMinor ?? 0;
         context.shippingMinor = shippingMinor;
-        let tax: TaxResult;
+        let tax: TaxV1Output<'calculate'>;
         if (taxProvider) {
+          const request = validateTaxInput(() => buildTaxRequest(context.currency, context.orderItems, shippingMinor, context.taxAddress));
           try {
-            tax = await callContract(taxProvider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', { currency: context.currency, lines: taxLines, shippingAmountMinor: shippingMinor, address: { country: address?.country ?? '', region: address?.state, city: address?.city ?? '', postalCode: address?.postalCode, line1: address?.addressLine1 ?? '', line2: address?.addressLine2 } }) as TaxResult;
+            tax = await callContract(taxProvider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request) as TaxV1Output<'calculate'>;
           } catch (error) {
             // A tax provider that failed is not a store without a tax
             // provider: the tax of the order is unknown. The placement is
@@ -623,7 +567,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
             throw new ApiError(taxProviderFailureCode(error));
           }
         } else {
-          tax = { pricesIncludeTax: false, lines: taxLines.map((line) => ({ lineId: line.lineId, taxMinor: 0 })), totalTaxMinor: 0 };
+          tax = { pricesIncludeTax: false, lines: context.orderItems.map((_, index) => ({ lineId: String(index), taxMinor: 0 })), shippingTaxMinor: 0, totalTaxMinor: 0 };
         }
         // The tax amounts are the answer of the tax provider, so a negative
         // amount is a provider defect and never a tax of the order.
@@ -653,7 +597,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
     {
       name: 'compute-unpaid-expiry',
       run: async context => {
-        context.unpaidExpiresAt = new Date(Date.now() + context.paymentMethodDescription.unpaidTimeoutMinutes * 60_000);
+        context.unpaidExpiresAt = new Date(Date.now() + context.unpaidTimeoutMinutes * 60_000);
       },
     },
     {
@@ -884,9 +828,9 @@ function createOrderPlacementContext(userId: string, data: CreateOrderRequest): 
       tracksInventory: false,
     },
     selectedShipping: null,
-    paymentMethodDescription: { unpaidTimeoutMinutes: 0, supportedCurrencies: [] },
+    unpaidTimeoutMinutes: 0,
     shippingMinor: 0,
-    tax: { pricesIncludeTax: false, lines: [], totalTaxMinor: 0 },
+    tax: { pricesIncludeTax: false, lines: [], shippingTaxMinor: 0, totalTaxMinor: 0 },
     totalMinor: 0,
     totalAmount: 0,
     subtotalAmount: 0,

@@ -7,7 +7,7 @@ import type { EventTransaction } from './emit';
 import { redactPluginFailure } from '@/core/extensions/runtime/failure';
 import { observeWorkerShutdownForTest } from '../worker-shutdown';
 import { CORE_PROCESS_ALIVE_STATES } from '@/infra/core-process';
-import { CORE_EVENT_TARGET, coreSubscribersFor } from './core-subscribers';
+import { CORE_EVENT_TARGET } from './core-subscriptions';
 
 export const EVENT_HANDLER_TIMEOUT_MS = 30_000;
 export const EVENT_LEASE_SECONDS = 60;
@@ -200,15 +200,6 @@ export async function recoverEventLeases(): Promise<number> {
   }, { maxWait: EVENT_TRANSACTION_MAX_WAIT_MS, timeout: EVENT_TRANSACTION_TIMEOUT_MS });
 }
 
-/** Run the core subscribers of an event. Returns a skip reason when the core ignores it. */
-export async function deliverCoreEvent(event: PluginEvent): Promise<string | null> {
-  const subscribers = coreSubscribersFor(event.type, event.version);
-  if (!subscribers.length) return 'no_core_subscriber';
-  // The subscribers run in registration order; a failing subscriber fails the delivery.
-  for (const subscriber of subscribers) await subscriber(event.data);
-  return null;
-}
-
 export class EventDeliveryEngine {
   readonly timeoutMs: number;
   readonly renewalIntervalMs: number;
@@ -223,7 +214,7 @@ export class EventDeliveryEngine {
   private stopped = false;
   private renewals = 0;
 
-  constructor(readonly workerId: string, options: { timeoutMs?: number; renewalIntervalMs?: number; renewLease?: EventDeliveryLeaseRenewal; renewalFailureLogWindowMs?: number } = {}) {
+  constructor(readonly workerId: string, private readonly deliverCore: (event: PluginEvent) => Promise<string | null>, options: { timeoutMs?: number; renewalIntervalMs?: number; renewLease?: EventDeliveryLeaseRenewal; renewalFailureLogWindowMs?: number } = {}) {
     if (testHandlerTimeoutMs !== undefined && process.env.NODE_ENV !== 'test') throw new Error('Event timeout controls are not permitted outside tests');
     this.timeoutMs = options.timeoutMs ?? testHandlerTimeoutMs ?? EVENT_HANDLER_TIMEOUT_MS;
     if (!Number.isFinite(this.timeoutMs) || this.timeoutMs <= 0 || this.timeoutMs >= EVENT_LEASE_SECONDS * 1000) {
@@ -299,7 +290,7 @@ export class EventDeliveryEngine {
         occurredAt: record.occurredAt.toISOString(), attempt: delivery.attempts,
         data: parseEventPayload(record.type as EventKey, record.version, record.data),
       };
-      if (delivery.installationId === CORE_EVENT_TARGET) return deliverCoreEvent(event);
+      if (delivery.installationId === CORE_EVENT_TARGET) return this.deliverCore(event);
       return deliverInstallationEvent(delivery.installationId, Object.freeze(event), databaseAbort.signal);
     };
     const databaseAbort = new AbortController();

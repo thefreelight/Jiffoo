@@ -1,0 +1,85 @@
+{
+  "source": "b518f06d2cc3adc409d4ae692cc728b42202e24b",
+  "exceptions": {
+    "apps/api/src/core/admin/plugin-management/service.ts": [
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "}",
+          "try {",
+          "validateInstanceKeyFormat(instanceKey);"
+        ]
+      },
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "if (options?.config !== undefined) {",
+          "try {",
+          "validateInstanceConfig(options.config);"
+        ]
+      },
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "if (effectiveEnabled) {",
+          "try {",
+          "assertPluginConfigReadyForEnable(slug, manifest, storedConfig);"
+        ]
+      }
+    ],
+    "apps/api/src/core/auth/email-verification.service.ts": [
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "static async sendVerificationEmail(userId: string, email: string, username: string): Promise<{ success: boolean; error?: string }> {",
+          "try {",
+          "await prisma.$transaction((tx) => this.createVerification(tx, userId, email, username));"
+        ]
+      },
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "static async sendStaffInvitationEmail(userId: string, email: string, username: string): Promise<{ success: boolean; error?: string }> {",
+          "try {",
+          "await prisma.$transaction((tx) => this.createStaffInvitation(tx, userId, email, username));"
+        ]
+      }
+    ],
+    "apps/api/src/core/extensions/runtime/plugin-migration-gate.ts": [
+      {
+        "rule": "no-unsafe-finally",
+        "messageId": "unsafeUsage",
+        "context": [
+          "try { await releasePluginOperationLeaseWith(prisma, marker, token, ownerBootNonce); }",
+          "catch (error) { rememberCompletedPluginMarker({ slug: marker, token, ownerBootNonce }); throw error; }",
+          "}"
+        ]
+      }
+    ],
+    "apps/api/src/core/install/service.ts": [
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "static async checkInstallationStatus(): Promise<InstallationStatus> {",
+          "try {",
+          "const settings = await prisma.systemSettings.findUnique({"
+        ]
+      },
+      {
+        "rule": "no-useless-catch",
+        "messageId": "unnecessaryCatch",
+        "context": [
+          "static async checkDatabaseConnection(): Promise<{ connected: boolean }> {",
+          "try {",
+          "await prisma.$queryRaw`SELECT 1`;"
+        ]
+      }
+    ]
+  }
+}

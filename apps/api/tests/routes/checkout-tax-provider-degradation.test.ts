@@ -18,10 +18,12 @@ import { prisma } from '@/config/database';
  * a failed contract call. The `hang` mode never answers in time, which the
  * gateway answers with a timeout.
  */
-const taxSource = (mode: 'fail' | 'hang') => `module.exports = { register(ctx) {
+const taxSource = (mode: 'fail' | 'hang' | 'jurisdiction') => `module.exports = { register(ctx) {
   ctx.contracts.implement('tax', 1, { calculate: async (input) => {
-    ${mode === 'fail' ? "throw new Error('fixture tax failure');" : 'await new Promise((resolve) => setTimeout(resolve, 11000));'}
-    return { pricesIncludeTax: false, lines: (input.lines || []).map((line) => ({ lineId: String(line.lineId), taxMinor: 0 })), shippingTaxMinor: 0, totalTaxMinor: 0 };
+    ${mode === 'fail' ? "throw new Error('fixture tax failure');" : mode === 'hang' ? 'await new Promise((resolve) => setTimeout(resolve, 11000));' : ''}
+    const rate = input.address.country === 'CA' && input.address.region === 'ON' ? 13 : 5;
+    const lines = input.lines.map(line => ({ lineId: line.lineId, taxMinor: Math.round(line.amountMinor * rate / 100) }));
+    return { pricesIncludeTax: false, lines, shippingTaxMinor: 0, totalTaxMinor: lines.reduce((sum, line) => sum + line.taxMinor, 0) };
   } });
 } };`;
 
@@ -41,7 +43,7 @@ describe('the degradation of a failed tax provider', () => {
   };
   const options = () => ({ app, adminToken, adminUserId });
 
-  async function installTax(slug: string, mode: 'fail' | 'hang') {
+  async function installTax(slug: string, mode: 'fail' | 'hang' | 'jurisdiction') {
     slugs.push(slug);
     // The fixture is installed and enabled first: the platform refuses to
     // disable the last enabled provider of a contract, so the builtin tax
@@ -63,7 +65,7 @@ describe('the degradation of a failed tax provider', () => {
     expect(response.statusCode).toBe(200);
   }
 
-  async function quote() {
+  async function quote(taxAddress?: { country: string; state?: string }) {
     // The quote of the storefront prices the cart, so the cart carries the
     // line of every quote of the file.
     await CartService.clearCart(userId);
@@ -71,21 +73,22 @@ describe('the degradation of a failed tax provider', () => {
     return app.inject({
       method: 'POST', url: '/api/v1/checkout/quote',
       headers: { authorization: `Bearer ${userToken}` },
-      payload: { shippingAddress: address, shippingOptionId: 'free-shipping:free' },
+      payload: { shippingAddress: address, taxAddress, shippingOptionId: 'free-shipping:free' },
     });
   }
 
-  async function placeOrder(expectedTotal: string) {
+  async function placeOrder(expectedTotal: string, taxAddress?: { country: string; state?: string }, idempotencyKey = randomUUID()) {
     return app.inject({
       method: 'POST', url: '/api/v1/orders/',
       headers: { authorization: `Bearer ${userToken}` },
       payload: {
         items: [{ productId: product.id, variantId: variantId, quantity: 1 }],
         shippingAddress: address,
+        taxAddress,
         shippingOptionId: 'free-shipping:free',
         paymentMethod: 'manual-payment',
         expectedTotal,
-        idempotencyKey: randomUUID(),
+        idempotencyKey,
       },
     });
   }
@@ -159,6 +162,37 @@ describe('the degradation of a failed tax provider', () => {
     await deleteAllTestProducts();
     await deleteAllTestUsers();
     await app.close();
+  });
+
+  it.each([
+    ['ON', '3.25', '28.25', '26.25'],
+    ['BC', '1.25', '26.25', '28.25'],
+  ])('prices and places against tax jurisdiction %s and replays without re-evaluating it', async (state, tax, total, otherTotal) => {
+    const slug = `tax-jurisdiction-${state.toLowerCase()}`;
+    await installTax(slug, 'jurisdiction');
+    const before = await prisma.order.count({ where: { userId } });
+    const taxAddress = { country: 'ca', state };
+    const quoted = await quote(taxAddress);
+    expect(quoted.statusCode).toBe(200);
+    expect(quoted.json().data).toMatchObject({ tax, total });
+
+    const changed = await placeOrder(otherTotal, taxAddress);
+    expect(changed.json().error.code).toBe('QUOTE_CHANGED');
+    expect(await prisma.order.count({ where: { userId } })).toBe(before);
+
+    const key = randomUUID();
+    const placed = await placeOrder(total, taxAddress, key);
+    expect(placed.statusCode).toBe(201);
+    const stored = await prisma.order.findFirstOrThrow({ where: { userId, idempotencyKey: key } });
+    expect(Number(stored.taxAmount)).toBe(Number(tax));
+    expect(Number(stored.totalAmount)).toBe(Number(total));
+
+    await toggle('zero-tax', true);
+    await toggle(slug, false);
+    const replay = await placeOrder(total, { country: 'CA', state }, key);
+    expect(replay.statusCode).toBeLessThan(300);
+    expect(replay.json().data.id).toBe(stored.id);
+    expect(await prisma.order.count({ where: { userId } })).toBe(before + 1);
   });
 
   it('A answers the quote with an unknown tax when the tax provider fails, and excludes the provider', async () => {

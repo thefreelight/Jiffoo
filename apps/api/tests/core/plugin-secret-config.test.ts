@@ -1,3 +1,4 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { validateRedisUrl } from '../../src/config/test-lane';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
@@ -10,7 +11,6 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from '@/config/database';
 import { callContract, dropInternalRuntime } from '@/core/extensions/runtime/plugin-runtime';
 import { evaluatePluginConfigReadiness } from '@/core/admin/extension-installer/config-readiness';
-import { EventDeliveryEngine } from '@/infra/events/delivery';
 import { emitEvent } from '@/infra/events/emit';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, deleteTestUser } from '../helpers/auth';
@@ -211,7 +211,7 @@ describe('plugin secret configuration', () => {
       expect(failed.lastFailureMessage).toContain('***');
       expect(failed.lastFailureMessage).not.toContain(secret);
       const event = await emit();
-      const engine = new EventDeliveryEngine(randomUUID());
+      const engine = createWorkerEventDelivery(randomUUID());
       await engine.runOnce();
       await engine.drain();
       const delivery = await prisma.eventDelivery.findUniqueOrThrow({ where: { eventId_installationId: { eventId: event.id, installationId: row.id } } });

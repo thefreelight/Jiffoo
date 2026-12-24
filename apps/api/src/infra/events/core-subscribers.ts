@@ -1,6 +1,7 @@
 import { prisma } from '@/config/database';
 import { notifyOrderEvent } from '@/core/notifications/service';
-import type { EventPayload } from '@jiffoo/shared';
+import type { EventPayload, PluginEvent } from '@jiffoo/shared';
+import { CORE_SUBSCRIPTION_VERSIONS, hasCoreSubscription } from './core-subscriptions';
 
 /**
  * Core event subscribers.
@@ -10,16 +11,14 @@ import type { EventPayload } from '@jiffoo/shared';
  * transaction committed, so a failing side effect never rolls back the core
  * flow, and a redelivered event never produces a duplicate notification.
  */
-export const CORE_EVENT_TARGET = 'core';
-
 export type CoreSubscriber = (data: any) => Promise<void>;
 
 /** One registration: the event version a subscriber reacts to and the subscriber itself. */
 type CoreSubscriberRegistration = { readonly version: 1; readonly subscriber: CoreSubscriber };
 
 /** The frozen registrations of one event type. */
-function registrations(subscriber: CoreSubscriber): readonly CoreSubscriberRegistration[] {
-  return Object.freeze([Object.freeze({ version: 1 as const, subscriber })]);
+function registrations(type: keyof typeof CORE_SUBSCRIPTION_VERSIONS, subscriber: CoreSubscriber): readonly CoreSubscriberRegistration[] {
+  return Object.freeze([Object.freeze({ version: CORE_SUBSCRIPTION_VERSIONS[type], subscriber })]);
 }
 
 /**
@@ -73,18 +72,18 @@ export async function notifyOrderConfirmed(data: EventPayload<'order.confirmed'>
  * registered by adding one entry here, and an event type may carry more than
  * one subscriber.
  */
-export const CORE_SUBSCRIBERS: Readonly<Record<string, readonly CoreSubscriberRegistration[]>> = Object.freeze({
-  'order.cancelled': registrations(notifyOrderCancelled),
-  'order.confirmed': registrations(notifyOrderConfirmed),
-  'order.fulfilled': registrations(notifyOrderShipped),
-  'order.refunded': registrations(notifyOrderRefunded),
-  'payment.succeeded': registrations(notifyPaymentSucceeded),
+export const CORE_SUBSCRIBERS: Readonly<Record<keyof typeof CORE_SUBSCRIPTION_VERSIONS, readonly CoreSubscriberRegistration[]>> = Object.freeze({
+  'order.cancelled': registrations('order.cancelled', notifyOrderCancelled),
+  'order.confirmed': registrations('order.confirmed', notifyOrderConfirmed),
+  'order.fulfilled': registrations('order.fulfilled', notifyOrderShipped),
+  'order.refunded': registrations('order.refunded', notifyOrderRefunded),
+  'payment.succeeded': registrations('payment.succeeded', notifyPaymentSucceeded),
 });
 
 /** The core subscribers of an event type, in registration order. */
 export function coreSubscribersFor(type: string, version: number): CoreSubscriber[] {
-  return (CORE_SUBSCRIBERS[type] || [])
-    .filter(registration => registration.version === version)
+  if (!hasCoreSubscription(type, version)) return [];
+  return CORE_SUBSCRIBERS[type as keyof typeof CORE_SUBSCRIPTION_VERSIONS]
     .map(registration => registration.subscriber);
 }
 
@@ -101,4 +100,12 @@ export function coreSubscribedEventTypes(): string[] {
 /** Resolve the first core subscriber of an event, or null when the core ignores it. */
 export function coreSubscriberFor(type: string, version: number): CoreSubscriber | null {
   return coreSubscribersFor(type, version)[0] || null;
+}
+
+/** Run bound handlers in registration order. A handler failure fails the delivery. */
+export async function deliverCoreEvent(event: PluginEvent): Promise<string | null> {
+  const subscribers = coreSubscribersFor(event.type, event.version);
+  if (!subscribers.length) return 'no_core_subscriber';
+  for (const subscriber of subscribers) await subscriber(event.data);
+  return null;
 }

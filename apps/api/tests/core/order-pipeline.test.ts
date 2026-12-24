@@ -52,7 +52,6 @@ describe('the order placement pipeline', () => {
       'validate-items-prices-and-stock',
       'resolve-shipping-requirement',
       'quote-order',
-      'describe-payment-method',
       'calculate-tax',
       'compute-totals',
       'compute-unpaid-expiry',

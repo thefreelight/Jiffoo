@@ -1,3 +1,4 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 /**
  * Payments Endpoints Tests
  * 
@@ -19,8 +20,7 @@ import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-syn
 import { prisma } from '@/config/database';
 import { checkoutPaymentFixtureSource, installFixturePlugin, removeFixturePlugin, verifiedPaymentFixtureFact } from '../helpers/fixture-plugin';
 import { deliverCoreEvents } from '../helpers/core-events';
-import { EventDeliveryEngine } from '@/infra/events/delivery';
-import { CORE_EVENT_TARGET } from '@/infra/events/core-subscribers';
+import { CORE_EVENT_TARGET } from '@/infra/events/core-subscriptions';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
 import { env } from '@/config/env';
 import { checkoutTotal } from '../helpers/checkout-total';
@@ -92,7 +92,7 @@ describe('Payments Endpoints', () => {
    * recorded failure of a delivery is observable.
    */
   async function deliverOutboxOnce(): Promise<void> {
-    const engine = new EventDeliveryEngine(`test-payment-session-${uuidv4()}`);
+    const engine = createWorkerEventDelivery(`test-payment-session-${uuidv4()}`);
     try {
       await engine.runOnce();
       await engine.drain();

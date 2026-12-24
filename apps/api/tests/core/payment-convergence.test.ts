@@ -1,3 +1,4 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { laneConfig, validateDatabaseUrl } from '../../src/config/test-lane';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { Client } from 'pg';
@@ -15,7 +16,6 @@ import { withPaymentTestClock, paymentNow, PAYMENT_SESSION_LIFETIME_MS } from '@
 import { OrderService } from '@/core/order/service';
 import { deliverCoreEvents } from '../helpers/core-events';
 import { AdminOrderService } from '@/core/admin/order-management/service';
-import { EventDeliveryEngine } from '@/infra/events/delivery';
 import { withOrderLockTestControl } from '@/core/shared/locks';
 import type { PaymentFact } from '@jiffoo/shared';
 import { cleanupPluginMigrationFixture } from '../helpers/plugin-migration-cleanup';
@@ -353,7 +353,7 @@ async function waitOrderLock(client: Client, blockerPid: number) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 }
-async function dispatch() { const engine = new EventDeliveryEngine('b11-event-worker'); try { await engine.runOnce(); await engine.drain(); } finally { await engine.stop(); } }
+async function dispatch() { const engine = createWorkerEventDelivery('b11-event-worker'); try { await engine.runOnce(); await engine.drain(); } finally { await engine.stop(); } }
 async function webhook(sessionId: string, status: 'succeeded' | 'failed') {
   reviewSessionIds.add(sessionId);
   return app.inject({ method: 'POST', url: '/api/v1/payments/webhook/' + slug, payload: { sessionId, status, providerEventId: 'webhook:' + randomUUID() } });

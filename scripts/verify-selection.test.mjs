@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions } from './verify-selection.mjs';
-import { localSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold } from './verify-steps.mjs';
+import { apiStaticStep, localSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold } from './verify-steps.mjs';
 
 test('Vitest execution uses the real Node executable and retains long selections verbatim', () => {
   const files = Array.from({ length: 169 }, (_, index) => `tests/core/long-command-selection-with-workspace-spaces-${index}.test.ts`);
@@ -132,6 +132,7 @@ test('default and scoped quick invocations exclude wrappers while full verificat
 test('mandatory planner expands contract, shared, auth and migration coverage', () => {
   const catalogue = ['apps/api/tests/contract/api-standards.test.ts', 'apps/api/tests/contract/openapi-contract.test.ts', 'apps/api/tests/routes/auth.test.ts', 'apps/api/tests/core/core-migrations.test.ts', 'apps/admin/tests/session.test.tsx', 'apps/shop/tests/example.test.ts'];
   assert.equal(mandatorySuites(['apps/api/src/routes/orders.ts'], ['api'], catalogue).length, 2);
+  assert.deepEqual(mandatorySuites(['apps/api/tests/routes/orders.test.ts'], ['api'], catalogue), []);
   assert.equal(mandatorySuites(['apps/api/src/schemas/order.ts'], ['api'], catalogue).length, 2);
   assert.equal(mandatorySuites(['packages/shared/src/index.ts'], ['shop'], catalogue).length, catalogue.length);
   assert.deepEqual(mandatorySuites(['packages/shared/src/index.ts'], ['shop'], catalogue, ['shop']).map(item => item.file), [catalogue[5]]);
@@ -190,7 +191,7 @@ test('the diagnostic planner listing names every suite with its reason', () => {
   assert.deepEqual(plannedSuiteLines([]), ['Certifying gate would also run 0 planner-mandated suite(s)']);
 });
 test('existing default quick and explicit application catalogues are unchanged', () => {
-  assert.deepEqual(localSteps('url', true).map(([name]) => name), ['Prisma generate', 'Type-check API, Admin, Shop and shared', 'Lint Shop', 'Reset test database', 'Build Shop application', 'Run changed API tests', 'Run Shop tests']);
+  assert.deepEqual(localSteps('url', true).map(([name]) => name), [apiStaticStep[0], 'Prisma generate', 'Type-check API, Admin, Shop and shared', 'Lint Shop', 'Reset test database', 'Build Shop application', 'Run changed API tests', 'Run Shop tests']);
   const files = { api: ['tests/example.test.ts'], admin: [], shop: [] };
   const plan = localSteps('url', true, ['selected'], files);
   assert.deepEqual(plan.at(-1), ['Run API tests', [['--filter', 'api', 'exec', 'vitest', 'run', ...localQuickVitestExclusions('api'), 'tests/example.test.ts']]]);
@@ -214,7 +215,7 @@ test('existing invocation catalogues retain their committed behavior', async () 
   const original = execFileSync('git', ['show', 'HEAD:scripts/verify-steps.mjs'], { encoding: 'utf8' });
   const executable = original.replace(/^import \{ localQuickVitestExclusions \} from '\.\/verify-selection\.mjs';\r?\n/m, '');
   const previous = await import(`data:text/javascript;base64,${Buffer.from('const localQuickVitestExclusions = () => [];\n' + executable).toString('base64')}`);
-  const withoutExclusions = plan => plan.filter(([name]) => name !== 'Build Shop application').map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
+  const withoutExclusions = plan => plan.filter(([name]) => name !== 'Build Shop application' && name !== apiStaticStep[0]).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
   assert.deepEqual(withoutExclusions(localSteps('url')), withoutExclusions(previous.localSteps('url')));
   assert.deepEqual(withoutExclusions(localSteps('url', true)), withoutExclusions(previous.localSteps('url', true)));
   for (const app of ['api', 'admin', 'shop']) {
@@ -231,4 +232,17 @@ test('CI workflow changes only the push branch list and retains manual trigger',
   const original = require('yaml').parse(execFileSync('git', ['show', 'HEAD:.github/workflows/ci.yml'], { encoding: 'utf8' }));
   original.on.push.branches = ['dev', 'codex/lane-*'];
   assert.deepEqual(workflow, original);
+});
+
+test('the backend gate is mandatory for API and CI quality but not for browser or DB shards', () => {
+  const previous = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  try {
+    assert.ok(ciSteps('url', 'quality').some(([name]) => name === apiStaticStep[0]));
+    assert.ok(!ciSteps('url', 'api', '1/4').some(([name]) => name === apiStaticStep[0]));
+    assert.ok(!ciSteps('url', 'e2e').some(([name]) => name === apiStaticStep[0]));
+  } finally {
+    if (previous === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = previous;
+  }
 });

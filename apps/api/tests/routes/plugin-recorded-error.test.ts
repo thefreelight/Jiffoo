@@ -1,3 +1,4 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -5,7 +6,6 @@ import { prisma } from '@/config/database';
 import { recordPluginFailure } from '@/core/admin/extension-installer/plugin-failure';
 import { handlePluginProcessFailure } from '@/core/admin/extension-installer/plugin-process-failure';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
-import { EventDeliveryEngine } from '@/infra/events/delivery';
 import { emitEvent } from '@/infra/events/emit';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { extensionInstallerSchemas } from '@/core/admin/extension-installer/schemas';
@@ -63,7 +63,7 @@ describe('Last recorded plugin errors', () => {
     const { slug, instance } = await fixture("module.exports={register(ctx){ctx.events.subscribe('order.created',1,()=>{throw new Error('event failed '+ctx.config.credential);});}};", { subscriptions: [{ type: 'order.created', version: 1 }], enable: true });
     const event = await prisma.$transaction(tx => emitEvent(tx, 'order.created', 1, randomUUID(), { id: 'snapshot-order', userId: 'snapshot-user', totalAmount: 10, currency: 'USD', items: [] })); events.add(event.id);
     const delivery = await prisma.eventDelivery.findUniqueOrThrow({ where: { eventId_installationId: { eventId: event.id, installationId: instance.id } } });
-    await prisma.eventDelivery.update({ where: { id: delivery.id }, data: { attempts: 7 } }); const engine = new EventDeliveryEngine(`recorded-${slug}`);
+    await prisma.eventDelivery.update({ where: { id: delivery.id }, data: { attempts: 7 } }); const engine = createWorkerEventDelivery(`recorded-${slug}`);
     try { await engine.runOnce(); await engine.drain(); } finally { await engine.stop(); }
     const finished = await prisma.eventDelivery.findUniqueOrThrow({ where: { id: delivery.id } }); const row = await stored(instance.id);
     expect(finished.status).toBe('FAILED'); expect(finished.attempts).toBe(8); expect(row.lastFailureAt).toEqual(finished.finishedAt); expect(row.lastFailureMessage).toBe(finished.lastError);

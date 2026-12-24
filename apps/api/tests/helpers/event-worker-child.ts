@@ -1,5 +1,5 @@
+import { createWorkerEventDelivery } from '../../src/worker-events';
 import { validateDatabaseUrl, validateRedisUrl } from '../../src/config/test-lane';
-import { EventDeliveryEngine } from '../../src/infra/events/delivery';
 import { prisma } from '../../src/config/database';
 import { seedBuiltinCache } from './seed-builtin-cache';
 import { setWorkerShutdownObserverForTest } from '../../src/infra/worker-shutdown';
@@ -7,7 +7,7 @@ import { setWorkerShutdownObserverForTest } from '../../src/infra/worker-shutdow
 validateDatabaseUrl(process.env.DATABASE_URL!);
 validateRedisUrl(process.env.REDIS_URL!);
 
-const engine = new EventDeliveryEngine(`child-${process.pid}`, { timeoutMs: Number(process.env.EVENT_TEST_TIMEOUT_MS || 30000) });
+const engine = createWorkerEventDelivery(`child-${process.pid}`, { timeoutMs: Number(process.env.EVENT_TEST_TIMEOUT_MS || 30000) });
 setWorkerShutdownObserverForTest(true, (stage, details) => {
   if (stage === 'event-wrapper-settled') process.send?.({ kind: 'wrapper-settled', ...details });
 });

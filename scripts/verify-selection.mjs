@@ -13,6 +13,7 @@ export const localScriptTests = new Set([
   'scripts/module-reachability.test.mjs',
   'scripts/maintenance-proof.test.mjs',
   'scripts/verify-lane-shards.test.mjs',
+  'scripts/backend-quality.test.mjs',
 ]);
 export const ciOnlyScriptTests = new Set(['scripts/verify-ci.test.mjs', 'scripts/update.test.mjs', 'scripts/local-trial.test.mjs']);
 export const ciOnlyVitestWrappers = new Set([
@@ -82,7 +83,8 @@ export function mandatorySuites(changed, scopes, catalogue, options = {}) {
     if (!additions.has(file)) additions.set(file, { file, reason });
   };
   // Cross-scope mandatory suites intentionally expand the requested scope.
-  if (changed.some(file => /^apps\/api\/(?!prisma\/).*(?:routes?\/|schemas?\/|openapi|error.code)/i.test(file))) {
+  // Editing a route test alone does not modify the API contract surface.
+  if (changed.some(file => /^apps\/api\/(?!prisma\/|tests\/).*(?:routes?\/|schemas?\/|openapi|error.code)/i.test(file))) {
     for (const file of catalogue.filter(file => file.startsWith('apps/api/tests/contract/'))) add(file, 'API contract surface changed');
   }
   if (changed.some(file => file.startsWith('packages/shared/'))) {

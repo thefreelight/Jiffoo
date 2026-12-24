@@ -1,7 +1,7 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '@/config/database';
-import { EventDeliveryEngine } from '@/infra/events/delivery';
-import { CORE_EVENT_TARGET } from '@/infra/events/core-subscribers';
+import { CORE_EVENT_TARGET } from '@/infra/events/core-subscriptions';
 
 /**
  * Deliver the core domain events that the outbox recorded but has not
@@ -14,7 +14,7 @@ export async function deliverCoreEvents(): Promise<void> {
   });
   let pending = await countPending();
   while (pending > 0) {
-    const engine = new EventDeliveryEngine(`test-core-${randomUUID()}`);
+    const engine = createWorkerEventDelivery(`test-core-${randomUUID()}`);
     try {
       await engine.runOnce();
       await engine.drain();

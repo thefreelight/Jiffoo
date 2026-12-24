@@ -306,6 +306,7 @@ const codeConstants = [
   'infra/core-process.ts:CORE_PROCESS_DEAD_STATES',
   'infra/core-process.ts:CORE_PROCESS_RUNNING_STATES',
   'infra/events/core-subscribers.ts:CORE_SUBSCRIBERS',
+  'infra/events/core-subscriptions.ts:CORE_SUBSCRIPTION_VERSIONS',
   'infra/events/delivery.ts:EVENT_RETRY_SECONDS',
   'infra/worker-health.ts:WORKER_TASKS',
   'infra/worker-health.ts:workerHeartbeatSchema',
@@ -437,6 +438,7 @@ const allowlist: Record<string, Entry> = {
   ...Object.fromEntries(codeConstants.map(name => [name, { category: 3, reason: 'Code-defined schema, policy, validator, stateless service or immutable configuration; no retained request data.' }])),
   ...Object.fromEntries(runtimeHandles.map(name => [name, { category: 2, reason: 'Process runtime handle, async-local scope, bounded code-model diagnostic timing, or in-flight work bookkeeping; no cached user, IP, session or order payload.' }])),
   ...pluginState,
+  'infra/events/core-subscriptions.ts:CORE_SUBSCRIPTION_VERSIONS': { category: 3, reason: 'Frozen metadata identifying Core event versions; it holds no executable handlers or request state.' },
   'infra/events/core-subscribers.ts:CORE_SUBSCRIBERS': { category: 3, reason: 'Static table of the core event subscribers: the frozen registry binds every core event type to its subscriber function and its event version, and holds no request, user, IP, session or order payload.' },
 };
 

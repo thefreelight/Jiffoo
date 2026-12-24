@@ -1,8 +1,9 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '@/config/database';
 import * as pluginRuntime from '@/core/extensions/runtime/plugin-runtime';
-import { EventDeliveryEngine, EVENT_LEASE_SECONDS, releaseEventDeliveryLeases, renewEventDeliveryLease } from '@/infra/events/delivery';
+import { EVENT_LEASE_SECONDS, releaseEventDeliveryLeases, renewEventDeliveryLease } from '@/infra/events/delivery';
 
 const eventIds: string[] = [];
 const deliveryIds: string[] = [];
@@ -97,7 +98,7 @@ describe('the lease of a running event delivery', () => {
     // Fail renewals for this delivery only. The worker can also claim other
     // due deliveries left by earlier files on the same CI shard.
     let renewals = 0;
-    const engine = new EventDeliveryEngine(randomUUID(), {
+    const engine = createWorkerEventDelivery(randomUUID(), {
       renewalIntervalMs: 20,
       renewalFailureLogWindowMs: 1_000,
       renewLease: async (claimed) => {
@@ -207,7 +208,7 @@ describe('the lease of a running event delivery', () => {
       if (target === installationId) await new Promise<void>(resolve => { release = resolve; });
       return undefined;
     });
-    const engine = new EventDeliveryEngine(randomUUID(), { renewalIntervalMs: 50 });
+    const engine = createWorkerEventDelivery(randomUUID(), { renewalIntervalMs: 50 });
     try {
       await engine.runOnce();
       await waitFor(async () => (await row(delivery.id)).status === 'RUNNING');

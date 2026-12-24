@@ -1,3 +1,4 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { createNumberedOrder } from '../helpers/numbered-order';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '@/config/database';
 import { emitEvent, syncEventSubscriptions } from '@/infra/events/emit';
-import { EventDeliveryEngine, claimEventDeliveries, recoverEventLeases, CLAIM_EVENT_DELIVERIES_SQL, EVENT_CLAIM_PLANNER_SQL, EVENT_HANDLER_TIMEOUT_MS, EVENT_RETRY_SECONDS } from '@/infra/events/delivery';
+import { claimEventDeliveries, recoverEventLeases, CLAIM_EVENT_DELIVERIES_SQL, EVENT_CLAIM_PLANNER_SQL, EVENT_HANDLER_TIMEOUT_MS, EVENT_RETRY_SECONDS } from '@/infra/events/delivery';
 import { cleanupEvents } from '@/infra/events/cleanup';
 import { startWorkerRuntime } from '@/worker-runtime';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
@@ -165,7 +166,7 @@ describe('durable plugin event delivery', () => {
   async function due(id: string) {
     await prisma.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() WHERE id = ${id}`;
   }
-  async function run(engine = new EventDeliveryEngine(randomUUID())) {
+  async function run(engine = createWorkerEventDelivery(randomUUID())) {
     await engine.runOnce();
     await engine.drain();
     return engine;
@@ -621,7 +622,7 @@ module.exports = { register(ctx) {
 
   it('N: the production handler timeout is 30000 ms and the real worker runtime uses that default', async () => {
     expect(EVENT_HANDLER_TIMEOUT_MS).toBe(30000);
-    expect(new EventDeliveryEngine(randomUUID()).timeoutMs).toBe(EVENT_HANDLER_TIMEOUT_MS);
+    expect(createWorkerEventDelivery(randomUUID()).timeoutMs).toBe(EVENT_HANDLER_TIMEOUT_MS);
     const runtime = await startWorkerRuntime({ healthPort: 0 });
     try { expect(runtime.state().eventHandlerTimeoutMs).toBe(EVENT_HANDLER_TIMEOUT_MS); }
     finally { await runtime.stop(); }

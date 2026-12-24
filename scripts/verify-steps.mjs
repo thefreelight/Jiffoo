@@ -1,5 +1,7 @@
 import { localQuickVitestExclusions } from './verify-selection.mjs';
 
+export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node', '--test', 'scripts/backend-quality.test.mjs']]];
+
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 
 /**
@@ -36,6 +38,7 @@ if (quick && options) {
   const { apps, database } = options;
   return [
     ...(selectedFiles.scripts?.length ? [['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]] : []),
+    ...(apps.includes('api') && !selectedFiles.scripts?.includes('scripts/backend-quality.test.mjs') ? [apiStaticStep] : []),
     ...(database ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
     ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...apps.map(app => `--filter=${app}`), '--filter=shared']]]] : []),
     ...(apps.includes('shop') ? [['Lint Shop', [['--filter', 'shop', 'lint']]]] : []),
@@ -50,6 +53,7 @@ if (quick && options) {
 }
 return quick
   ? [
+      ...(!selectedArgument.length || selectedFiles.api.length ? [apiStaticStep] : []),
       ['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]],
       ['Type-check API, Admin, Shop and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', '--filter=api', '--filter=admin', '--filter=shop', '--filter=shared']]],
       ['Lint Shop', [['--filter', 'shop', 'lint']]],
@@ -64,6 +68,7 @@ return quick
     ]
   : [
       ['Install dependencies', [['install', '--frozen-lockfile']]],
+      apiStaticStep,
       ['Validate and generate Prisma client', [['--filter', 'api', 'exec', 'prisma', 'validate'], ['--filter', 'api', 'exec', 'prisma', 'generate']]],
       ['Build shared package', [['--filter', 'shared', 'build']]],
       ['Build admin application', [['--filter', 'admin', 'build']]],
@@ -87,6 +92,7 @@ return quick
 // The step list is built here, the sharded run itself is executed by the shard script.
 export function localShardSteps(databaseUrl, shardCount, options = {}) {
   return [
+    apiStaticStep,
     ['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]],
     ['Type-check API, Admin, Shop and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', '--filter=api', '--filter=admin', '--filter=shop', '--filter=shared']]],
     ['Lint Shop', [['--filter', 'shop', 'lint']]],

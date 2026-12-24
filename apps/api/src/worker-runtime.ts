@@ -13,7 +13,7 @@ import { OrderService } from './core/order/service';
 import { deliverPendingNotifications, unsettledNotifications } from './core/notifications/delivery';
 import { winstonLogger } from './core/logger/unified-logger';
 import Redis from 'ioredis';
-import { EventDeliveryEngine } from './infra/events/delivery';
+import { createWorkerEventDelivery } from './worker-events';
 import { cleanupEvents, EVENT_CLEANUP_INTERVAL_MS } from './infra/events/cleanup';
 import { PaymentReconciliationJob } from './jobs/payment-reconciliation';
 import { hostname } from 'node:os';
@@ -49,7 +49,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
   const startedAt = new Date().toISOString();
   const heartbeatKey = `${WORKER_HEARTBEAT_PREFIX}${instanceId}`;
   const heartbeatRedis = new Redis(options.redisUrl ?? env.REDIS_URL, { lazyConnect: true, retryStrategy: () => null, maxRetriesPerRequest: 1, connectTimeout: 1000 });
-  const eventDelivery = new EventDeliveryEngine(instanceId);
+  const eventDelivery = createWorkerEventDelivery(instanceId);
   const pluginTasks = new PluginTaskWorker();
   let cleanupTimer: NodeJS.Timeout | null = null;
   let started = false;

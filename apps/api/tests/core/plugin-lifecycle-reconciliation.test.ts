@@ -1,3 +1,4 @@
+import { createWorkerEventDelivery } from '@/worker-events';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import path from 'path';
 import os from 'os';
@@ -17,7 +18,6 @@ import Redis from 'ioredis';
 import { env } from '@/config/env';
 import { sharedProtection, pluginProtectionScope } from '@/infra/shared-protection';
 import { hasEventHandler } from '@/core/admin/extension-installer/contract-v1-runtime';
-import { EventDeliveryEngine } from '@/infra/events/delivery';
 import { emitEvent, syncEventSubscriptions } from '@/infra/events/emit';
 import { resetPluginRegistryFreshness } from '@/core/admin/extension-installer/plugin-registry-freshness';
 import { loadEnabledPluginRuntimes } from '@/core/admin/extension-installer/plugin-reconciliation';
@@ -396,7 +396,7 @@ module.exports = {
       return event;
     };
     const firstEvent = await emit();
-    const engine = new EventDeliveryEngine('lifecycle-test');
+    const engine = createWorkerEventDelivery('lifecycle-test');
     await engine.runOnce();
     await engine.drain();
     expect(await fs.readFile(marker, 'utf-8')).toBe('handled\n');
