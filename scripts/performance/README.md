@@ -15,6 +15,7 @@ python scripts/performance/environment-b.py fixtures
 python scripts/performance/environment-b.py observe-idle
 python scripts/performance/environment-b.py payment --batch r1
 python scripts/performance/environment-b.py bench
+python scripts/performance/profile-checkout.py
 python scripts/performance/environment-b.py recovery
 python scripts/performance/environment-b.py maintenance
 ```
@@ -24,6 +25,8 @@ Run one measurement or fault window at a time, with no backup, gate or image bui
 The HTTP runner records one initial observation per case and 60 follow-up samples with four reusable connections, then compares isolated storefront traffic with a concurrent Admin workload. A first observation is cold only if the scoped key was absent; do not flush a whole Redis database to make a benchmark cold. If a case fails, report its error rate and do not calculate successful latency percentiles from errors. The four-client short bursts are regressions and probes, not capacity or latency SLOs. Compare the same fixture, script, host conditions, source-image identities, and workload order. For an actual saturation estimate, stage constant-rate tests separately and measure load-sender headroom, admitted load, pool and lock waits, and queue age.
 
 The idle sampler temporarily enables statement-duration logging for the B PostgreSQL instance only, without bind values, and restores the default settings in a finally block. Its evidence retains aggregates only; raw local DB logs for the window remain subject to the local protected retention policy. Keep API and fixture writes outside that window. The payment experiment has three permanently named eight-record batches, one use each, with a synthetic expired lifecycle through the built-in manual provider. It identifies the startup scheduling window separately from provider closure span and does not tune the default polling, lease batch, or pool. Never reset settled records to create a fresh batch. Use the same manual order idempotency keys when reusing the anchor.
+
+The checkout profile records ten serial quotes and at most one new order with a fixed idempotency key. It records API statement executions and completed PostgreSQL transaction wall times with health SQL filtered. Offered provider options are recorded separately from the SQL counts; this profile does not claim provider span timings or pool wait distributions.
 
 Recovery tests resolve exact B containers by Compose labels. An unexpected exit is injected inside the owned container; explicit Docker stop is separately verified as a maintenance action. API LB recovery can leave Shop attached to the old shared network namespace; the routine records this failure separately and restarts only the same Shop container if needed. Restore the same labelled containers, not a replacement database. Do not stop Docker Desktop, restart the WSL VM, run project teardown with volume deletion, or touch the separate gate databases. For planned maintenance do not run benchmarking concurrently; stop the B Edge before stopping downstream apps, retain the three named volumes, and wait for all serving roles plus both Worker heartbeats before reopening B.
 
