@@ -1,5 +1,5 @@
 import { registerHostCapabilityAdapters } from './core/extensions/host-capabilities/service';
-import { CatalogReadService } from './core/product/catalog-read-service';
+import { CatalogReadService } from './core/product';
 import { AuthIdentityService } from './core/auth/identity-service';
 import { requirePluginAction } from './core/auth/plugin-action-authorization';
 import { AdminAuditService } from './core/admin/audit-events/service';

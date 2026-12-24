@@ -11,6 +11,7 @@ import { fulfillmentPlanForLines, type FulfillmentPlan } from '@/core/shared/ful
 
 import { buildTaxRequest, normalizeTaxAddress, type CommerceAddress as Address, type PricedLine as QuoteItem } from './tax-request';
 import { validateTaxInput } from './tax-validation';
+import type { OrderPricing } from './contracts';
 
 /** A shipping option of a quote. */
 type QuoteShippingOption = {
@@ -53,9 +54,9 @@ function providerFailureReason(error: unknown): string {
  * The helper stays inside the module: the modules do not expose their
  * internals to each other.
  */
-async function excludeFailedProvider(slug: string, contract: 'shipping' | 'payment' | 'tax', error: unknown): Promise<void> {
+async function excludeFailedProvider(slug: string, contract: 'shipping' | 'payment' | 'tax', error: unknown, source: 'order' | 'checkout' = 'checkout'): Promise<void> {
   const reason = providerFailureReason(error);
-  if (reason !== 'PLUGIN_DISABLED') await recordPluginFailure(slug, error, 'checkout');
+  if (reason !== 'PLUGIN_DISABLED') await recordPluginFailure(slug, error, source);
   console.error(JSON.stringify({ event: 'provider_excluded', slug, reason, contract }));
 }
 
@@ -118,7 +119,14 @@ export class CheckoutService {
     return this.quoteWithTax(currency, items, input, shippingOptions, paymentMethods, selected.amountMinor);
   }
 
-  static async orderProviders(currency: string, items: QuoteItem[], input: { shippingAddress?: Address; shippingOptionId?: string; paymentMethod: string }, requiresShippingQuote: boolean) {
+  /** Price the selected providers against Order's authoritative lines before it starts its write transaction. */
+  static async priceOrder(
+    currency: string,
+    items: QuoteItem[],
+    input: { shippingAddress?: Address; taxAddress?: Partial<Address>; shippingOptionId?: string; paymentMethod: string },
+    requiresShippingQuote: boolean,
+  ): Promise<OrderPricing> {
+    const taxAddress = validateTaxInput(() => normalizeTaxAddress(input.taxAddress, input.shippingAddress));
     const { shippingOptions, failedShippingSlugs } = await this.shippingQuotes(currency, items, input.shippingAddress, requiresShippingQuote);
     const shipping = requiresShippingQuote ? shippingOptions.find(option => option.id === input.shippingOptionId) : undefined;
     if (requiresShippingQuote && !shipping) {
@@ -130,7 +138,13 @@ export class CheckoutService {
     const pkg = (await getAllPluginPackages()).find(candidate => candidate.slug === input.paymentMethod);
     const payment = pkg ? await this.describePayment(pkg.slug, pkg.manifestJson, currency) : null;
     if (!payment) throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
-    return { shipping: shipping ?? null, payment };
+    if (shipping) this.assertNonNegativePluginAmount(shipping.amountMinor, 'shipping');
+    const tax = await this.calculateTax(currency, items, shipping?.amountMinor ?? 0, () => taxAddress, 'order');
+    if (tax === null) throw new ApiError('CONTRACT_CALL_FAILED');
+    const amounts = tax ?? { pricesIncludeTax: false, lines: items.map((_, index) => ({ lineId: String(index), taxMinor: 0 })), totalTaxMinor: 0 };
+    this.assertNonNegativePluginAmount(amounts.totalTaxMinor, 'tax');
+    for (const line of amounts.lines) this.assertNonNegativePluginAmount(line.taxMinor, 'tax');
+    return { shipping: shipping ?? null, unpaidTimeoutMinutes: payment.unpaidTimeoutMinutes, tax: amounts };
   }
 
   private static async describePayment(slug: string, manifest: Parameters<typeof declaresContract>[0], currency: string): Promise<PaymentV2Output<'describe'> | null> {
@@ -188,21 +202,36 @@ export class CheckoutService {
     shippingMinor: number,
   ) {
     const subtotalMinor = items.reduce((total, item) => total + item.unitPriceMinor * item.quantity, 0);
-    const taxProvider = await resolveSingleProvider('tax');
-    if (!taxProvider) return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, tax: '0', taxInclusive: false, total: this.amount(() => minorToDecimal(subtotalMinor + shippingMinor, currency)) };
-    const request = validateTaxInput(() => buildTaxRequest(currency, items, shippingMinor, normalizeTaxAddress(input.taxAddress, input.shippingAddress)));
-    let tax: TaxV1Output<'calculate'>;
-    try {
-      tax = await callContract(taxProvider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request) as TaxV1Output<'calculate'>;
-    } catch (error) {
-      // A tax provider that failed is not a store without a tax provider: the
-      // tax of the quote is unknown. The quote carries no tax and no total,
-      // so it never charges an unknown tax, and it says that the tax
-      // provider was unavailable. The order path refuses a placement with an
-      // unknown tax.
-      await excludeFailedProvider(taxProvider.pluginSlug, 'tax', error);
-      return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, taxUnavailable: true as const };
-    }
+    const tax = await this.calculateTax(currency, items, shippingMinor, () => normalizeTaxAddress(input.taxAddress, input.shippingAddress), 'checkout');
+    if (tax === undefined) return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, tax: '0', taxInclusive: false, total: this.amount(() => minorToDecimal(subtotalMinor + shippingMinor, currency)) };
+    if (tax === null) return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, taxUnavailable: true as const };
     return { currency, subtotal: this.amount(() => minorToDecimal(subtotalMinor, currency)), shippingOptions, paymentMethods, tax: this.amount(() => minorToDecimal(tax.totalTaxMinor, currency)), taxInclusive: tax.pricesIncludeTax, total: this.amount(() => minorToDecimal(subtotalMinor + shippingMinor + (tax.pricesIncludeTax ? 0 : tax.totalTaxMinor), currency)) };
+  }
+
+  private static assertNonNegativePluginAmount(amount: number, source: 'shipping' | 'tax'): void {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw Object.assign(new ApiError('VALIDATION_ERROR'), { message: `The ${source} provider returned an invalid amount` });
+    }
+  }
+
+  /**
+   * No provider means zero tax. A failed configured provider means unknown
+   * tax: the storefront can still show its options, but Order cannot charge.
+   */
+  private static async calculateTax(
+    currency: string, items: QuoteItem[], shippingMinor: number, address: () => Address | undefined, source: 'checkout' | 'order',
+  ): Promise<TaxV1Output<'calculate'> | undefined | null> {
+    const provider = await resolveSingleProvider('tax');
+    if (!provider) return undefined;
+    const request = validateTaxInput(() => buildTaxRequest(currency, items, shippingMinor, address()));
+    try {
+      return await callContract(provider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request) as TaxV1Output<'calculate'>;
+    } catch (error) {
+      await excludeFailedProvider(provider.pluginSlug, 'tax', error, source);
+      if (source === 'order') {
+        throw new ApiError(providerFailureReason(error) === 'PLUGIN_TIMEOUT' ? 'PLUGIN_TIMEOUT' : 'CONTRACT_CALL_FAILED');
+      }
+      return null;
+    }
   }
 }

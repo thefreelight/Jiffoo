@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/config/database';
 import { ApiError } from '@/utils/api-errors';
-import { ProductService } from '@/core/product/service';
+import { ProductService } from '@/core/product';
 import { systemSettingsService } from '@/core/settings/service';
 import { currencyExponent } from '@/core/shared/money';
 import { lineRequiresShippingAddress, stockCeilingFor } from '@/core/shared/fulfillment-policy';

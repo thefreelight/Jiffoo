@@ -15,8 +15,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import type { Prisma } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 
-vi.mock('@/core/checkout/service', () => ({
-  CheckoutService: { quoteItems: vi.fn() },
+vi.mock('@/core/checkout', () => ({
+  CheckoutService: { priceOrder: vi.fn() },
 }));
 
 vi.mock('@/core/extensions/registry', () => ({
@@ -36,7 +36,7 @@ import { systemSettingsService } from '@/core/settings/service';
 import { OrderService } from '@/core/order/service';
 import { InventoryService } from '@/core/inventory/service';
 import { CacheService } from '@/core/cache/service';
-import { CheckoutService } from '@/core/checkout/service';
+import { CheckoutService } from '@/core/checkout';
 import { resolveSingleProvider } from '@/core/extensions/registry';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { createTestProduct } from '../helpers/fixtures';
@@ -130,22 +130,11 @@ describe('inventory ledger', () => {
   });
 
   beforeEach(() => {
-    vi.mocked(CheckoutService.quoteItems).mockResolvedValue({
-      currency,
-      subtotal: UNIT_PRICE * 2,
-      shippingOptions: [{
-        id: SHIPPING_OPTION_ID,
-        providerSlug: 'free-shipping',
-        label: 'Free shipping',
-        amount: 0,
-        amountMinor: 0,
-      }],
-      paymentMethods: [{
-        providerSlug: PAYMENT_METHOD,
-        displayName: 'Manual payment',
-        requiresManualConfirmation: true,
-      }],
-    } as never);
+    vi.mocked(CheckoutService.priceOrder).mockResolvedValue({
+      shipping: { id: SHIPPING_OPTION_ID, providerSlug: 'free-shipping', label: 'Free shipping', amountMinor: 0 },
+      unpaidTimeoutMinutes: 30,
+      tax: { pricesIncludeTax: false, lines: [], totalTaxMinor: 0 },
+    });
     vi.mocked(resolveSingleProvider).mockResolvedValue(null);
     vi.mocked(callContract).mockResolvedValue({
       unpaidTimeoutMinutes: 30,

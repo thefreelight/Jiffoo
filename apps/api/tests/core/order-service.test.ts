@@ -75,8 +75,8 @@ vi.mock('@/core/inventory/service', () => ({
   },
 }));
 
-vi.mock('@/core/checkout/service', () => ({
-  CheckoutService: { quoteItems: vi.fn() },
+vi.mock('@/core/checkout', () => ({
+  CheckoutService: { priceOrder: vi.fn() },
 }));
 
 vi.mock('@/core/extensions/registry', () => ({
@@ -95,7 +95,7 @@ import { OrderService } from '@/core/order/service';
 import { systemSettingsService } from '@/core/settings/service';
 import { prisma } from '@/config/database';
 import { InventoryService } from '@/core/inventory/service';
-import { CheckoutService } from '@/core/checkout/service';
+import { CheckoutService } from '@/core/checkout';
 import { resolveSingleProvider } from '@/core/extensions/registry';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 
@@ -188,9 +188,10 @@ describe('OrderService', () => {
     mockPrisma.refundLedger.create.mockResolvedValue({});
     mockPrisma.paymentLedger.create.mockResolvedValue({});
     mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map([['var-1', 10]]));
-    (CheckoutService.quoteItems as ReturnType<typeof vi.fn>).mockResolvedValue({
-      shippingOptions: [{ id: 'free-shipping:free', providerSlug: 'free-shipping', label: 'Free shipping', amountMinor: 0 }],
-      paymentMethods: [{ providerSlug: 'manual-payment' }],
+    vi.mocked(CheckoutService.priceOrder).mockResolvedValue({
+      shipping: { id: 'free-shipping:free', providerSlug: 'free-shipping', label: 'Free shipping', amountMinor: 0 },
+      unpaidTimeoutMinutes: 4320,
+      tax: { pricesIncludeTax: false, lines: [], totalTaxMinor: 0 },
     });
     (resolveSingleProvider as ReturnType<typeof vi.fn>).mockResolvedValue(null);
     (callContract as ReturnType<typeof vi.fn>).mockResolvedValue({ unpaidTimeoutMinutes: 4320, supportedCurrencies: ['USD'], account: { namespace: 'fixture', merchantAccount: 'fixture', environment: 'test' } });

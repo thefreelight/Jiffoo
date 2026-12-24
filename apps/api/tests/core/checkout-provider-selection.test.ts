@@ -27,12 +27,15 @@ beforeEach(() => {
   });
 });
 
-it('resolves only the chosen payment method for order placement without quoting tax', async () => {
-  await expect(CheckoutService.orderProviders('CAD', items, { paymentMethod: 'chosen' }, false)).resolves.toMatchObject({
-    shipping: null, payment: { displayName: 'chosen', unpaidTimeoutMinutes: 30 },
+it('prices the chosen payment method and the authoritative tax once', async () => {
+  await expect(CheckoutService.priceOrder('CAD', items, { paymentMethod: 'chosen', taxAddress: { country: 'ca', state: 'ON' } }, false)).resolves.toMatchObject({
+    shipping: null, unpaidTimeoutMinutes: 30, tax: { totalTaxMinor: 130, pricesIncludeTax: false },
   });
-  expect(mocks.callContract.mock.calls.map(([slug, contract, , method]) => [slug, contract, method])).toEqual([['chosen', 'payment', 'describe']]);
-  expect(mocks.resolveSingleProvider).not.toHaveBeenCalled();
+  expect(mocks.callContract.mock.calls.map(([slug, contract, , method]) => [slug, contract, method])).toEqual([
+    ['chosen', 'payment', 'describe'],
+    ['tax', 'tax', 'calculate'],
+  ]);
+  expect(mocks.resolveSingleProvider).toHaveBeenCalledExactlyOnceWith('tax');
 });
 
 it.each([['ON', '1.30', '11.30'], ['BC', '0.50', '10.50']])('quotes digital goods for explicit tax jurisdiction %s', async (region, tax, total) => {

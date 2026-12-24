@@ -1,4 +1,4 @@
-import { ApiError, type ErrorCode } from '@/utils/api-errors';
+import { ApiError } from '@/utils/api-errors';
 import { prisma } from '@/config/database';
 import { createAttributionService } from '@/core/attribution/service';
 import { attributionProviderAdapter } from '@/core/extensions/runtime/attribution-provider';
@@ -7,21 +7,16 @@ import {
   OrderStatus as PrismaOrderStatus,
   OrderPaymentStatus as PrismaOrderPaymentStatus,
 } from '@prisma/client';
-import { PLUGIN_CONTRACT_VERSIONS, type TaxV1Output } from '@jiffoo/shared';
 import { CartService } from '@/core/cart/service';
-import { CheckoutService } from '@/core/checkout/service';
-import { buildTaxRequest, normalizeTaxAddress, type CommerceAddress } from '@/core/checkout/tax-request';
-import { validateTaxInput } from '@/core/checkout/tax-validation';
+import { CheckoutService } from '@/core/checkout';
+import type { OrderPricing } from '@/core/checkout/contracts';
 import { CacheService } from '@/core/cache/service';
-import { ProductService, type CatalogProductProjection } from '@/core/product/service';
+import { ProductService } from '@/core/product';
+import type { CatalogProductProjection } from '@/core/product/contracts';
 import { InventoryService } from '@/core/inventory/service';
 import { systemSettingsService } from '@/core/settings/service';
 import { AuthIdentityService } from '@/core/auth/identity-service';
 import { emitEvent } from '@/infra/events/emit';
-import { resolveSingleProvider } from '@/core/extensions/registry';
-import { callContract } from '@/core/extensions/runtime/plugin-runtime';
-import { ContractCallError } from '@/core/extensions/runtime/contract-errors';
-import { recordPluginFailure } from '@/core/extensions/runtime/failure';
 import { bindPurchaseOrigin } from '@/core/plugin-pages/service';
 import { decimalToMinor, minorToDecimal, MoneyError } from '@/core/shared/money';
 import { currentLinePrice } from '@/core/shared/pricing';
@@ -72,14 +67,6 @@ type StockItem = {
   quantity: number;
 };
 
-/** A shipping option of the quote of the order. */
-type ShippingOption = {
-  id: string;
-  providerSlug: string;
-  label: string;
-  amountMinor: number;
-};
-
 /**
  * The fulfilment plan of an order: the combination of the shipping flag of
  * the items and the fulfilment policy of their product types.
@@ -125,11 +112,10 @@ export type OrderPlacementContext = {
   itemFulfillments: OrderItemFulfillment[];
   stockItems: StockItem[];
   fulfillmentPlan: OrderPlacementFulfillmentPlan;
-  selectedShipping: ShippingOption | null;
+  selectedShipping: OrderPricing['shipping'];
   unpaidTimeoutMinutes: number;
-  taxAddress?: CommerceAddress;
   shippingMinor: number;
-  tax: TaxV1Output<'calculate'>;
+  tax: OrderPricing['tax'];
   /**
    * The exact subtotal of the order in the minor units of the currency.
    *
@@ -295,58 +281,6 @@ function countCatalogVariants(
   }
   const requested = [...new Set(orderItems.map(item => `${item.productId}:${item.variantId}`))];
   return requested.filter(pair => known.has(pair)).length;
-}
-
-/**
- * A plugin amount that is not a real amount is rejected, never clamped.
- *
- * The shipping and the tax amounts come from the plugin contracts, and a
- * negative amount would be written into the order as a negative amount: the
- * check constraint of the schema would turn a successful placement into a
- * database error. The rejection keeps the plugin bug visible instead of
- * hiding it behind a clamped amount.
- */
-function assertNonNegativePluginAmount(amountMinor: number, source: string): void {
-  if (!Number.isFinite(amountMinor) || amountMinor < 0) {
-    throw Object.assign(new ApiError('VALIDATION_ERROR'), { message: `The ${source} provider returned an invalid amount` });
-  }
-}
-
-/**
- * The reason of a failed provider.
- *
- * The reason is the code of the contract error, so the monitoring reads one
- * vocabulary. A failure that is not a contract error is a failure of the
- * provider as well, and its internal message never reaches the client.
- */
-function providerFailureReason(error: unknown): string {
-  return error instanceof ContractCallError ? error.code : 'CONTRACT_CALL_FAILED';
-}
-
-/**
- * The exclusion of a provider the placement could not use.
- *
- * The failure of the provider is recorded for the operator and the exclusion
- * is logged with the same event and the same context fields as every other
- * module of the Core, so one monitoring rule covers every failed provider.
- * The helper stays inside the module: the modules do not expose their
- * internals to each other.
- */
-async function excludeFailedProvider(slug: string, contract: 'tax', error: unknown): Promise<void> {
-  const reason = providerFailureReason(error);
-  if (reason !== 'PLUGIN_DISABLED') await recordPluginFailure(slug, error, 'order');
-  console.error(JSON.stringify({ event: 'provider_excluded', slug, reason, contract }));
-}
-
-/**
- * The error code of a failed tax provider.
- *
- * A timeout keeps its own code, so the caller can tell a hanging provider
- * from a failing one. Every other failure, including a failure that is not a
- * contract error at all, is a provider failure.
- */
-function taxProviderFailureCode(error: unknown): ErrorCode {
-  return error instanceof ContractCallError && error.code === 'PLUGIN_TIMEOUT' ? 'PLUGIN_TIMEOUT' : 'CONTRACT_CALL_FAILED';
 }
 
 /**
@@ -535,45 +469,17 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
       },
     },
     {
-      name: 'quote-order',
+      name: 'price-order',
       run: async context => {
         const { data, normalizedShippingAddress, fulfillmentPlan } = context;
-        context.taxAddress = validateTaxInput(() => normalizeTaxAddress(data.taxAddress, normalizedShippingAddress));
-        const { shipping, payment } = await CheckoutService.orderProviders(context.currency, context.orderItems.map(item => ({
-          productId: item.productId, variantId: item.variantId, quantity: item.quantity, unitPriceMinor: item.unitPriceMinor,
-        })), { shippingAddress: normalizedShippingAddress ? { ...normalizedShippingAddress, country: normalizedShippingAddress.country ?? '' } : undefined, shippingOptionId: data.shippingOptionId, paymentMethod: data.paymentMethod }, fulfillmentPlan.requiresShippingQuote);
-        if (shipping) assertNonNegativePluginAmount(shipping.amountMinor, 'shipping');
-        context.selectedShipping = shipping;
-        context.unpaidTimeoutMinutes = payment.unpaidTimeoutMinutes;
-      },
-    },
-    {
-      name: 'calculate-tax',
-      run: async context => {
-        const taxProvider = await resolveSingleProvider('tax');
-        const shippingMinor = context.selectedShipping?.amountMinor ?? 0;
-        context.shippingMinor = shippingMinor;
-        let tax: TaxV1Output<'calculate'>;
-        if (taxProvider) {
-          const request = validateTaxInput(() => buildTaxRequest(context.currency, context.orderItems, shippingMinor, context.taxAddress));
-          try {
-            tax = await callContract(taxProvider.pluginSlug, 'tax', PLUGIN_CONTRACT_VERSIONS.tax, 'calculate', request) as TaxV1Output<'calculate'>;
-          } catch (error) {
-            // A tax provider that failed is not a store without a tax
-            // provider: the tax of the order is unknown. The placement is
-            // refused instead of charging an unknown tax, and the failure of
-            // the provider is recorded for the operator.
-            await excludeFailedProvider(taxProvider.pluginSlug, 'tax', error);
-            throw new ApiError(taxProviderFailureCode(error));
-          }
-        } else {
-          tax = { pricesIncludeTax: false, lines: context.orderItems.map((_, index) => ({ lineId: String(index), taxMinor: 0 })), shippingTaxMinor: 0, totalTaxMinor: 0 };
-        }
-        // The tax amounts are the answer of the tax provider, so a negative
-        // amount is a provider defect and never a tax of the order.
-        assertNonNegativePluginAmount(tax.totalTaxMinor, 'tax');
-        for (const line of tax.lines) assertNonNegativePluginAmount(line.taxMinor, 'tax');
-        context.tax = tax;
+        const pricing = await CheckoutService.priceOrder(context.currency, context.orderItems, {
+          shippingAddress: normalizedShippingAddress ? { ...normalizedShippingAddress, country: normalizedShippingAddress.country ?? '' } : undefined,
+          taxAddress: data.taxAddress, shippingOptionId: data.shippingOptionId, paymentMethod: data.paymentMethod,
+        }, fulfillmentPlan.requiresShippingQuote);
+        context.selectedShipping = pricing.shipping;
+        context.shippingMinor = pricing.shipping?.amountMinor ?? 0;
+        context.unpaidTimeoutMinutes = pricing.unpaidTimeoutMinutes;
+        context.tax = pricing.tax;
       },
     },
     {
@@ -830,7 +736,7 @@ function createOrderPlacementContext(userId: string, data: CreateOrderRequest): 
     selectedShipping: null,
     unpaidTimeoutMinutes: 0,
     shippingMinor: 0,
-    tax: { pricesIncludeTax: false, lines: [], shippingTaxMinor: 0, totalTaxMinor: 0 },
+    tax: { pricesIncludeTax: false, lines: [], totalTaxMinor: 0 },
     totalMinor: 0,
     totalAmount: 0,
     subtotalAmount: 0,

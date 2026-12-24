@@ -6,7 +6,7 @@ import { sendSuccess } from '@/utils/response';
 import { createTypedReadResponses, errorResponseSchema } from '@/types/common-dto';
 import { sharedProtection } from '@/infra/shared-protection';
 import { CartService } from '@/core/cart/service';
-import { CatalogReadService } from '@/core/product/catalog-read-service';
+import { CatalogReadService } from '@/core/product';
 import { getPurchasableVariantsForPage } from '@/core/extensions/commerce/product-query';
 import { readPluginCustomers } from '@/core/extensions/customers/customer-query';
 import { withTaskScope } from '@/core/plugins/tasks';
