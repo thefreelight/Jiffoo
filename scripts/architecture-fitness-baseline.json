@@ -1,0 +1,124 @@
+{
+  "exceptions": [
+    {
+      "rule": "private-entry",
+      "file": "src/core/cart/service.ts",
+      "target": "src/core/product/service.ts",
+      "specifier": "@/core/product/service",
+      "binding": "ProductService",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Cart",
+      "reason": "Existing product projection or service consumer predates the Catalog facade.",
+      "closeWhen": "Use the owning module index.ts and verify the corresponding consumer regression."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/checkout/service.ts",
+      "specifier": "@/core/checkout/service",
+      "binding": "CheckoutService",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing Order orchestration imports the Checkout service directly.",
+      "closeWhen": "Use the owning module index.ts and verify the corresponding consumer regression."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/checkout/tax-request.ts",
+      "specifier": "@/core/checkout/tax-request",
+      "binding": "buildTaxRequest",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing Order orchestration imports Checkout tax helpers from their implementation files.",
+      "closeWhen": "Route Order through a Checkout-owned pricing operation and remove this helper import."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/checkout/tax-request.ts",
+      "specifier": "@/core/checkout/tax-request",
+      "binding": "CommerceAddress",
+      "kind": "type",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing Order orchestration imports Checkout tax helpers from their implementation files.",
+      "closeWhen": "Use the owning module contracts.ts and remove this deep type import."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/checkout/tax-request.ts",
+      "specifier": "@/core/checkout/tax-request",
+      "binding": "normalizeTaxAddress",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing Order orchestration imports Checkout tax helpers from their implementation files.",
+      "closeWhen": "Route Order through a Checkout-owned pricing operation and remove this helper import."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/checkout/tax-validation.ts",
+      "specifier": "@/core/checkout/tax-validation",
+      "binding": "validateTaxInput",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing Order orchestration imports Checkout tax helpers from their implementation files.",
+      "closeWhen": "Route Order through a Checkout-owned pricing operation and remove this helper import."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/product/service.ts",
+      "specifier": "@/core/product/service",
+      "binding": "CatalogProductProjection",
+      "kind": "type",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing product projection or service consumer predates the Catalog facade.",
+      "closeWhen": "Use the owning module contracts.ts and remove this deep type import."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/order/pipeline.ts",
+      "target": "src/core/product/service.ts",
+      "specifier": "@/core/product/service",
+      "binding": "ProductService",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Order",
+      "reason": "Existing product projection or service consumer predates the Catalog facade.",
+      "closeWhen": "Use the owning module index.ts and verify the corresponding consumer regression."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/core/plugin-pages/routes.ts",
+      "target": "src/core/product/catalog-read-service.ts",
+      "specifier": "@/core/product/catalog-read-service",
+      "binding": "CatalogReadService",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "Plugin Pages",
+      "reason": "Existing product projection or service consumer predates the Catalog facade.",
+      "closeWhen": "Use the owning module index.ts and verify the corresponding consumer regression."
+    },
+    {
+      "rule": "private-entry",
+      "file": "src/plugin-host-capabilities.ts",
+      "target": "src/core/product/catalog-read-service.ts",
+      "specifier": "./core/product/catalog-read-service",
+      "binding": "CatalogReadService",
+      "kind": "runtime",
+      "count": 1,
+      "owner": "API Composition",
+      "reason": "Existing product projection or service consumer predates the Catalog facade.",
+      "closeWhen": "Use the owning module index.ts and verify the corresponding consumer regression."
+    }
+  ]
+}

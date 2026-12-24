@@ -1,67 +1,104 @@
-// Proposal only: the sample policy never scans or restricts production modules.
 import assert from 'node:assert/strict';
-import path from 'node:path/posix';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import ts from 'typescript';
+import { fileURLToPath } from 'node:url';
+import { checkPilotBoundaries, compareBoundaryBaseline, findBoundaryViolations } from './architecture-fitness.mjs';
 
-const policy = {
-  checkout: { public: ['index', 'contracts'], values: ['catalog'], types: ['catalog'] },
-  catalog: { public: ['index', 'contracts'], values: [], types: ['checkout'] },
-};
+const readJson = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const policy = readJson('./architecture-fitness-policy.json');
+const baseline = readJson('./architecture-fitness-baseline.json');
 
-function check(sourcePath, code) {
-  const source = ts.createSourceFile(sourcePath, code, ts.ScriptTarget.Latest, true);
-  const from = sourcePath.split('/')[1];
-  const findings = [];
-  const edge = (specifier, typeOnly, reexport = false) => {
-    if (!specifier || !ts.isStringLiteralLike(specifier)) return;
-    const name = specifier.text;
-    const target = name.startsWith('.') ? path.normalize(path.join(path.dirname(sourcePath), name))
-      : name.startsWith('@/') ? 'src/' + name.slice(2) : name;
-    const [, to, ...entry] = target.replace(/\.[cm]?tsx?$/, '').split('/');
-    if (!Object.hasOwn(policy, to) || from === to) return;
-    if (!policy[to].public.includes((entry.join('/') || 'index'))) findings.push('private-entry');
-    else if (reexport) findings.push('foreign-reexport');
-    else if (!(typeOnly ? policy[from].types : policy[from].values).includes(to)) findings.push('dependency-direction');
+function fixture(t) {
+  const api = mkdtempSync(path.join(tmpdir(), 'jiffoo-module-fitness-'));
+  t.after(() => rmSync(api, { recursive: true, force: true }));
+  const source = (name, code) => {
+    const file = path.join(api, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, code);
   };
-  const visit = node => {
-    if (ts.isImportDeclaration(node)) {
-      const clause = node.importClause;
-      const bindings = clause?.namedBindings;
-      const typeOnly = clause?.isTypeOnly || !!(!clause?.name && bindings && ts.isNamedImports(bindings)
-        && bindings.elements.length && bindings.elements.every(element => element.isTypeOnly));
-      edge(node.moduleSpecifier, typeOnly);
-    } else if (ts.isExportDeclaration(node)) {
-      edge(node.moduleSpecifier, node.isTypeOnly, true);
-    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      edge(node.argument.literal, true);
-    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
-      || ts.isIdentifier(node.expression) && node.expression.text === 'require')) {
-      if (!node.arguments[0] || !ts.isStringLiteral(node.arguments[0])) findings.push('unreviewed-dynamic-target');
-      else edge(node.arguments[0], false);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return findings;
+  source('tsconfig.json', JSON.stringify({ compilerOptions: {
+    baseUrl: '.', paths: { '@/*': ['src/*'], 'hidden-catalog': ['src/core/product/service.ts'] },
+  }, include: ['src/**/*.ts'] }));
+  for (const name of ['checkout', 'product']) {
+    const at = 'src/core/' + name + '/';
+    source(at + 'service.ts', 'export const value = 1; export const extra = 2;');
+    source(at + 'index.ts', "export { value } from './service';");
+    source(at + 'contracts.ts', 'export type Input = string;');
+    source(at + 'routes.ts', 'export const route = 1;');
+  }
+  return { api, source };
 }
 
-test('fitness prototype accepts a directed import through the declared public entry', () => {
-  assert.deepEqual(check('src/checkout/use.ts', "import { price } from '@/catalog/index';"), []);
-  assert.deepEqual(check('src/catalog/use.ts', "import type { Basket } from '@/checkout/contracts';"), []);
-  assert.deepEqual(check('src/catalog/use.ts', "type Basket = import('@/checkout/contracts').Basket; type Quote = typeof import('@/checkout/index').quote;"), []);
+const noExceptions = { exceptions: [] };
+const rules = api => findBoundaryViolations(api, policy).map(item => item.rule).sort();
+
+test('the API has exactly the reviewed Checkout and Catalog exceptions', t => {
+  const api = fileURLToPath(new URL('../apps/api/', import.meta.url));
+  t.diagnostic('Active binding-level exceptions: ' + checkPilotBoundaries(api, policy, baseline));
 });
 
-test('fitness prototype rejects deep imports via alias, relative path and deferred loading', () => {
-  const prefix = 'src/checkout/use.ts';
-  assert.deepEqual(check(prefix, "import { x } from '@/catalog/internal/x';"), ['private-entry']);
-  assert.deepEqual(check(prefix, "import type { X } from '../catalog/internal/x';"), ['private-entry']);
-  assert.deepEqual(check(prefix, "const x = import('@/catalog/internal/x');"), ['private-entry']);
-  assert.deepEqual(check(prefix, "const x = require('../catalog/internal/x');"), ['private-entry']);
+test('public runtime and type-contract imports pass, including authorized HTTP composition', t => {
+  const { api, source } = fixture(t);
+  source('src/core/checkout/use.ts', "import { value } from '@/core/product'; import type { Input } from '@/core/product/contracts'; export type Customers = Input;");
+  source('src/core/product/use.ts', "type Input = import('../checkout/contracts').Input; type Slot = typeof import('../checkout').value;");
+  source('src/routes/v1/index.ts', "import { route } from '@/core/checkout/routes';");
+  assert.equal(checkPilotBoundaries(api, policy, noExceptions), 0);
 });
 
-test('fitness prototype rejects a forbidden reverse value dependency and re-export laundering', () => {
-  assert.deepEqual(check('src/catalog/use.ts', "import { type Basket, quote } from '@/checkout/index';"), ['dependency-direction']);
-  assert.deepEqual(check('src/checkout/index.ts', "export * from '@/catalog/index';"), ['foreign-reexport']);
-  assert.deepEqual(check('src/catalog/use.ts', "const x = import(target);"), ['unreviewed-dynamic-target']);
+test('resolved ownership rejects private alias targets, relative type imports and literal dynamic imports', t => {
+  const { api, source } = fixture(t);
+  source('src/core/checkout/use.ts', "import { value } from 'hidden-catalog'; import type { extra } from '../product/service'; void import('../product/service.js');");
+  source('src/core/order/use.ts', "import { route } from '../product/routes';");
+  const findings = findBoundaryViolations(api, policy);
+  assert.deepEqual(findings.map(item => item.rule), Array(4).fill('private-entry'));
+  assert.equal(findings.find(item => item.specifier === 'hidden-catalog').target, 'src/core/product/service.ts');
+  assert.throws(() => checkPilotBoundaries(api, policy, noExceptions), /private-entry/);
+});
+
+test('Catalog cannot depend on Checkout at runtime, including mixed imports and import equals', t => {
+  const { api, source } = fixture(t);
+  source('src/core/product/use.ts', "import { type Missing, value } from '../checkout'; import Checkout = require('../checkout');");
+  assert.deepEqual(rules(api), ['runtime-direction', 'runtime-direction']);
+});
+
+test('direct, local-binding and CommonJS implementation re-exports fail while explicit type forwarding passes', t => {
+  const { api, source } = fixture(t);
+  source('src/core/checkout/use.ts', [
+    "export * from '../product';",
+    "import { value } from '../product'; const local = value; export { local };",
+    "const { value: another } = require('../product'); export { another };",
+    "const outside = require('../product'); module.exports = { ...outside };",
+    "export type { Input } from '../product/contracts';",
+  ].join('\n'));
+  assert.deepEqual(rules(api), Array(4).fill('implementation-reexport'));
+});
+
+test('dynamic targets and contract side effects fail only within the pilot', t => {
+  const { api, source } = fixture(t);
+  source('src/core/checkout/contracts.ts', "export type Input = string; const shadow = 'runtime';");
+  source('src/core/checkout/use.ts', "void import(target); require(moduleName);");
+  source('src/core/catalog-experimental/use.ts', "void import(target); require(moduleName);");
+  source('src/core/order/use.ts', "const x = require(moduleName); export { x };");
+  assert.deepEqual(rules(api), ['contract-runtime', 'undeclared-dynamic-target', 'undeclared-dynamic-target']);
+});
+
+test('a real exception is counted per binding, rejects extensions and becomes stale when fixed', t => {
+  const { api, source } = fixture(t);
+  const file = 'src/core/order/use.ts';
+  source(file, "import { value } from '../product/service';");
+  const [{ line, column, ...violation }] = findBoundaryViolations(api, policy);
+  const fixtureBaseline = { exceptions: [{ ...violation, count: 1, owner: 'Order', reason: 'Original dependency', closeWhen: 'Use the Catalog public entry' }] };
+  assert.equal(checkPilotBoundaries(api, policy, fixtureBaseline), 1);
+  assert.throws(() => compareBoundaryBaseline([], { exceptions: [{ ...fixtureBaseline.exceptions[0], owner: '' }] }), /Invalid boundary exception/);
+  source(file, "import { value, extra } from '../product/service'; import { value as alias } from '../product/service';");
+  const added = compareBoundaryBaseline(findBoundaryViolations(api, policy), fixtureBaseline);
+  assert.deepEqual(added.unexpected.map(item => item.binding), ['extra', 'value']);
+  source(file, "import { value } from '../product';");
+  const fixed = compareBoundaryBaseline(findBoundaryViolations(api, policy), fixtureBaseline);
+  assert.equal(fixed.unexpected.length, 0);
+  assert.equal(fixed.stale[0].owner, 'Order');
+  assert.throws(() => checkPilotBoundaries(api, policy, fixtureBaseline), /stale/);
+  assert.equal(checkPilotBoundaries(api, policy, noExceptions), 0);
 });

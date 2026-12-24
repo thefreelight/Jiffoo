@@ -7,10 +7,17 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
+import { checkPilotBoundaries } from './architecture-fitness.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const api = join(root, 'apps/api');
 const baseline = JSON.parse(readFileSync(new URL('./api-lint-baseline.json', import.meta.url), 'utf8'));
+
+test('Checkout and Catalog respect the reviewed module boundaries', t => {
+  const readJson = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+  const count = checkPilotBoundaries(api, readJson('./architecture-fitness-policy.json'), readJson('./architecture-fitness-baseline.json'));
+  t.diagnostic('Active binding-level exceptions: ' + count);
+});
 
 test('API lint has no new errors and every exception is still needed', async t => {
   const eslint = new ESLint({ cwd: root, cache: false });

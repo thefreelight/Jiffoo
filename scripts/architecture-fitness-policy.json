@@ -1,0 +1,18 @@
+{
+  "modules": {
+    "checkout": {
+      "root": "src/core/checkout",
+      "public": "index.ts",
+      "contract": "contracts.ts",
+      "composition": { "routes.ts": ["src/routes/v1/index.ts"] },
+      "runtime": ["catalog"]
+    },
+    "catalog": {
+      "root": "src/core/product",
+      "public": "index.ts",
+      "contract": "contracts.ts",
+      "composition": { "routes.ts": ["src/routes/v1/index.ts"] },
+      "runtime": []
+    }
+  }
+}
