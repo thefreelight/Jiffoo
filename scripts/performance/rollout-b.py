@@ -66,12 +66,16 @@ def histories(source):
     return len(expected)
 
 
-def rollout(source, only_build):
+def rollout(source, only_build, adopt_shop_network=False):
     _, before = ops["access"]()
     if source == before["source"]:
         raise RuntimeError("The requested source is already deployed")
-    if out("git", "diff", "--name-only", before["source"], source, "--", "apps/api/prisma", "deploy/compose"):
-        raise RuntimeError("Schema or canonical Compose changed; the no-migration in-place rollout does not apply")
+    changed = set(out("git", "diff", "--name-only", before["source"], source, "--", "apps/api/prisma", "deploy/compose").splitlines())
+    topology = {"deploy/compose/compose.yml", "deploy/compose/api-lb.conf", "deploy/compose/edge.conf.template"}
+    if (changed - topology or (changed and not adopt_shop_network and before.get("proxySource") != source)):
+        raise RuntimeError("Unexpected schema or deployment change")
+    if adopt_shop_network and changed != topology:
+        raise RuntimeError("Expected the reviewed three-file Shop topology change")
     histories(source)
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "dev"], check=True)
     candidate = build(source)
@@ -87,10 +91,29 @@ def rollout(source, only_build):
                        "build":{"args":{"REVISION": source}}} for service,role in roles.items()}},indent=2),encoding="utf-8")
     compose = ["docker","compose","-p","jiffoo-performance","--env-file",str(site/".env"),
                "-f",str(site/"compose.yml"),"-f",str(site/"limits.json"),"-f",str(overlay)]
+    if adopt_shop_network:
+        if not before["subnet"].endswith(".0/24"):
+            raise RuntimeError("Invalid existing B subnet")
+        prefix = (before["subnet"].removesuffix("0/24")).encode()
+        configs = {Path(path).name: subprocess.check_output(["git","show",f"{source}:{path}"]).replace(b"172.30.65.",prefix)
+                   for path in topology}
+        backup = root / ("site-before-" + source[:12])
+        backup.mkdir()
+        for name in configs:
+            (backup/name).write_bytes((site/name).read_bytes())
+        # The LB and Edge read bind-mounted files at startup. Take the scoped
+        # maintenance window before swapping their configurations.
+        out("docker","stop","-t","25",*(ops["container"](role) for role in ("edge","shop","api-lb")),timeout=100)
+        for name, data in configs.items():
+            (site/name).write_bytes(data)
     shape = json.loads(out(*compose,"config","--format","json"))
     assert shape["name"] == "jiffoo-performance"
     assert shape["services"]["edge"]["ports"][0]["published"] == "18448"
     assert all(not spec.get("ports") for name,spec in shape["services"].items() if name!="edge")
+    if adopt_shop_network:
+        shop = shape["services"]["shop"]
+        assert "network_mode" not in shop and shop["networks"]["core"]["ipv4_address"] == prefix.decode()+"12"
+        assert shape["networks"]["core"]["ipam"]["config"][0]["subnet"] == before["subnet"]
     log_path = overlay.with_suffix(".rollout.log")
     with log_path.open("xb") as log:
         subprocess.run([*compose,"up","-d","--no-build","--pull","never","--wait","--wait-timeout","400"],
@@ -118,6 +141,9 @@ def rollout(source, only_build):
     ops["write_result"]("previous-rollout", before)
     after = {**before, "source":source,"sourceArchiveSha256":candidate["archiveSha256"],"services":services,
              "composeImageOverlay":str(overlay),"previousSource":before["source"]}
+    if adopt_shop_network:
+        after["proxySource"] = source
+        after["proxyConfig"] = {name: {"site": hashlib.sha256(data).hexdigest()} for name, data in configs.items()}
     tmp = root / "provenance.pending.json"
     tmp.write_text(json.dumps(after,indent=2),encoding="utf-8")
     tmp.replace(root/"provenance.json")
@@ -128,7 +154,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source")
     parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--adopt-shop-network", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}",args.source):
         raise SystemExit("Use the entire reviewed commit SHA")
-    rollout(args.source,args.build_only)
+    rollout(args.source,args.build_only,args.adopt_shop_network)

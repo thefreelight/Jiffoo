@@ -7,6 +7,12 @@ http {
   proxy_temp_path /tmp/proxy;
   fastcgi_temp_path /tmp/fastcgi;
   uwsgi_temp_path /tmp/uwsgi;
+  upstream storefront {
+    zone storefront 64k;
+    resolver 127.0.0.11 valid=2s ipv6=off;
+    resolver_timeout 2s;
+    server shop:3003 resolve;
+  }
   scgi_temp_path /tmp/scgi;
   server {
     listen 8443 ssl;
@@ -33,7 +39,7 @@ http {
     location /api/ { proxy_pass http://api-lb:8080; }
     location /uploads/ { proxy_pass http://api-lb:8080; }
     location /themes/ { proxy_pass http://api-lb:8080; }
-    location / { proxy_pass http://api-lb:3003; }
+    location / { proxy_pass http://storefront; }
   }
   server {
     listen 8443 ssl;

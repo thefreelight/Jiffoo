@@ -256,6 +256,7 @@ def recovery():
     try:
         for service in ("api-1", "api-lb", "edge"):
             old = inspect_state(service)
+            old_shop = inspect_state("shop") if service == "api-lb" else None
             start = time.monotonic()
             target = container(service)
             if service == "api-1":
@@ -285,13 +286,15 @@ def recovery():
             if service == "api-lb":
                 try:
                     wait_until(lambda: request(SHOP, "/en")[0] == 200, 10)
-                    shop_recovered = True
                 except TimeoutError:
-                    # Shop shares the old API LB network namespace. Restart the same B container.
-                    shop_recovered = False
-                    output("docker", "restart", "-t", "30", container("shop"), timeout=55)
-                    wait_until(lambda: request(SHOP, "/en")[0] == 200 and inspect_state("shop")["health"] == "healthy", 100)
-                rows.append({"case":"shop-after-api-lb-restart","automatic":shop_recovered,"shop":inspect_state("shop")})
+                    rows.append({"case":"shop-after-api-lb-restart","automatic":False,"shop":inspect_state("shop")})
+                    raise
+                shop = inspect_state("shop")
+                unchanged = old_shop is not None and (shop["start"],shop["restarts"]) == (old_shop["start"],old_shop["restarts"])
+                rows.append({"case":"shop-after-api-lb-restart","automatic":True,"shop":shop,
+                             "shopBefore":old_shop,"shopProcessUnchanged":unchanged,"http":200,
+                             "seconds":round(time.monotonic()-start,3)})
+                assert unchanged
         for service in ("postgres", "redis"):
             old = inspect_state(service)
             output("docker", "stop", "-t", "25", container(service), timeout=55)
@@ -404,9 +407,10 @@ def observe_idle():
         raise RuntimeError("PostgreSQL logging differs from the fresh Environment B defaults; no logging change made")
     pg = container("postgres")
     before = stats()
-    boot = json.loads(sql('SELECT coalesce(json_agg(row),\'[]\') FROM (SELECT "bootNonce",kind FROM core_processes WHERE state=\'LIVE\') row;'))
+    boot = json.loads(sql('SELECT coalesce(json_agg(row),\'[]\') FROM (SELECT "bootNonce",kind,hostname FROM core_processes WHERE state=\'LIVE\') row;'))
+    hosts = {output("docker","inspect","--format","{{.Config.Hostname}}",container(role)):role for role in ("api-1","api-2","worker-1","worker-2")}
     prefixes = {
-        "jf:" + base64.urlsafe_b64encode(uuid.UUID(row["bootNonce"]).bytes).decode().rstrip("=") + ":": row["kind"]
+        "jf:" + base64.urlsafe_b64encode(uuid.UUID(row["bootNonce"]).bytes).decode().rstrip("=") + ":": hosts.get(row["hostname"],row["kind"])
         for row in boot
     }
     base = dt.datetime.now(dt.timezone.utc)
@@ -428,15 +432,26 @@ def observe_idle():
     result = subprocess.run(["docker","logs","--since",base.isoformat(),"--until",end.isoformat(),pg],
                             capture_output=True,encoding="utf-8",timeout=20,check=True)
     group = {}
+    shapes = {}
     for line in (result.stdout+"\n"+result.stderr).splitlines():
-        found = re.search(r"app=(\S*) .*?duration:\s*([\d.]+) ms\s+(statement:|execute\b)",line)
+        found = re.search(r"app=(\S*) .*?duration:\s*([\d.]+) ms\s+(?:statement:|execute[^:]*:)\s*(.*)",line)
         if not found:
             continue
-        app, ms, _ = found.groups()
+        app, ms, statement = found.groups()
         kind = next((kind for prefix,kind in prefixes.items() if app.startswith(prefix)), "other")
         group.setdefault(kind,[]).append(float(ms))
+        tables = ("plugin_task_final_failures","plugin_task_execution_slots","plugin_task_scheduler",
+                  "plugin_task_fairness","plugin_task_attempts","plugin_tasks","plugin_migration_operations",
+                  "plugin_installations","event_deliveries","notifications","payments","core_processes")
+        verb = statement.split(maxsplit=1)[0].strip(";") if statement else ""
+        group_key = verb if verb in {"BEGIN","COMMIT","ROLLBACK","SET","DEALLOCATE"} else next(
+            (table for table in tables if table in statement), "other")
+        by_shape = shapes.setdefault(kind,{})
+        by_shape[group_key] = by_shape.get(group_key,0)+1
     write_result("worker-idle",{"source":manifest["source"],"durationS":(end-base).total_seconds(),
-                 "before":before,"after":stats(),"databaseExecutions":{k:{"count":len(v),"sumMs":sum(v),
+                 "before":before,"after":stats(),"sqlShapes":shapes,
+                 "configuredInstallations":int(sql("SELECT count(*) FROM plugin_installations WHERE enabled AND \"deletedAt\" IS NULL;")),
+                 "databaseExecutions":{k:{"count":len(v),"sumMs":sum(v),
                  "p95Ms":sorted(v)[math.ceil(.95*len(v))-1],"maxMs":max(v)} for k,v in group.items()}})
 
 

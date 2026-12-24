@@ -7,7 +7,7 @@ import { guardState, sealBackup, verifyBackup, fileHash, space } from '../deploy
 import { deploymentFiles, roles, sha256 } from '../deploy/release/identity.mjs';
 import { guardBackupDatabase } from './verify-backup.mjs';
 import { businessRowsHash, paymentRuntimeFields } from '../deploy/compose/backup-snapshot.mjs';
-import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isRestartPolicyAdoption, planDigest } from '../deploy/release/update.mjs';
+import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isRestartPolicyAdoption, normalizeShopNetworkAdoption, planDigest } from '../deploy/release/update.mjs';
 import { auditDatabase } from '../deploy/release/audit-policy.mjs';
 
 test('restored image references must resolve to the same verified immutable running image', () => {
@@ -90,6 +90,22 @@ test('proxy readiness retries use separate peers and transport failures are 503 
       (config.match(/location = \/health \{/g) ?? []).length);
     assert.match(config, /location @readiness_unavailable \{[^}]+return 503/);
   }
+});
+
+test('only the private Shop address may replace the shared namespace, with plan confirmation', () => {
+  const legacy = () => ({ network_mode: 'service:api-lb', depends_on: { 'api-lb': { condition: 'service_healthy', restart: true, required: true } } });
+  const next = () => ({ networks: { core: { ipv4_address: '172.30.65.12' } }, depends_on: { 'api-lb': { condition: 'service_healthy', required: true } } });
+  const network = { ipam: { config: [{ subnet: '172.30.65.0/24' }] } };
+  const left = legacy(), right = next();
+  assert.equal(normalizeShopNetworkAdoption(left, right, network), true);
+  assert.deepEqual(left, right);
+  assert.equal(normalizeShopNetworkAdoption(legacy(), { ...next(), ports: ['3003:3003'] }, network), false);
+  assert.equal(normalizeShopNetworkAdoption(legacy(), { ...next(), networks: { core: { ipv4_address: '172.30.65.13' } } }, network), false);
+  const plan = { paths: {}, migrations: [], packages: [], environmentAdditions: [], shopNetworkAdoption: true };
+  plan.digest = planDigest(plan);
+  assert.throws(() => confirmedPlan(plan), /Shop network confirmation/);
+  plan.paths.confirmation = plan.digest;
+  confirmedPlan(plan);
 });
 
 test('new application environment requires the exact plan confirmation even without migrations', () => {

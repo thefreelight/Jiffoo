@@ -16,6 +16,7 @@ python scripts/performance/environment-b.py observe-idle
 python scripts/performance/environment-b.py payment --batch r1
 python scripts/performance/environment-b.py bench
 python scripts/performance/profile-checkout.py
+python scripts/performance/mixed-b.py
 python scripts/performance/environment-b.py recovery
 python scripts/performance/environment-b.py maintenance
 ```
@@ -28,6 +29,8 @@ The idle sampler temporarily enables statement-duration logging for the B Postgr
 
 The checkout profile records ten serial quotes and at most one new order with a fixed idempotency key. It records API statement executions and completed PostgreSQL transaction wall times with health SQL filtered. Offered provider options are recorded separately from the SQL counts; this profile does not claim provider span timings or pool wait distributions.
 
-Recovery tests resolve exact B containers by Compose labels. An unexpected exit is injected inside the owned container; explicit Docker stop is separately verified as a maintenance action. API LB recovery can leave Shop attached to the old shared network namespace; the routine records this failure separately and restarts only the same Shop container if needed. Restore the same labelled containers, not a replacement database. Do not stop Docker Desktop, restart the WSL VM, run project teardown with volume deletion, or touch the separate gate databases. For planned maintenance do not run benchmarking concurrently; stop the B Edge before stopping downstream apps, retain the three named volumes, and wait for all serving roles plus both Worker heartbeats before reopening B.
+Recovery tests resolve exact B containers by Compose labels. An unexpected exit is injected inside the owned container; explicit Docker stop is separately verified as a maintenance action. Shop has its own unexposed address, and Edge resolves it through Docker DNS. After an API LB fault the test requires an HTTP 200 storefront without restarting Shop. Do not stop Docker Desktop, restart the WSL VM, run project teardown with volume deletion, or touch the separate gate databases. For planned maintenance do not run benchmarking concurrently; stop the B Edge before stopping downstream apps, retain the three named volumes, and wait for all serving roles plus both Worker heartbeats before reopening B.
 
 To roll forward without a migration, use `python scripts/performance/rollout-b.py <full-reviewed-dev-commit>`. It builds from a Git archive, checks the unchanged deployment and migration lineage, resolves all image IDs, applies the B image overlay in place, verifies the database and volume identities, and records the overlay location in `provenance.json`. Keep that overlay in the Compose command for any later operation; using the pre-upgrade Compose files alone can select the original tags. If an in-place rollout stops partway, inspect the protected rollout log and installed image IDs before attempting recovery. Never use a reset or volume deletion to recover from an image failure.
+
+For the one-time move from the legacy shared Shop namespace, add `--adopt-shop-network` for the reviewed candidate. The tool preserves the prior site files, leaves the private services and volumes in place, and persists the deployed proxy commit separately from the application commit. The mixed runner alternates six fixed 16-second windows (eight storefront requests per second, adding four Admin requests per second in three windows) and records the before/after database and resource counters per window.

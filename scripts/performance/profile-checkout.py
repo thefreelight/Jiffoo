@@ -1,5 +1,6 @@
 """Collect a short quote and placement SQL window in Environment B."""
 import base64
+from collections import Counter
 import datetime as dt
 import json
 from pathlib import Path
@@ -79,6 +80,8 @@ for label,start,end,data in windows:
     execution=0.0
     opened={}
     tx=[]
+    shapes=Counter()
+    repeated=Counter()
     for line in (proc.stdout+"\n"+proc.stderr).splitlines():
         row=re.search(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+) UTC \[(\d+)\] app=(\S+) .*?duration:\s*([\d.]+) ms\s+(?:statement:|execute[^:]*:)\s*(.*)",line)
         if row is None:
@@ -88,11 +91,18 @@ for label,start,end,data in windows:
             continue
         count+=1
         execution+=float(ms)
+        relation=re.search(r'\b(?:FROM|INTO|UPDATE)\s+"?public"?\."?([a-z_]+)',statement)
+        if relation:
+            shape=(statement.split(maxsplit=1)[0],relation[1])
+            shapes[shape]+=1
+            repeated[(shape,statement)]+=1
         moment=dt.datetime.fromisoformat(stamp)
         if statement.startswith("BEGIN"):
             opened[pid]=moment
         if statement.startswith(("COMMIT","ROLLBACK")) and pid in opened:
             tx.append(round((moment-opened.pop(pid)).total_seconds()*1000,3))
     result.append({"phase":label,"client":data,"apiStatementExecutions":count,"postgresExecutionMs":round(execution,3),
-                   "databaseTransactionWallMs":tx})
+                   "databaseTransactionWallMs":tx,
+                   "topRelationOperations":[[verb,table,n] for (verb,table),n in shapes.most_common(12)],
+                   "topRepeatedShapes":[[verb,table,n] for ((verb,table),_),n in repeated.most_common(12)]})
 ops["write_result"]("checkout-sql",{"source":manifest["source"],"notes":"API statement counts are bounded-window observations; no raw logs retained in this evidence. Provider values show offered options, not timed spans.","results":result})
