@@ -791,3 +791,31 @@ Require an exact-source certification and persistent-data smoke/rollback
 check before a separately approved upgrade. Preserve findings that could
 not be resolved with the available metadata; zero advisory count is not a
 closure criterion.
+
+## Targeted P1 dependency and runtime remediation
+
+Source baseline: shared `dev` at `5e82a939a0b147d276ac127c27dcad079aca4fe3`.
+The rejected Worker scheduler change is reverted at this baseline; the
+recorded Environment B observation window had closed before dependency edits.
+
+- Admin and Shop use Next 16.5.3. The Shared workspace's compatible Next peer
+  is also resolved to 16.5.3; its declared peer range is unchanged. This is
+  above both required fixes and was checked against later npm advisories.
+  Next's native Sharp resolves to 0.35.6. API upload Sharp remains on its
+  existing 0.34 line as a separate production issue.
+- Fastify resolves to 5.12.10 and Multipart to 9.4.0. The lockfile pins
+  Busboy 3.2.7 only under Multipart 9.4.0, inside its declared `^3.0.0`
+  range; no unrelated consumer or incompatible major is forced.
+- The official Node 24.24.0 Bookworm Slim index is pinned in the application
+  Dockerfile. The Linux amd64 child manifest is
+  `sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0`.
+  The Windows test binary is checked against the official release checksum
+  independently of the Linux image.
+
+The evidence directory is
+`%LOCALAPPDATA%/JiffooLocalUse/inspection/security-p1-iDmoLo`. Installed
+native libraries, lockfile and actual image advisory coverage, certifying
+results, Browser Use, data integrity and rollback checks belong to their
+recorded evidence in that directory, not the version list alone. Retain
+the previous accepted image set. Do not use downgrade as a recovery method
+if any migration or operation has an unknown commit outcome.

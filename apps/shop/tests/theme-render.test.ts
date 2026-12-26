@@ -76,6 +76,7 @@ const fixture: ShopTheme = {
 const data = { locale: 'en' as const, currency: 'USD', groups: [group], items: [product] };
 const noNavigationDuringRender = () => { throw new Error('Static rendering must not navigate'); };
 const renderingRouter = {
+  bfcacheId: 'static-render-fixture',
   back: noNavigationDuringRender, forward: noNavigationDuringRender, refresh: noNavigationDuringRender,
   push: noNavigationDuringRender, replace: noNavigationDuringRender, prefetch: noNavigationDuringRender,
 };
