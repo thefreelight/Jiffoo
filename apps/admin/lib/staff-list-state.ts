@@ -8,9 +8,6 @@ export function staffListQuery(url: string): StaffFilter {
   const state = readListState(url.split('?')[1] ?? '', staffListFields);
   return { search: state.search || undefined, status: state.status as StaffFilter['status'] };
 }
-export function savedStaffListUrl(locale: string, saved: string | null) {
-  const path = '/' + locale + '/staff'; return saved === path || saved?.startsWith(path + '?') ? saved : path;
-}
 export function staffStatus(account: { removedAt: string | null; isActive: boolean }) {
   return account.removedAt ? 'removed' : account.isActive ? 'active' : 'invited';
 }

@@ -432,7 +432,7 @@ export const usersApi = {
   getAll: (params: import('./customer-list-state').CustomerQuery = {}): Promise<ApiResponse<PageResult<import('./types').Customer> & { statusCounts: { all: number; active: number; inactive: number } }>> => {
     return apiClient.get('/admin/users', { params });
   },
-  neighbors: (id: string, params: import('./customer-list-state').CustomerQuery) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/users/${id}/neighbors`, { params }),
+  neighbors: (id: string, params: import('./customer-list-state').CustomerQuery, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/users/${id}/neighbors`, { params, signal }),
   export: (selection: { mode: 'ids'; ids: string[] } | { mode: 'filter'; filters: import('./customer-list-state').CustomerQuery; excludedIds?: string[] }, sort: Pick<import('./customer-list-state').CustomerQuery, 'sortBy' | 'sortOrder'>, locale: string) => exportCsv('/admin/users/export', { selection, ...sort }, locale),
 
   getStats: (): Promise<ApiResponse<UserStatsData>> =>
@@ -815,7 +815,7 @@ export interface StaffCreatePayload {
 }
 
 export const staffApi = {
-  neighbors: (id: string, params: import('./staff-list-state').StaffFilter) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/staff/${id}/neighbors`, { params }),
+  neighbors: (id: string, params: import('./staff-list-state').StaffFilter, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/staff/${id}/neighbors`, { params, signal }),
   reinvite: (id: string): Promise<ApiResponse<StaffMembership>> => apiClient.post(`/admin/staff/${id}/reinvite`, {}),
   getAll: (params: {
     page?: number;

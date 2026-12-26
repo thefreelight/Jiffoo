@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { staffListFields, staffListQuery, staffStatus, staffInviteExpired, savedStaffListUrl } from '../lib/staff-list-state';
-import { readListState, writeListState } from '../lib/hooks/use-list-state';
+import { staffListFields, staffListQuery, staffStatus, staffInviteExpired } from '../lib/staff-list-state';
+import { readListState, resolveSavedListUrl, writeListState } from '../lib/hooks/use-list-state';
 it('derives administrator status without email verification and gives removal priority', () => {
   expect(staffStatus({ isActive: true, removedAt: null })).toBe('active');
   expect(staffStatus({ isActive: false, removedAt: null })).toBe('invited');
@@ -14,6 +14,6 @@ it('round-trips staff search, status and pagination, rejecting invalid list valu
   expect(writeListState(query, readListState(query, staffListFields), staffListFields)).toBe(query);
   expect(staffListQuery('/en/staff?' + query)).toEqual({ search: 'owner', status: 'removed' });
   expect(readListState('status=ADMIN&page=0&pageSize=10', staffListFields)).toMatchObject({ status: 'all', page: '1', pageSize: '20' });
-  expect(savedStaffListUrl('en', 'https://example.com')).toBe('/en/staff');
-  expect(savedStaffListUrl('en', '/en/staff?status=removed')).toBe('/en/staff?status=removed');
+  expect(resolveSavedListUrl('/en/staff', 'https://example.com')).toBe('/en/staff');
+  expect(resolveSavedListUrl('/en/staff', '/en/staff?status=removed')).toBe('/en/staff?status=removed');
 });

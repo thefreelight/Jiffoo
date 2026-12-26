@@ -395,7 +395,11 @@ export function useShipOrder() {
 
 // Users hooks
 export function useCustomerNeighbors(id: string, params: import('../customer-list-state').CustomerQuery, enabled = true) {
-  return useQuery({ queryKey: [...queryKeys.users, 'neighbors', id, params], queryFn: async () => unwrapApiResponse(await usersApi.neighbors(id, params)), enabled: !!id && enabled });
+  return useQuery({
+    queryKey: [...queryKeys.users, 'neighbors', id, params],
+    queryFn: async ({ signal }) => unwrapApiResponse(await usersApi.neighbors(id, params, signal)),
+    enabled: !!id && enabled,
+  });
 }
 export function useUsers(params: import('../customer-list-state').CustomerQuery = {}) {
   return useQuery({
@@ -513,8 +517,12 @@ export function useUpdateUser() {
 // Administrator management hooks
 // ============================================================
 
-export function useStaffNeighbors(id: string, params: import('../staff-list-state').StaffFilter) {
-  return useQuery({ queryKey: [...queryKeys.staff, 'neighbors', id, params], queryFn: async () => unwrapApiResponse(await staffApi.neighbors(id, params)), enabled: !!id });
+export function useStaffNeighbors(id: string, params: import('../staff-list-state').StaffFilter, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.staff, 'neighbors', id, params],
+    queryFn: async ({ signal }) => unwrapApiResponse(await staffApi.neighbors(id, params, signal)),
+    enabled: !!id && enabled,
+  });
 }
 export function useReinviteStaff() {
   const client = useQueryClient(), t = useT();

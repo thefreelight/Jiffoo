@@ -8,6 +8,7 @@ import StaffDetailPage from '@/app/[locale]/(themed)/staff/[id]/page'
 import CustomerDetailPage from '@/app/[locale]/(themed)/customers/[id]/page'
 
 const customerOrders = vi.hoisted(() => ({ recent: [] as any[], address: null as any }));
+const neighborReads = vi.hoisted(() => ({ customers: vi.fn(), staff: vi.fn() }));
 const { forgotPassword, generateResetLink, generateInviteLink } = vi.hoisted(() => ({
   forgotPassword: vi.fn(),
   generateResetLink: vi.fn(),
@@ -47,7 +48,10 @@ vi.mock('@/lib/hooks/use-api', () => ({
   }),
   useUpdateUser: () => ({ mutateAsync: vi.fn() }),
   useDeleteUser: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCustomerNeighbors: () => ({ data: { position: 1, total: 1, previousId: null, nextId: null }, error: null }),
+  useCustomerNeighbors: (_id: string, params: unknown, enabled = true) => {
+    if (enabled) neighborReads.customers(params)
+    return { data: { position: 1, total: 1, previousId: null, nextId: null }, error: null }
+  },
   useStaffMember: () => ({
     data: {
       id: 'staff-1', username: 'invited', email: 'invited@example.com',
@@ -64,7 +68,10 @@ vi.mock('@/lib/hooks/use-api', () => ({
   useResendStaffInvite: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRemoveStaff: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useReinviteStaff: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useStaffNeighbors: () => ({ data: { position: 1, total: 1, previousId: null, nextId: null } }),
+  useStaffNeighbors: (_id: string, params: unknown, enabled = true) => {
+    if (enabled) neighborReads.staff(params)
+    return { data: { position: 1, total: 1, previousId: null, nextId: null }, error: null }
+  },
 }))
 
 describe('Admin account links', () => {
@@ -73,6 +80,7 @@ describe('Admin account links', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    sessionStorage.clear()
     customerOrders.recent = []; customerOrders.address = null;
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement('div')
@@ -85,7 +93,25 @@ describe('Admin account links', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount())
+    sessionStorage.clear()
     container.remove()
+  })
+
+  it.each([
+    { list: 'customers' as const, Page: CustomerDetailPage, status: 'inactive' },
+    { list: 'staff' as const, Page: StaffDetailPage, status: 'invited' },
+  ])('reads $list neighbors only within the restored filter and preserves the full return link', async ({ list, Page, status }) => {
+    const url = '/en/' + list + '?status=' + status + '&search=sample&page=2'
+    sessionStorage.setItem(list + '-list:en', url)
+
+    await act(async () => root.render(<Page />))
+
+    expect(neighborReads[list]).toHaveBeenCalled()
+    for (const [params] of neighborReads[list].mock.calls) {
+      expect(params).toMatchObject({ status, search: 'sample' })
+      expect(params).not.toHaveProperty('page')
+    }
+    expect(container.querySelector('header a')?.getAttribute('href')).toBe(url)
   })
 
   it('requests the Admin password reset through the real client method', async () => {

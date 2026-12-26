@@ -17,10 +17,6 @@ export function customerListQuery(url: string): CustomerQuery {
   return { search: state.search || undefined, status: state.status as CustomerQuery['status'], registered: state.registered as CustomerQuery['registered'],
     start: state.start || undefined, end: state.end || undefined, sortBy: state.sortBy as CustomerQuery['sortBy'], sortOrder: state.sortOrder as CustomerQuery['sortOrder'] };
 }
-export function savedCustomerListUrl(locale: string, saved: string | null) {
-  const path = '/' + locale + '/customers';
-  return saved === path || saved?.startsWith(path + '?') ? saved : path;
-}
 export function customerOrdersUrl(locale: string, customer: { id: string; email: string }) {
   return '/' + locale + '/orders?' + new URLSearchParams({ customerId: customer.id, customerEmail: customer.email });
 }

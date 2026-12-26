@@ -3,18 +3,20 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useLocale, useT } from 'shared/src/i18n/react';
 import { formatStoreTimestamp } from 'shared/store-time';
 import { useStoreDate } from '@/lib/store-time';
 import { useUser, useUpdateUser, useCustomerNeighbors } from '@/lib/hooks/use-api';
 import { usersApi, unwrapApiResponse } from '@/lib/api';
-import { customerListQuery, savedCustomerListUrl, customerOrdersUrl } from '@/lib/customer-list-state';
+import { customerListQuery, customerOrdersUrl } from '@/lib/customer-list-state';
+import { useSavedListUrl } from '@/lib/hooks/use-list-state';
 import { shippingAddressText } from '@/lib/order-detail';
 import { formatCurrency } from '@/lib/utils';
 import { resolveApiErrorMessage } from '@/lib/error-utils';
 import { CustomerActions, CustomerStatus, DeleteCustomerDialog } from '@/components/customers/customer-actions';
 import { CopyButton } from '@/components/orders/CopyButton';
+import { DetailNeighbors } from '@/components/list/DetailNeighbors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -24,9 +26,8 @@ export default function CustomerDetailPage() {
   const text = (key: string, values?: Record<string, string | number>) => t('merchant.customers.workspace.' + key, values);
   const { data: customer, isLoading, error, refetch } = useUser(id), update = useUpdateUser();
   const renameTrigger = useRef<HTMLButtonElement>(null);
-  const [listUrl, setListUrl] = useState('/' + locale + '/customers');
-  useEffect(() => { setListUrl(savedCustomerListUrl(locale, sessionStorage.getItem('customers-list:' + locale))); }, [locale]);
-  const neighbors = useCustomerNeighbors(id, customerListQuery(listUrl));
+  const { url: listUrl, ready: listReady } = useSavedListUrl(locale, 'customers');
+  const neighbors = useCustomerNeighbors(id, customerListQuery(listUrl), listReady);
   const [reset, setReset] = useState<{ id: string; link: string } | null>(null), [generating, setGenerating] = useState(false), [actionError, setActionError] = useState('');
   const [deleting, setDeleting] = useState(false), [rename, setRename] = useState(false), [name, setName] = useState('');
   useEffect(() => { setReset(null); setActionError(''); setRename(false); setDeleting(false); }, [id]);
@@ -43,13 +44,17 @@ export default function CustomerDetailPage() {
   const paymentLabel = (value: string) => value === 'PAID' ? t('merchant.orders.paid') : value === 'REFUNDED' ? t('merchant.orders.refunded') : t('merchant.orders.list.unpaid');
   return <section className="mx-auto min-w-0 max-w-[760px] [&:not(:first-child)]:mt-6">
     <header className="sticky top-0 z-30 space-y-2.5 border-b border-border bg-ground px-4 pb-3.5 pt-4 sm:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">{back}<nav aria-label={text('navigation')} className="flex items-center gap-1"><span className="mr-1 font-mono text-xs text-faint">{neighbors.data ? (neighbors.data.position ?? '—') + ' / ' + neighbors.data.total : '— / —'}</span>{(['previous', 'next'] as const).map(direction => { const neighbor = direction === 'previous' ? neighbors.data?.previousId : neighbors.data?.nextId, Icon = direction === 'previous' ? ChevronLeft : ChevronRight; return neighbor ? <Button key={direction} asChild variant="outline" size="icon" className="size-7"><Link aria-label={text(direction + 'Customer')} href={'/' + locale + '/customers/' + neighbor}><Icon aria-hidden="true" className="size-3" /></Link></Button> : <Button key={direction} variant="outline" size="icon" className="size-7" aria-label={text(direction + 'Customer')} disabled><Icon aria-hidden="true" className="size-3" /></Button>; })}</nav></div>
+      <div className="flex flex-wrap items-center justify-between gap-2">{back}
+        <DetailNeighbors label={text('navigation')} previousLabel={text('previousCustomer')}
+          nextLabel={text('nextCustomer')} neighbors={listReady ? neighbors.data : undefined}
+          hrefFor={neighbor => '/' + locale + '/customers/' + neighbor} />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 flex-wrap items-center gap-2.5"><span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-raised text-xs text-muted-foreground">{customer.username.slice(0, 1).toUpperCase()}</span><h1 className="break-all text-[22px] font-semibold tracking-[-0.02em]">{customer.username}</h1><span className="rounded-md border border-border px-2 py-0.5 text-xs"><CustomerStatus active={customer.isActive} /></span></div><div className="flex gap-2"><CustomerActions customer={customer} detail onDelete={() => setDeleting(true)} /><Button variant="outline" size="sm" disabled={generating} onClick={async () => { setGenerating(true); setReset(null); setActionError(''); try { const result = unwrapApiResponse(await usersApi.generateResetLink(id)); setReset({ id, link: result.link }); } catch (caught) { setActionError(resolveApiErrorMessage(caught, t)); } finally { setGenerating(false); } }}>{text('generateLink')}</Button></div></div>
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-muted-foreground"><span className="break-all">{customer.email}</span><span>{text('registeredTime', { time: timestamp(customer.createdAt) })}</span><span className="text-faint">{text('timezone', { timezone })}</span></div>
     </header>
     <div className="space-y-5 px-4 pb-16 pt-6 sm:px-8">
       {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
-      {neighbors.error && <p role="alert">{resolveApiErrorMessage(neighbors.error, t)}</p>}
+      {listReady && neighbors.error && <p role="alert">{resolveApiErrorMessage(neighbors.error, t)}</p>}
       {!customer.isActive && <section aria-label={text('inactive')} className="flex flex-wrap items-center gap-2.5 rounded-lg border border-border bg-raised px-4 py-3"><p className="flex-[1_1_320px] leading-relaxed text-muted-foreground">{text('inactiveNotice')}</p><Button size="sm" disabled={update.isPending} onClick={toggle}>{text('enable')}</Button></section>}
       {resetLink && <section aria-label={text('resetLink')} className="space-y-2.5 rounded-lg border border-border px-4 py-3.5"><div className="flex justify-between gap-2"><h2 className="font-medium">{text('linkGenerated')}</h2><Button variant="ghost" size="icon" className="size-6" aria-label={text('close')} onClick={() => setReset(null)}><X aria-hidden="true" className="size-3" /></Button></div><div className="flex flex-wrap items-start gap-2"><Input aria-label={text('resetLink')} readOnly value={resetLink} className="h-8 min-w-0 flex-[1_1_200px] bg-raised font-mono text-xs" /><CopyButton value={resetLink} name={text('copyLink')} label={text('copyLink')} variant="default" buttonClassName="h-8 px-3 text-[13px]" /></div><p className="text-xs leading-relaxed text-muted-foreground">{text('linkNote')}</p></section>}
       <section aria-label={text('summary')} className="grid grid-cols-1 overflow-hidden rounded-lg border border-border divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">{[[text('orders'), customer.orderCount], [text('paidSummary'), formatCurrency(customer.paidTotal, customer.currency)], [text('lastOrder'), timestamp(customer.lastOrderAt)]].map(([label, value], index) => <div key={label} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:block sm:space-y-1.5"><p className="text-xs text-muted-foreground">{label}</p><p className={index === 2 ? 'text-[15px] font-medium tabular-nums' : 'break-words font-mono text-xl font-medium'}>{value}</p></div>)}</section>

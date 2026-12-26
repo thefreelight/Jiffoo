@@ -25,7 +25,7 @@ it('forwards every customer filter and aggregate sort through the client and ret
   try {
     await act(async () => root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>));
     expect(transport.get).toHaveBeenCalledWith('/admin/users', { params: { ...params, page: 2, limit: 50 } });
-    expect(transport.get).toHaveBeenCalledWith('/admin/users/two/neighbors', { params });
+    expect(transport.get).toHaveBeenCalledWith('/admin/users/two/neighbors', { params, signal: expect.any(AbortSignal) });
     await vi.waitFor(() => expect(client.getQueryData(['users', { ...params, page: 2, limit: 50 }])).toMatchObject({ statusCounts: { all: 4, active: 3, inactive: 1 } }));
   } finally { await act(async () => root.unmount()); client.clear(); transport.get.mockReset(); vi.unstubAllGlobals(); }
 });
