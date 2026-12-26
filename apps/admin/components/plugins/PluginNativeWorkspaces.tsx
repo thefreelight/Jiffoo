@@ -832,24 +832,58 @@ export function ShippingNativeWorkspace(props: {
   const [qsNewWhAddr, setQsNewWhAddr] = useState('');
   const [qsSubmitting, setQsSubmitting] = useState(false);
 
+  const [qsPickupWindow, setQsPickupWindow] = useState<string>('');
+  const pickupTimeOptions = useMemo(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const todayStr = fmtDate(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowStr = fmtDate(tomorrow);
+    const nextHour = now.getHours() + (now.getMinutes() > 15 ? 1 : 0);
+    const options: Array<{ value: string; label: string; start: string; end: string }> = [];
+    for (let h = Math.max(9, nextHour); h <= 20; h += 2) {
+      const endH = Math.min(h + 2, 22);
+      const start = `${todayStr} ${pad(h)}:00`;
+      const end = `${todayStr} ${pad(endH)}:00`;
+      options.push({ value: `${start}|${end}`, label: `今天 ${pad(h)}:00-${pad(endH)}:00`, start, end });
+    }
+    for (const h of [9, 11, 14, 16, 18]) {
+      const endH = h + 2;
+      const start = `${tomorrowStr} ${pad(h)}:00`;
+      const end = `${tomorrowStr} ${pad(endH)}:00`;
+      options.push({ value: `${start}|${end}`, label: `明天 ${pad(h)}:00-${pad(endH)}:00`, start, end });
+    }
+    return options;
+  }, []);
+  const selectedPickupTime = useMemo(
+    () => pickupTimeOptions.find((opt) => opt.value === qsPickupWindow) ?? null,
+    [pickupTimeOptions, qsPickupWindow],
+  );
+
   const CONTACTS_STORAGE_KEY = 'jiffoo_shipping_frequent_contacts_v1';
   const WAREHOUSES_STORAGE_KEY = 'jiffoo_shipping_warehouses_v1';
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setQsContacts(parsed);
+    const syncStorage = () => {
+      try {
+        const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setQsContacts(parsed);
+        }
+        const whRaw = window.localStorage.getItem(WAREHOUSES_STORAGE_KEY);
+        if (whRaw) {
+          const parsedWh = JSON.parse(whRaw);
+          if (Array.isArray(parsedWh)) setQsWarehouses(parsedWh);
+        }
+      } catch {
+        // ignore storage errors
       }
-      const whRaw = window.localStorage.getItem(WAREHOUSES_STORAGE_KEY);
-      if (whRaw) {
-        const parsedWh = JSON.parse(whRaw);
-        if (Array.isArray(parsedWh)) setQsWarehouses(parsedWh);
-      }
-    } catch {
-      // ignore storage errors
-    }
+    };
+    syncStorage();
+    window.addEventListener('jiffoo:shipping-senders-updated', syncStorage);
+    return () => window.removeEventListener('jiffoo:shipping-senders-updated', syncStorage);
   }, []);
 
   const persistWarehouses = (next: Array<{ id: string; label: string; name: string; mobile: string; address: string }>) => {
@@ -1106,6 +1140,7 @@ export function ShippingNativeWorkspace(props: {
         ...(qsCargo.trim() ? { cargo: qsCargo.trim() } : {}),
         ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
         ...(qsRemark.trim() ? { remark: qsRemark.trim() } : {}),
+        ...(selectedPickupTime ? { pickupStartTime: selectedPickupTime.start, pickupEndTime: selectedPickupTime.end } : {}),
         recMan: {
           name: qsRecName.trim(),
           mobile: qsRecMobile.trim(),
@@ -1170,6 +1205,7 @@ export function ShippingNativeWorkspace(props: {
           ...(qsCargo.trim() ? { cargo: qsCargo.trim() } : {}),
           ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
           ...(qsRemark.trim() ? { remark: qsRemark.trim() } : {}),
+          ...(selectedPickupTime ? { pickupStartTime: selectedPickupTime.start, pickupEndTime: selectedPickupTime.end } : {}),
           recMan: {
             name: row.name.trim(),
             mobile: row.mobile.trim(),
@@ -1481,34 +1517,21 @@ export function ShippingNativeWorkspace(props: {
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">发货仓库 / 寄件地址</span>
-              <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700">发件人 / 寄件地址</span>
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={qsSelectedWarehouseId}
                   onChange={(e) => setQsSelectedWarehouseId(e.target.value)}
                   className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                 >
-                  <option value="default">默认仓库（使用物流设置中的发件人）</option>
+                  <option value="default">默认发件人（使用物流设置中的发件人）</option>
                   {qsWarehouses.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.label}（{w.name} · {w.mobile.slice(-4)}）
                     </option>
                   ))}
                 </select>
-                {selectedWarehouse ? (
-                  <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-red-500 hover:text-red-600" onClick={() => removeWarehouse(selectedWarehouse.id)}>
-                    删除
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 rounded-lg px-2.5 text-xs"
-                  onClick={() => setQsAddingWarehouse((prev) => !prev)}
-                >
-                  {qsAddingWarehouse ? '取消' : '+ 新增仓库'}
-                </Button>
+                <span className="text-[11px] text-slate-400">可在「配置 → 常用发件人地址簿」中管理</span>
               </div>
             </div>
             {selectedWarehouse ? (
@@ -1516,44 +1539,24 @@ export function ShippingNativeWorkspace(props: {
                 当前寄件：{selectedWarehouse.name} {selectedWarehouse.mobile} · {selectedWarehouse.address}
               </p>
             ) : null}
-            {qsAddingWarehouse ? (
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200/80 bg-blue-50/50 p-2">
-                  <Input
-                    value={qsNewWhSmartText}
-                    onChange={(e) => setQsNewWhSmartText(e.target.value)}
-                    onPaste={(e) => {
-                      const pasted = e.clipboardData.getData('text');
-                      if (pasted.trim()) {
-                        window.setTimeout(() => applySmartWarehouseAddress(pasted), 0);
-                      }
-                    }}
-                    placeholder="粘贴一整段寄件地址（姓名 手机号 省市区详细地址），自动识别填充"
-                    className="h-8 flex-1 min-w-[220px] bg-white text-xs"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-8 shrink-0 border-blue-200 bg-white px-2.5 text-xs text-blue-700 hover:bg-blue-50"
-                    onClick={() => applySmartWarehouseAddress(qsNewWhSmartText)}
-                  >
-                    智能识别
-                  </Button>
-                </div>
-                <div className="grid gap-2 md:grid-cols-4">
-                  <Input value={qsNewWhLabel} onChange={(e) => setQsNewWhLabel(e.target.value)} placeholder="仓库名称（如：深圳南山仓）" className="h-8 bg-white text-xs" />
-                  <Input value={qsNewWhName} onChange={(e) => setQsNewWhName(e.target.value)} placeholder="寄件人姓名" className="h-8 bg-white text-xs" />
-                  <Input value={qsNewWhMobile} onChange={(e) => setQsNewWhMobile(e.target.value)} placeholder="寄件人手机" className="h-8 bg-white text-xs" />
-                  <div className="flex gap-1.5">
-                    <Input value={qsNewWhAddr} onChange={(e) => setQsNewWhAddr(e.target.value)} placeholder="仓库完整地址" className="h-8 bg-white text-xs" />
-                    <Button type="button" size="sm" className="h-8 shrink-0 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700" onClick={addWarehouse}>
-                      保存
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ) : null}
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">预约上门取件时间</span>
+              <select
+                value={qsPickupWindow}
+                onChange={(e) => setQsPickupWindow(e.target.value)}
+                className="h-8 min-w-[220px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="">尽快上门（默认）</option>
+                {pickupTimeOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
