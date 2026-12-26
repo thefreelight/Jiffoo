@@ -25,7 +25,7 @@ export function CartButton({ initialCount, locale, loggedIn }: { initialCount: n
 
 export function CartSheet({ locale, currency, loggedIn, initial }: { locale: ShopLocale; currency: string; loggedIn: boolean; initial?: Cart | null }) {
   const { open, setOpen, lastAdded } = useCartUI();
-  const { cart, busy, error, setError, availability, refresh, change, blocked } = useCart(initial ?? null, locale);
+  const { cart, busy, error, setError, availability, refresh, change, blocked, isOwnUpdate } = useCart(initial ?? null, locale);
   const t = storefrontMessages(locale);
   const returnFocus = useRef<HTMLElement | null>(null), navigating = useRef(false);
   const closeForNavigation = () => { navigating.current = true; setOpen(false); };
@@ -33,9 +33,10 @@ export function CartSheet({ locale, currency, loggedIn, initial }: { locale: Sho
   useEffect(() => {
     const read = () => { if (loggedIn) void refresh().then(() => setError('')).catch(capture); };
     if (open) read();
-    window.addEventListener('cart-updated', read);
-    return () => window.removeEventListener('cart-updated', read);
-  }, [open, loggedIn, refresh, setError]);
+    const refreshFromOtherCart = (event: Event) => { if (!isOwnUpdate(event)) read(); };
+    window.addEventListener('cart-updated', refreshFromOtherCart);
+    return () => window.removeEventListener('cart-updated', refreshFromOtherCart);
+  }, [open, loggedIn, refresh, setError, isOwnUpdate]);
 
   async function retry() {
     if (busy || availability.blocked) return;

@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { storefrontMessages } from './storefront-messages';
 import { isShopLocale, type ShopLocale } from './locale';
@@ -45,8 +46,7 @@ export type Product = {
 
 export type PageResult<T> = { items: T[]; page: number; totalPages: number; total: number };
 
-async function api<T>(path: string, params: Record<string, string | number> = {}): Promise<T | null> {
-  return withAvailability(async () => {
+async function readCatalog<T>(path: string, params: Record<string, string | number> = {}): Promise<T | null> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) query.set(key, String(value));
   const response = await serverCoreResponse(`${path}${query.size ? `?${query}` : ''}`);
@@ -54,7 +54,10 @@ async function api<T>(path: string, params: Record<string, string | number> = {}
   if (!response.ok) throw new Error(`Shop API request failed: ${response.status}`);
   const body = await response.json() as { data: T };
   return body.data;
-  });
+}
+
+function api<T>(path: string, params?: Record<string, string | number>): Promise<T | null> {
+  return withAvailability(() => readCatalog<T>(path, params));
 }
 
 export async function readStoreContext(): Promise<StoreContext> {
@@ -78,14 +81,18 @@ export function messages(locale: ShopLocale) {
   return storefrontMessages(locale);
 }
 
-export async function categories(locale: ShopLocale): Promise<Category[]> {
+const readCategories = cache(async (locale: ShopLocale): Promise<Category[]> => {
   const items: Category[] = [];
   for (let page = 1; ; page += 1) {
-    const result = await api<PageResult<Category>>('/products/categories', { locale, page, limit: 100 });
+    const result = await readCatalog<PageResult<Category>>('/products/categories', { locale, page, limit: 100 });
     if (!result) return items;
     items.push(...result.items);
     if (page >= result.totalPages) return items;
   }
+});
+
+export function categories(locale: ShopLocale): Promise<Category[]> {
+  return withAvailability(() => readCategories(locale));
 }
 
 export async function products(locale: ShopLocale, page = 1, category?: string, limit = 12, filters: Record<string, string | number> = {}) {

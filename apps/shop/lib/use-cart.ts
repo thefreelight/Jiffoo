@@ -13,6 +13,7 @@ export function useCart(initial: Cart | null, locale: ShopLocale) {
   const [error, setError] = useState('');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const writing = useRef(false);
+  const ownUpdate = useRef<Event | null>(null);
   const setCount = useCartUI((state) => state.setCount);
   const availability = useShopAvailability(locale);
   const t = storefrontMessages(locale);
@@ -22,6 +23,7 @@ export function useCart(initial: Cart | null, locale: ShopLocale) {
     if (!response.ok) throw new Error('Cart read failed');
     accept((await response.json()).data as Cart);
   }, [accept]);
+  const isOwnUpdate = useCallback((event: Event) => event === ownUpdate.current, []);
 
   async function change(id: string, quantity?: number) {
     if (writing.current || availability.blocked) return;
@@ -41,11 +43,13 @@ export function useCart(initial: Cart | null, locale: ShopLocale) {
         await refresh();
       } else {
         accept(body.data as Cart);
-        window.dispatchEvent(new Event('cart-updated'));
+        const event = new Event('cart-updated');
+        ownUpdate.current = event;
+        window.dispatchEvent(event);
       }
     } catch (error) { retainQuantity = availability.capture(error); if (!retainQuantity) setError(t.shop.error); }
     finally { if (!retainQuantity) setQuantities({}); writing.current = false; setBusy(false); }
   }
   const blocked = busy || availability.blocked || !!error || !cart?.items.length || cart.items.some((line) => line.quantity > line.maxQuantity);
-  return { cart, busy, error, setError, quantities, availability, refresh, change, blocked };
+  return { cart, busy, error, setError, quantities, availability, refresh, change, blocked, isOwnUpdate };
 }

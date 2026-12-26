@@ -1,9 +1,9 @@
 import 'server-only';
+import { cache } from 'react';
 import type { ThemeTokens, ThemeDarkTokens } from 'shared';
 import type { ShopLocale } from './locale';
 import { serverCoreResponse } from './core-transport';
 import { withAvailability } from './availability-boundary';
-import { ShopAvailability } from './availability';
 import { CoreHttpError, coreErrorCode } from './core-errors';
 
 export type ThemeSection = {
@@ -34,17 +34,14 @@ export type ShopTheme = {
   };
 };
 
-export async function getShopTheme(locale: ShopLocale): Promise<ShopTheme | null> {
-  return withAvailability(async () => {
-  try {
-    const response = await serverCoreResponse(`/store/theme?target=shop&locale=${encodeURIComponent(locale)}`);
-    if (response.status === 404 && await coreErrorCode(response) === 'THEME_NOT_FOUND') return null;
-    if (!response.ok) throw new CoreHttpError(response.status);
-    const body = await response.json() as { data: ShopTheme };
-    return body.data;
-  } catch (error) {
-    if (error instanceof ShopAvailability) throw error;
-    throw error;
-  }
-  });
+const readShopTheme = cache(async (locale: ShopLocale): Promise<ShopTheme | null> => {
+  const response = await serverCoreResponse(`/store/theme?target=shop&locale=${encodeURIComponent(locale)}`);
+  if (response.status === 404 && await coreErrorCode(response) === 'THEME_NOT_FOUND') return null;
+  if (!response.ok) throw new CoreHttpError(response.status);
+  const body = await response.json() as { data: ShopTheme };
+  return body.data;
+});
+
+export function getShopTheme(locale: ShopLocale): Promise<ShopTheme | null> {
+  return withAvailability(() => readShopTheme(locale));
 }

@@ -8,7 +8,7 @@ import type { Cart } from '../lib/checkout-types';
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), setError: vi.fn(), capture: vi.fn(), change: vi.fn(), cart: { items: [], itemCount: 0, subtotal: 0 } as Cart }));
 vi.mock('next/link', () => ({ default: ({ onClick, children, ...props }: ComponentProps<'a'>) => h('a', { ...props, onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => { event.preventDefault(); onClick?.(event); } }, children) }));
-vi.mock('../lib/use-cart', () => ({ useCart: () => ({ cart: mocks.cart, busy: false, error: '', setError: mocks.setError, availability: { blocked: false, message: '', capture: mocks.capture, clear: vi.fn() }, refresh: mocks.refresh, change: mocks.change, blocked: false }) }));
+vi.mock('../lib/use-cart', () => ({ useCart: () => ({ cart: mocks.cart, busy: false, error: '', setError: mocks.setError, availability: { blocked: false, message: '', capture: mocks.capture, clear: vi.fn() }, refresh: mocks.refresh, change: mocks.change, blocked: false, isOwnUpdate: () => false }) }));
 
 let root: Root, container: HTMLDivElement;
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
