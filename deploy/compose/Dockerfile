@@ -5,18 +5,17 @@ WORKDIR /app
 
 FROM base AS build
 COPY . .
-RUN pnpm install --frozen-lockfile
+# Prisma verifies cached engine checksums before reuse. The cache is not in the runtime image.
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked pnpm install --frozen-lockfile
 ENV NEXT_TELEMETRY_DISABLED=1 API_SERVICE_URL=http://api-lb:8080 NEXT_PUBLIC_API_URL=/api/v1
-RUN DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter shared build && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api build
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter shared build && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api build
 RUN pnpm --filter admin build && pnpm --filter shop build
 
 FROM base AS dependencies
 COPY . .
-# Reuse the verified engines for this platform and lockfile in Prisma's own cache.
-COPY --from=build /root/.cache/prisma /root/.cache/prisma
-RUN pnpm install --prod --frozen-lockfile
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked pnpm install --prod --frozen-lockfile
 COPY --from=build /app/apps/api/prisma ./apps/api/prisma
-RUN DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api exec prisma generate
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api exec prisma generate
 
 FROM base AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
