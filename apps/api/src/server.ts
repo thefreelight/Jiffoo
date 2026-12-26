@@ -40,7 +40,7 @@ import { sharedProtection, SharedProtectionUnavailable, sendProtectionUnavailabl
 import { isProtectionExempt } from '@/plugins/rate-limiter';
 import { assertProductionSafety } from '@/config/production-safety';
 import { prisma } from '@/config/database';
-import { closePluginDatabase, abandonPluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase, abandonPluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { drainCoreProcess, finishCoreProcess, stopCoreProcessHeartbeat, drainCoreProcessHeartbeat } from '@/infra/core-process';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { drainContractInvocations, unsettledContractInvocations } from '@/core/extensions/runtime/plugin-runtime';

@@ -20,7 +20,7 @@ import { PassThrough } from 'node:stream';
 import archiver from 'archiver';
 import { createHash } from 'node:crypto';
 import { localUploadOptions } from '../helpers/plugin-upload';
-import { closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { processApplicationName } from '@/infra/core-process-identity';
 
 let app: FastifyInstance, admin: Awaited<ReturnType<typeof createAdminWithToken>>, base: string, previousSwitch: string | undefined;

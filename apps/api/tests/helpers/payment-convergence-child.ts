@@ -8,7 +8,7 @@ import { withPluginDatabaseTestControl } from '../../src/core/extensions/runtime
 import { withPaymentTestClock } from '../../src/core/payment/clock';
 import { withPaymentSessionTestControl } from '../../src/core/payment/session-test-control';
 import { drainContractInvocations } from '../../src/core/extensions/runtime/plugin-runtime';
-import { closePluginDatabase } from '../../src/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '../../src/core/extensions/runtime/plugin-database';
 import { sharedProtection } from '../../src/infra/shared-protection';
 import { redisCache } from '../../src/core/cache/redis';
 

@@ -1,9 +1,10 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import archiver from 'archiver';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '@/config/database';
+import { AuditService } from '@/core/audit/service';
 import { registerContractV1Runtime } from '@/core/extensions/runtime/contract-v1-runtime';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, deleteTestUser } from '../helpers/auth';
@@ -288,7 +289,33 @@ describe('Declared plugin migrations over real TCP', () => {
     expect(state.committedPrefix).toBe(0);
     expect(await prisma.pluginMigrationSuccess.count({ where: { operationId: state.operationId } })).toBe(0);
     expect(await prisma.pluginMigrationAttempt.findFirst({ where: { operationId: state.operationId } })).toMatchObject({ order: 0, status: 'SUCCESS', path: '@namespace' });
-    expect(await prisma.adminAuditEvent.findFirst({ where: { targetId: slug, action: 'PLUGIN_NAMESPACE_PROVISIONED' } })).not.toBeNull();
+    const namespace = await prisma.pluginNamespace.findUniqueOrThrow({ where: { slug } });
+    expect(namespace.provisionedAt).not.toBeNull();
+    expect(await prisma.adminAuditEvent.findFirst({ where: { targetId: slug, action: 'PLUGIN_NAMESPACE_PROVISIONED' } }))
+      .toMatchObject({ actorId, targetType: 'plugin', summary: { operationId: state.operationId, schemaName: namespace.schemaName } });
+  });
+  it('B a failure after the namespace audit insert rolls back the audit, schema and provisioning marker together', async () => {
+    const slug = own(), write = AuditService.writeInPgTransaction;
+    let inserted = false;
+    const audit = vi.spyOn(AuditService, 'writeInPgTransaction').mockImplementation(async (client, entry, schema) => {
+      await write(client, entry, schema);
+      if (entry.action !== 'PLUGIN_NAMESPACE_PROVISIONED' || entry.targetId !== slug) return;
+      inserted = true;
+      throw new Error('Fixture failure after audit insert');
+    });
+    try {
+      const state = await install(await archive(slug, []), 'FAILED');
+      expect(inserted).toBe(true);
+      expect(state.errorCode).toBe('PLUGIN_MIGRATION_FAILED');
+      const namespace = await prisma.pluginNamespace.findUniqueOrThrow({ where: { slug } });
+      expect(namespace.provisionedAt).toBeNull();
+      expect(await prisma.$queryRaw`SELECT 1 FROM pg_namespace WHERE nspname = ${namespace.schemaName}`).toEqual([]);
+      expect(await prisma.adminAuditEvent.count({ where: { targetId: slug, action: 'PLUGIN_NAMESPACE_PROVISIONED' } })).toBe(0);
+      expect(await prisma.pluginMigrationAttempt.findFirst({ where: { operationId: state.operationId } }))
+        .toMatchObject({ order: 0, status: 'FAILED' });
+    } finally {
+      audit.mockRestore();
+    }
   });
   it('D lifecycle preserves data and history, audits unsigned to signed and retains publisher ownership after purge', async () => {
     const slug = own(), file = sqlFile('CREATE TABLE records (id INTEGER PRIMARY KEY); INSERT INTO records VALUES (7);');

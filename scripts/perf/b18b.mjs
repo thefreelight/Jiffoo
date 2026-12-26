@@ -234,7 +234,7 @@ async function gates() {
   const { pluginSchemaName } = require('shared/plugin-signing');
   const schema = pluginSchemaName(slug);
   const { withPluginMigrationGate } = require(join(root, 'apps/api/src/core/admin/extension-installer/plugin-migration-gate.ts'));
-  const database = require(join(root, 'apps/api/src/core/admin/extension-installer/plugin-database.ts'));
+  const database = require(join(root, 'apps/api/src/core/extensions/runtime/plugin-database.ts'));
   const core = require(join(root, 'apps/api/src/infra/core-process.ts'));
   const { coreProcessIdentity } = require(join(root, 'apps/api/src/infra/core-process-identity.ts'));
   let runtime, instance;

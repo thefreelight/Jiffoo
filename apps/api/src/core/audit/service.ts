@@ -1,4 +1,6 @@
 import type { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { escapeIdentifier, type Client } from 'pg';
 
 /**
  * The single write outlet for audit events.
@@ -49,6 +51,15 @@ export type StaffAuditEntry = {
 };
 
 export class AuditService {
+  /** Insert on the caller's existing PostgreSQL transaction. A write failure must abort it. */
+  static async writeInPgTransaction(client: Pick<Client, 'query'>, entry: AuditEntry, schema = 'public'): Promise<void> {
+    await client.query(
+      `INSERT INTO ${escapeIdentifier(schema)}.admin_audit_events (id,"actorId",action,"targetType","targetId",summary,"createdAt")
+       VALUES($1,$2,$3,$4,$5,$6::jsonb,clock_timestamp() AT TIME ZONE 'UTC')`,
+      [entry.id ?? randomUUID(), entry.actorId, entry.action, entry.targetType, entry.targetId, JSON.stringify(entry.summary)],
+    );
+  }
+
   /** Write one audit event. With `id` the row is created-if-absent (upsert with an empty
    *  update); without `id` it is a plain create. */
   static async write(tx: AuditTx, entry: AuditEntry): Promise<void> {

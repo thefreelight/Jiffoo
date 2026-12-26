@@ -243,3 +243,27 @@ lease fences and commit/abort/drain behavior, existing migration uncertainty
 and package integrity handling, and a negative fixture with no Runtime
 imports from Installer. Namespace-only and complete-stop audit ownership
 remain separately listed debt; neither is considered closed by moving code.
+
+## Runtime/Installer ownership Phase II
+
+Runtime owns the invocation pool, invocation and handler scopes, SQL admission,
+and pool drain or abandonment. API and Worker composition use that same owner.
+Installer owns the migration operation and its separate queue instance; the two
+queues reuse the Extensions queue class and do not share admission state.
+Installer still calls Runtime to validate a candidate and refresh the live
+generation. Runtime has no Installer import allowance.
+
+The namespace-only executor writes through the Audit owner using the existing
+fenced PostgreSQL transaction. The complete-stop operator passes its existing
+transaction to Storage for lease deletion, the process registry for death
+confirmation, and Audit for the receipt. Schema qualifiers in these statements
+are escaped and computed qualifiers are checked as potential Core writes.
+None of these outlets creates a transaction or connection for the caller.
+The standalone operator can load them without starting application services.
+The namespace reconciliation proof still requires both provisioning and its
+operation-specific audit row.
+
+Verification covers both rollback after the audit insert and the corresponding
+successful action. The boundary checks reject the two former reverse import
+sites, detect a second plugin pool, and check ownership of the three
+complete-stop writes even with a computed schema qualifier.

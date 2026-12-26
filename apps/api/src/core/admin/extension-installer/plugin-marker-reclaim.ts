@@ -1,6 +1,9 @@
 import type { Client } from 'pg';
 import { validateDatabaseUrl, assertCurrentDatabase } from '@/config/test-lane';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { AuditService } from '@/core/audit/service';
+import { deleteStoppedInvocationLeases } from '@/core/storage/stopped-invocation-leases';
+import { recordCompleteStop } from '@/infra/core-process-stop';
 import { PROCESS_REGISTRATION_LOCK_CLASS, PROCESS_REGISTRATION_LOCK_KEY } from '@/infra/core-process-identity';
 import { assertRecoveryTestControl } from './plugin-recovery-test-control';
 
@@ -40,9 +43,12 @@ export async function reclaimInvocationMarkers(client: Client, evidence: Complet
     if (sessions.rows.length) throw new MarkerReclaimError('Core database sessions are still present; no markers were reclaimed');
     const privilege = await client.query("SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) OR pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER') OR $1::text[] <@ ARRAY[current_user::text] AS visible", [roles]);
     if (!privilege.rows[0].visible) throw new MarkerReclaimError('Database session visibility is insufficient');
-    const removed = await client.query(`DELETE FROM "${schema}".plugin_operation_leases WHERE operation LIKE $1 RETURNING slug, token, "ownerBootNonce"`, ['plugin-invocation:%']);
-    await client.query(`UPDATE "${schema}".core_processes SET state = 'DEAD_CONFIRMED', "deathConfirmedAt" = clock_timestamp() AT TIME ZONE 'UTC', "deathProof" = $1::jsonb`, [JSON.stringify({ requestId: evidence.requestId, actorId: evidence.actorId, evidenceDigest: digest })]);
-    await client.query(`INSERT INTO "${schema}".admin_audit_events (id,"actorId",action,"targetType","targetId",summary,"createdAt") VALUES($1,$2,$3,$4,$5,$6::jsonb,clock_timestamp() AT TIME ZONE 'UTC')`, [randomUUID(), evidence.actorId, 'PLUGIN_MARKERS_RECLAIMED', 'core-process-recovery', evidence.requestId, JSON.stringify({ evidenceDigest: digest, reason: evidence.reason, boots: evidence.boots, reclaimed: removed.rowCount, markers: removed.rows })]);
+    const removed = await deleteStoppedInvocationLeases(client, schema);
+    await recordCompleteStop(client, schema, { requestId: evidence.requestId, actorId: evidence.actorId, evidenceDigest: digest });
+    await AuditService.writeInPgTransaction(client, {
+      actorId: evidence.actorId, action: 'PLUGIN_MARKERS_RECLAIMED', targetType: 'core-process-recovery', targetId: evidence.requestId,
+      summary: { evidenceDigest: digest, reason: evidence.reason, boots: evidence.boots, reclaimed: removed.rowCount, markers: removed.rows },
+    }, schema);
     await client.query('COMMIT'); return { reclaimed: removed.rowCount!, alreadyApplied: false };
   } catch (error) { await client.query('ROLLBACK').catch(() => undefined); throw error; }
 }

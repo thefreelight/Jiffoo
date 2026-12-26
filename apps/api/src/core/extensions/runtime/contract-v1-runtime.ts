@@ -5,7 +5,7 @@ import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, payment
 import { redactPluginText } from '@/core/extensions/shared/config-crypto';
 import { decodePaymentWebhook, PAYMENT_WEBHOOK_WIRE_LIMIT } from './payment-webhook-wire';
 import { assertNoLegacyPluginMigrations } from './plugin-module-loader';
-import { createPluginDatabase, withPluginDatabaseHandler } from '@/core/admin/extension-installer/plugin-database';
+import { createPluginDatabase, withPluginDatabaseHandler } from './plugin-database';
 import { ContractCallError } from '@/core/extensions/runtime/contract-errors';
 import { getPluginTimeoutMs, PLUGIN_REGISTER_TIMEOUT_MS } from '@/core/extensions/runtime/gateway-protection';
 import { createTaskApi, withInstallationTaskHandler } from '@/core/plugins/tasks';

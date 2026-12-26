@@ -25,7 +25,7 @@ import { checkoutTotal } from '../helpers/checkout-total';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { snapshotPluginRows, restoreBuiltinRows, assertPluginRowsUnchanged } from '../helpers/plugin-db-snapshot';
-import { closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { finishCoreProcess } from '@/infra/core-process';
 import { sharedProtection } from '@/infra/shared-protection';

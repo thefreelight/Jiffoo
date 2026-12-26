@@ -68,6 +68,17 @@ def histories(source):
     return len(expected)
 
 
+def protected_changes(previous, source, reviewed_dockerfile_sha256=None):
+    recipe = "deploy/compose/Dockerfile"
+    changed = set(out("git", "diff", "--name-only", previous, source, "--", "apps/api/prisma", "deploy/compose").splitlines())
+    if reviewed_dockerfile_sha256 is not None:
+        exact = subprocess.check_output(["git", "show", f"{source}:{recipe}"])
+        if recipe not in changed or hashlib.sha256(exact).hexdigest() != reviewed_dockerfile_sha256:
+            raise RuntimeError("STOP: target Dockerfile differs from the reviewed build recipe")
+        changed.remove(recipe)
+    return changed
+
+
 APPLICATION_ROLES = {
     "api-1": "backend", "api-2": "backend", "worker-1": "backend", "worker-2": "backend",
     "admin": "admin", "shop": "shop",
@@ -277,12 +288,12 @@ def record_provenance(manifest, pending_path):
     pending_path.replace(root / "provenance.json")
 
 
-def replay(source, check_only=False):
+def replay(source, check_only=False, reviewed_dockerfile_sha256=None):
     with ops["certification_exclusion"]():
         _, before = ops["access"]()
         if source == before["source"]:
             raise RuntimeError("The requested source is already deployed")
-        if out("git", "diff", "--name-only", before["source"], source, "--", "apps/api/prisma", "deploy/compose"):
+        if protected_changes(before["source"], source, reviewed_dockerfile_sha256):
             raise RuntimeError("STOP: replay requires identical Core schema, migrations and deployment topology")
         subprocess.run(["git", "merge-base", "--is-ancestor", source, "dev"], check=True)
         if histories(before["source"]) != before["migrationCount"] or histories(source) != before["migrationCount"]:
@@ -371,12 +382,14 @@ def replay(source, check_only=False):
         print(source)
 
 
-def rollout(source, only_build, adopt_shop_network=False):
+def rollout(source, only_build, adopt_shop_network=False, reviewed_dockerfile_sha256=None):
     _, before = ops["access"]()
     if source == before["source"]:
         raise RuntimeError("The requested source is already deployed")
-    changed = set(out("git", "diff", "--name-only", before["source"], source, "--", "apps/api/prisma", "deploy/compose").splitlines())
+    changed = protected_changes(before["source"], source, reviewed_dockerfile_sha256)
     topology = {"deploy/compose/compose.yml", "deploy/compose/api-lb.conf", "deploy/compose/edge.conf.template"}
+    if reviewed_dockerfile_sha256 is not None and changed:
+        raise RuntimeError("STOP: a reviewed build recipe does not authorize schema or topology changes")
     if (changed - topology or (changed and not adopt_shop_network and before.get("proxySource") != source)):
         raise RuntimeError("Unexpected schema or deployment change")
     if adopt_shop_network and changed != topology:
@@ -385,6 +398,13 @@ def rollout(source, only_build, adopt_shop_network=False):
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "dev"], check=True)
     candidate = build(source)
     if only_build:
+        if reviewed_dockerfile_sha256 is not None:
+            overlay = site / ("images-" + source[:12] + ".json")
+            if not overlay.exists():
+                with overlay.open("x", encoding="utf-8") as stream:
+                    json.dump({"services": {service: {"image": candidate["images"][role]["tag"],
+                        "build": {"args": {"REVISION": source}}} for service, role in IMAGE_ROLES.items()}}, stream, indent=2)
+            verified_overlay(source, candidate)
         return
     roles = {"api-1":"backend","api-2":"backend","worker-1":"backend","worker-2":"backend",
              "db-init":"backend","silo-volume-init":"backend","admin":"admin","shop":"shop"}
@@ -465,14 +485,19 @@ if __name__ == "__main__":
     parser.add_argument("--adopt-shop-network", action="store_true")
     parser.add_argument("--replay", action="store_true", help="Switch only application containers to a retained immutable release")
     parser.add_argument("--check-only", action="store_true", help="Check replay compatibility without changing any container")
+    parser.add_argument("--reviewed-dockerfile-sha256", help="Allow an exact build recipe change while requiring unchanged schema and deployment topology")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}",args.source):
         raise SystemExit("Use the entire reviewed commit SHA")
+    if args.reviewed_dockerfile_sha256 is not None and (
+            not re.fullmatch(r"[0-9a-f]{64}", args.reviewed_dockerfile_sha256)
+            or not (args.replay or args.build_only) or args.adopt_shop_network):
+        parser.error("A reviewed Dockerfile SHA-256 requires replay or build-only without a topology change")
     if args.replay:
         if args.build_only or args.adopt_shop_network:
             parser.error("--replay cannot be combined with --build-only or --adopt-shop-network")
-        replay(args.source, args.check_only)
+        replay(args.source, args.check_only, args.reviewed_dockerfile_sha256)
     else:
         if args.check_only:
             parser.error("--check-only requires --replay")
-        rollout(args.source,args.build_only,args.adopt_shop_network)
+        rollout(args.source,args.build_only,args.adopt_shop_network,args.reviewed_dockerfile_sha256)

@@ -124,6 +124,7 @@ const LEGAL_EDGES: Record<string, string> = {
   'admin/extension-installer -> extensions/runtime': 'the installer takes the plugin runtime, the migration gate, the signing policy, the database test control, the storage admission service, the contract errors, the contract versions, the failure recording, the plugin state, the gateway protection and the stored manifest helpers from the neutral runtime module instead of keeping its own copies.',
   'admin/extension-installer -> extensions/shared': 'the installer re-exports the neutral extension helpers that B-BOUND-C moved out of this module.',
   'admin/extension-installer -> infra/core-process': 'the installer registers its core process through the public process registry (`ensureCoreProcess`).',
+  'admin/extension-installer -> infra/core-process-stop': 'the complete-stop operator records process death through the process registry owner on the fenced transaction.',
   'admin/extension-installer -> infra/core-process-identity': 'the installer reads the process database URL and the registration identity through the public process-identity helpers.',
   'admin/extension-installer -> infra/database-clock': 'the migration executor reads the database clock through the public clock helper.',
   'admin/extension-installer -> infra/events/emit': 'the installer publishes its plugin events through the public outbox.',
@@ -208,13 +209,13 @@ const LEGAL_EDGES: Record<string, string> = {
   'extensions/customers -> extensions/host-capabilities': 'the permissioned customer read uses public identity, admission and audit adapters supplied by the process composition root.',
   'extensions/customers -> infra/shared-protection': 'the customer directory applies installation and principal read budgets through shared protection.',
   'extensions/runtime -> extensions/customers': 'the runtime exposes the permissioned customer directory without importing the identity domain.',
-  'extensions/runtime -> admin/extension-installer': 'Phase I retains only the database invocation and handler seam; its pool, queue, transactions and lease fencing remain unchanged until the database ownership package.',
   'extensions/runtime -> extensions/host-capabilities': 'the contract registration context delegates authorization and commerce reads to the host capability adapters.',
   'extensions/runtime -> plugin-storage': 'the runtime supplies the storage capability through its owner, without taking ownership of plugin files.',
   'extensions/runtime -> extensions/commerce': 'the neutral plugin runtime hands the paid-order read of a plugin to the commerce module, which owns its cursor and its page budget.',
   'extensions/runtime -> extensions/registry': 'the neutral plugin runtime resolves the default plugin instance through the read-only registry.',
   'extensions/runtime -> extensions/shared': 'the neutral runtime helpers decrypt the stored plugin configuration through the neutral extension helpers.',
   'extensions/runtime -> infra/core-process': 'the plugin migration gate of the neutral runtime module registers its core process through the public process registry.',
+  'extensions/runtime -> infra/core-process-identity': 'the invocation pool uses the process registry identity and connection deadlines already required for recovery.',
   'extensions/runtime -> infra/shared-protection': 'the neutral plugin runtime applies the shared protection through the public protection helpers.',
   'extensions/runtime -> infra/worker-shutdown': 'the neutral plugin runtime observes the worker shutdown through the public shutdown helper.',
   'extensions/runtime -> plugin-pages': 'the neutral plugin runtime enforces the public plugin-page origin policy.',
@@ -392,166 +393,6 @@ const KNOWN_CYCLES: KnownCycle[] = [
   {
     modules: ['admin/extension-installer', 'admin/plugin-management'],
     reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks, and plugin management calls the installer\'s public upload, manifest, migration and runtime API.',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management calls the plugin runtime, the migration gate, the signing policy and the database test control of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-pages', 'cart', 'auth', 'notifications', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management revokes the plugin-page sessions of a disabled or uninstalled installation through the public plugin-page session service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification delivery calls plugins through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'checkout', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management revokes the plugin-page sessions of a disabled or uninstalled installation through the public plugin-page session service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service re-quotes the purchased lines through the public checkout service.; the checkout service calls the plugin contracts through the neutral plugin runtime, names the contract error and records the plugin failure through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management revokes the plugin-page sessions of a disabled or uninstalled installation through the public plugin-page session service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service calls the plugin contracts through the neutral plugin runtime and names the contract error through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'payment', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management revokes the plugin-page sessions of a disabled or uninstalled installation through the public plugin-page session service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service drives the payment module through its public service.; the payment module calls the plugin contracts through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-pages', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management revokes the plugin-page sessions of a disabled or uninstalled installation through the public plugin-page session service.; the plugin-page asset routes use the migration gate and the signing policy of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-pages', 'plugins', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management revokes the plugin-page sessions of a disabled or uninstalled installation through the public plugin-page session service.; the plugin-page session records its task principal through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage service admits a file through the public storage admission service of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification delivery calls plugins through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'checkout', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service re-quotes the purchased lines through the public checkout service.; the checkout service calls the plugin contracts through the neutral plugin runtime, names the contract error and records the plugin failure through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service calls the plugin contracts through the neutral plugin runtime and names the contract error through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'payment', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service drives the payment module through its public service.; the payment module calls the plugin contracts through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugin-pages', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page asset routes use the migration gate and the signing policy of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugin-pages', 'plugins', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page session records its task principal through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugin-storage', 'plugins', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management purges the private files of an uninstalled installation through the public plugin-storage service.; the plugin-storage service claims its durable-task operation through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'admin/plugin-management', 'plugins', 'extensions/runtime'],
-    reason: 'the installer calls the plugin-management module\'s public service, config crypto and lifecycle hooks.; plugin management uses the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'notifications', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification delivery calls plugins through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'notifications', 'order', 'checkout', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service re-quotes the purchased lines through the public checkout service.; the checkout service calls the plugin contracts through the neutral plugin runtime, names the contract error and records the plugin failure through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'notifications', 'order', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service calls the plugin contracts through the neutral plugin runtime and names the contract error through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'notifications', 'order', 'payment', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service drives the payment module through its public service.; the payment module calls the plugin contracts through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'notifications', 'order', 'plugin-pages', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service binds the purchase origin and reads the purchase return target through the public plugin-page service.; the plugin-page asset routes use the migration gate and the signing policy of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'notifications', 'order', 'plugin-pages', 'plugins', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service binds the purchase origin and reads the purchase return target through the public plugin-page service.; the plugin-page session records its task principal through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'plugin-pages', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth middleware enforces the public plugin-page origin policy.; the plugin-page asset routes use the migration gate and the signing policy of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'auth', 'plugin-pages', 'plugins', 'extensions/runtime'],
-    reason: 'the installer routes authenticate through the public auth middleware.; the auth middleware enforces the public plugin-page origin policy.; the plugin-page session records its task principal through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'extensions/runtime'],
-    reason: 'the installer takes the plugin runtime, the migration gate, the signing policy, the database test control, the storage admission service, the contract errors, the contract versions, the failure recording, the plugin state, the gateway protection and the stored manifest helpers from the neutral runtime module instead of keeping its own copies.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-pages', 'cart', 'auth', 'notifications', 'extensions/runtime'],
-    reason: 'the file installer revokes the plugin pages of an installed plugin through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification delivery calls plugins through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'checkout', 'extensions/runtime'],
-    reason: 'the file installer revokes the plugin pages of an installed plugin through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service re-quotes the purchased lines through the public checkout service.; the checkout service calls the plugin contracts through the neutral plugin runtime, names the contract error and records the plugin failure through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'extensions/runtime'],
-    reason: 'the file installer revokes the plugin pages of an installed plugin through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service calls the plugin contracts through the neutral plugin runtime and names the contract error through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'payment', 'extensions/runtime'],
-    reason: 'the file installer revokes the plugin pages of an installed plugin through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service drives the payment module through its public service.; the payment module calls the plugin contracts through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-pages', 'extensions/runtime'],
-    reason: 'the file installer revokes the plugin pages of an installed plugin through the public plugin-page service.; the plugin-page asset routes use the migration gate and the signing policy of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-pages', 'plugins', 'extensions/runtime'],
-    reason: 'the file installer revokes the plugin pages of an installed plugin through the public plugin-page service.; the plugin-page session records its task principal through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage service admits a file through the public storage admission service of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification delivery calls plugins through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'checkout', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service re-quotes the purchased lines through the public checkout service.; the checkout service calls the plugin contracts through the neutral plugin runtime, names the contract error and records the plugin failure through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service calls the plugin contracts through the neutral plugin runtime and names the contract error through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugin-pages', 'cart', 'auth', 'notifications', 'order', 'payment', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page routes add a product to the cart of the signed-in principal through the public cart service.; the cart routes authenticate through the public auth middleware.; the auth module sends verification and recovery notifications through the public notification service.; the notification service reads the order through the order module\'s public projection.; the order service drives the payment module through its public service.; the payment module calls the plugin contracts through the neutral plugin runtime and takes the plugin timeout from the neutral runtime gateway protection helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugin-pages', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page asset routes use the migration gate and the signing policy of the neutral runtime module.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugin-pages', 'plugins', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage routes take the storage and download authority of the current plugin-page session through the public plugin-page service.; the plugin-page session records its task principal through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugin-storage', 'plugins', 'extensions/runtime'],
-    reason: 'Installer routes use the public plugin storage cleanup and lifecycle operations.; the plugin-storage service claims its durable-task operation through the public durable-task API.; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
-  },
-  {
-    modules: ['admin/extension-installer', 'plugins', 'extensions/runtime'],
-    reason: 'the installer uses the public durable-task API (`assertTaskClaim`, `withTaskScope`, task policy).; the durable-task worker invokes plugin tasks through the neutral plugin runtime and records the plugin failures through the neutral runtime helpers.; Runtime uses the retained Installer database invocation and handler entrypoint..',
   },
   {
     modules: ['auth', 'notifications'],
@@ -752,7 +593,7 @@ const DOMAIN_MEMBERS: Record<string, string[]> = {
   // share the outbox tables and the core-process registry: the process registry
   // owns `core_processes`, the outbox modules own the event records, the event
   // deliveries and the plugin event subscriptions.
-  infra: ['infra/core-process', 'infra/events/cleanup', 'infra/events/delivery', 'infra/events/emit'],
+  infra: ['infra/core-process', 'infra/core-process-stop', 'infra/events/cleanup', 'infra/events/delivery', 'infra/events/emit'],
 };
 
 /**
@@ -809,12 +650,6 @@ type KnownViolation = {
 };
 
 const KNOWN_VIOLATIONS: KnownViolation[] = [
-  {
-    file: 'admin/extension-installer/plugin-migration-executor.ts',
-    table: 'admin_audit_events',
-    reason: 'the migration executor writes the `admin_audit_events` row with raw SQL inside its own manual transaction instead of going through the `core/audit` write outlet.',
-    owner: 'B-BOUND-D follow-up: extend the audit outlet so the migration executor can use it instead of raw SQL.',
-  },
   {
     file: 'inventory/service.ts',
     table: 'product_variants',
@@ -1002,18 +837,19 @@ function collectWrites(sources: readonly ts.SourceFile[]): TableWrite[] {
     // Raw SQL writes against a core table. The schema qualifier is optional and
     // may be written in any of its forms (`public`, `"public"`), and the table
     // is the last identifier of the qualified name. A path that is qualified
-    // with another schema (a plugin namespace, for example) does not write a
-    // Core table and is skipped.
+    // with another literal schema (a plugin namespace, for example) is skipped.
+    // A computed qualifier could select public and is checked conservatively.
     const text = source.getFullText();
-    const sql = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?((?:"[^"]+"|[A-Za-z_$][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_$][\w$]*))*)/gi;
+    const identifier = /"[^"]+"|\$\{[^}]+\}|[A-Za-z_$][\w$]*/.source;
+    const sql = new RegExp(String.raw`\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?((?:${identifier})(?:\s*\.\s*(?:${identifier}))*)`, 'gi');
     let match: RegExpExecArray | null;
     while ((match = sql.exec(text))) {
-      const identifiers = match[1].match(/"[^"]+"|[A-Za-z_$][\w$]*/g) ?? [];
+      const identifiers = match[1].match(new RegExp(identifier, 'g')) ?? [];
       if (identifiers.length === 0) continue;
       const table = (identifiers[identifiers.length - 1] ?? '').replace(/^"|"$/g, '');
       if (!tables.has(table)) continue;
       const schema = identifiers.length > 1 ? (identifiers[identifiers.length - 2] ?? '').replace(/^"|"$/g, '') : undefined;
-      if (schema !== undefined && schema !== 'public') continue;
+      if (schema !== undefined && schema !== 'public' && !schema.startsWith('${')) continue;
       const { line } = source.getLineAndCharacterOfPosition(match.index);
       const call = schema === undefined ? `raw SQL against ${table}` : `raw SQL against ${schema}.${table}`;
       writes.push({ file: relative(file), module, table, line: line + 1, call });
@@ -1026,6 +862,37 @@ const importSites = collectImports();
 const crossModuleImports = importSites.filter(site => site.from !== site.to);
 const edges = [...new Set(crossModuleImports.map(site => `${site.from} -> ${site.to}`))].sort();
 const writes = collectWrites(scannedFiles.flatMap(file => program.getSourceFile(file) ?? []));
+
+function pluginPoolConstructors(sources: readonly ts.SourceFile[]): string[] {
+  const constructors: string[] = [];
+  for (const source of sources) {
+    const pools = new Set<string>(), namespaces = new Set<string>();
+    for (const node of source.statements) {
+      if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) || node.moduleSpecifier.text !== 'pg') continue;
+      const clause = node.importClause;
+      if (!clause || clause.isTypeOnly) continue;
+      if (clause.name) namespaces.add(clause.name.text);
+      const bindings = clause.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const alias of bindings.elements) if (!alias.isTypeOnly && (alias.propertyName ?? alias.name).text === 'Pool') pools.add(alias.name.text);
+      }
+    }
+    const visit = (node: ts.Node) => {
+      if (ts.isNewExpression(node)) {
+        const target = node.expression;
+        if (ts.isIdentifier(target) && pools.has(target.text)
+          || (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target))
+            && staticProperty(target) === 'Pool' && ts.isIdentifier(target.expression) && namespaces.has(target.expression.text)) {
+          constructors.push(relative(source.fileName));
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return constructors;
+}
 
 function isOwnedWrite(write: TableWrite): boolean {
   const owner = TABLE_OWNERS[write.table];
@@ -1177,6 +1044,17 @@ describe('module boundary audit', () => {
     expect(violations, `Cross-domain table writes:\n${violations.join('\n')}\n\nKnown violations still open:\n${knownList}`).toEqual([]);
   });
 
+  it('keeps the plugin invocation pool in its single Runtime owner', () => {
+    const pluginSources = coreFiles.filter(file => /^(extensions\/(?:runtime|shared)|admin\/extension-installer)\//.test(relative(file)));
+    expect(pluginPoolConstructors(pluginSources.flatMap(file => program.getSourceFile(file) ?? [])))
+      .toEqual(['extensions/runtime/plugin-database.ts']);
+    const file = path.join(CORE_ROOT, 'admin/extension-installer/duplicate.ts');
+    const source = ts.createSourceFile(file, "import { Pool as Alias, Client } from 'pg'; import * as pg from 'pg'; new Alias(); new pg['Pool'](); new Client();", ts.ScriptTarget.Latest, true);
+    expect(pluginPoolConstructors([source])).toEqual([
+      'admin/extension-installer/duplicate.ts', 'admin/extension-installer/duplicate.ts',
+    ]);
+  });
+
   it('enforces event, installation and audit ownership while allowing owner calls and plugin schemas', () => {
     const fixtures = [
       ['infra/events/delivery.ts', [
@@ -1190,6 +1068,11 @@ describe('module boundary audit', () => {
       ['core/admin/audit-events/service.ts', 'tx.adminAuditEvent.create({});'],
       ['core/audit/service.ts', 'tx.adminAuditEvent.create({});'],
       ['core/plugin-storage/service.ts', 'AuditService.write(tx, event);'],
+      ['core/admin/extension-installer/plugin-marker-reclaim.ts', [
+        'tx.query(`DELETE FROM "${schema}".plugin_operation_leases WHERE operation LIKE $1`);',
+        'tx.query(`UPDATE ${escapeIdentifier(schema)}.core_processes SET state = $1`);',
+        'tx.query(`INSERT INTO ${escapeIdentifier(schema)}.admin_audit_events VALUES ($1)`);',
+      ].join('\n')],
     ].map(([file, body]) => ts.createSourceFile(path.join(SRC_ROOT, file), body, ts.ScriptTarget.Latest, true));
     const found = collectWrites(fixtures);
     expect(found.filter(isOwnedWrite).map(({ table }) => table)).toEqual(['event_deliveries', 'plugin_installations', 'admin_audit_events']);
@@ -1198,6 +1081,9 @@ describe('module boundary audit', () => {
       ['infra/events/delivery', 'plugin_installations'],
       ['extensions/runtime', 'event_deliveries'],
       ['admin/audit-events', 'admin_audit_events'],
+      ['admin/extension-installer', 'plugin_operation_leases'],
+      ['admin/extension-installer', 'core_processes'],
+      ['admin/extension-installer', 'admin_audit_events'],
     ]);
   });
 

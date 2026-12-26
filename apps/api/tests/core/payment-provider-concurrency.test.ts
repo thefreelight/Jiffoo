@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { prisma } from '@/config/database';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
-import { closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { finishCoreProcess } from '@/infra/core-process';
 import { sharedProtection } from '@/infra/shared-protection';
 import { redisCache } from '@/core/cache/redis';

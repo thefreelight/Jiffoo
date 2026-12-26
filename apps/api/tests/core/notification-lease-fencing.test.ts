@@ -17,7 +17,7 @@ import { createAdminWithToken, deleteTestUser } from '../helpers/auth';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 import { recordB10ProcessTree, forceB10ProcessTree, confirmB10ProcessTreeExited } from '../helpers/b10-process-tree';
 import { snapshotPluginRows, restoreBuiltinRows } from '../helpers/plugin-db-snapshot';
-import { closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { drainContractInvocations } from '@/core/extensions/runtime/plugin-runtime';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { finishCoreProcess } from '@/infra/core-process';

@@ -1,10 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { randomUUID, createHash } from 'node:crypto';
 import { fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
 import { Client } from 'pg';
 import { prisma } from '@/config/database';
+import { AuditService } from '@/core/audit/service';
 import { recoverPluginOperation, sweepPluginRecovery, listPluginRecovery } from '@/core/admin/extension-installer/plugin-recovery';
 import { getPluginInstallOperation, waitPluginInstallOperation, retryPluginInstallOperation } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { reclaimInvocationMarkers, type CompleteStopEvidence } from '@/core/admin/extension-installer/plugin-marker-reclaim';
@@ -202,6 +203,20 @@ it('G boot application names override URL input and remain within PostgreSQL lim
   const url=new URL(processDatabaseUrl(`${databaseUrl}?application_name=wrong`,'migration',randomUUID(),true));
   expect(url.searchParams.get('application_name')).toContain(processApplicationPrefix()); expect(Buffer.byteLength(url.searchParams.get('application_name')!)).toBeLessThanOrEqual(63);
 });
+it('H the complete-stop command starts without application configuration or a Core database client', () => {
+  const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
+  delete env.DATABASE_URL;
+  delete env.JWT_SECRET;
+  delete env.JIFFOO_TEST_PLUGIN_RECOVERY_CONTROL;
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/reclaim-plugin-markers.ts'], { env, encoding: 'utf8', timeout: 10_000 });
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
+  expect(JSON.parse(result.stderr)).toEqual({
+    code: 'PLUGIN_MIGRATION_RECOVERY_REQUIRED',
+    message: 'Usage: reclaim-plugin-markers --evidence complete-stop.json',
+  });
+});
 it('H complete killed-fixture evidence reclaims atomically and the same request is idempotent', async () => {
   const slug=own(), child=await fixture('api'), id=randomUUID();
   const lifetime: Array<Record<string, unknown>> = [];
@@ -237,6 +252,20 @@ it('H complete killed-fixture evidence reclaims atomically and the same request 
     try {await expect(reclaimInvocationMarkers(client,evidence,verify,testSchema)).rejects.toThrow('sessions are still present');expect((await client.query(`SELECT count(*)::integer AS count FROM "${testSchema}".plugin_operation_leases WHERE operation=$1`,[`plugin-invocation:${slug}`])).rows).toEqual([{count:1}]);}finally{await lingering.end();}
     while((await client.query('SELECT 1 FROM pg_stat_activity WHERE pid=$1',[lingeringPid])).rows.length){}
     track('lingering-backend-gone', { pid: lingeringPid });
+    const before = (await client.query(`SELECT state, "deathConfirmedAt", "deathProof" FROM "${testSchema}".core_processes`)).rows;
+    const write = AuditService.writeInPgTransaction;
+    const audit = vi.spyOn(AuditService, 'writeInPgTransaction').mockImplementation(async (...args) => {
+      await write(...args);
+      throw new Error('Fixture failure after reclaim audit insert');
+    });
+    try {
+      await expect(reclaimInvocationMarkers(client,evidence,verify,testSchema)).rejects.toThrow('Fixture failure after reclaim audit insert');
+    } finally {
+      audit.mockRestore();
+    }
+    expect((await client.query(`SELECT count(*)::integer AS count FROM "${testSchema}".plugin_operation_leases`)).rows).toEqual([{ count: 1 }]);
+    expect((await client.query(`SELECT state, "deathConfirmedAt", "deathProof" FROM "${testSchema}".core_processes`)).rows).toEqual(before);
+    expect((await client.query(`SELECT count(*)::integer AS count FROM "${testSchema}".admin_audit_events`)).rows).toEqual([{ count: 0 }]);
     expect(await reclaimInvocationMarkers(client,evidence,verify,testSchema)).toEqual({reclaimed:1,alreadyApplied:false});
     expect(await reclaimInvocationMarkers(client,evidence,verify,testSchema)).toEqual({reclaimed:1,alreadyApplied:true});
     expect((await client.query(`SELECT count(*)::integer AS count FROM "${testSchema}".admin_audit_events WHERE "targetId"=$1`,[evidence.requestId])).rows).toEqual([{count:1}]);

@@ -12,7 +12,7 @@ import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { PluginTaskWorker, retryDelayMs, deathScanDue } from '@/core/plugins/task-worker';
 import { assertTaskClaim, createTaskApi, DEFAULT_TASK_POLICY, lockTaskScheduler, recordTaskPrincipal, requireTaskPrincipal, setTaskDependencyAvailability, setTaskOperatorPolicy, transitionInstallationTasks, withTaskScope, type TaskClaim } from '@/core/plugins/tasks';
 import { assertCurrentDatabase } from '@/config/test-lane';
-import { createPluginDatabaseTestRuntime, withPluginDatabaseHandler, withPluginDatabaseInvocation } from '@/core/admin/extension-installer/plugin-database';
+import { createPluginDatabaseTestRuntime, withPluginDatabaseHandler, withPluginDatabaseInvocation } from '@/core/extensions/runtime/plugin-database';
 import { pluginSchemaName } from 'shared/plugin-signing';
 import { TaskPermanentError } from '@jiffoo/shared';
 import { ApiError, mapApiError } from '@/utils/api-errors';

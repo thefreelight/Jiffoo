@@ -19,7 +19,7 @@ import { loadPluginEntryModule, isContractV1Runtime } from '@/core/extensions/ru
 import { claimPluginNamespace, executePluginMigrationFiles, migrationPlan, renewPluginMigrationLease, namespaceProvisioningConfirmed, PLUGIN_MIGRATION_DEADLINE_MS, type PluginMigrationObserver } from './plugin-migration-executor';
 import { INCOMPLETE_PLUGIN_OPERATION_PHASES, updateOwnedPluginMigrationOperation, updateOwnedPluginMigrationAttempt } from '@/core/extensions/runtime/plugin-migration-gate';
 import type { InstalledPlugin, PluginInstallOptions } from '@/core/extensions/shared/types';
-import { PluginDatabaseQueue } from './plugin-database-queue';
+import { PluginDatabaseQueue } from '@/core/extensions/shared/plugin-database-queue';
 import { pluginDatabaseBeforeMigrationRun, pluginDatabaseLimit } from '@/core/extensions/runtime/plugin-database-test-control';
 import { ensureCoreProcess } from '@/infra/core-process';
 import { databaseNowMs } from '@/infra/database-clock';

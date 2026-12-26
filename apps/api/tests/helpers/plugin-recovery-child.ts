@@ -6,7 +6,7 @@ import { withRecoveryTestControl, assertRecoveryTestControl } from '@/core/admin
 import { startPluginRecoverySweeper } from '@/core/admin/extension-installer/plugin-recovery';
 import { withPluginMigrationGate } from '@/core/extensions/runtime/plugin-migration-gate';
 import { flushCompletedPluginMarkers } from '@/core/storage/completed-plugin-markers';
-import { createPluginDatabase, withPluginDatabaseInvocation, withPluginDatabaseHandler, closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { createPluginDatabase, withPluginDatabaseInvocation, withPluginDatabaseHandler, closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { withPluginDatabaseTestControl } from '@/core/extensions/runtime/plugin-database-test-control';
 import { startPluginInstallOperation, drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { localUploadOptions } from './plugin-upload';

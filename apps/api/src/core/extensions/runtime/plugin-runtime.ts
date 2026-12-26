@@ -39,7 +39,7 @@ import {
   registerContractV1Runtime,
 } from './contract-v1-runtime';
 import { withPluginMigrationGate, assertPluginNotPaused } from './plugin-migration-gate';
-import { withPluginDatabaseInvocation, withPluginDatabaseHandler, isPluginDatabaseError } from '@/core/admin/extension-installer/plugin-database';
+import { withPluginDatabaseInvocation, withPluginDatabaseHandler, isPluginDatabaseError } from './plugin-database';
 import { pluginDatabaseLimit } from './plugin-database-test-control';
 import { registerPluginStateReset } from '@/core/extensions/runtime/plugin-state';
 import { recordPluginFailure, redactPluginFailure } from '@/core/extensions/runtime/failure';

@@ -1,6 +1,6 @@
 import { prisma } from './config/database';
 import { initializePluginHostCapabilities } from './plugin-host-capabilities';
-import { closePluginDatabase, abandonPluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase, abandonPluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { drainCoreProcess, finishCoreProcess, stopCoreProcessHeartbeat, drainCoreProcessHeartbeat } from '@/infra/core-process';
 import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { startPluginRecoverySweeper } from '@/core/admin/extension-installer/plugin-recovery';

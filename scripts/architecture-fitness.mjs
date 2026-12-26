@@ -147,7 +147,7 @@ export function findBoundaryViolations(api, policy) {
           : [{ name: '*', local: declaration && ts.isIdentifier(declaration) ? declaration.text : undefined, type: false }];
         if (literal(node.arguments[0])) edge(node, node.arguments[0], bindings, ts.isExportAssignment(parent));
         else if (from || Object.hasOwn(policy.runtimeIsolation ?? {}, file)
-          || (policy.importBoundaries ?? []).some(boundary => inside(file, boundary.consumer) && boundary.entryConsumers)) {
+          || (policy.importBoundaries ?? []).some(boundary => inside(file, boundary.consumer) && (boundary.entryConsumers || boundary.entries.length === 0))) {
           record('undeclared-dynamic-target', node, '', node.arguments[0]?.getText(source) ?? '', '*', 'runtime');
         }
       }

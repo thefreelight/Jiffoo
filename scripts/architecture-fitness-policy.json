@@ -9,13 +9,7 @@
     {
       "consumer": "src/core/extensions/runtime",
       "owner": "src/core/admin/extension-installer",
-      "entries": ["src/core/admin/extension-installer/plugin-database.ts"],
-      "entryConsumers": {
-        "src/core/admin/extension-installer/plugin-database.ts": [
-          "src/core/extensions/runtime/contract-v1-runtime.ts",
-          "src/core/extensions/runtime/plugin-runtime.ts"
-        ]
-      }
+      "entries": []
     }
   ],
   "runtimeIsolation": {

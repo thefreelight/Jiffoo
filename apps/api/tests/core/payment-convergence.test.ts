@@ -19,7 +19,7 @@ import { AdminOrderService } from '@/core/admin/order-management/service';
 import { withOrderLockTestControl } from '@/core/shared/locks';
 import type { PaymentFact } from '@jiffoo/shared';
 import { cleanupPluginMigrationFixture } from '../helpers/plugin-migration-cleanup';
-import { closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { drainContractInvocations } from '@/core/extensions/runtime/plugin-runtime';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { finishCoreProcess } from '@/infra/core-process';

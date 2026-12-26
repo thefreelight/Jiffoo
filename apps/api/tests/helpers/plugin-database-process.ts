@@ -4,7 +4,7 @@ import { startWorkerRuntime } from '@/worker-runtime';
 import { prisma } from '@/config/database';
 import { redisCache } from '@/core/cache/redis';
 import { sharedProtection } from '@/infra/shared-protection';
-import { closePluginDatabase } from '@/core/admin/extension-installer/plugin-database';
+import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { deliverInstallationEvent } from '@/core/extensions/runtime/plugin-runtime';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { assertPluginDatabaseTestControl, withPluginDatabaseTestControl } from '@/core/extensions/runtime/plugin-database-test-control';

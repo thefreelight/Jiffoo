@@ -190,7 +190,10 @@ export async function executePluginMigrationFiles(operation: PluginMigrationOper
         await client.query(`CREATE SCHEMA "${namespace.schemaName}"`);
         const provisioned = await client.query('UPDATE public.plugin_namespaces SET "provisionedAt" = clock_timestamp() AT TIME ZONE \'UTC\' WHERE id = $1', [namespace.id]);
         if (provisioned.rowCount !== 1) throw new ApiError('PLUGIN_MIGRATION_FAILED');
-        await client.query('INSERT INTO public.admin_audit_events (id, "actorId", action, "targetType", "targetId", summary, "createdAt") VALUES ($1,$2,\'PLUGIN_NAMESPACE_PROVISIONED\',\'plugin\',$3,$4::jsonb,clock_timestamp() AT TIME ZONE \'UTC\')', [randomUUID(), operation.actorId, operation.slug, JSON.stringify({ operationId: operation.id, schemaName: namespace.schemaName })]);
+        await AuditService.writeInPgTransaction(client, {
+          actorId: operation.actorId, action: 'PLUGIN_NAMESPACE_PROVISIONED', targetType: 'plugin', targetId: operation.slug,
+          summary: { operationId: operation.id, schemaName: namespace.schemaName },
+        });
         await fence(client, operation);
         const succeeded = await client.query('UPDATE public.plugin_migration_attempts SET status = \'SUCCESS\', "endedAt" = clock_timestamp() AT TIME ZONE \'UTC\' WHERE id = $1 AND "operationId" = $2', [attempt.id, operation.id]);
         if (succeeded.rowCount !== 1) throw new ApiError('PLUGIN_MIGRATION_FAILED');
