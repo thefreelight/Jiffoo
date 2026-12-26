@@ -304,3 +304,81 @@ The performance guard stopped the initial attempts on shared Docker build
 activity. The interrupted 12.094-second mixed window drained all 72 acknowledged
 QA tasks without a duplicate or missing attempt; it does not qualify as the
 accepted workload envelope. See `20261226-081639-805572-sustained-mixed-b.json`.
+
+### Environment B runtime acceptance follow-up
+
+The B Edge serves the existing public `site/edge.crt` certificate on port
+`18448`. The served fingerprint for both Admin and Shop is
+`a9f4b1e05a72d7c446ef325026e905e0a77e44299e7ea9b1e0554470fdb6c61b`.
+The self-signed chain verifies with that certificate as the explicit trust
+anchor, its signature and server purpose validate, and its SAN lists both
+performance hostnames. It is valid from 2026-12-24 03:40:54 UTC to
+2027-12-24 03:40:54 UTC. The exact certificate is absent from both Windows
+trusted-root stores. The existing in-app tab rendered the B Admin login form
+without an interstitial; no trust setting was changed. Authenticated browser
+acceptance requires a normal sign-in to that session.
+
+The Admin Edge issue is in `deploy/compose/edge.conf.template`: both the
+Admin page location and the plugin page BFF location proxy to the static
+`http://admin:3002` name. After Phase II replay, the running Edge still used
+`172.30.71.134` while Docker DNS returned the new healthy Admin at
+`172.30.71.133`, producing HTTP 502. The public health endpoint targets the
+API load balancer, so a green readiness response did not prove the Admin
+route was reachable. Confirm the failing upstream and the current Admin
+IP first. In B only, run
+`docker exec jiffoo-performance-edge-1 nginx -c /tmp/nginx/nginx.conf -t`;
+only after it passes, run the same command with `-s reload` instead of
+`-t`. Recheck Admin's login route and the plugin management flow over
+certificate-verified HTTPS. This recovered Admin without replacing Edge or
+changing its configuration, network, data services or volumes.
+
+For a separate deployment reliability change, propose one named, dynamically
+resolved Admin upstream, following the existing storefront upstream pattern
+and preserving both Admin locations, URI handling, Host and BFF behavior.
+Add a replay postcheck against a real Admin route. Prove the fix by recreating
+Admin at a different private IP with Edge unchanged: verify Admin login and
+the plugin-page BFF recover without an Edge reload, and carry forward the
+Shop, readiness, exact-origin and persistence checks. No proxy code or
+configuration changes are part of this acceptance.
+
+The first completed follow-up run
+(`20261226-093126-464057-sustained-mixed-b.json`, batch
+`phaseii-20261226-d`) met all four 75-second windows at 12/3/1 foreground
+requests per second and six QA tasks per second in the two mixed windows.
+All 4,800 foreground requests returned HTTP 200, all 900 tasks succeeded
+exactly once, and there was no unsent arrival, backlog after drain, or
+host guard stop. Mixed-window Worker discovery P95 was 164–186 ms (baseline
+195–196 ms), claim-to-finish P95 was 167–178 ms (143–161 ms), and the
+observed drain including the last poll was 1.39–1.44 seconds
+(3.31–4.72 seconds).
+
+One foreground-only quote window had a 351 ms P99 against a
+129–146 ms baseline; the other foreground-only quote window was 170 ms.
+The reverse-order repeat (`20261226-093848-592978-sustained-mixed-b.json`,
+batch `phaseii-20261226-e`) completed all four matching windows with the
+same correct throughput, drain and host guard result. The foreground-only
+quote P99 was 113/173 ms; the 351 ms spike did not recur. Across all four
+mixed windows, however, quote P95 was 106–147 ms versus 92–105 ms at
+baseline, and Worker claim-to-finish P95 was 167–230 ms versus 143–161 ms.
+The repeat's mixed-window Worker discovery P95 was 203/228 ms; its final
+mixed window also had a 511 ms discovery P99 and 2.23-second enqueue P99.
+All 1,800 tasks across the two completed runs succeeded exactly once and
+no work remained due. Throughput and correctness are accepted for this
+envelope; the reproducible latency shift prevents a clean latency verdict.
+The comparison is between deployed images and does not attribute the
+change to the refactor. Retain B on the certified revision. If further
+performance qualification is requested, use only a like-for-like control
+on the same P1 baseline and the existing envelope; do not tune scheduling
+or reopen the broader investigation.
+
+Post-run evidence `20261226-093231-983159-phase-ii-runtime-follow-up.json`
+confirms the same source and image IDs, eleven healthy services, fresh
+heartbeats from both Workers, the existing database and three volumes, all
+52 migration entries, unchanged Core schema and Golden v1, unchanged QA
+package and namespace, and no non-terminal queue entries. Admin login,
+Shop and the readiness endpoint each returned HTTP 200 with verified TLS.
+The same persistence and drain checks passed after the repeat.
+
+Closure remains pending authenticated browser verification of the existing
+QA plugin and a disposition of the measured latency shift. The accepted
+Phase II source and certification remain closed to changes in this follow-up.
