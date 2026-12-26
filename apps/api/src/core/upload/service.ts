@@ -1,5 +1,7 @@
 import { publishMediaSet, type MediaFile } from '@/core/storage/uploaded-media-set';
 
+const MAX_IMAGE_PIXELS = 40_000_000;
+
 export class UploadValidationError extends Error {
   constructor(readonly reason: 'INVALID_TYPE' | 'TOO_LARGE', readonly details: { allowedTypes?: string[]; maxBytes?: number }) {
     super(reason === 'INVALID_TYPE' ? 'Invalid file type' : 'File too large');
@@ -54,11 +56,13 @@ export class UploadService {
     const files: MediaFile[] = [];
     if (sharp) {
       try {
-        const metadata = await sharp(buffer).metadata();
-        if (!['jpeg', 'png', 'webp'].includes(metadata.format)) throw this.invalidType();
+        const options = { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'warning' } as const;
+        const metadata = await sharp(buffer, options).metadata();
+        if (!['jpeg', 'png', 'webp'].includes(metadata.format) || !metadata.width || !metadata.height
+          || metadata.width * metadata.height > MAX_IMAGE_PIXELS) throw this.invalidType();
         for (const size of sizes) {
           for (const format of ['jpg', 'webp'] as const) {
-            let image = sharp(buffer);
+            let image = sharp(buffer, options);
             if (size.width) image = image.resize(size.width, size.height, { fit: 'cover', position: 'center' });
             const content = await (format === 'jpg' ? image.jpeg({ quality: 85 }) : image.webp({ quality: 85 })).toBuffer();
             files.push({ name: `${size.name}.${format}`, mime: format === 'jpg' ? 'image/jpeg' : 'image/webp', content });
