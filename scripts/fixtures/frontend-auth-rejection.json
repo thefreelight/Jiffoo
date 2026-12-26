@@ -1,0 +1,18 @@
+{
+  "cases": [
+    {"id":"unauthorized","status":401,"code":"UNAUTHORIZED","adminClient":true,"shopCore":true},
+    {"id":"invalid-token","status":401,"code":"INVALID_TOKEN","adminClient":true,"shopCore":true},
+    {"id":"session-revoked","status":401,"code":"SESSION_REVOKED","adminClient":true,"shopCore":true},
+    {"id":"refresh-failed","status":401,"code":"REFRESH_FAILED","adminClient":true,"shopCore":true},
+    {"id":"login-failed","status":401,"code":"LOGIN_FAILED","adminClient":true,"shopCore":true},
+    {"id":"no-refresh-token","status":401,"code":"NO_REFRESH_TOKEN","adminClient":true,"shopCore":false},
+    {"id":"inactive-account","status":403,"code":"ACCOUNT_INACTIVE","adminClient":true,"shopCore":true},
+    {"id":"bare-401","status":401,"adminClient":false,"shopCore":false},
+    {"id":"unknown-401","status":401,"code":"UNKNOWN_WIRE_CODE","adminClient":false,"shopCore":false},
+    {"id":"gateway-business-401","status":401,"code":"PLUGIN_PAYMENT_DECLINED","adminClient":false,"shopCore":false},
+    {"id":"forbidden","status":403,"code":"FORBIDDEN","adminClient":false,"shopCore":false},
+    {"id":"revocation-with-forbidden-status","status":403,"code":"SESSION_REVOKED","adminClient":false,"shopCore":false},
+    {"id":"inactive-with-unauthorized-status","status":401,"code":"ACCOUNT_INACTIVE","adminClient":false,"shopCore":false},
+    {"id":"availability-not-auth","status":503,"code":"NO_REFRESH_TOKEN","adminClient":false,"shopCore":false}
+  ]
+}

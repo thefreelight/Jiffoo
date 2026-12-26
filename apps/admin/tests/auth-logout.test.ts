@@ -76,3 +76,14 @@ it.each([401, 403])('clears credentials only after a definitive session rejectio
   expect(mocks.clear).toHaveBeenCalledTimes(1);
   expect(useAuthStore.getState()).toMatchObject({ authError: false, isAuthenticated: false, sessionNotice: true });
 });
+
+it.each(['NO_REFRESH_TOKEN', 'UNKNOWN_WIRE_CODE'])('clears on an HTTP 401 from Admin restoration without presenting a revocation notice for %s', async code => {
+  mocks.me.mockResolvedValueOnce({ success: false, httpStatus: 401, error: { code } });
+
+  await useAuthStore.getState().checkAuth();
+
+  expect(mocks.clear).toHaveBeenCalledTimes(1);
+  expect(useAuthStore.getState()).toMatchObject({
+    authError: false, isAuthenticated: false, sessionNotice: false,
+  });
+});

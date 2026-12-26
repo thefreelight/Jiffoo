@@ -501,7 +501,7 @@ function printSummary(summary, outputs) {
     }
     if (shardMode) {
       lines.push(`Mode: shard mode (--shards=${shardCount})`,
-        'Gate note: the API suite ran in parallel shards. The Prisma generate, the type check, the Lint Shop step, the test database reset, the Admin suite and the Shop suite ran as well.',
+        'Gate note: the API suite ran in parallel shards. The Prisma generate, the type check, the Admin and Shop lint steps, the test database reset, the Admin suite and the Shop suite ran as well.',
         'Gate note: this mode is not the complete gate: the browser E2E and the serial full-suite run are not part of it.');
     }
   }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useMemo } from 'react';
+import { act, useEffect, useMemo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import OrdersPage from '../app/[locale]/(themed)/orders/page';
@@ -32,7 +32,11 @@ vi.mock('../lib/hooks/use-api', () => ({ useOrders: (params: any) => {
 }, useOrderStats: () => state.stats }));
 let root: Root | undefined;
 let setStoreTimezone: (timezone: string) => void;
-function StoreTimezoneControl() { setStoreTimezone = useStoreDate().setTimezone; return null; }
+function StoreTimezoneControl() {
+  const { setTimezone } = useStoreDate();
+  useEffect(() => { setStoreTimezone = setTimezone; }, [setTimezone]);
+  return null;
+}
 function Page() { return <StoreTimeProvider timezone="Asia/Shanghai" now="2026-10-12T00:00:00Z"><StoreTimezoneControl /><OrdersPage /></StoreTimeProvider>; }
 async function mount() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

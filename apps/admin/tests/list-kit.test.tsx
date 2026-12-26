@@ -18,7 +18,11 @@ it('replaces native history, preserves consecutive updates and follows external 
   });
   const root = createRoot(document.createElement('div'));
   let model: ReturnType<typeof useListState>;
-  function Probe() { model = useListState(fields); return null; }
+  function Probe() {
+    const value = useListState(fields);
+    useEffect(() => { model = value; }, [value]);
+    return null;
+  }
   try {
     await act(async () => root.render(<Probe />));
     await act(async () => { model.update({ search: 'buyer' }); model.update({ pageSize: '100', page: '1' }); });

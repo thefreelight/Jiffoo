@@ -300,4 +300,45 @@ describe('the deadline of the Admin edge towards the Core', () => {
       await closeCore(core.server);
     }
   });
+
+  it('reads Admin store context when its JSON arrives after the header window', async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.write('{"data":');
+      setTimeout(() => response.end('{"timezone":"Asia/Shanghai"}}'), 400);
+    });
+    const port = await listenOnUsablePort(server);
+    try {
+      vi.stubEnv('API_SERVICE_URL', `http://127.0.0.1:${port}`);
+      vi.stubEnv('CORE_EDGE_TIMEOUT_MS', String(DEADLINE_MS));
+      vi.stubEnv('CORE_EDGE_BODY_TIMEOUT_MS', '5000');
+      expect(await getStoreTimezone()).toBe('Asia/Shanghai');
+    } finally {
+      await closeCore(server);
+    }
+  });
+
+  it('closes the upstream connection when the downstream cancels a streamed response', async () => {
+    const closed = vi.fn();
+    const server = createServer((_request, response) => {
+      response.once('close', closed);
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.write('{"success":true');
+    });
+    const port = await listenOnUsablePort(server);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      vi.stubEnv('API_SERVICE_URL', `http://127.0.0.1:${port}`);
+      vi.stubEnv('CORE_EDGE_BODY_TIMEOUT_MS', '30000');
+      const response = await routes.GET(new NextRequest('http://127.0.0.1:3002/api/v1/orders'));
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      expect((await reader.read()).done).toBe(false);
+      await reader.cancel('Downstream closed');
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce(), { timeout: 2000 });
+      expect(degradationRecords(spy)).toEqual([]);
+    } finally {
+      await closeCore(server);
+    }
+  });
 });

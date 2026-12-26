@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { createExchangeDeadline } from 'shared/src/proxy/exchange-deadline'
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -68,78 +69,8 @@ function logEdgeDegraded(record: {
   console.error(JSON.stringify({ event: EDGE_DEGRADED_EVENT, ...record }))
 }
 
-/** The Core did not answer within the deadline of the edge. */
-class EdgeTimeoutError extends Error {}
-
 /** The request body of the browser exceeded the limit of the edge. */
 class RequestBodyTooLargeError extends Error {}
-
-/** An armed deadline of an exchange with the Core. */
-type EdgeDeadline = {
-  /** The signal that reaches the request of the Core and the body of its answer. */
-  signal: AbortSignal
-  /** The failure of the deadline of the headers. */
-  headerFailure: Promise<never>
-  /** Whether the deadline of the headers passed. */
-  headerExpired: () => boolean
-  /** The failure of the deadline of the body. */
-  bodyFailure: Promise<never>
-  /** Whether the deadline of the body passed. */
-  bodyExpired: () => boolean
-  /** The end of the phase of the headers, which hands the exchange to the body. */
-  endHeader: () => void
-  /** The end of the exchange, which disarms both deadlines. */
-  release: () => void
-}
-
-/**
- * Arm the deadlines of an exchange with the Core.
- *
- * The exchange has two phases with two deadlines: the headers of the answer
- * must arrive within the deadline of the headers, and the body of the answer
- * must arrive within the longer deadline of the body. A legitimate large
- * transfer therefore survives the deadline of the headers, and a body that
- * stalls is cut at the deadline of the body instead of at the deadline of the
- * headers.
- */
-function createEdgeDeadline(headerMs: number, bodyMs: number): EdgeDeadline {
-  const controller = new AbortController()
-  let headerExpired = false
-  let bodyExpired = false
-  let failHeader: (error: Error) => void = () => {}
-  let failBody: (error: Error) => void = () => {}
-  const headerFailure = new Promise<never>((_, reject) => { failHeader = reject })
-  const bodyFailure = new Promise<never>((_, reject) => { failBody = reject })
-  headerFailure.catch(() => { /* The caller of the deadline observes the failure. */ })
-  bodyFailure.catch(() => { /* The caller of the deadline observes the failure. */ })
-  const headerTimer = setTimeout(() => {
-    headerExpired = true
-    const error = new EdgeTimeoutError('The Core API did not answer the headers within the edge deadline')
-    controller.abort(error)
-    failHeader(error)
-  }, headerMs)
-  let bodyTimer: ReturnType<typeof setTimeout> | undefined
-  return {
-    signal: controller.signal,
-    headerFailure,
-    headerExpired: () => headerExpired,
-    bodyFailure,
-    bodyExpired: () => bodyExpired,
-    endHeader: () => {
-      clearTimeout(headerTimer)
-      bodyTimer = setTimeout(() => {
-        bodyExpired = true
-        const error = new EdgeTimeoutError('The Core API did not send the body within the edge deadline')
-        controller.abort(error)
-        failBody(error)
-      }, bodyMs)
-    },
-    release: () => {
-      clearTimeout(headerTimer)
-      if (bodyTimer) clearTimeout(bodyTimer)
-    },
-  }
-}
 
 /**
  * Read the request body of the browser within a limit.
@@ -195,7 +126,7 @@ async function readBoundedBody(request: NextRequest, limit: number): Promise<Arr
  */
 function deadlineBody(
   source: ReadableStream<Uint8Array> | null,
-  deadline: EdgeDeadline,
+  deadline: ReturnType<typeof createExchangeDeadline>,
   context: { path: string; headerDeadlineMs: number; bodyDeadlineMs: number; started: number; upstreamStatus: number },
 ): ReadableStream<Uint8Array> | null {
   if (!source) {
@@ -203,21 +134,26 @@ function deadlineBody(
     return null
   }
   const reader = source.getReader()
+  let cancelled = false
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const chunk = await reader.read()
+        if (cancelled) return
         if (chunk.done) {
           deadline.release()
+          reader.releaseLock()
           controller.close()
           return
         }
         controller.enqueue(chunk.value)
       } catch (error) {
+        if (cancelled) return
         deadline.release()
+        reader.releaseLock()
         logEdgeDegraded({
           surface: 'admin_proxy',
-          reason: deadline.bodyExpired() ? 'body_timeout' : 'body_error',
+          reason: deadline.timeoutReason ?? 'body_error',
           path: context.path,
           headerDeadlineMs: context.headerDeadlineMs,
           bodyDeadlineMs: context.bodyDeadlineMs,
@@ -227,9 +163,15 @@ function deadlineBody(
         controller.error(error)
       }
     },
-    cancel(reason) {
-      deadline.release()
-      void reader.cancel(reason)
+    async cancel(reason) {
+      cancelled = true
+      try {
+        const close = reader.cancel(reason)
+        deadline.cancel(reason)
+        await close
+      } finally {
+        reader.releaseLock()
+      }
     },
   })
 }
@@ -345,7 +287,7 @@ async function proxyToCore(request: NextRequest): Promise<Response> {
     throw error
   }
 
-  const deadline = createEdgeDeadline(headerDeadlineMs, bodyDeadlineMs)
+  const deadline = createExchangeDeadline({ headerMs: headerDeadlineMs, bodyMs: bodyDeadlineMs })
   let upstream: Response
   try {
     upstream = await Promise.race([
@@ -360,7 +302,7 @@ async function proxyToCore(request: NextRequest): Promise<Response> {
     ])
   } catch (error) {
     deadline.release()
-    if (deadline.headerExpired()) {
+    if (deadline.timeoutReason === 'header_timeout') {
       logEdgeDegraded({
         surface: 'admin_proxy',
         reason: 'header_timeout',

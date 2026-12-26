@@ -73,6 +73,7 @@ export function AdminNavigation({ storeName, storeUrl, logo, collapsed = false, 
   const pluginDeclarations = usePluginNavigation(user?.id, pathname);
   const insidePlugins = pathname.startsWith('/' + locale + '/plugins/');
   const [pluginPages, setPluginPages] = useState(insidePlugins);
+  const [openGroups, setOpenGroups] = useState({ store: true, extensions: true, management: true });
   useEffect(() => {
     if (insidePlugins) {
       setPluginPages(true);
@@ -84,7 +85,6 @@ export function AdminNavigation({ storeName, storeUrl, logo, collapsed = false, 
   const productPages = productPagesOverride ?? insideProducts;
   const { data: orderStats } = useOrderStats();
   const reviewCount = orderStats?.paymentReviewCount ?? 0;
-  const [openGroups, setOpenGroups] = useState({ store: true, extensions: true, management: true });
   const label = (key: string, fallback: string) => { const value = t(key); return value === key ? fallback : value; };
   const active = (href: string) => pathname === '/' + locale + href || pathname.startsWith('/' + locale + href + '/');
   const languagePath = (language: string) => '/' + [language, ...pathname.split('/').filter(Boolean).slice(1)].join('/');

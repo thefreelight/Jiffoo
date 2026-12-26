@@ -191,7 +191,7 @@ test('the diagnostic planner listing names every suite with its reason', () => {
   assert.deepEqual(plannedSuiteLines([]), ['Certifying gate would also run 0 planner-mandated suite(s)']);
 });
 test('existing default quick and explicit application catalogues are unchanged', () => {
-  assert.deepEqual(localSteps('url', true).map(([name]) => name), [apiStaticStep[0], 'Prisma generate', 'Type-check API, Admin, Shop and shared', 'Lint Shop', 'Reset test database', 'Build Shop application', 'Run changed API tests', 'Run Shop tests']);
+  assert.deepEqual(localSteps('url', true).map(([name]) => name), [apiStaticStep[0], 'Prisma generate', 'Type-check API, Admin, Shop and shared', 'Lint Admin', 'Lint Shop', 'Reset test database', 'Build Shop application', 'Run changed API tests', 'Run Shop tests']);
   const files = { api: ['tests/example.test.ts'], admin: [], shop: [] };
   const plan = localSteps('url', true, ['selected'], files);
   assert.deepEqual(plan.at(-1), ['Run API tests', [['--filter', 'api', 'exec', 'vitest', 'run', ...localQuickVitestExclusions('api'), 'tests/example.test.ts']]]);
@@ -211,11 +211,11 @@ test('a wide API selection runs in parallel shards and a narrow one stays serial
   assert.equal(parallelApiPlan(Array.from({ length: 100 }, (_, index) => `tests/core/example-${index}.test.ts`)).shards, 4);
   assert.equal(parallelApiPlan(Array.from({ length: 217 }, (_, index) => `tests/core/example-${index}.test.ts`)).shards, 4);
 });
-test('existing invocation catalogues retain their committed behavior', async () => {
+test('existing invocation catalogues retain their behavior apart from explicit quality steps', async () => {
   const original = execFileSync('git', ['show', 'HEAD:scripts/verify-steps.mjs'], { encoding: 'utf8' });
   const executable = original.replace(/^import \{ localQuickVitestExclusions \} from '\.\/verify-selection\.mjs';\r?\n/m, '');
   const previous = await import(`data:text/javascript;base64,${Buffer.from('const localQuickVitestExclusions = () => [];\n' + executable).toString('base64')}`);
-  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
+  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', 'Lint Admin', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
   assert.deepEqual(withoutExclusions(localSteps('url')), withoutExclusions(previous.localSteps('url')));
   assert.deepEqual(withoutExclusions(localSteps('url', true)), withoutExclusions(previous.localSteps('url', true)));
   for (const app of ['api', 'admin', 'shop']) {
@@ -223,6 +223,19 @@ test('existing invocation catalogues retain their committed behavior', async () 
     files[app].push('tests/example.test.ts');
     assert.deepEqual(withoutExclusions(localSteps('url', true, ['selected'], files)), withoutExclusions(previous.localSteps('url', true, ['selected'], files)));
   }
+});
+
+test('Admin lint follows both explicit scope and Admin suites selected for a shared change', () => {
+  const adminFile = 'apps/admin/tests/lib/frontend-auth-rejection.test.ts';
+  const selection = parseSelection(['--quick', '--scope=shop', '--test-files=apps/shop/tests/edge-deadline.test.ts'], () => true);
+  const suites = mandatorySuites(['packages/shared/api/auth-rejection.ts'], selection.scopes, [adminFile], {
+    sharedSuites: new Map([[adminFile, 'packages/shared/api/auth-rejection.ts']]),
+  });
+  for (const { file } of mandatoryAdditions(selection, suites)) selection.files.admin.push(file.replace('apps/admin/', ''));
+  const plan = planned => localSteps('url', true, ['selected'], planned.files, quickRequirements(planned)).map(([name]) => name);
+  assert.ok(plan(selection).includes('Lint Admin'));
+  assert.ok(plan(parseSelection(['--quick', '--scope=admin'], () => true)).includes('Lint Admin'));
+  assert.ok(!plan(parseSelection(['--quick', '--scope=shop'], () => true)).includes('Lint Admin'));
 });
 test('CI workflow changes only the push branch list and retains manual trigger', () => {
   const require = createRequire(import.meta.url);

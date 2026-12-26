@@ -3,6 +3,7 @@ import { localQuickVitestExclusions } from './verify-selection.mjs';
 export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node', '--test', 'scripts/backend-quality.test.mjs']]];
 
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
+const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
 
 /**
  * The number of API suites above which a scoped selection runs in parallel shards.
@@ -41,6 +42,7 @@ if (quick && options) {
     ...(apps.includes('api') && !selectedFiles.scripts?.includes('scripts/backend-quality.test.mjs') ? [apiStaticStep] : []),
     ...(database ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
     ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...apps.map(app => `--filter=${app}`), '--filter=shared']]]] : []),
+    ...(apps.includes('admin') ? [adminLintStep] : []),
     ...(apps.includes('shop') ? [['Lint Shop', [['--filter', 'shop', 'lint']]]] : []),
     ...(database ? [['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]]] : []),
     ...(database && options.drift ? [['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]]] : []),
@@ -56,6 +58,7 @@ return quick
       ...(!selectedArgument.length || selectedFiles.api.length ? [apiStaticStep] : []),
       ['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]],
       ['Type-check API, Admin, Shop and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', '--filter=api', '--filter=admin', '--filter=shop', '--filter=shared']]],
+      adminLintStep,
       ['Lint Shop', [['--filter', 'shop', 'lint']]],
       ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
       ...(!selectedArgument.length || selectedFiles.shop.some(file => ['tests/error-semantics-http.test.ts', 'tests/payment-return-http.test.ts'].includes(file)) ? [['Build Shop application', [['--filter', 'shop', 'build']]]] : []),
@@ -77,6 +80,7 @@ return quick
       ['Build plugin SDK', [['--filter', '@jiffoo-core/plugin-sdk', 'build']]],
       ['Build plugin UI', [['--filter', '@jiffoo/plugin-ui', 'build']]],
       ['Type-check workspace', [['exec', 'turbo', 'run', 'type-check', '--continue=always', '--force']]],
+      adminLintStep,
       ['Lint Shop', [['--filter', 'shop', 'lint']]],
       ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]],
       ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
@@ -96,6 +100,7 @@ export function localShardSteps(databaseUrl, shardCount, options = {}) {
     apiStaticStep,
     ['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]],
     ['Type-check API, Admin, Shop and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', '--filter=api', '--filter=admin', '--filter=shop', '--filter=shared']]],
+    adminLintStep,
     ['Lint Shop', [['--filter', 'shop', 'lint']]],
     ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
     ...(options.drift ? [['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]]] : []),

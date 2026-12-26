@@ -6,6 +6,7 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios';
 import { envConfig } from '../config/env';
 import { StorageAdapter, StorageAdapterFactory } from './storage-adapters';
+import { isCoreAuthRejection } from './auth-rejection';
 
 // API Response type - Import from shared types for consistency
 import type { ApiResponse as SharedApiResponse } from '../src/types/api';
@@ -28,8 +29,7 @@ function pluginBusinessEnvelope(value: unknown): PluginBusinessErrorResponse | n
 }
 
 export function isAuthRejection(status: number | undefined, code: string | undefined): boolean {
-  return status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN', 'SESSION_REVOKED', 'REFRESH_FAILED', 'NO_REFRESH_TOKEN', 'LOGIN_FAILED'].includes(code ?? '')
-    || status === 403 && code === 'ACCOUNT_INACTIVE';
+  return (status === 401 && code === 'NO_REFRESH_TOKEN') || isCoreAuthRejection(status, code);
 }
 
 export class ApiClientError extends Error {
