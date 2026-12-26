@@ -270,10 +270,10 @@ export const shipFormApi = {
   cloudPrintOrder: (orderId: string, data: CloudPrintOrderInput): Promise<ApiResponse<CloudPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`, data),
 
-  pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput): Promise<ApiResponse<PickupPrintOrderResult>> =>
+  pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput & { pickupStartTime?: string; pickupEndTime?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/pickup-print`, data),
 
-  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string; platform?: 'yunyang' | 'kuaidi100'; channelId?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
+  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string; platform?: 'yunyang' | 'kuaidi100'; channelId?: string; pickupStartTime?: string; pickupEndTime?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/pickup-print', data),
 
   queryPickupQuotes: (data: {
