@@ -235,7 +235,7 @@ describe('native product redemption codes', () => {
     const insertOrder = statements.find((statement) => statement.sql.includes('INSERT INTO native_order_snapshots'))!;
     // One atomic reservation, then the same number in the column and the payload.
     expect(insertOrder.sql).toContain('imported_at, order_number)');
-    expect(insertOrder.values?.[5]).toMatch(/^BM\d{8}0007$/);
+    expect(insertOrder.values?.[5]).toMatch(/^\d{18}$/);
     expect(JSON.parse(String(insertOrder.values?.[3])).orderNumber).toBe(insertOrder.values?.[5]);
   });
 

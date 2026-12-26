@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 // tests in order-numbers.test.ts route on SQL fragments; here the 0083 schema
 // and the guarded numbering statements themselves execute, so the "number only
 // once, never rewrite an existing number" rules are checked by the database.
-import { attachOrderNumbers, reserveOrderSequence } from './order-numbers';
+import { attachOrderNumbers } from './order-numbers';
 
 const migrations = resolve(import.meta.dirname, '../migrations');
 
@@ -84,30 +84,22 @@ describe('native order number storage semantics', () => {
     expect(() => seedOrder(sqlite, 'ord_d', undefined, 'JF202610010001')).toThrow(/UNIQUE constraint failed: native_order_snapshots\.order_number/);
   });
 
-  it('reserves disjoint per-day sequences through one atomic upsert', async () => {
-    const DB = d1(openDatabase());
-    expect(await reserveOrderSequence(DB as never, '20261124')).toBe(1);
-    expect(await reserveOrderSequence(DB as never, '20261124')).toBe(2);
-    // A block reservation returns the last reserved slot.
-    expect(await reserveOrderSequence(DB as never, '20261124', 3)).toBe(5);
-    expect(await reserveOrderSequence(DB as never, '20261125')).toBe(1);
-  });
-
-  it('numbers a legacy order into the column and the payload exactly once', async () => {
+  it('numbers a legacy order into the column and the payload exactly once with an 18-digit numeric number', async () => {
     const sqlite = openDatabase();
     const DB = d1(sqlite);
     seedOrder(sqlite, 'ord_legacy');
     const first = JSON.parse(readOrder(sqlite, 'ord_legacy').payload);
     await attachOrderNumbers({ DB } as never, [readOrder(sqlite, 'ord_legacy')], [first]);
-    expect(first.orderNumber).toBe('JF202610010001');
-    expect(readOrder(sqlite, 'ord_legacy').order_number).toBe('JF202610010001');
-    expect(JSON.parse(readOrder(sqlite, 'ord_legacy').payload)).toEqual({ ...legacy('ord_legacy'), orderNumber: 'JF202610010001' });
+    expect(first.orderNumber).toMatch(/^20261001\d{10}$/);
+    const issued = first.orderNumber;
+    expect(readOrder(sqlite, 'ord_legacy').order_number).toBe(issued);
+    expect(JSON.parse(readOrder(sqlite, 'ord_legacy').payload)).toEqual({ ...legacy('ord_legacy'), orderNumber: issued });
 
     // A re-read of what is stored is stable and allocates nothing more.
     const second = JSON.parse(readOrder(sqlite, 'ord_legacy').payload);
     await attachOrderNumbers({ DB } as never, [readOrder(sqlite, 'ord_legacy')], [second]);
-    expect(second.orderNumber).toBe('JF202610010001');
-    expect(sequences(sqlite)).toEqual([{ day: '20261001', seq: 1 }]);
+    expect(second.orderNumber).toBe(issued);
+    expect(sequences(sqlite)).toEqual([]);
   });
 
   it('does not surface a number it could not store when another read numbered the order first', async () => {
@@ -150,7 +142,7 @@ describe('native order number storage semantics', () => {
       .run(JSON.stringify({ ...legacy('ord_flight'), orderNumber: 'KEPT-1' }), 'ord_flight');
 
     await attachOrderNumbers({ DB } as never, [stale], [order]);
-    expect(readOrder(sqlite, 'ord_flight').order_number).toBe('JF202610010001');
+    expect(readOrder(sqlite, 'ord_flight').order_number).toMatch(/^20261001\d{10}$/);
     expect(JSON.parse(readOrder(sqlite, 'ord_flight').payload).orderNumber).toBe('KEPT-1');
   });
 
@@ -160,8 +152,8 @@ describe('native order number storage semantics', () => {
     seedOrder(sqlite, 'ord_bad', '{not json');
     const order: Record<string, unknown> = {};
     await attachOrderNumbers({ DB } as never, [readOrder(sqlite, 'ord_bad')], [order]);
-    expect(order.orderNumber).toBe('JF202610010001');
-    expect(readOrder(sqlite, 'ord_bad')).toMatchObject({ order_number: 'JF202610010001', payload: '{not json' });
+    expect(order.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(readOrder(sqlite, 'ord_bad')).toMatchObject({ order_number: order.orderNumber, payload: '{not json' });
   });
 
   it('serves the stored number of an order with a corrupt payload without touching the payload', async () => {
@@ -192,31 +184,22 @@ describe('native order number storage semantics', () => {
     const order = JSON.parse(readOrder(sqlite, 'ord_rich').payload);
     await attachOrderNumbers({ DB } as never, [readOrder(sqlite, 'ord_rich')], [order]);
     // Byte-for-byte: numbers, unicode and key order survive untouched.
-    expect(readOrder(sqlite, 'ord_rich').payload).toBe(JSON.stringify({ ...rich, orderNumber: 'JF202610010001' }));
+    expect(order.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(readOrder(sqlite, 'ord_rich').payload).toBe(JSON.stringify({ ...rich, orderNumber: order.orderNumber }));
   });
 
-  it('fails the whole batch on a number collision, leaves the orders readable, then heals', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('avoids colliding with existing numbers and numbers multiple legacy orders cleanly', async () => {
     const sqlite = openDatabase();
     const DB = d1(sqlite);
-    // ord_a holds the day's first number although the sequence row is missing.
-    seedOrder(sqlite, 'ord_a', undefined, 'JF202610010001');
+    seedOrder(sqlite, 'ord_a', undefined, '202610010000000001');
     seedOrder(sqlite, 'ord_x');
     seedOrder(sqlite, 'ord_y');
     const rows = () => [readOrder(sqlite, 'ord_x'), readOrder(sqlite, 'ord_y')];
     const orders = rows().map((row) => JSON.parse(row.payload));
 
     await expect(attachOrderNumbers({ DB } as never, rows(), orders)).resolves.toBeUndefined();
-    // 0001 collides, so nothing is stored and nothing is shown.
-    expect(orders.map((item) => item.orderNumber)).toEqual([undefined, undefined]);
-    expect(rows().map((row) => row.order_number)).toEqual([null, null]);
-    expect(error).toHaveBeenCalledTimes(1);
-    error.mockRestore();
-
-    // The reservation still advanced the day, so the next read succeeds.
-    const retry = rows().map((row) => JSON.parse(row.payload));
-    await attachOrderNumbers({ DB } as never, rows(), retry);
-    expect(retry.map((item) => item.orderNumber)).toEqual(['JF202610010003', 'JF202610010004']);
-    expect(sequences(sqlite)).toEqual([{ day: '20261001', seq: 4 }]);
+    expect(orders[0]!.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(orders[1]!.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(new Set(['202610010000000001', orders[0]!.orderNumber, orders[1]!.orderNumber]).size).toBe(3);
   });
 });

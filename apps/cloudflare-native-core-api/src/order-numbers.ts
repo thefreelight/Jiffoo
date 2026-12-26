@@ -1,20 +1,16 @@
-// Human-readable order numbers: <PREFIX><YYYYMMDD><NNNN>, e.g. JF202611240001.
+// Human-readable 18-digit numeric order numbers: <YYYYMMDD><10 random digits>,
+// e.g. 202612208731629405.
 //
-// PREFIX is the ORDER_NUMBER_PREFIX instance var, the date is the order's UTC
-// creation day, and NNNN is a per-day sequence starting at 1. The sequence is
-// reserved from native_order_number_sequences with a single upsert
-// (INSERT ... ON CONFLICT(day) DO UPDATE ... RETURNING seq), which D1 runs
-// atomically, so concurrent checkouts never share a number.
-//
-// native_order_snapshots.order_number is the canonical copy (UNIQUE, indexed);
-// the payload JSON mirrors it under `orderNumber` for the clients. Orders that
-// predate migration 0083 are NULL there and are numbered lazily the first
-// time an order read touches them.
+// The date is the order's UTC creation day, followed by 10 cryptographically
+// random digits. native_order_snapshots.order_number is the canonical copy
+// (UNIQUE, indexed); the payload JSON mirrors it under `orderNumber` as a
+// string so 18-digit values never lose precision. Historical orders keep their
+// original numbers; orders that predate migration 0083 are NULL there and are
+// numbered lazily the first time an order read touches them.
 
 export interface OrderNumberEnv {
   DB: D1Database;
-  // Configured as a plain var on the deployed instance, not present in the
-  // generated worker types.
+  // Retained for backward compatibility with existing instance configs.
   ORDER_NUMBER_PREFIX?: string;
 }
 
@@ -26,31 +22,34 @@ export interface OrderNumberRow {
   imported_at?: unknown;
 }
 
-export const DEFAULT_ORDER_NUMBER_PREFIX = 'JF';
-const ORDER_NUMBER_PREFIX_PATTERN = /^[A-Z0-9]{2,6}$/;
-let lastRejectedPrefix: unknown;
-
-/** Uppercase letters/digits only, 2-6 chars; anything else is the default. */
-export function resolveOrderNumberPrefix(value: unknown): string {
-  if (typeof value === 'string' && ORDER_NUMBER_PREFIX_PATTERN.test(value)) return value;
-  if (value !== undefined && value !== lastRejectedPrefix) {
-    // An issued number can never be renamed, so a typo must be visible now.
-    lastRejectedPrefix = value;
-    console.warn(JSON.stringify({
-      message: 'ORDER_NUMBER_PREFIX is not 2-6 uppercase letters/digits; using the default prefix',
-      defaultPrefix: DEFAULT_ORDER_NUMBER_PREFIX,
-    }));
-  }
-  return DEFAULT_ORDER_NUMBER_PREFIX;
-}
+export const ORDER_NUMBER_RANDOM_DIGITS = 10;
+const MAX_ALLOCATION_ATTEMPTS = 5;
 
 /** UTC calendar day of `date`, as YYYYMMDD. */
 export function utcDay(date: Date): string {
   return date.toISOString().slice(0, 10).replaceAll('-', '');
 }
 
-export function formatOrderNumber(prefix: string, day: string, seq: number): string {
-  return `${prefix}${day}${String(seq).padStart(4, '0')}`;
+/** Generates `digits` cryptographically random decimal digits (0-9). */
+export function randomDigits(digits = ORDER_NUMBER_RANDOM_DIGITS): string {
+  const bytes = new Uint8Array(digits);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < digits; i += 1) {
+    // Reject values >= 250 to avoid modulo bias (250 is a multiple of 10).
+    let b = bytes[i]!;
+    while (b >= 250) {
+      const single = new Uint8Array(1);
+      crypto.getRandomValues(single);
+      b = single[0]!;
+    }
+    out += String(b % 10);
+  }
+  return out;
+}
+
+export function formatNumericOrderNumber(day: string, suffix = randomDigits()): string {
+  return `${day}${suffix}`;
 }
 
 /**
@@ -67,33 +66,32 @@ export function orderDay(value: unknown): string | null {
   return Number.isFinite(date.getTime()) ? utcDay(date) : null;
 }
 
-const RESERVE_SEQUENCE_SQL = `INSERT INTO native_order_number_sequences (day, seq)
-  VALUES (?1, ?2)
-  ON CONFLICT(day) DO UPDATE SET seq = seq + ?2
-  RETURNING seq`;
+const CHECK_ORDER_NUMBER_EXISTS_SQL = `SELECT 1 AS found FROM native_order_snapshots WHERE order_number = ?1 LIMIT 1`;
 
-/**
- * Reserves the next `count` numbers of a day and returns the last one
- * reserved (the block is last - count + 1 .. last). One statement, so
- * concurrent callers always receive disjoint blocks.
- */
-export async function reserveOrderSequence(db: D1Database, day: string, count = 1): Promise<number | null> {
-  const row = await db.prepare(RESERVE_SEQUENCE_SQL).bind(day, count).first<{ seq: number }>();
-  const seq = Number(row?.seq);
-  return Number.isInteger(seq) && seq >= count ? seq : null;
+async function generateUniqueOrderNumber(db: D1Database, day: string, used?: Set<string>): Promise<string | null> {
+  for (let attempt = 0; attempt < MAX_ALLOCATION_ATTEMPTS; attempt += 1) {
+    const candidate = formatNumericOrderNumber(day);
+    if (used?.has(candidate)) continue;
+    const existing = await db.prepare(CHECK_ORDER_NUMBER_EXISTS_SQL).bind(candidate).first<{ found: number }>();
+    if (!existing) {
+      used?.add(candidate);
+      return candidate;
+    }
+  }
+  return null;
 }
 
 /**
  * Number for an order created at `createdAt`. Returns null (and logs) when no
- * sequence could be reserved, so the caller can still create the order and
- * the lazy numbering on first read catches up.
+ * unique number could be allocated, so the caller can still create the order
+ * and the lazy numbering on first read catches up.
  */
 export async function allocateOrderNumber(env: OrderNumberEnv, createdAt: string | Date): Promise<string | null> {
   const day = orderDay(createdAt) ?? utcDay(new Date());
   try {
-    const seq = await reserveOrderSequence(env.DB, day);
-    if (seq === null) throw new Error('order sequence reservation returned no row');
-    return formatOrderNumber(resolveOrderNumberPrefix(env.ORDER_NUMBER_PREFIX), day, seq);
+    const number = await generateUniqueOrderNumber(env.DB, day);
+    if (number === null) throw new Error('order number allocation exhausted retry attempts');
+    return number;
   } catch (error) {
     console.error(JSON.stringify({
       message: 'native order number allocation failed',
@@ -167,21 +165,12 @@ export async function attachOrderNumbers(
       }
     });
 
-    // One block per day keeps a list page at (days + 1) round trips.
-    const prefix = resolveOrderNumberPrefix(env.ORDER_NUMBER_PREFIX);
-    const nextByDay = new Map<string, number>();
-    for (const day of new Set(unnumbered.map((item) => item.day))) {
-      const count = unnumbered.filter((item) => item.day === day).length;
-      const last = await reserveOrderSequence(env.DB, day, count);
-      if (last !== null) nextByDay.set(day, last - count + 1);
-    }
+    const used = new Set<string>();
     const issued: Array<{ index: number; number: string }> = [];
     const statements: D1PreparedStatement[] = [];
     for (const { id, index, day } of unnumbered) {
-      const seq = nextByDay.get(day);
-      if (seq === undefined) continue;
-      nextByDay.set(day, seq + 1);
-      const number = formatOrderNumber(prefix, day, seq);
+      const number = await generateUniqueOrderNumber(env.DB, day, used);
+      if (number === null) continue;
       issued.push({ index, number });
       statements.push(env.DB.prepare(NUMBER_LEGACY_ORDER_SQL).bind(number, id));
     }
