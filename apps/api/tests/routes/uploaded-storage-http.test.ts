@@ -108,3 +108,20 @@ it('D local stored byte tampering is detected over real HTTP', async () => {
   const response = await mediaHttp(node, uploaded.json().data.url);
   expect(response.status).toBe(500); expect(response.json().error.code).toBe('UPLOAD_STORAGE_CORRUPT');
 });
+
+it('D a stored manifest over the existing eight-file limit is rejected without serving media', async () => {
+  const bytes = await image();
+  const files = ['large', 'medium', 'original'].flatMap(size =>
+    ['jpg', 'png', 'webp'].map(extension => ({
+      name: `${size}.${extension}`, mime: extension === 'jpg' ? 'image/jpeg' : `image/${extension}`,
+      size: bytes.length, sha256: mediaSha256(bytes),
+    })));
+  const manifest = Buffer.from(JSON.stringify({ files }));
+  const key = `products/${mediaSha256(manifest)}`;
+  await fixture.store.put(`${key}/original.png`, bytes, 'image/png');
+  await fixture.store.put(`${key}/manifest.json`, manifest, 'application/json');
+  const response = await mediaHttp(fixture.primary, `/uploads/${key}/original.png`);
+  expect(response.status).toBe(500);
+  expect(response.json().error.code).toBe('UPLOAD_STORAGE_CORRUPT');
+  expect(response.headers['cache-control']).toBe('no-store');
+});

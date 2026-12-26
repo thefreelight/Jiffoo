@@ -1,20 +1,21 @@
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update --error-on=any && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 WORKDIR /app
 
 FROM base AS build
 COPY . .
-RUN pnpm install --frozen-lockfile
+# Prisma verifies cached engine checksums before reuse. The cache is not in the runtime image.
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked pnpm install --frozen-lockfile
 ENV NEXT_TELEMETRY_DISABLED=1 API_SERVICE_URL=http://api-lb:8080 NEXT_PUBLIC_API_URL=/api/v1
-RUN DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter shared build && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api build
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter shared build && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api build
 RUN pnpm --filter admin build && pnpm --filter shop build
 
 FROM base AS dependencies
 COPY . .
-RUN pnpm install --prod --frozen-lockfile
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked pnpm install --prod --frozen-lockfile
 COPY --from=build /app/apps/api/prisma ./apps/api/prisma
-RUN DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api exec prisma generate
+RUN --mount=type=cache,id=jiffoo-self-hosted-prisma-engines,target=/root/.cache/prisma,sharing=locked DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api exec prisma generate
 
 FROM base AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1

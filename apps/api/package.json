@@ -92,7 +92,7 @@
     "prisma": "^6.18.0",
     "redis": "^5.1.1",
     "shared": "workspace:*",
-    "sharp": "^0.34.3",
+    "sharp": "0.35.6",
     "tsx": "^4.6.0",
     "unzip-stream": "^0.3.4",
     "uuid": "^9.0.1",

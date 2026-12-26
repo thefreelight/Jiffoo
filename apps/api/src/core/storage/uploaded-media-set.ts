@@ -4,10 +4,11 @@ import { uploadedObjectStore, type UploadedObjectStore } from './uploaded-object
 import { ApiError } from '@/utils/api-errors';
 
 export const mediaKeyPattern = /^(products|avatars)\/([a-f0-9]{64})\/((?:original|thumb|medium|large)\.(?:jpg|png|webp))$/;
+const MAX_MEDIA_FILES = 8;
 const fileSchema = z.object({ name: z.string().regex(/^(?:original|thumb|medium|large)\.(?:jpg|png|webp)$/),
   mime: z.enum(['image/jpeg', 'image/png', 'image/webp']), size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
-const manifestSchema = z.object({ files: z.array(fileSchema).min(1).max(8) }).strict();
+const manifestSchema = z.object({ files: z.array(fileSchema).min(1).max(MAX_MEDIA_FILES) }).strict();
 export type MediaFile = { name: string; mime: 'image/jpeg' | 'image/png' | 'image/webp'; content: Buffer };
 export const mediaSha256 = (content: Buffer): string => createHash('sha256').update(content).digest('hex');
 
@@ -34,7 +35,13 @@ export async function readMediaFile(key: string, store: UploadedObjectStore = up
   const corrupt = () => new ApiError('UPLOAD_STORAGE_CORRUPT');
   if (manifestBytes.length > 8192 || mediaSha256(manifestBytes) !== hash) throw corrupt();
   let parsed;
-  try { parsed = manifestSchema.parse(JSON.parse(manifestBytes.toString('utf8'))); } catch { throw corrupt(); }
+  try {
+    const manifest: unknown = JSON.parse(manifestBytes.toString('utf8'));
+    // Enforce the existing collection bound before Zod validates individual entries.
+    if (typeof manifest !== 'object' || manifest === null || !('files' in manifest)
+      || !Array.isArray(manifest.files) || manifest.files.length > MAX_MEDIA_FILES) throw corrupt();
+    parsed = manifestSchema.parse(manifest);
+  } catch { throw corrupt(); }
   const names = parsed.files.map(file => file.name);
   if (new Set(names).size !== names.length || names.join() !== [...names].sort().join()) throw corrupt();
   for (const file of parsed.files) {
