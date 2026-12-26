@@ -267,3 +267,40 @@ Verification covers both rollback after the audit insert and the corresponding
 successful action. The boundary checks reject the two former reverse import
 sites, detect a second plugin pool, and check ownership of the three
 complete-stop writes even with a computed schema qualifier.
+
+The integration baseline is the accepted P1 commit
+`3092810731f6337d4f3faf785f24a22c6093e121`. The immutable Phase II tree
+`f5f002822d9146ff0a55547936c56eaff4d7eb1c` passed the normal locked API gate:
+18 files and 292 API tests, plus 10 script tests. The namespace and
+complete-stop rollback tests fail after the audit insert, verify no partial
+write remains, and are paired with successful operation coverage. The 52 Core
+migration names, exact bytes and statuses matched, with no Prisma schema drift.
+
+Environment B runs `99cae9547fdaa57643f68d61533694ee89604718` on its six application
+containers. The backend image is
+`sha256:066b0c4dd248153ab7efd3b0ea396e64d25ae217502dd5e223de72c7ac22685b`;
+the Admin image is
+`sha256:f82119693af9055a79dbacd799e5a2dc36a899aef1d4f7c9aae25ff0bdcb1203`;
+the Shop image is
+`sha256:9c8a936ec2f88e5bb67505ee323f770ce2f0b6a82ca86fcf16b5be8fb4fc1269`.
+All six run Node 24.24.0. The Linux build used the same pinned recipe and lockfile,
+with the Prisma engines supplied through an isolated build cache after matching
+their uncompressed SHA-256 values against Prisma's published checksums.
+
+The app-only replay retained PostgreSQL system identifier
+`7722711847510110249`, all three volumes, the Core schema and migration ledger,
+Golden v1, and `performance-worker-qa@1.2.0` with namespace OID `18657`.
+Both Worker replicas have fresh heartbeats. After a configuration-tested Edge
+reload cleared a stale Admin upstream address, the certificate-verified public
+routes served, and an authenticated read-only plugin database audit completed
+with zero blocking findings and zero warnings across six plugins. The in-app
+browser did not trust B's certificate (`ERR_CERT_AUTHORITY_INVALID`), so the
+browser interaction remains unaccepted.
+
+The protected B evidence directory contains
+`phase-ii-99cae9547fda-verify-summary.txt` and
+`20261226-081408-416023-phase-ii-runtime.json`.
+The performance guard stopped the initial attempts on shared Docker build
+activity. The interrupted 12.094-second mixed window drained all 72 acknowledged
+QA tasks without a duplicate or missing attempt; it does not qualify as the
+accepted workload envelope. See `20261226-081639-805572-sustained-mixed-b.json`.
