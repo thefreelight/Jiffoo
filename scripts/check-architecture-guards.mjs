@@ -108,7 +108,12 @@ export function runArchitectureGuards(rootDir = DEFAULT_ROOT) {
         `[dual-backend-ci] ${workflowRel} must run @jiffoo/cloudflare-native-core-api tests alongside apps/api tests`,
       );
     }
-    if (!workflow.includes('vitest run tests/')) {
+    const apiShardRunner = 'scripts/run-core-api-ci-shard.mjs';
+    const apiShardPath = path.join(rootDir, apiShardRunner);
+    const hasApiShardRunner = workflow.includes(`node ${apiShardRunner} `) &&
+      fs.existsSync(apiShardPath) &&
+      /run\('pnpm',\s*\['--filter',\s*'api',\s*'exec',\s*'vitest',\s*'run',\s*'tests\/'/.test(fs.readFileSync(apiShardPath, 'utf8'));
+    if (!workflow.includes('vitest run tests/') && !hasApiShardRunner) {
       violations.push(`[dual-backend-ci] ${workflowRel} must run apps/api test suite`);
     }
   } else {

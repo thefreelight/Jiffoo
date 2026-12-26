@@ -1,6 +1,5 @@
-// extension.prisma — PluginInstall, PluginInstallation, PluginServiceToken,
-//                    WebhookSubscription, WebhookDeliveryLog, WebhookDeadLetter,
-//                    PluginThemeExtension
+// extension.prisma — PluginInstall, PluginInstallation,
+//                    PluginEventSubscription
 
 // ============================================================
 // PLUGIN INSTALL (package metadata)
@@ -20,8 +19,14 @@ model PluginInstall {
   entryModule     String?
   externalBaseUrl String?
 
-  source      String  @default("local-zip")
-  installPath String?
+  source                          String           @default("local-zip")
+  trustLevel                      PluginTrustLevel @default(unsigned)
+  publisherId                     String?
+  publisherName                   String?
+  publisherCertificateFingerprint String?
+  signingRoot                     String?
+  signingRootFingerprint          String?
+  installPath                     String?
 
   zipHash      String?
   manifestJson Json?
@@ -33,13 +38,317 @@ model PluginInstall {
   installedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  installations PluginInstallation[]
+  installations      PluginInstallation[]
+  eventSubscriptions PluginEventSubscription[]
+  packageBlobs       PluginPackageBlob[]
 
   @@index([category])
   @@index([runtimeType])
   @@index([zipHash])
   @@index([deletedAt])
+  @@index([installedAt])
   @@map("plugin_installs")
+  @@schema("public")
+}
+
+model PluginPackageBlob {
+  id         String   @id @default(cuid())
+  pluginSlug String
+  zipHash    String
+  bytes      Bytes
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+
+  plugin PluginInstall @relation(fields: [pluginSlug], references: [slug], onDelete: Cascade)
+
+  @@unique([pluginSlug, zipHash])
+  @@map("plugin_package_blobs")
+  @@schema("public")
+}
+
+model PluginOperationLease {
+  slug           String       @id
+  token          String
+  operation      String
+  acquiredAt     DateTime
+  expiresAt      DateTime
+  ownerBootNonce String?      @db.Uuid
+  owner          CoreProcess? @relation(fields: [ownerBootNonce], references: [bootNonce], onDelete: Restrict)
+
+  @@index([operation, ownerBootNonce])
+  @@map("plugin_operation_leases")
+  @@schema("public")
+}
+
+model PluginNamespace {
+  id            Int                      @id @default(autoincrement())
+  slug          String                   @unique
+  schemaName    String                   @unique
+  publisherKind String
+  publisherId   String?
+  provisionedAt DateTime?
+  createdAt     DateTime                 @default(now())
+  ledger        PluginMigrationSuccess[]
+  attempts      PluginMigrationAttempt[]
+
+  @@map("plugin_namespaces")
+  @@schema("public")
+}
+
+model PluginMigrationSuccess {
+  id             String                   @id @default(cuid())
+  namespaceId    Int
+  order          Int
+  migrationId    String
+  path           String
+  sha256         String
+  packageHash    String
+  packageVersion String
+  manifestDigest String
+  operationId    String
+  actorId        String
+  appliedAt      DateTime                 @default(now())
+  durationMs     Int
+  namespace      PluginNamespace          @relation(fields: [namespaceId], references: [id], onDelete: Restrict)
+  operation      PluginMigrationOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@unique([namespaceId, order])
+  @@unique([namespaceId, migrationId])
+  @@map("plugin_migration_successes")
+  @@schema("public")
+}
+
+enum PluginMigrationAttemptStatus {
+  SUCCESS
+  FAILED
+  UNKNOWN
+  ABORTED
+
+  @@schema("public")
+}
+
+model PluginMigrationAttempt {
+  id          String                       @id @default(cuid())
+  namespaceId Int
+  operationId String
+  order       Int
+  migrationId String
+  path        String
+  sha256      String
+  startedAt   DateTime                     @default(now())
+  endedAt     DateTime?
+  status      PluginMigrationAttemptStatus @default(UNKNOWN)
+  sqlstate    String?
+  errorCode   String?
+  resolution  String?
+  namespace   PluginNamespace              @relation(fields: [namespaceId], references: [id], onDelete: Restrict)
+  operation   PluginMigrationOperation     @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([operationId, order])
+  @@map("plugin_migration_attempts")
+  @@schema("public")
+}
+
+model PluginMigrationOperation {
+  id              String                   @id @default(cuid())
+  slug            String
+  actorId         String
+  packageHash     String
+  packageVersion  String
+  manifestDigest  String
+  manifest        Json
+  declarations    Json
+  expectedInstall Json
+  installOptions  Json
+  artifactBytes   Bytes?
+  leaseToken      String
+  ownerBootNonce  String?                  @db.Uuid
+  owner           CoreProcess?             @relation(fields: [ownerBootNonce], references: [bootNonce], onDelete: Restrict)
+  phase           String                   @default("QUEUED")
+  committedPrefix Int                      @default(0)
+  recoveryState   String                   @default("NONE")
+  confirmed       Boolean
+  result          Json?
+  errorCode       String?
+  createdAt       DateTime                 @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  successes       PluginMigrationSuccess[]
+  attempts        PluginMigrationAttempt[]
+
+  @@index([slug, createdAt])
+  @@index([phase])
+  @@index([phase, createdAt, id])
+  @@index([slug, phase])
+  @@map("plugin_migration_operations")
+  @@schema("public")
+}
+
+model CoreProcess {
+  bootNonce        String                     @id @db.Uuid
+  instanceId       String                     @db.Uuid
+  kind             String
+  hostname         String
+  pid              Int
+  databaseRole     String
+  startedAt        DateTime                   @default(now())
+  heartbeatAt      DateTime                   @default(now())
+  state            String                     @default("LIVE")
+  drainedAt        DateTime?
+  deathConfirmedAt DateTime?
+  deathProof       Json?
+  leases           PluginOperationLease[]
+  operations       PluginMigrationOperation[]
+  tasks            PluginTask[]
+  taskSlots        PluginTaskExecutionSlot[]
+
+  @@index([state, heartbeatAt])
+  @@map("core_processes")
+  @@schema("public")
+}
+
+enum PluginTrustLevel {
+  builtin
+  signed
+  unsigned
+
+  @@schema("public")
+}
+
+model Theme {
+  id            String                @id @default(cuid())
+  slug          String                @unique
+  version       String
+  target        String
+  name          String
+  manifestJson  Json
+  packageHash   String
+  source        String
+  trustLevel    PluginTrustLevel
+  installedAt   DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  configuration ThemeConfiguration?
+  revisions     ThemeConfigRevision[]
+  packageBlobs  ThemePackageBlob[]
+
+  @@map("themes")
+  @@schema("public")
+}
+
+model ThemeActive {
+  target      String   @id
+  slug        String
+  packageHash String
+  updatedAt   DateTime @updatedAt
+
+  @@map("theme_active")
+  @@schema("public")
+}
+
+model ThemeActivation {
+  id          String   @id @default(cuid())
+  target      String
+  slug        String
+  packageHash String
+  actorId     String
+  createdAt   DateTime @default(now())
+
+  @@index([target, createdAt])
+  @@map("theme_activations")
+  @@schema("public")
+}
+
+model ThemePackageBlob {
+  id          String   @id @default(cuid())
+  themeSlug   String
+  packageHash String
+  bytes       Bytes
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+
+  theme Theme @relation(fields: [themeSlug], references: [slug], onDelete: Cascade)
+
+  @@unique([themeSlug, packageHash])
+  @@map("theme_package_blobs")
+  @@schema("public")
+}
+
+model ThemeConfiguration {
+  slug      String   @id
+  revision  Int      @default(0)
+  values    Json
+  updatedAt DateTime @updatedAt
+  theme     Theme    @relation(fields: [slug], references: [slug], onDelete: Cascade)
+
+  @@map("theme_configurations")
+  @@schema("public")
+}
+
+model ThemeConfigRevision {
+  id        String   @id @default(cuid())
+  slug      String
+  revision  Int
+  values    Json
+  createdAt DateTime @default(now())
+  theme     Theme    @relation(fields: [slug], references: [slug], onDelete: Cascade)
+
+  @@unique([slug, revision])
+  @@map("theme_config_revisions")
+  @@schema("public")
+}
+
+model StorefrontCodeConfiguration {
+  id               String   @id @default("system")
+  revision         Int      @default(0)
+  enabled          Boolean  @default(true)
+  ga4MeasurementId String?
+  metaPixelId      String?
+  baiduSiteKey     String?
+  headCode         String   @default("")
+  bodyStartCode    String   @default("")
+  bodyEndCode      String   @default("")
+  updatedById      String
+  updatedAt        DateTime @updatedAt
+
+  @@map("storefront_code_configurations")
+  @@schema("public")
+}
+
+model StorefrontCodeRevision {
+  id                   String   @id @default(cuid())
+  revision             Int      @unique
+  enabled              Boolean
+  ga4MeasurementId     String?
+  metaPixelId          String?
+  baiduSiteKey         String?
+  headCode             String
+  bodyStartCode        String
+  bodyEndCode          String
+  updatedById          String
+  updatedAt            DateTime
+  createdById          String
+  createdAt            DateTime @default(now())
+  restoredFromRevision Int?
+
+  @@index([createdAt, id])
+  @@map("storefront_code_revisions")
+  @@schema("public")
+}
+
+model AdminAuditEvent {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  summary    Json
+  createdAt  DateTime @default(now())
+
+  @@index([targetType, targetId, createdAt])
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([action, createdAt])
+  @@map("admin_audit_events")
   @@schema("public")
 }
 
@@ -51,7 +360,9 @@ model PluginInstallation {
   pluginSlug  String
   instanceKey String
 
-  enabled Boolean @default(true)
+  enabled                   Boolean @default(true)
+  protectionGeneration      BigInt  @default(0)
+  taskDependencyUnavailable Boolean @default(false)
 
   configJson Json?
 
@@ -61,137 +372,24 @@ model PluginInstallation {
 
   lifecycleWarning String?
 
+  lastFailureAt      DateTime?
+  lastFailureMessage String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  plugin               PluginInstall          @relation(fields: [pluginSlug], references: [slug], onDelete: Cascade)
-  serviceTokens        PluginServiceToken[]
-  webhookSubscriptions WebhookSubscription[]
-  themeExtensions      PluginThemeExtension[]
+  plugin          PluginInstall          @relation(fields: [pluginSlug], references: [slug], onDelete: Cascade)
+  taskPrincipals  PluginPrincipal[]
+  tasks           PluginTask[]
+  pageSessions    PluginPageSession[]
+  purchaseOrigins PluginPurchaseOrigin[]
+  storageQuotas   PluginStorageQuota[]
 
   @@unique([pluginSlug, instanceKey])
   @@index([pluginSlug])
   @@index([enabled])
   @@index([deletedAt])
+  @@index([instanceKey, enabled, deletedAt])
   @@map("plugin_installations")
-  @@schema("public")
-}
-
-// ============================================================
-// PLUGIN SERVICE TOKEN
-// ============================================================
-model PluginServiceToken {
-  id             String    @id @default(cuid())
-  installationId String
-  tokenHash      String
-  status         String    @default("active")
-  expiresAt      DateTime
-  issuedAt       DateTime  @default(now())
-  lastUsedAt     DateTime?
-
-  installation PluginInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
-
-  @@index([installationId])
-  @@index([tokenHash])
-  @@index([status])
-  @@map("plugin_service_tokens")
-  @@schema("public")
-}
-
-// ============================================================
-// WEBHOOK SUBSCRIPTION
-// ============================================================
-model WebhookSubscription {
-  id             String   @id @default(cuid())
-  installationId String
-  eventType      String
-  deliveryMode   String   @default("internal")
-  endpointUrl    String?
-  secret         String?
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  installation PluginInstallation   @relation(fields: [installationId], references: [id], onDelete: Cascade)
-  deliveryLogs WebhookDeliveryLog[]
-  deadLetters  WebhookDeadLetter[]
-
-  @@index([installationId])
-  @@index([eventType])
-  @@index([active])
-  @@map("webhook_subscriptions")
-  @@schema("public")
-}
-
-// ============================================================
-// WEBHOOK DELIVERY LOG
-// ============================================================
-model WebhookDeliveryLog {
-  id             String   @id @default(cuid())
-  subscriptionId String
-  eventId        String
-  attempt        Int      @default(1)
-  status         String
-  responseCode   Int?
-  responseBody   String?
-  errorMessage   String?
-  deliveredAt    DateTime @default(now())
-  latencyMs      Int?
-
-  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-
-  @@index([subscriptionId])
-  @@index([eventId])
-  @@index([status])
-  @@map("webhook_delivery_logs")
-  @@schema("public")
-}
-
-// ============================================================
-// WEBHOOK DEAD LETTER
-// ============================================================
-model WebhookDeadLetter {
-  id             String    @id @default(cuid())
-  eventId        String
-  subscriptionId String
-  eventType      String
-  payload        Json
-  lastError      String?
-  retryCount     Int       @default(0)
-  createdAt      DateTime  @default(now())
-  replayedAt     DateTime?
-
-  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-
-  @@index([subscriptionId])
-  @@index([eventId])
-  @@index([eventType])
-  @@map("webhook_dead_letters")
-  @@schema("public")
-}
-
-// ============================================================
-// PLUGIN THEME EXTENSION
-// ============================================================
-model PluginThemeExtension {
-  id             String   @id @default(cuid())
-  installationId String
-  kind           String
-  extensionId    String
-  name           String
-  schema         Json?
-  dataEndpoint   String?
-  targetPosition String?
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  installation PluginInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
-
-  @@unique([installationId, extensionId])
-  @@index([installationId])
-  @@index([kind])
-  @@index([active])
-  @@map("plugin_theme_extensions")
   @@schema("public")
 }

@@ -48,38 +48,26 @@
       "shared/logger/*": [
         "../../packages/shared/dist/shared/src/logger/*"
       ],
+      "shared/trusted-proxies": [
+        "../../packages/shared/dist/shared/src/trusted-proxies"
+      ],
+      "shared/plugin-signing": [
+        "../../packages/shared/dist/shared/src/plugin-signing"
+      ],
       "@shared/security": [
         "../../packages/shared/dist/shared/src/security/index"
       ],
       "@shared/security/*": [
         "../../packages/shared/dist/shared/src/security/*"
       ],
-      "@shared/observability": [
-        "../../packages/shared/dist/shared/src/observability/index"
-      ],
-      "@shared/observability/*": [
-        "../../packages/shared/dist/shared/src/observability/*"
-      ],
       "@jiffoo/shared": [
-        "../../packages/shared/dist/shared/index"
+        "../../packages/shared/dist/shared/src/core-runtime"
       ],
       "@jiffoo/shared/versioning": [
         "../../packages/shared/dist/shared/src/versioning/index"
       ],
       "@jiffoo/shared/versioning/*": [
         "../../packages/shared/dist/shared/src/versioning/*"
-      ],
-      "shared/domain/traffic": [
-        "../../packages/shared/dist/shared/src/domain/traffic/index"
-      ],
-      "shared/domain/qrcode": [
-        "../../packages/shared/dist/shared/src/domain/qrcode/index"
-      ],
-      "shared/domain/rbac": [
-        "../../packages/shared/dist/shared/src/domain/rbac/index"
-      ],
-      "shared/domain/*": [
-        "../../packages/shared/dist/shared/src/domain/*"
       ]
     },
     "moduleResolution": "node",

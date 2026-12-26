@@ -1,17 +1,5 @@
-import { OutboxService } from '@/infra/outbox';
-
-function parseJsonRecord(value: unknown): Record<string, unknown> {
-  if (!value) return {};
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-    } catch {
-      return {};
-    }
-  }
-  return typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
+import { emitEvent } from '@/infra/events/emit';
+import { OrderService } from '@/core/order/service';
 
 type EmitOrderPaidInput = {
   paymentId?: string;
@@ -23,62 +11,27 @@ type EmitOrderPaidInput = {
   actorId?: string;
 };
 
+/**
+ * Emit the order.paid event.
+ *
+ * The payload body is produced by the order module, which owns the order table
+ * and the catalog snapshot captured with every order item.
+ */
 export async function emitOrderPaidEvent(
   tx: any,
   orderId: string,
   input: EmitOrderPaidInput = {},
 ) {
-  const order = await tx.order.findUnique({
-    where: { id: orderId },
-    include: {
-      items: {
-        include: {
-          product: {
-            select: {
-              id: true,
-              name: true,
-              typeData: true,
-            },
-          },
-          variant: {
-            select: {
-              id: true,
-              name: true,
-              skuCode: true,
-            },
-          },
-        },
-      },
-    },
-  });
+  const order = await OrderService.getOrderPaidPayload(tx, orderId);
 
   if (!order) {
     return null;
   }
 
   const payload = {
-    event: 'order.paid',
     orderId: order.id,
     userId: order.userId,
-    order: {
-      id: order.id,
-      userId: order.userId,
-      customerEmail: order.customerEmail,
-      totalAmount: Number(order.totalAmount),
-      currency: order.currency,
-      items: order.items.map((item: any) => ({
-        id: item.id,
-        productId: item.productId,
-        variantId: item.variantId,
-        productName: item.product?.name,
-        variantName: item.variant?.name,
-        skuCode: item.variant?.skuCode,
-        quantity: item.quantity,
-        unitPrice: Number(item.unitPrice),
-        fulfillmentData: parseJsonRecord(item.fulfillmentData),
-        productTypeData: parseJsonRecord(item.product?.typeData),
-      })),
-    },
+    order,
     payment: {
       paymentId: input.paymentId,
       paymentMethod: input.paymentMethod,
@@ -89,7 +42,7 @@ export async function emitOrderPaidEvent(
     metadata: input.metadata || {},
   };
 
-  await OutboxService.emit(tx, 'order.paid', order.id, payload, {
+  await emitEvent(tx, 'order.paid', 1, order.id, payload, {
     actorId: input.actorId || order.userId,
   });
 

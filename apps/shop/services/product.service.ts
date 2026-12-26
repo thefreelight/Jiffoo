@@ -9,6 +9,7 @@
  */
 
 import { productsApi } from '@/lib/api';
+import { storefrontApiPath } from '@/lib/server-api-path';
 
 // Re-export DTO types from shared
 export type { ShopProductListItemDTO, ShopProductDetailDTO, ProductCategory, ProductSearchFilters } from 'shared';
@@ -27,7 +28,7 @@ async function getProductServerSide(
         throw new Error('API_SERVICE_URL is not set');
     }
 
-    const url = new URL(`/api/products/${id}`, baseUrl);
+    const url = new URL(storefrontApiPath(`/products/${id}`, process.env.JIFFOO_DEPLOYMENT), baseUrl);
     if (locale) {
         url.searchParams.set('locale', locale);
     }

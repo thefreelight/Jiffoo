@@ -3,7 +3,6 @@
 This document defines the **required** request/response contract for `apps/api` (api-core). It exists to make:
 
 - OpenAPI (`apps/api/openapi.json`) a *true* source of truth
-- The generated npm SDK (`packages/core-api-sdk`) strongly typed and stable
 - Errors/pagination consistent across all modules
 
 If an endpoint cannot follow these rules (e.g., proxy/gateway passthrough), it must be explicitly classified as an exception in **“Passthrough Endpoints”** below.
@@ -168,8 +167,7 @@ Rules:
 
 The following endpoint groups are **passthrough** and are NOT required to return `ApiResponse<T>` on success:
 
-- **Theme App Gateway** (`tags: theme-app-gateway`): `/theme-app/...`
-- **Plugin Gateway** (`tags: plugin-gateway`): `/api/extensions/plugin/{slug}/api...`
+- **Plugin Gateway** (`tags: plugin-gateway`): `/api/v1/extensions/plugin/{slug}/api...`
 - **System/Docs** endpoints returning non-business payloads (e.g. `/openapi.json`, health checks)
 
 Rules for passthrough endpoints:
@@ -202,7 +200,7 @@ OpenAPI must be sufficiently specific to generate useful types.
 
 ### Example: Account Profile (read)
 
-`GET /api/account/profile`
+`GET /api/v1/account/profile`
 
 Success `200`:
 
@@ -230,7 +228,7 @@ Success `200`:
 
 ### Example: Products List (paged)
 
-`GET /api/products?page=1&limit=10`
+`GET /api/v1/products?page=1&limit=10`
 
 Success `200`:
 

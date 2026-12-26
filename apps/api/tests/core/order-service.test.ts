@@ -19,46 +19,44 @@ vi.mock('@/config/database', () => ({
   prisma: {
     user: { findUnique: vi.fn() },
     product: { findMany: vi.fn() },
+    systemSettings: { findUnique: vi.fn().mockResolvedValue({ settings: {} }) },
     order: {
       create: vi.fn(),
       findFirst: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       count: vi.fn(),
     },
-    store: { findFirst: vi.fn() },
     refund: { create: vi.fn(), findUnique: vi.fn() },
     refundLedger: { create: vi.fn() },
     paymentLedger: { create: vi.fn() },
-    externalProductLink: { findFirst: vi.fn() },
-    externalVariantLink: { findFirst: vi.fn() },
+    payment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    cart: { findUnique: vi.fn().mockResolvedValue(null) },
+    eventRecord: { create: vi.fn().mockResolvedValue({ id: 'event-1' }) },
+    eventDelivery: { create: vi.fn().mockResolvedValue({ id: 'delivery-1' }), createMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn(async (query: any) => {
+      const sql = (Array.isArray(query) ? query : query.strings ?? []).join(' ');
+      return sql.includes('order_number_counters') ? [{ last_value: 1 }] : [];
+    }),
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
   },
 }));
 
-vi.mock('@/core/admin/system-settings/service', () => ({
+vi.mock('@/core/settings/service', () => ({
   systemSettingsService: {
     getShopCurrency: vi.fn().mockResolvedValue('USD'),
     getCheckoutCountriesRequireStatePostal: vi.fn().mockResolvedValue(['US', 'CA']),
   },
 }));
 
-vi.mock('@/core/order/hooks', () => ({
-  getOrderHooks: vi.fn().mockReturnValue({
-    onOrderCompleted: vi.fn().mockResolvedValue(undefined),
-    onOrderRefunded: vi.fn().mockResolvedValue(undefined),
-  }),
-}));
-
 vi.mock('@/core/order/status-history', () => ({
   recordOrderStatusHistory: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@/core/notification/push-notification.service', () => ({
-  PushNotificationService: {
-    sendOrderStatusUpdate: vi.fn().mockResolvedValue(undefined),
-  },
+vi.mock('@/core/notifications/service', () => ({
+  createOrderNotification: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/core/logger/unified-logger', () => ({
@@ -68,11 +66,6 @@ vi.mock('@/core/logger/unified-logger', () => ({
   },
 }));
 
-vi.mock('@/infra/outbox', () => ({
-  OutboxService: {
-    emit: vi.fn().mockResolvedValue(undefined),
-  },
-}));
 
 vi.mock('@/core/inventory/service', () => ({
   InventoryService: {
@@ -82,10 +75,16 @@ vi.mock('@/core/inventory/service', () => ({
   },
 }));
 
-vi.mock('@/core/warehouse/service', () => ({
-  WarehouseService: {
-    getDefaultWarehouse: vi.fn().mockResolvedValue({ id: 'wh-1' }),
-  },
+vi.mock('@/core/checkout/service', () => ({
+  CheckoutService: { quoteItems: vi.fn() },
+}));
+
+vi.mock('@/core/extensions/registry', () => ({
+  resolveSingleProvider: vi.fn(),
+}));
+
+vi.mock('@/core/extensions/runtime/plugin-runtime', () => ({
+  callContract: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -93,11 +92,12 @@ vi.mock('@/core/warehouse/service', () => ({
 // ---------------------------------------------------------------------------
 
 import { OrderService } from '@/core/order/service';
+import { systemSettingsService } from '@/core/settings/service';
 import { prisma } from '@/config/database';
-import { getOrderHooks } from '@/core/order/hooks';
-import { PushNotificationService } from '@/core/notification/push-notification.service';
 import { InventoryService } from '@/core/inventory/service';
-import { OutboxService } from '@/infra/outbox';
+import { CheckoutService } from '@/core/checkout/service';
+import { resolveSingleProvider } from '@/core/extensions/registry';
+import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 
 // ---------------------------------------------------------------------------
 // Typed mock helpers
@@ -112,21 +112,16 @@ const mockPrisma = prisma as unknown as {
     findUnique: ReturnType<typeof vi.fn>;
     findMany: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
   };
-  store: { findFirst: ReturnType<typeof vi.fn> };
   refund: { create: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
   refundLedger: { create: ReturnType<typeof vi.fn> };
   paymentLedger: { create: ReturnType<typeof vi.fn> };
-  externalProductLink: { findFirst: ReturnType<typeof vi.fn> };
-  externalVariantLink: { findFirst: ReturnType<typeof vi.fn> };
+  $queryRaw: ReturnType<typeof vi.fn>;
   $transaction: ReturnType<typeof vi.fn>;
 };
 
-const mockGetOrderHooks = getOrderHooks as ReturnType<typeof vi.fn>;
-const mockPushNotification = PushNotificationService as {
-  sendOrderStatusUpdate: ReturnType<typeof vi.fn>;
-};
 const mockInventory = InventoryService as unknown as {
   getAvailableStockByVariantIds: ReturnType<typeof vi.fn>;
   decrementStock: ReturnType<typeof vi.fn>;
@@ -141,20 +136,21 @@ const NOW = new Date('2025-06-01T12:00:00Z');
 
 const TEST_USER = { email: 'buyer@example.com' };
 
-const TEST_STORE = { id: 'store-1', createdAt: new Date('2025-01-01') };
-
 const TEST_PRODUCT = {
   id: 'prod-1',
   name: 'Widget',
+  productType: 'physical',
+  typeData: { images: ['widget.png'] },
+  translations: [],
   requiresShipping: false,
   isActive: true,
   variants: [
-    { id: 'var-1', name: 'Default', salePrice: 25, isActive: true },
+    { id: 'var-1', name: 'Default', salePrice: 25, isActive: true, skuCode: null, attributes: null },
   ],
 };
 
 const makeCreatedOrder = (overrides: Record<string, unknown> = {}) => ({
-  id: 'order-1',
+  id: 'order-1', orderNumber: 'JF-20261012-0001',
   userId: 'user-1',
   status: 'PENDING',
   paymentStatus: 'PENDING',
@@ -172,8 +168,8 @@ const makeCreatedOrder = (overrides: Record<string, unknown> = {}) => ({
       variantId: 'var-1',
       quantity: 2,
       unitPrice: 25,
-      product: { name: 'Widget' },
-      variant: { name: 'Default' },
+      lineTotal: 50,
+      catalogSnapshot: { source: 'order-time', productId: 'prod-1', variantId: 'var-1', productName: 'Widget', variantName: 'Default', skuCode: null, variantAttributes: null, productType: 'physical', productTypeData: null, productImages: [], productTranslations: {} },
     },
   ],
   ...overrides,
@@ -188,13 +184,16 @@ describe('OrderService', () => {
     vi.clearAllMocks();
 
     // Re-apply default mock returns that are needed across most tests
-    mockPrisma.store.findFirst.mockResolvedValue(TEST_STORE);
-    mockPrisma.externalProductLink.findFirst.mockResolvedValue(null);
-    mockPrisma.externalVariantLink.findFirst.mockResolvedValue(null);
     mockPrisma.refund.findUnique.mockResolvedValue(null);
     mockPrisma.refundLedger.create.mockResolvedValue({});
     mockPrisma.paymentLedger.create.mockResolvedValue({});
     mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map([['var-1', 10]]));
+    (CheckoutService.quoteItems as ReturnType<typeof vi.fn>).mockResolvedValue({
+      shippingOptions: [{ id: 'free-shipping:free', providerSlug: 'free-shipping', label: 'Free shipping', amountMinor: 0 }],
+      paymentMethods: [{ providerSlug: 'manual-payment' }],
+    });
+    (resolveSingleProvider as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    (callContract as ReturnType<typeof vi.fn>).mockResolvedValue({ unpaidTimeoutMinutes: 4320, supportedCurrencies: ['USD'], account: { namespace: 'fixture', merchantAccount: 'fixture', environment: 'test' } });
     (mockPrisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
       (fn: (tx: unknown) => unknown) => fn(mockPrisma)
     );
@@ -207,7 +206,26 @@ describe('OrderService', () => {
   describe('createOrder', () => {
     const orderData = {
       items: [{ productId: 'prod-1', variantId: 'var-1', quantity: 2 }],
+      shippingAddress: { firstName: 'Buyer', lastName: 'One', phone: '+1', addressLine1: '1 Test St', city: 'Test', state: 'CA', postalCode: '94016', country: 'US' },
+      shippingOptionId: 'free-shipping:free',
+      paymentMethod: 'manual-payment',
+      expectedTotal: '50.00',
+      idempotencyKey: 'idem-order-1',
     };
+    it.each([[[]], [['DE']]])('allows omitted state and postal code when the configured list %j excludes the destination', async countries => {
+      vi.mocked(systemSettingsService.getCheckoutCountriesRequireStatePostal).mockResolvedValueOnce(countries);
+      mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
+      mockPrisma.product.findMany.mockResolvedValue([TEST_PRODUCT]);
+      mockPrisma.order.create.mockResolvedValue(makeCreatedOrder());
+      await expect(OrderService.createOrder('user-1', { ...orderData, shippingAddress: { ...orderData.shippingAddress, state: '', postalCode: '' } })).resolves.toMatchObject({ order: { id: 'order-1' }, replayed: false });
+    });
+    it('requires both state and postal code for a configured destination', async () => {
+      vi.mocked(systemSettingsService.getCheckoutCountriesRequireStatePostal).mockResolvedValueOnce(['US']);
+      mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
+      mockPrisma.product.findMany.mockResolvedValue([TEST_PRODUCT]);
+      await expect(OrderService.createOrder('user-1', { ...orderData, shippingAddress: { ...orderData.shippingAddress, state: '', postalCode: '' } })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(mockPrisma.order.create).not.toHaveBeenCalled();
+    });
 
     it('should validate products, calculate total, create order, emit event, and deduct stock', async () => {
       const createdOrder = makeCreatedOrder();
@@ -219,11 +237,10 @@ describe('OrderService', () => {
 
       const result = await OrderService.createOrder('user-1', orderData);
 
-      // Verified user exists
-      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-        select: { email: true },
-      });
+      // Verified user exists (read through the auth module's public identity projection)
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'user-1' } }),
+      );
 
       // Batch-fetched products
       expect(mockPrisma.product.findMany).toHaveBeenCalledWith({
@@ -247,16 +264,18 @@ describe('OrderService', () => {
       expect(mockInventory.decrementStock).toHaveBeenCalledWith(
         mockPrisma,
         'var-1',
-        2
+        2,
+        expect.objectContaining({ type: expect.any(String) })
       );
 
       // Returns formatted response
-      expect(result).toMatchObject({
-        id: 'order-1',
-        userId: 'user-1',
-        totalAmount: 50,
-        currency: 'USD',
-        status: 'PENDING',
+      expect(result.replayed).toBe(false);
+      expect(result.order).toMatchObject({
+          id: 'order-1', orderNumber: 'JF-20261012-0001',
+          userId: 'user-1',
+          totalAmount: 50,
+          currency: 'USD',
+          status: 'PENDING',
       });
     });
 
@@ -264,14 +283,14 @@ describe('OrderService', () => {
       mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
 
       await expect(
-        OrderService.createOrder('user-1', { items: [] })
+        OrderService.createOrder('user-1', { items: [], expectedTotal: '0.00', idempotencyKey: 'empty-order' } as any)
       ).rejects.toThrow('Order must contain at least one item');
 
       expect(mockPrisma.order.create).not.toHaveBeenCalled();
     });
 
     it('should throw when a variant has insufficient stock', async () => {
-      const lowStockProduct = {
+      const insufficientStockProduct = {
         ...TEST_PRODUCT,
         variants: [
           { id: 'var-1', name: 'Default', salePrice: 25, isActive: true },
@@ -279,12 +298,17 @@ describe('OrderService', () => {
       };
 
       mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
-      mockPrisma.product.findMany.mockResolvedValue([lowStockProduct]);
+      mockPrisma.product.findMany.mockResolvedValue([insufficientStockProduct]);
       mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map([['var-1', 1]]));
 
       await expect(
         OrderService.createOrder('user-1', {
           items: [{ productId: 'prod-1', variantId: 'var-1', quantity: 5 }],
+          shippingAddress: orderData.shippingAddress,
+          shippingOptionId: 'free-shipping:free',
+          paymentMethod: 'manual-payment',
+          expectedTotal: '125.00',
+          idempotencyKey: 'idem-order-2',
         })
       ).rejects.toThrow('Insufficient stock for variant Default of product: Widget');
 
@@ -297,7 +321,7 @@ describe('OrderService', () => {
   // -----------------------------------------------------------------------
 
   describe('cancelOrder', () => {
-    it('should restore stock, update status to CANCELLED, and send push notification', async () => {
+    it('should restore stock and update status to CANCELLED', async () => {
       const pendingOrder = makeCreatedOrder({ status: 'PENDING' });
       const cancelledOrder = makeCreatedOrder({
         status: 'CANCELLED',
@@ -314,7 +338,8 @@ describe('OrderService', () => {
       expect(mockInventory.incrementStock).toHaveBeenCalledWith(
         mockPrisma,
         'var-1',
-        2
+        2,
+        expect.objectContaining({ type: expect.any(String) })
       );
 
       // Updated order to CANCELLED
@@ -328,13 +353,6 @@ describe('OrderService', () => {
         })
       );
 
-      // Push notification sent
-      expect(mockPushNotification.sendOrderStatusUpdate).toHaveBeenCalledWith(
-        'user-1',
-        'order-1',
-        'CANCELLED'
-      );
-
       expect(result.status).toBe('CANCELLED');
     });
 
@@ -343,199 +361,16 @@ describe('OrderService', () => {
 
       await expect(
         OrderService.cancelOrder('nonexistent', 'user-1', 'reason')
-      ).rejects.toThrow('Order not found');
+      ).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 });
     });
 
-    it('should throw when order status is not PENDING', async () => {
+    it('should reject cancellation outside the pending state', async () => {
       const shippedOrder = makeCreatedOrder({ status: 'SHIPPED' });
       mockPrisma.order.findFirst.mockResolvedValue(shippedOrder);
 
       await expect(
         OrderService.cancelOrder('order-1', 'user-1', 'reason')
-      ).rejects.toThrow('Only pending orders can be cancelled');
-
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // completeOrder
-  // -----------------------------------------------------------------------
-
-  describe('completeOrder', () => {
-    it('should update status to COMPLETED/PAID, send push notification, and fire hooks', async () => {
-      const pendingOrder = makeCreatedOrder({ status: 'PENDING' });
-      const completedOrder = makeCreatedOrder({
-        status: 'COMPLETED',
-        paymentStatus: 'PAID',
-      });
-
-      mockPrisma.order.findUnique.mockResolvedValue(pendingOrder);
-      mockPrisma.order.update.mockResolvedValue(completedOrder);
-
-      const mockHooks = {
-        onOrderCompleted: vi.fn().mockResolvedValue(undefined),
-        onOrderRefunded: vi.fn().mockResolvedValue(undefined),
-      };
-      mockGetOrderHooks.mockReturnValue(mockHooks);
-
-      const result = await OrderService.completeOrder('order-1');
-
-      // Updated to COMPLETED + PAID
-      expect(mockPrisma.order.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'order-1' },
-          data: { status: 'COMPLETED', paymentStatus: 'PAID' },
-        })
-      );
-
-      // Push notification for PAID
-      expect(mockPushNotification.sendOrderStatusUpdate).toHaveBeenCalledWith(
-        'user-1',
-        'order-1',
-        'PAID'
-      );
-
-      // Hooks fired
-      expect(mockHooks.onOrderCompleted).toHaveBeenCalledWith('order-1');
-
-      expect(result.status).toBe('COMPLETED');
-      expect(result.paymentStatus).toBe('PAID');
-    });
-
-    it('should throw when order is not found', async () => {
-      mockPrisma.order.findUnique.mockResolvedValue(null);
-
-      await expect(OrderService.completeOrder('nonexistent')).rejects.toThrow(
-        'Order not found'
-      );
-
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-
-    it('should throw when order is already completed', async () => {
-      const completedOrder = makeCreatedOrder({ status: 'COMPLETED' });
-      mockPrisma.order.findUnique.mockResolvedValue(completedOrder);
-
-      await expect(OrderService.completeOrder('order-1')).rejects.toThrow(
-        'Order is already completed'
-      );
-
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // refundOrder
-  // -----------------------------------------------------------------------
-
-  describe('refundOrder', () => {
-    it('should create refund record, restore stock, update status, and fire hooks', async () => {
-      const paidOrder = {
-        ...makeCreatedOrder({ status: 'COMPLETED', paymentStatus: 'PAID', totalAmount: 50 }),
-        payments: [
-          { id: 'pay-1', status: 'SUCCEEDED', paymentMethod: 'stripe', currency: 'USD', createdAt: NOW },
-        ],
-      };
-      const refundedOrder = makeCreatedOrder({
-        status: 'REFUNDED',
-        paymentStatus: 'REFUNDED',
-      });
-
-      mockPrisma.order.findUnique.mockResolvedValue(paidOrder);
-      mockPrisma.refund.create.mockResolvedValue({
-        id: 'refund-1',
-        amount: 50,
-        currency: 'USD',
-        reason: 'Full refund requested by admin',
-      });
-      mockPrisma.order.update.mockResolvedValue(refundedOrder);
-
-      const mockHooks = {
-        onOrderCompleted: vi.fn().mockResolvedValue(undefined),
-        onOrderRefunded: vi.fn().mockResolvedValue(undefined),
-      };
-      mockGetOrderHooks.mockReturnValue(mockHooks);
-
-      const result = await OrderService.refundOrder('order-1');
-
-      // Refund record created inside transaction
-      expect(mockPrisma.refund.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          orderId: 'order-1',
-          paymentId: 'pay-1',
-          amount: 50,
-          status: 'COMPLETED',
-          reason: 'Full refund requested by admin',
-          provider: 'STRIPE',
-          idempotencyKey: 'ref_order-1_full',
-        }),
-      });
-
-      // Order updated to REFUNDED
-      expect(mockPrisma.order.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'order-1' },
-          data: { status: 'REFUNDED', paymentStatus: 'REFUNDED' },
-        })
-      );
-
-      expect(OutboxService.emit).toHaveBeenCalledWith(
-        mockPrisma,
-        'order.refunded',
-        'order-1',
-        {
-          id: 'order-1',
-          orderId: 'order-1',
-          refundId: 'refund-1',
-          userId: 'user-1',
-          paymentId: 'pay-1',
-          amount: 50,
-          currency: 'USD',
-          fullyRefunded: true,
-          reason: 'Full refund requested by admin',
-          items: [{ orderItemId: 'item-1', quantity: 2 }],
-        },
-      );
-
-      // Stock restored
-      expect(mockInventory.incrementStock).toHaveBeenCalledWith(
-        mockPrisma,
-        'var-1',
-        2
-      );
-
-      // Push notification sent
-      expect(mockPushNotification.sendOrderStatusUpdate).toHaveBeenCalledWith(
-        'user-1',
-        'order-1',
-        'REFUNDED'
-      );
-
-      // Refund hooks fired
-      expect(mockHooks.onOrderRefunded).toHaveBeenCalledWith('order-1');
-
-      expect(result.status).toBe('REFUNDED');
-    });
-
-    it('should throw when order is not found', async () => {
-      mockPrisma.order.findUnique.mockResolvedValue(null);
-
-      await expect(OrderService.refundOrder('nonexistent')).rejects.toThrow(
-        'Order not found'
-      );
-    });
-
-    it('should throw when order is already refunded', async () => {
-      const refundedOrder = {
-        ...makeCreatedOrder({ paymentStatus: 'REFUNDED' }),
-        payments: [],
-      };
-      mockPrisma.order.findUnique.mockResolvedValue(refundedOrder);
-
-      await expect(OrderService.refundOrder('order-1')).rejects.toThrow(
-        'Order is already refunded'
-      );
+      ).rejects.toThrow('Invalid order transition from SHIPPED to CANCELLED');
 
       expect(mockPrisma.order.update).not.toHaveBeenCalled();
     });
@@ -577,6 +412,147 @@ describe('OrderService', () => {
       expect(result.items).toHaveLength(1);
       expect(result.items[0].id).toBe('order-1');
       expect(result.items[0].currency).toBe('USD');
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // the state transitions of the order state machine
+  // -----------------------------------------------------------------------
+
+  describe('applyPaymentSucceeded', () => {
+    it('writes the paid state with the state it read as its own predicate', async () => {
+      mockPrisma.order.findUnique.mockResolvedValue(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 1 });
+
+      const decision = await OrderService.applyPaymentSucceeded(mockPrisma as any, {
+        orderId: 'order-1', actorType: 'system',
+      });
+
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', status: 'PENDING', paymentStatus: 'PENDING' },
+        data: { status: 'PROCESSING', paymentStatus: 'PAID' },
+      });
+      expect(decision).toMatchObject({
+        status: 'PROCESSING', paymentStatus: 'PAID', changed: true,
+        refundRequired: false, refundReason: null,
+      });
+    });
+
+    it('does not overwrite a newer state and keeps the decision truthful when the expected state no longer holds', async () => {
+      mockPrisma.order.findUnique
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }))
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'PROCESSING', paymentStatus: 'PAID' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 0 });
+
+      const decision = await OrderService.applyPaymentSucceeded(mockPrisma as any, {
+        orderId: 'order-1', actorType: 'system',
+      });
+
+      // The write that lost the race carries the state it read, so it never
+      // overwrites the newer state of the order.
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', status: 'PENDING', paymentStatus: 'PENDING' },
+        data: { status: 'PROCESSING', paymentStatus: 'PAID' },
+      });
+      expect(decision).toMatchObject({
+        status: 'PROCESSING', paymentStatus: 'PAID', changed: false,
+        refundRequired: true, refundReason: 'additional_successful_payment',
+      });
+    });
+  });
+
+  describe('applyPaymentFailed', () => {
+    it('writes the failed state with the state it read as its own predicate', async () => {
+      mockPrisma.order.findUnique.mockResolvedValue(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 1 });
+
+      const decision = await OrderService.applyPaymentFailed(mockPrisma as any, {
+        orderId: 'order-1', actorType: 'system',
+      });
+
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', status: 'PENDING', paymentStatus: 'PENDING' },
+        data: { paymentStatus: 'FAILED' },
+      });
+      expect(decision).toMatchObject({ status: 'PENDING', paymentStatus: 'FAILED', changed: true });
+    });
+
+    it('does not downgrade a paid order when the expected state no longer holds', async () => {
+      mockPrisma.order.findUnique
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }))
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'PROCESSING', paymentStatus: 'PAID' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 0 });
+
+      const decision = await OrderService.applyPaymentFailed(mockPrisma as any, {
+        orderId: 'order-1', actorType: 'system',
+      });
+
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledTimes(1);
+      expect(decision).toMatchObject({ status: 'PROCESSING', paymentStatus: 'PAID', changed: false });
+    });
+  });
+
+  describe('markRefunded', () => {
+    it('writes the refunded state with the state it read as its own predicate', async () => {
+      mockPrisma.order.findUnique.mockResolvedValue(makeCreatedOrder({ status: 'PROCESSING', paymentStatus: 'PAID' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await OrderService.markRefunded(mockPrisma as any, {
+        orderId: 'order-1', actorId: 'admin-1',
+      });
+
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', status: 'PROCESSING', paymentStatus: 'PAID' },
+        data: { status: 'REFUNDED', paymentStatus: 'REFUNDED' },
+      });
+      expect(result).toMatchObject({ status: 'REFUNDED', paymentStatus: 'REFUNDED' });
+    });
+
+    it('does not refund an order whose state changed under the writer', async () => {
+      mockPrisma.order.findUnique
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'PROCESSING', paymentStatus: 'PAID' }))
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'REFUNDED', paymentStatus: 'REFUNDED' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        OrderService.markRefunded(mockPrisma as any, { orderId: 'order-1', actorId: 'admin-1' })
+      ).rejects.toMatchObject({ code: 'INVALID_ORDER_TRANSITION' });
+
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('cancelOrderByAdmin', () => {
+    it('locks the order and writes the cancellation with the state it read as its own predicate', async () => {
+      mockPrisma.order.findUnique.mockResolvedValue(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 1 });
+
+      await OrderService.cancelOrderByAdmin(mockPrisma as any, {
+        orderId: 'order-1', cancelReason: 'Admin request',
+      });
+
+      // The state machine takes the order row lock itself, so every caller
+      // is safe.
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', status: 'PENDING', paymentStatus: 'PENDING' },
+        data: { status: 'CANCELLED', cancelReason: 'Admin request', cancelledAt: expect.any(Date) },
+      });
+    });
+
+    it('does not cancel an order whose state changed under the writer', async () => {
+      mockPrisma.order.findUnique
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'PENDING', paymentStatus: 'PENDING' }))
+        .mockResolvedValueOnce(makeCreatedOrder({ status: 'SHIPPED', paymentStatus: 'PENDING' }));
+      mockPrisma.order.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        OrderService.cancelOrderByAdmin(mockPrisma as any, { orderId: 'order-1', cancelReason: 'Admin request' })
+      ).rejects.toMatchObject({ code: 'INVALID_ORDER_TRANSITION' });
+
+      expect(mockPrisma.order.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.order.update).not.toHaveBeenCalled();
     });
   });
 });

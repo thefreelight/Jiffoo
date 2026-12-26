@@ -1,33 +1,5 @@
 // commerce.prisma — Store, Category, Product, Variant, Translation,
-//                   Discount*, Order, OrderItem, Cart, CartItem, Recommendation*
-
-// ============================================================
-// STORE
-// ============================================================
-model Store {
-  id               String   @id @default(cuid())
-  name             String
-  slug             String   @unique
-  domain           String?  @unique
-  status           String   @default("active")
-  currency         String   @default("USD")
-  defaultLocale    String   @default("en")
-  supportedLocales Json?
-  settings         Json?
-  logo             String?
-  themeConfig      Json?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-
-  users     User[]
-  products  Product[]
-  orders    Order[]
-  errorLogs ErrorLog[]
-
-  @@index([status])
-  @@map("stores")
-  @@schema("public")
-}
+//                   Order, OrderItem, Cart, CartItem
 
 // ============================================================
 // CATEGORY
@@ -43,19 +15,34 @@ model Category {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  // SEO fields
-  metaTitle       String?
-  metaDescription String?
-  canonicalUrl    String?
-  structuredData  Json?
-
   // Relations
-  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
-  children Category[] @relation("CategoryHierarchy")
-  products Product[]
+  parent       Category?             @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children     Category[]            @relation("CategoryHierarchy")
+  products     Product[]
+  translations CategoryTranslation[]
 
   @@index([parentId])
+  @@index([parentId, sortOrder])
+  @@index([sortOrder, id])
   @@map("categories")
+  @@schema("public")
+}
+
+model CategoryTranslation {
+  id          String   @id @default(cuid())
+  categoryId  String
+  locale      String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, locale])
+  @@index([categoryId])
+  @@index([locale])
+  @@map("category_translations")
   @@schema("public")
 }
 
@@ -65,10 +52,10 @@ model Category {
 model Product {
   id          String   @id @default(cuid())
   name        String
+  spuCode     String
   slug        String   @unique
   description String?
   isActive    Boolean  @default(true)
-  storeId     String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -84,28 +71,20 @@ model Product {
   requiresShipping Boolean @default(true)
   shippingClass    String?
 
-  // SEO fields
-  metaTitle       String?
-  metaDescription String?
-  canonicalUrl    String?
-  structuredData  Json?
-
   // Relations
-  store                 Store                  @relation(fields: [storeId], references: [id])
-  categoryId            String?
-  category              Category?              @relation(fields: [categoryId], references: [id])
-  orderItems            OrderItem[]
-  cartItems             CartItem[]
-  inventoryReservations InventoryReservation[]
-  translations          ProductTranslation[]
-  variants              ProductVariant[]
-  discountProducts      DiscountProduct[]
-  affinitiesAsA         ProductAffinity[]      @relation("ProductAffinityA")
-  affinitiesAsB         ProductAffinity[]      @relation("ProductAffinityB")
+  categoryId   String?
+  category     Category?            @relation(fields: [categoryId], references: [id])
+  orderItems   OrderItem[]
+  cartItems    CartItem[]
+  translations ProductTranslation[]
+  variants     ProductVariant[]
 
   @@index([categoryId])
   @@index([productType])
-  @@index([storeId])
+  @@index([isActive, createdAt])
+  @@index([name, id])
+  @@index([updatedAt, id])
+  @@index([createdAt, id])
   @@map("products")
   @@schema("public")
 }
@@ -120,26 +99,28 @@ model ProductVariant {
   attributes Json?
   salePrice  Decimal  @default(0) @db.Decimal(18, 2)
   costPrice  Decimal? @db.Decimal(18, 2)
-  // Legacy compatibility field. Authoritative stock is warehouse_inventories.available.
-  baseStock  Int      @default(0)
-  skuCode    String?
+  // The strike-through price of the variant. It is never below the sale
+  // price of the same variant and it is absent when the variant has no
+  // compare-at price.
+  compareAtPrice Decimal? @db.Decimal(18, 2)
+  stock      Int      @default(0)
+  skuCode    String
   sortOrder  Int      @default(0)
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   // Relations
-  product               Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
-  orderItems            OrderItem[]
-  cartItems             CartItem[]
-  inventoryReservations InventoryReservation[]
-  warehouseInventories  WarehouseInventory[]
-  inventoryAdjustments  InventoryAdjustment[]
-  inventoryTransfers    InventoryTransfer[]
-  stockAlerts           StockAlert[]
+  product              Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems           OrderItem[]
+  cartItems            CartItem[]
+  inventoryAdjustments InventoryAdjustment[]
 
   @@index([productId])
   @@index([skuCode])
+  @@index([salePrice])
+  @@index([stock])
+  @@index([sortOrder, id])
   @@map("product_variants")
   @@schema("public")
 }
@@ -166,89 +147,18 @@ model ProductTranslation {
 }
 
 // ============================================================
-// DISCOUNT
-// ============================================================
-model Discount {
-  id          String    @id @default(cuid())
-  code        String    @unique
-  type        String
-  value       Decimal   @db.Decimal(10, 2)
-  minAmount   Decimal?  @db.Decimal(18, 2)
-  maxUses     Int?
-  usedCount   Int       @default(0)
-  startDate   DateTime?
-  endDate     DateTime?
-  isActive    Boolean   @default(true)
-  stackable   Boolean   @default(false)
-  description String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-
-  products       DiscountProduct[]
-  customerGroups DiscountCustomerGroup[]
-  usages         DiscountUsage[]
-
-  @@index([isActive])
-  @@index([code])
-  @@map("discounts")
-  @@schema("public")
-}
-
-model DiscountProduct {
-  id         String   @id @default(cuid())
-  discountId String
-  productId  String
-  createdAt  DateTime @default(now())
-
-  discount Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
-  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@unique([discountId, productId])
-  @@index([productId])
-  @@map("discount_products")
-  @@schema("public")
-}
-
-model DiscountCustomerGroup {
-  id            String   @id @default(cuid())
-  discountId    String
-  customerGroup String
-  createdAt     DateTime @default(now())
-
-  discount Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
-
-  @@unique([discountId, customerGroup])
-  @@map("discount_customer_groups")
-  @@schema("public")
-}
-
-model DiscountUsage {
-  id             String   @id @default(cuid())
-  discountId     String
-  userId         String
-  orderId        String
-  discountAmount Decimal  @db.Decimal(18, 2)
-  createdAt      DateTime @default(now())
-
-  discount Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@unique([discountId, orderId])
-  @@index([userId])
-  @@index([orderId])
-  @@map("discount_usages")
-  @@schema("public")
-}
-
-// ============================================================
 // ORDER
 // ============================================================
 model Order {
-  id      String      @id @default(cuid())
-  userId  String
-  storeId String
-  status  OrderStatus @default(PENDING)
+  attribution Json?
+  id          String      @id @default(cuid())
+  orderNumber String      @unique @map("order_number")
+  userId      String
+  status      OrderStatus @default(PENDING)
+
+  // Idempotency
+  idempotencyKey         String?
+  idempotencyFingerprint String?
 
   // Payment status fields
   paymentStatus        OrderPaymentStatus @default(PENDING)
@@ -260,51 +170,79 @@ model Order {
   cancelledAt          DateTime?
 
   // Pricing fields
-  subtotalAmount Decimal @db.Decimal(18, 2)
-  discountAmount Decimal @default(0) @db.Decimal(18, 2)
-  taxAmount      Decimal @default(0) @db.Decimal(18, 2)
-  totalAmount    Decimal @db.Decimal(18, 2)
-  currency       String  @default("USD")
+  subtotalAmount  Decimal   @db.Decimal(18, 2)
+  shippingAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  shippingMethod  Json?
+  taxAmount       Decimal   @default(0) @db.Decimal(18, 2)
+  taxInclusive    Boolean   @default(false)
+  totalAmount     Decimal   @db.Decimal(18, 2)
+  currency        String    @default("USD")
+  paymentMethod   String?
+  unpaidExpiresAt DateTime?
 
   customerEmail String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   // Relations
-  user                  User                   @relation(fields: [userId], references: [id])
-  store                 Store                  @relation(fields: [storeId], references: [id])
-  shippingAddress       OrderShippingAddress?
-  items                 OrderItem[]
-  payments              Payment[]
-  refunds               Refund[]
-  paymentLedgers        PaymentLedger[]
-  refundLedgers         RefundLedger[]
-  discountUsages        DiscountUsage[]
-  externalOrderLinks    ExternalOrderLink[]
-  inventoryReservations InventoryReservation[]
-  shipments             Shipment[]
-  statusHistory         OrderStatusHistory[]
+  user                 User                  @relation(fields: [userId], references: [id])
+  shippingAddress      OrderShippingAddress?
+  items                OrderItem[]
+  payments             Payment[]
+  refunds              Refund[]
+  paymentLedgers       PaymentLedger[]
+  refundLedgers        RefundLedger[]
+  shipments            Shipment[]
+  statusHistory        OrderStatusHistory[]
+  purchaseClaim        OrderPurchaseClaim?
+  pluginPurchaseOrigin PluginPurchaseOrigin?
 
-  @@index([status])
-  @@index([paymentStatus])
+  // The idempotency key is unique per customer, so two customers may reuse the same key.
+  @@unique([userId, idempotencyKey])
+  @@index([paymentStatus, unpaidExpiresAt])
   @@index([expiresAt])
   @@index([userId])
-  @@index([storeId])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([paymentStatus, status, createdAt])
+  @@index([status, createdAt])
+  @@index([totalAmount, id])
   @@map("orders")
+  @@schema("public")
+}
+
+model OrderNumberCounter {
+  day       String @id
+  lastValue Int    @map("last_value")
+
+  @@map("order_number_counters")
   @@schema("public")
 }
 
 // ============================================================
 // ORDER ITEM
 // ============================================================
+model OrderPurchaseClaim {
+  orderId   String   @id
+  claimedAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_purchase_claims")
+  @@schema("public")
+}
+
 model OrderItem {
-  id        String  @id @default(cuid())
-  orderId   String
-  productId String
-  variantId String
-  quantity  Int
-  unitPrice Decimal @db.Decimal(18, 2)
-  currency  String  @default("USD")
+  id              String  @id @default(cuid())
+  orderId         String
+  productId       String
+  variantId       String
+  quantity        Int
+  unitPrice       Decimal @db.Decimal(18, 2)
+  taxAmount       Decimal @default(0) @db.Decimal(18, 2)
+  currency        String  @default("USD")
+  catalogSnapshot Json
+  lineTotal       Decimal @db.Decimal(18, 2)
 
   // Shipping address (per item)
   shippingFirstName    String?
@@ -323,16 +261,16 @@ model OrderItem {
   fulfillmentData   Json?
 
   // Relations
-  order              Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product            Product             @relation(fields: [productId], references: [id])
-  variant            ProductVariant      @relation(fields: [variantId], references: [id])
-  externalOrderLinks ExternalOrderLink[]
-  shipments          ShipmentItem[]
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product        @relation(fields: [productId], references: [id])
+  variant   ProductVariant @relation(fields: [variantId], references: [id])
+  shipments ShipmentItem[]
 
   @@index([orderId])
   @@index([variantId])
   @@index([fulfillmentStatus])
   @@index([shippingCountry])
+  @@index([productId])
   @@map("order_items")
   @@schema("public")
 }
@@ -360,11 +298,10 @@ model Cart {
 // CART ITEM
 // ============================================================
 model CartItem {
-  id        String  @id @default(cuid())
+  id        String @id @default(cuid())
   cartId    String
   productId String
   quantity  Int
-  price     Decimal @db.Decimal(18, 2)
   variantId String
 
   // Shipping address draft (per item, nullable until user fills in)
@@ -387,6 +324,7 @@ model CartItem {
   product Product        @relation(fields: [productId], references: [id])
   variant ProductVariant @relation(fields: [variantId], references: [id])
 
+  @@unique([cartId, variantId])
   @@index([cartId])
   @@index([productId])
   @@index([variantId])
@@ -395,75 +333,87 @@ model CartItem {
 }
 
 // ============================================================
-// RECOMMENDATION SYSTEM
+// ORDER SHIPPING ADDRESS
 // ============================================================
-model RecommendationInteraction {
-  id                 String   @id @default(cuid())
-  userId             String?
-  productId          String
-  sessionId          String
-  recommendationType String
-  sourceProductId    String?
-  sourceContext      String?
-  action             String
-  algorithmVariant   String?
-  testGroupId        String?
-  metadata           Json?
-  createdAt          DateTime @default(now())
+model OrderShippingAddress {
+  id           String   @id @default(cuid())
+  orderId      String   @unique
+  firstName    String
+  lastName     String
+  phone        String?
+  email        String?
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String?
+  country      String
+  postalCode   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  @@index([userId])
-  @@index([sessionId])
-  @@index([productId])
-  @@map("recommendation_interactions")
-  @@schema("public")
-}
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
-model RecommendationConfig {
-  id                 String   @id @default(cuid())
-  name               String
-  recommendationType String
-  algorithm          String
-  isActive           Boolean  @default(true)
-  trafficPercentage  Float    @default(100.0)
-  priority           Int      @default(0)
-  parameters         Json?
-  metricsJson        Json?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  @@map("recommendation_configs")
+  @@index([orderId])
+  @@map("order_shipping_addresses")
   @@schema("public")
 }
 
 // ============================================================
-// SHIPMENT (reactivated 2026-10: external-orders shipment status tracking)
-// Was dormant 2026-07..2026-10; superseded comment no longer applies.
+// ORDER STATUS HISTORY
 // ============================================================
+model OrderStatusHistory {
+  id                String              @id @default(cuid())
+  orderId           String
+  fromStatus        OrderStatus?
+  toStatus          OrderStatus
+  fromPaymentStatus OrderPaymentStatus?
+  toPaymentStatus   OrderPaymentStatus?
+  reason            String?
+  actorType         String?
+  actorId           String?
+  metadata          Json?
+  createdAt         DateTime            @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([createdAt])
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+  @@schema("public")
+}
+
 // ============================================================
+// SHIPMENT
 // ============================================================
 model Shipment {
-  id             String         @id @default(cuid())
-  orderId        String
-  carrier        String?
-  trackingNumber String?
-  status         ShipmentStatus @default(PENDING)
-  shippedAt      DateTime?
-  deliveredAt    DateTime?
-  metadata       Json?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id                String         @id @default(cuid())
+  orderId           String
+  carrier           String?
+  trackingNumber    String?
+  status            ShipmentStatus @default(PENDING)
+  shippedAt         DateTime?
+  deliveredAt       DateTime?
+  metadata          Json?
+  fulfillmentId     String?
+  fulfillmentStatus String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
 
   order Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   items ShipmentItem[]
 
+  @@index([fulfillmentId])
   @@index([orderId])
   @@index([trackingNumber])
   @@index([status])
+  @@index([orderId, shippedAt])
   @@map("shipments")
   @@schema("public")
 }
 
 // ============================================================
+// SHIPMENT ITEM
 // ============================================================
 model ShipmentItem {
   id          String   @id @default(cuid())

@@ -24,6 +24,7 @@ env:
 
 jobs:
   prepare:
+    if: ${{ !startsWith(github.event.release.tag_name || inputs.release_tag, 'core-v') }}
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.meta.outputs.release_tag }}

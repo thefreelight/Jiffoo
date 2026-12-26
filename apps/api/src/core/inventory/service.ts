@@ -1,1943 +1,402 @@
-// @ts-nocheck
-/**
- * Inventory Service
- *
- * Handles multi-warehouse inventory tracking, adjustments, and history.
- */
-
 import { prisma } from '@/config/database';
-import { Prisma } from '@prisma/client';
+import { ApiError, knownPrismaOperation } from '@/utils/api-errors';
 import { CacheService } from '@/core/cache/service';
-import { WarehouseService } from '@/core/warehouse/service';
+import type { Prisma } from '@prisma/client';
+import type { InventoryListItem } from './types';
+import { emitEvent, type EventTransaction } from '@/infra/events/emit';
+import { productSnapshot } from '@/infra/events/snapshots';
 
 /**
- * Structural transaction-client type: callers pass transaction clients from
- * both the base PrismaClient and the $extends'd client, whose nominal types
- * are incompatible.
+ * Transaction shape required by a stock move that is recorded in the ledger.
+ *
+ * The members are named one by one: the stock move writes the `product_variants`
+ * stock level and the `inventory_adjustments` ledger row inside the caller's
+ * transaction, and both writes use the same variant and the same quantity.
  */
-export type InventoryStockTx = {
-  warehouseInventory: {
-    findUnique(args: any): Promise<any>;
-    update(args: any): Promise<unknown>;
-    updateMany(args: any): Promise<{ count: number }>;
-    create(args: any): Promise<unknown>;
+export type InventoryLedgerStockTx = {
+  productVariant: {
+    update(args: {
+      where: { id: string };
+      data: { stock: { increment: number } };
+    }): Promise<{ id: string }>;
+    updateMany(args: {
+      where: { id: string; stock: { gte: number } };
+      data: { stock: { decrement: number } };
+    }): Promise<{ count: number }>;
+  };
+  inventoryAdjustment: {
+    create(args: {
+      data: {
+        variantId: string;
+        quantity: number;
+        type: string;
+        reason?: string;
+        notes?: string;
+        userId?: string;
+        referenceId?: string;
+        metadata?: Prisma.InputJsonValue;
+      };
+    }): Promise<{ id: string; variantId: string; quantity: number; type: string }>;
   };
 };
-import {
-  InventoryListResult,
-  InventoryWithDetails,
-  InventoryHistoryResult,
-  AvailableStockResult,
-  InventoryTransferResult,
-  InventoryTransferWithDetails,
-} from './types';
-import type {
-  WarehouseInventoryFilters,
-  CreateInventoryAdjustmentRequest,
-  InventoryAdjustmentFilters,
-  CreateInventoryTransferRequest,
-  UpdateInventoryTransferRequest,
-  ApproveInventoryTransferRequest,
-  CancelInventoryTransferRequest,
-  InventoryTransferFilters,
-  BulkInventoryUpdate,
-  ImportInventoryResult,
-} from '@jiffoo/shared';
 
-function parseJsonValue(value: unknown): unknown {
-  if (!value) return undefined;
-  if (typeof value === 'string') {
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }
-  return value;
-}
+/**
+ * Transaction shape required by the ledger aware stock write.
+ *
+ * The stock write itself only covers the `product_variants` update. Applying a
+ * desired stock level additionally needs the `inventory_adjustments` insert, the
+ * product snapshot read and the outbox writes of the `product.updated` event, so the
+ * transaction surface is widened explicitly here. The narrow shape is kept for the
+ * callers that only move stock around.
+ */
+export type InventoryLedgerTx = {
+  productVariant: {
+    findUnique(args: any): Promise<any>;
+    updateMany(args: any): Promise<{ count: number }>;
+  };
+  inventoryAdjustment: {
+    create(args: any): Promise<any>;
+  };
+  $queryRaw: (...args: any[]) => Promise<any>;
+};
+
+/**
+ * Read surface required to read the stock level of a set of variants.
+ *
+ * The plain Prisma client and a transaction client both satisfy it, so a caller
+ * that holds a transaction reads the stock inside that transaction and observes
+ * its own snapshot, while a caller without one keeps using the global client.
+ */
+export type InventoryStockReadTx = {
+  productVariant: {
+    findMany(args: any): Promise<any>;
+  };
+};
+
+/** Details recorded next to every inventory ledger row. */
+export type InventoryAdjustmentDetails = {
+  type: string;
+  reason?: string;
+  notes?: string;
+  userId?: string;
+  referenceId?: string;
+  metadata?: Prisma.InputJsonValue;
+};
+
+/**
+ * The milliseconds an inventory transaction may hold its connection.
+ *
+ * An inventory transaction takes the lock of the stock row, writes the level,
+ * writes its ledger row and writes the outbox event, so the timeout is sized
+ * for one stock move.
+ */
+const INVENTORY_WRITE_TRANSACTION_TIMEOUT_MS = 30_000;
+
+/**
+ * The milliseconds an inventory transaction waits for a free connection of the pool.
+ */
+const INVENTORY_WRITE_TRANSACTION_MAX_WAIT_MS = 10_000;
 
 export class InventoryService {
-  private static readonly CACHE_PREFIX = 'inventory:';
-  private static readonly CACHE_TTL = 600; // 10 minutes
+  /**
+   * Apply an absolute stock level to a variant and return the stored level.
+   *
+   * The write goes through the ledgered path, so it is conditional and it
+   * leaves a row in the `inventory_adjustments` ledger. A caller that knows the
+   * level it edited passes it as `expectedStock`: the write then only lands
+   * when the stored level is still the level the caller saw, and a mismatch is
+   * reported as a conflict instead of overwriting a concurrent sale.
+   *
+   * The product cache is invalidated after the transaction resolved, so the
+   * admin product list never serves the level the write replaced.
+   *
+   * @param variantId Variant whose stock level is set
+   * @param quantity Desired absolute stock level
+   * @param options `expectedStock` guards the write, `userId` records the actor
+   */
+  static async setStockById(
+    variantId: string,
+    quantity: number,
+    options: { expectedStock?: number; userId?: string } = {}
+  ): Promise<number> {
+    const stored = await knownPrismaOperation(() => prisma.$transaction(async tx => {
+      const variant = await tx.productVariant.findUniqueOrThrow({ where: { id: variantId }, select: { productId: true } });
+      await this.setStock(tx, variantId, quantity, {
+        type: 'correction',
+        reason: 'admin_stock_set',
+        referenceId: variant.productId,
+        ...(options.userId ? { userId: options.userId } : {}),
+      }, { expectedStock: options.expectedStock });
+      // The level that is stored is read inside the transaction, so the answer
+      // is the level this write left behind and not the level that was asked for.
+      const level = await tx.productVariant.findUniqueOrThrow({ where: { id: variantId }, select: { stock: true } });
+      return level.stock;
+    }, { maxWait: INVENTORY_WRITE_TRANSACTION_MAX_WAIT_MS, timeout: INVENTORY_WRITE_TRANSACTION_TIMEOUT_MS }), { notFound: 'NOT_FOUND' });
 
+    // The cache is invalidated after the transaction resolved: a rollback keeps
+    // the cache correct, and a reader never repopulates the new version with
+    // the state the write replaced.
+    await CacheService.incrementProductVersion();
+    return stored;
+  }
+  /**
+   * Read the stock level of a set of variants.
+   *
+   * The reader takes the client it reads through. A caller that holds a
+   * transaction hands that transaction in and therefore observes the stock of
+   * its own snapshot instead of the level the global client happens to see. A
+   * caller without a transaction keeps the global client, so the plain call
+   * sites read exactly what they read before.
+   *
+   * @param variantIds Identifiers of the variants
+   * @param client Client the stock is read through (the global client by default)
+   */
   static async getAvailableStockByVariantIds(
     variantIds: string[],
-    options?: { warehouseId?: string }
+    client: InventoryStockReadTx = prisma
   ): Promise<Map<string, number>> {
     if (variantIds.length === 0) return new Map();
-    const where: Prisma.WarehouseInventoryWhereInput = {
-      variantId: { in: variantIds },
-    };
-    if (options?.warehouseId) {
-      where.warehouseId = options.warehouseId;
-    } else {
-      where.warehouse = { isActive: true };
-    }
 
-    const rows = await prisma.warehouseInventory.groupBy({
-      by: ['variantId'],
-      where,
-      _sum: { available: true },
+    const variants = await client.productVariant.findMany({
+      where: { id: { in: variantIds } },
+      select: { id: true, stock: true },
     });
-
-    const map = new Map<string, number>();
-    for (const row of rows) {
-      map.set(row.variantId, row._sum.available ?? 0);
-    }
-    return map;
+    return new Map(variants.map((variant) => [variant.id, variant.stock]));
   }
 
   static async getVariantIdsByAvailability(options: {
     minAvailable?: number;
     maxAvailable?: number;
-    warehouseId?: string;
     onlyActiveVariants?: boolean;
   }): Promise<string[]> {
-    const { minAvailable, maxAvailable, warehouseId, onlyActiveVariants } = options;
-    if (minAvailable === undefined && maxAvailable === undefined) {
-      return [];
-    }
+    const { minAvailable, maxAvailable, onlyActiveVariants } = options;
+    if (minAvailable === undefined && maxAvailable === undefined) return [];
 
-    const where: Prisma.WarehouseInventoryWhereInput = {};
-    if (warehouseId) {
-      where.warehouseId = warehouseId;
-    } else {
-      where.warehouse = { isActive: true };
-    }
-    if (onlyActiveVariants) {
-      where.variant = { isActive: true };
-    }
-
-    const having: Prisma.WarehouseInventoryScalarWhereWithAggregatesInput = {
-      available: {
-        _sum: {
+    const variants = await prisma.productVariant.findMany({
+      where: {
+        ...(onlyActiveVariants ? { isActive: true } : {}),
+        stock: {
           ...(minAvailable !== undefined ? { gte: minAvailable } : {}),
           ...(maxAvailable !== undefined ? { lte: maxAvailable } : {}),
         },
       },
-    };
-
-    const rows = await prisma.warehouseInventory.groupBy({
-      by: ['variantId'],
-      where,
-      _sum: { available: true },
-      having,
+      select: { id: true },
     });
-
-    return rows.map((row) => row.variantId);
+    return variants.map((variant) => variant.id);
   }
 
-  static async decrementStock(
-    tx: InventoryStockTx,
-    variantId: string,
-    quantity: number,
-    warehouseId?: string
-  ): Promise<void> {
-    const targetWarehouseId = warehouseId ?? (await WarehouseService.getDefaultWarehouse()).id;
-    const result = await tx.warehouseInventory.updateMany({
-      where: {
-        warehouseId: targetWarehouseId,
-        variantId,
-        available: { gte: quantity },
-        quantity: { gte: quantity },
-      },
-      data: {
-        quantity: { decrement: quantity },
-        available: { decrement: quantity },
-      },
+  /**
+   * Take stock out of the sellable level and record the movement in the ledger.
+   *
+   * The stock write itself is unchanged: the same conditional update with the same
+   * optimistic lock predicate and the same error when the level is not sufficient.
+   * The ledger row is an additional side effect of the move, written in the
+   * caller's transaction, with the same columns and the same signed quantity
+   * convention as the other ledger paths: a stock decrease is a negative quantity.
+   *
+   * @param tx Transaction client owned by the caller
+   * @param variantId Variant whose stock level is decreased
+   * @param quantity Amount taken out of the sellable level
+   * @param details Ledger details of the movement
+   */
+  static async decrementStock(tx: InventoryLedgerStockTx, variantId: string, quantity: number, details: InventoryAdjustmentDetails): Promise<void> {
+    const result = await tx.productVariant.updateMany({
+      where: { id: variantId, stock: { gte: quantity } },
+      data: { stock: { decrement: quantity } },
     });
-
-    if (result.count === 0) {
-      throw new Error('Insufficient stock');
-    }
+    if (result.count === 0) throw new ApiError('BAD_REQUEST');
+    await tx.inventoryAdjustment.create({ data: { variantId, quantity: -quantity, ...details } });
   }
 
-  static async incrementStock(
-    tx: InventoryStockTx,
-    variantId: string,
-    quantity: number,
-    warehouseId?: string
-  ): Promise<void> {
-    const targetWarehouseId = warehouseId ?? (await WarehouseService.getDefaultWarehouse()).id;
-    const existing = await tx.warehouseInventory.findUnique({
-      where: {
-        warehouseId_variantId: {
-          warehouseId: targetWarehouseId,
-          variantId,
-        },
-      },
+  /**
+   * Put stock back into the sellable level and record the movement in the ledger.
+   *
+   * The stock write itself is unchanged: the same absolute update on the same
+   * column. The ledger row is an additional side effect of the move, written in
+   * the caller's transaction, with the same columns and the same signed quantity
+   * convention as the other ledger paths: a stock increase is a positive quantity.
+   *
+   * @param tx Transaction client owned by the caller
+   * @param variantId Variant whose stock level is increased
+   * @param quantity Amount put back into the sellable level
+   * @param details Ledger details of the movement
+   */
+  static async incrementStock(tx: InventoryLedgerStockTx, variantId: string, quantity: number, details: InventoryAdjustmentDetails): Promise<void> {
+    await tx.productVariant.update({
+      where: { id: variantId },
+      data: { stock: { increment: quantity } },
     });
-
-    if (existing) {
-      await tx.warehouseInventory.update({
-        where: {
-          warehouseId_variantId: {
-            warehouseId: targetWarehouseId,
-            variantId,
-          },
-        },
-        data: {
-          quantity: { increment: quantity },
-          available: { increment: quantity },
-        },
-      });
-    } else {
-      await tx.warehouseInventory.create({
-        data: {
-          warehouseId: targetWarehouseId,
-          variantId,
-          quantity,
-          reserved: 0,
-          available: quantity,
-          lowStock: 10,
-        },
-      });
-    }
-
+    await tx.inventoryAdjustment.create({ data: { variantId, quantity, ...details } });
   }
 
+  /**
+   * Apply an absolute stock level to a variant.
+   *
+   * The write is the ledgered one, so it is conditional and it leaves a row in
+   * the `inventory_adjustments` ledger. The name is kept for the callers that
+   * ask for an absolute level.
+   *
+   * @param tx Transaction client owned by the caller
+   * @param variantId Variant whose stock level is applied
+   * @param quantity Desired absolute stock level
+   * @param details Ledger details of the applied change
+   * @param options `expectedStock` guards the write against a concurrent change
+   */
   static async setStock(
-    tx: InventoryStockTx,
+    tx: InventoryLedgerTx,
     variantId: string,
     quantity: number,
-    warehouseId?: string
+    details: InventoryAdjustmentDetails = { type: 'correction', reason: 'stock_set' },
+    options: { publishProductChange?: boolean; expectedStock?: number } = {}
   ): Promise<void> {
-    const targetWarehouseId = warehouseId ?? (await WarehouseService.getDefaultWarehouse()).id;
-    const normalizedQuantity = Math.max(0, Math.trunc(quantity));
-
-    const existing = await tx.warehouseInventory.findUnique({
-      where: {
-        warehouseId_variantId: {
-          warehouseId: targetWarehouseId,
-          variantId,
-        },
-      },
-    });
-
-    if (existing) {
-      const reserved = existing.reserved ?? 0;
-      const available = Math.max(0, normalizedQuantity - reserved);
-      await tx.warehouseInventory.update({
-        where: {
-          warehouseId_variantId: {
-            warehouseId: targetWarehouseId,
-            variantId,
-          },
-        },
-        data: {
-          quantity: normalizedQuantity,
-          available,
-        },
-      });
-    } else {
-      await tx.warehouseInventory.create({
-        data: {
-          warehouseId: targetWarehouseId,
-          variantId,
-          quantity: normalizedQuantity,
-          reserved: 0,
-          available: normalizedQuantity,
-          lowStock: 10,
-        },
-      });
-    }
-
+    await this.applyDesiredStock(tx, variantId, quantity, details, options);
   }
 
   /**
-   * Normalize filters for stable cache keys
+   * Apply an absolute desired stock level inside the caller's transaction.
+   *
+   * The inventory module owns `product_variants.stock`, so a caller that only knows
+   * the desired level (for example the admin product editor) must not write the
+   * column itself. The level is normalised like `setStock` does, the change is
+   * recorded in the `inventory_adjustments` ledger, the `product.updated` event is
+   * written to the transactional outbox with the product snapshot. The caller
+   * must invalidate the product cache only after its transaction commits.
+   *
+   * The write is idempotent: when the desired level already matches the stored one
+   * nothing is written, no ledger row is created and no event is published.
+   *
+   * The change is applied as a conditional increment on the level the change is
+   * based on, so the write never absorbs a concurrent change of the level: when
+   * the level moved under the write the update lands on no row and the change
+   * is reported as a conflict instead of being applied over the concurrent
+   * movement.
+   *
+   * A caller that passes `expectedStock` asks for a compare-and-set: the write
+   * only lands when the stored level is still the level the caller saw, and a
+   * mismatch is reported as a conflict instead of being retried over the
+   * concurrent change.
+   *
+   * @param tx Transaction client owned by the caller
+   * @param variantId Variant whose stock level is applied
+   * @param desiredQuantity Desired absolute stock level
+   * @param details Ledger details of the applied change
+   * @param options `publishProductChange: false` suppresses the outbox event for
+   * callers that already publish the wider product change; `expectedStock` is
+   * the level the caller saw and guards the write
    */
-  private static normalizeInventoryFilters(filters: WarehouseInventoryFilters) {
-    const validFilters: Record<string, any> = {};
-
-    if (filters.warehouseId) validFilters.warehouseId = filters.warehouseId;
-    if (filters.variantId) validFilters.variantId = filters.variantId;
-    if (filters.productId) validFilters.productId = filters.productId;
-    if (filters.lowStock !== undefined) validFilters.lowStock = filters.lowStock;
-    if (filters.outOfStock !== undefined) validFilters.outOfStock = filters.outOfStock;
-
-    if (filters.sortBy) validFilters.sortBy = filters.sortBy;
-    if (filters.sortOrder) validFilters.sortOrder = filters.sortOrder;
-
-    // Sort by key to ensure stable serialization
-    return Object.keys(validFilters)
-      .sort()
-      .reduce((obj, key) => {
-        obj[key] = validFilters[key];
-        return obj;
-      }, {} as Record<string, any>);
-  }
-
-  /**
-   * Normalize adjustment filters for stable cache keys
-   */
-  private static normalizeAdjustmentFilters(filters: InventoryAdjustmentFilters) {
-    const validFilters: Record<string, any> = {};
-
-    if (filters.warehouseId) validFilters.warehouseId = filters.warehouseId;
-    if (filters.variantId) validFilters.variantId = filters.variantId;
-    if (filters.productId) validFilters.productId = filters.productId;
-    if (filters.type) validFilters.type = filters.type;
-    if (filters.userId) validFilters.userId = filters.userId;
-    if (filters.startDate) validFilters.startDate = filters.startDate;
-    if (filters.endDate) validFilters.endDate = filters.endDate;
-
-    if (filters.sortBy) validFilters.sortBy = filters.sortBy;
-    if (filters.sortOrder) validFilters.sortOrder = filters.sortOrder;
-
-    // Sort by key to ensure stable serialization
-    return Object.keys(validFilters)
-      .sort()
-      .reduce((obj, key) => {
-        obj[key] = validFilters[key];
-        return obj;
-      }, {} as Record<string, any>);
-  }
-
-  /**
-   * Get inventory version for cache invalidation
-   */
-  static async getInventoryVersion(): Promise<number> {
-    const key = `${this.CACHE_PREFIX}version`;
-    const version = await CacheService.get<number | string>(key);
-    return version ? Number(version) : 0;
-  }
-
-  /**
-   * Increment inventory version (invalidates all inventory caches)
-   */
-  static async incrementInventoryVersion(): Promise<number> {
-    const key = `${this.CACHE_PREFIX}version`;
-    const version = await this.getInventoryVersion();
-    const newVersion = version + 1;
-    await CacheService.set(key, newVersion, { ttl: 86400 }); // 24 hours
-    return newVersion;
-  }
-
-  /**
-   * Get inventory for a specific variant across all warehouses
-   */
-  static async getInventoryByVariant(
+  static async applyDesiredStock(
+    tx: InventoryLedgerTx,
     variantId: string,
-    includeInactive = false
-  ): Promise<InventoryWithDetails[]> {
-    // Check cache
-    const version = await this.getInventoryVersion();
-    const cacheKey = `${this.CACHE_PREFIX}v${version}:variant:${variantId}:inactive:${includeInactive}`;
-    const cached = await CacheService.get<InventoryWithDetails[]>(cacheKey);
-    if (cached) {
-      return cached;
+    desiredQuantity: number,
+    details: InventoryAdjustmentDetails,
+    options: { publishProductChange?: boolean; expectedStock?: number } = {}
+  ): Promise<void> {
+    const normalized = Math.max(0, Math.trunc(Number(desiredQuantity)));
+    const expectedStock = options.expectedStock === undefined
+      ? undefined
+      : Math.max(0, Math.trunc(Number(options.expectedStock)));
+
+    // The base level is read once: it is the level the requested change is
+    // based on, and the whole change is derived from it.
+    const variant = await tx.productVariant.findUnique({
+      where: { id: variantId },
+      select: { id: true, stock: true, productId: true },
+    }) as { id: string; stock: number; productId: string } | null;
+    if (!variant) throw new ApiError('NOT_FOUND');
+
+    if (expectedStock !== undefined && variant.stock !== expectedStock) {
+      throw new ApiError('CONFLICT');
     }
 
-    // Build query
-    const where: any = { variantId };
-    if (!includeInactive) {
-      where.warehouse = { isActive: true };
-    }
+    const base = variant.stock;
+    const delta = normalized - base;
+    if (delta === 0) return;
 
-    const inventories = await prisma.warehouseInventory.findMany({
-      where,
-      include: {
-        warehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-            isActive: true,
-          },
-        },
-        variant: {
-          select: {
-            id: true,
-            name: true,
-            skuCode: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: [{ warehouse: { isDefault: 'desc' } }, { warehouse: { name: 'asc' } }],
+    // The change is applied as a conditional increment on the base level. An
+    // absolute write would absorb a concurrent movement of the level, so the
+    // level is moved by the delta instead and the base level is part of the
+    // predicate: when the level changed under the write the update lands on no
+    // row and the conflict is reported instead of the concurrent change being
+    // overwritten.
+    const updated = await tx.productVariant.updateMany({
+      where: { id: variantId, stock: base },
+      data: { stock: { increment: delta } },
     });
+    if (updated.count === 0) {
+      throw new ApiError('CONFLICT');
+    }
 
-    // Transform to match interface
-    const result: InventoryWithDetails[] = inventories.map((inv) => ({
-      id: inv.id,
-      warehouseId: inv.warehouseId,
-      variantId: inv.variantId,
-      quantity: inv.quantity,
-      reserved: inv.reserved,
-      available: inv.available,
-      lowStock: inv.lowStock,
-      createdAt: inv.createdAt.toISOString(),
-      updatedAt: inv.updatedAt.toISOString(),
-      warehouse: inv.warehouse
-        ? {
-            id: inv.warehouse.id,
-            name: inv.warehouse.name,
-            code: inv.warehouse.code,
-          }
-        : undefined,
-      variant: inv.variant
-        ? {
-            id: inv.variant.id,
-            name: inv.variant.name,
-            skuCode: inv.variant.skuCode || undefined,
-          }
-        : undefined,
-      product: inv.variant?.product
-        ? {
-            id: inv.variant.product.id,
-            name: inv.variant.product.name,
-          }
-        : undefined,
-    }));
-
-    // Cache result
-    await CacheService.set(cacheKey, result, { ttl: this.CACHE_TTL });
-
-    return result;
+    await tx.inventoryAdjustment.create({ data: { variantId, quantity: delta, ...details } });
+    if (options.publishProductChange !== false) {
+      await emitEvent(tx as unknown as EventTransaction, 'product.updated', 1, variant.productId, await productSnapshot(tx as unknown as EventTransaction, variant.productId));
+    }
   }
 
   /**
-   * Get all inventory for a warehouse with pagination and filtering
+   * Apply a signed adjustment to the stock level of a variant.
+   *
+   * A positive adjustment grows the level and is unaffected by the lower bound.
+   * A negative adjustment is bounded in the application: the write carries the
+   * lower bound in its predicate, so the level never goes below zero and an
+   * adjustment that exceeds the available stock is refused with a clean error
+   * instead of being rejected by the database. The ledger row is written once,
+   * inside the same transaction as the level it belongs to.
+   *
+   * The product cache is invalidated after the transaction resolved, so a
+   * rollback keeps the cache correct.
    */
-  static async getInventoryByWarehouse(
-    warehouseId: string,
-    page = 1,
-    limit = 20,
-    filters: WarehouseInventoryFilters = {}
-  ): Promise<InventoryListResult> {
-    const skip = (page - 1) * limit;
+  static async adjustStock(
+    variantId: string,
+    quantity: number,
+    details: InventoryAdjustmentDetails
+  ) {
+    if (!Number.isInteger(quantity) || quantity === 0) throw new ApiError('VALIDATION_ERROR');
 
-    // Build where clause
-    const where: any = { warehouseId };
-
-    if (filters.variantId) {
-      where.variantId = filters.variantId;
-    }
-
-    if (filters.productId) {
-      where.variant = {
-        productId: filters.productId,
-      };
-    }
-
-    if (filters.lowStock) {
-      // Low stock: quantity > 0 AND quantity <= lowStock
-      // Note: Prisma doesn't support field-to-field comparison in WHERE
-      // We'll filter in memory after fetching
-    }
-
-    if (filters.outOfStock) {
-      where.quantity = { lte: 0 };
-    }
-
-    // Build orderBy
-    const orderBy: any = {};
-    if (filters.sortBy && ['quantity', 'available', 'reserved', 'createdAt'].includes(filters.sortBy)) {
-      orderBy[filters.sortBy] = filters.sortOrder || 'desc';
-    } else {
-      orderBy.createdAt = 'desc';
-    }
-
-    // Check cache
-    const version = await this.getInventoryVersion();
-    const normalizedFilters = this.normalizeInventoryFilters({ ...filters, warehouseId });
-    const filterHash = Buffer.from(JSON.stringify(normalizedFilters)).toString('base64');
-    const cacheKey = `${this.CACHE_PREFIX}v${version}:list:${page}:${limit}:${filterHash}`;
-    const cached = await CacheService.get<InventoryListResult>(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
-    // Fetch data
-    let [items, total] = await Promise.all([
-      prisma.warehouseInventory.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy,
-        include: {
-          warehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          variant: {
-            select: {
-              id: true,
-              name: true,
-              skuCode: true,
-              product: {
-                select: {
-                  id: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
-      }),
-      prisma.warehouseInventory.count({ where }),
-    ]);
-
-    // Apply low stock filter in memory if needed
-    if (filters.lowStock) {
-      items = items.filter((item) => item.quantity > 0 && item.quantity <= item.lowStock);
-      total = items.length;
-    }
-
-    // Transform to match interface
-    const transformedItems = items.map((inv) => ({
-      id: inv.id,
-      warehouseId: inv.warehouseId,
-      variantId: inv.variantId,
-      quantity: inv.quantity,
-      reserved: inv.reserved,
-      available: inv.available,
-      lowStock: inv.lowStock,
-      createdAt: inv.createdAt.toISOString(),
-      updatedAt: inv.updatedAt.toISOString(),
-    }));
-
-    const result: InventoryListResult = {
-      items: transformedItems,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-
-    // Cache result
-    await CacheService.set(cacheKey, result, { ttl: this.CACHE_TTL });
-
-    return result;
-  }
-
-  /**
-   * Adjust inventory quantity and create audit record
-   */
-  static async adjustInventory(data: CreateInventoryAdjustmentRequest) {
-    // Validate warehouse and variant exist
-    const [warehouse, variant] = await Promise.all([
-      prisma.warehouse.findUnique({ where: { id: data.warehouseId } }),
-      prisma.productVariant.findUnique({ where: { id: data.variantId } }),
-    ]);
-
-    if (!warehouse) {
-      throw new Error(`Warehouse with ID "${data.warehouseId}" not found`);
-    }
-
-    if (!variant) {
-      throw new Error(`Variant with ID "${data.variantId}" not found`);
-    }
-
-    // Validate quantity is not zero
-    if (data.quantity === 0) {
-      throw new Error('Adjustment quantity cannot be zero');
-    }
-
-    // Use transaction to ensure consistency
-    const result = await prisma.$transaction(async (tx) => {
-      // Get or create warehouse inventory record
-      let inventory = await tx.warehouseInventory.findUnique({
-        where: {
-          warehouseId_variantId: {
-            warehouseId: data.warehouseId,
-            variantId: data.variantId,
-          },
-        },
-      });
-
-      if (!inventory) {
-        // Create new inventory record with initial quantity
-        inventory = await tx.warehouseInventory.create({
-          data: {
-            warehouseId: data.warehouseId,
-            variantId: data.variantId,
-            quantity: Math.max(0, data.quantity), // Ensure non-negative
-            reserved: 0,
-            available: Math.max(0, data.quantity),
-            lowStock: 10, // Default threshold
-          },
+    const result = await knownPrismaOperation(() => prisma.$transaction(async (tx) => {
+      let variant: { id: string; stock: number; productId: string };
+      if (quantity < 0) {
+        // The variant is read first, so a missing variant keeps its not-found
+        // answer in both directions of the adjustment.
+        const known = await tx.productVariant.findUniqueOrThrow({
+          where: { id: variantId },
+          select: { id: true, stock: true, productId: true },
+        });
+        const updated = await tx.productVariant.updateMany({
+          where: { id: variantId, stock: { gte: -quantity } },
+          data: { stock: { decrement: -quantity } },
+        });
+        if (updated.count === 0) throw new ApiError('INSUFFICIENT_STOCK', { availableQuantity: known.stock });
+        variant = await tx.productVariant.findUniqueOrThrow({
+          where: { id: variantId },
+          select: { id: true, stock: true, productId: true },
         });
       } else {
-        // Update existing inventory
-        const newQuantity = Math.max(0, inventory.quantity + data.quantity);
-        const newAvailable = Math.max(0, newQuantity - inventory.reserved);
-
-        inventory = await tx.warehouseInventory.update({
-          where: { id: inventory.id },
-          data: {
-            quantity: newQuantity,
-            available: newAvailable,
-          },
+        variant = await tx.productVariant.update({
+          where: { id: variantId },
+          data: { stock: { increment: quantity } },
+          select: { id: true, stock: true, productId: true },
         });
       }
-
-      // Create adjustment record for audit trail
-      const adjustment = await tx.inventoryAdjustment.create({
-        data: {
-          warehouseId: data.warehouseId,
-          variantId: data.variantId,
-          type: data.type,
-          quantity: data.quantity,
-          reason: data.reason,
-          notes: data.notes,
-          userId: data.userId,
-          referenceId: data.referenceId,
-          metadata: data.metadata ?? undefined,
-        },
-        include: {
-          warehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          variant: {
-            select: {
-              id: true,
-              name: true,
-              skuCode: true,
-              product: {
-                select: {
-                  id: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
-      });
-
-      return { inventory, adjustment };
-    });
-
-    // Invalidate cache
-    await this.incrementInventoryVersion();
-
+      await tx.inventoryAdjustment.create({ data: { variantId, quantity, ...details } });
+      await emitEvent(tx, 'product.updated', 1, variant.productId, await productSnapshot(tx, variant.productId));
+      return variant;
+    }, { maxWait: INVENTORY_WRITE_TRANSACTION_MAX_WAIT_MS, timeout: INVENTORY_WRITE_TRANSACTION_TIMEOUT_MS }), { notFound: 'NOT_FOUND' });
+    await CacheService.incrementProductVersion();
     return result;
   }
 
-  /**
-   * Get inventory adjustment history with pagination and filtering
-   */
-  static async getInventoryHistory(
-    page = 1,
-    limit = 20,
-    filters: InventoryAdjustmentFilters = {}
-  ): Promise<InventoryHistoryResult> {
-    const skip = (page - 1) * limit;
-
-    // Build where clause
-    const where: any = {};
-
-    if (filters.warehouseId) {
-      where.warehouseId = filters.warehouseId;
-    }
-
-    if (filters.variantId) {
-      where.variantId = filters.variantId;
-    }
-
-    if (filters.productId) {
-      where.variant = {
-        productId: filters.productId,
-      };
-    }
-
-    if (filters.type) {
-      where.type = filters.type;
-    }
-
-    if (filters.userId) {
-      where.userId = filters.userId;
-    }
-
-    if (filters.startDate || filters.endDate) {
-      where.createdAt = {};
-      if (filters.startDate) {
-        where.createdAt.gte = new Date(filters.startDate);
-      }
-      if (filters.endDate) {
-        where.createdAt.lte = new Date(filters.endDate);
-      }
-    }
-
-    // Build orderBy
-    const orderBy: any = {};
-    if (filters.sortBy && ['type', 'quantity', 'createdAt'].includes(filters.sortBy)) {
-      orderBy[filters.sortBy] = filters.sortOrder || 'desc';
-    } else {
-      orderBy.createdAt = 'desc';
-    }
-
-    // Check cache
-    const version = await this.getInventoryVersion();
-    const normalizedFilters = this.normalizeAdjustmentFilters(filters);
-    const filterHash = Buffer.from(JSON.stringify(normalizedFilters)).toString('base64');
-    const cacheKey = `${this.CACHE_PREFIX}v${version}:history:${page}:${limit}:${filterHash}`;
-    const cached = await CacheService.get<InventoryHistoryResult>(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
-    // Fetch data
-    const [adjustments, total] = await Promise.all([
-      prisma.inventoryAdjustment.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy,
-        include: {
-          warehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          variant: {
-            select: {
-              id: true,
-              name: true,
-              skuCode: true,
-              product: {
-                select: {
-                  id: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
+  static async listStock(page = 1, limit = 20): Promise<{ items: InventoryListItem[]; page: number; limit: number; total: number; totalPages: number }> {
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const [items, total] = await Promise.all([
+      prisma.productVariant.findMany({
+        skip: (safePage - 1) * safeLimit,
+        take: safeLimit,
+        select: { id: true, name: true, skuCode: true, stock: true, product: { select: { id: true, name: true } } },
+        orderBy: [{ product: { name: 'asc' } }, { sortOrder: 'asc' }],
       }),
-      prisma.inventoryAdjustment.count({ where }),
+      prisma.productVariant.count(),
     ]);
-
-    // Transform to match interface
-    const items = adjustments.map((adj) => ({
-      id: adj.id,
-      warehouseId: adj.warehouseId,
-      variantId: adj.variantId,
-      type: adj.type as any,
-      quantity: adj.quantity,
-      reason: adj.reason || undefined,
-      notes: adj.notes || undefined,
-      userId: adj.userId || undefined,
-      referenceId: adj.referenceId || undefined,
-      metadata: parseJsonValue(adj.metadata),
-      createdAt: adj.createdAt.toISOString(),
-      warehouse: adj.warehouse
-        ? {
-            id: adj.warehouse.id,
-            name: adj.warehouse.name,
-            code: adj.warehouse.code,
-          }
-        : undefined,
-      variant: adj.variant
-        ? {
-            id: adj.variant.id,
-            name: adj.variant.name,
-            skuCode: adj.variant.skuCode || undefined,
-          }
-        : undefined,
-      product: adj.variant?.product
-        ? {
-            id: adj.variant.product.id,
-            name: adj.variant.product.name,
-          }
-        : undefined,
-    }));
-
-    const result: InventoryHistoryResult = {
-      items,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-
-    // Cache result
-    await CacheService.set(cacheKey, result, { ttl: this.CACHE_TTL });
-
-    return result;
-  }
-
-  /**
-   * Calculate available stock for a variant across all warehouses
-   */
-  static async calculateAvailableStock(variantId: string): Promise<AvailableStockResult> {
-    // Check cache
-    const version = await this.getInventoryVersion();
-    const cacheKey = `${this.CACHE_PREFIX}v${version}:available:${variantId}`;
-    const cached = await CacheService.get<AvailableStockResult>(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
-    // Fetch inventory across all active warehouses
-    const inventories = await prisma.warehouseInventory.findMany({
-      where: {
-        variantId,
-        warehouse: { isActive: true },
-      },
-      include: {
-        warehouse: {
-          select: {
-            id: true,
-            name: true,
-            isActive: true,
-          },
-        },
-      },
-    });
-
-    // Calculate totals
-    let totalQuantity = 0;
-    let totalReserved = 0;
-    let totalAvailable = 0;
-
-    const warehouseBreakdown = inventories.map((inv) => {
-      totalQuantity += inv.quantity;
-      totalReserved += inv.reserved;
-      totalAvailable += inv.available;
-
-      return {
-        warehouseId: inv.warehouseId,
-        warehouseName: inv.warehouse.name,
-        quantity: inv.quantity,
-        reserved: inv.reserved,
-        available: inv.available,
-      };
-    });
-
-    const result: AvailableStockResult = {
-      variantId,
-      totalQuantity,
-      totalReserved,
-      totalAvailable,
-      warehouseBreakdown,
-    };
-
-    // Cache result
-    await CacheService.set(cacheKey, result, { ttl: this.CACHE_TTL });
-
-    return result;
-  }
-
-  /**
-   * Create an inventory transfer between warehouses
-   */
-  static async createInventoryTransfer(data: CreateInventoryTransferRequest) {
-    // Validate warehouses and variant exist
-    const [fromWarehouse, toWarehouse, variant] = await Promise.all([
-      prisma.warehouse.findUnique({ where: { id: data.fromWarehouseId } }),
-      prisma.warehouse.findUnique({ where: { id: data.toWarehouseId } }),
-      prisma.productVariant.findUnique({ where: { id: data.variantId } }),
-    ]);
-
-    if (!fromWarehouse) {
-      throw new Error(`Source warehouse with ID "${data.fromWarehouseId}" not found`);
-    }
-
-    if (!toWarehouse) {
-      throw new Error(`Destination warehouse with ID "${data.toWarehouseId}" not found`);
-    }
-
-    if (!variant) {
-      throw new Error(`Variant with ID "${data.variantId}" not found`);
-    }
-
-    // Validate warehouses are different
-    if (data.fromWarehouseId === data.toWarehouseId) {
-      throw new Error('Source and destination warehouses must be different');
-    }
-
-    // Validate quantity is positive
-    if (data.quantity <= 0) {
-      throw new Error('Transfer quantity must be greater than zero');
-    }
-
-    // Check if source warehouse has sufficient inventory
-    const sourceInventory = await prisma.warehouseInventory.findUnique({
-      where: {
-        warehouseId_variantId: {
-          warehouseId: data.fromWarehouseId,
-          variantId: data.variantId,
-        },
-      },
-    });
-
-    if (!sourceInventory || sourceInventory.available < data.quantity) {
-      throw new Error(
-        `Insufficient available inventory in source warehouse. Available: ${sourceInventory?.available || 0}, Required: ${data.quantity}`
-      );
-    }
-
-    // Create transfer record
-    const transfer = await prisma.inventoryTransfer.create({
-      data: {
-        fromWarehouseId: data.fromWarehouseId,
-        toWarehouseId: data.toWarehouseId,
-        variantId: data.variantId,
-        quantity: data.quantity,
-        status: 'PENDING',
-        reason: data.reason,
-        notes: data.notes,
-        userId: data.userId,
-        referenceId: data.referenceId,
-        metadata: data.metadata ?? undefined,
-      },
-      include: {
-        fromWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        toWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        variant: {
-          select: {
-            id: true,
-            name: true,
-            skuCode: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Invalidate cache
-    await this.incrementInventoryVersion();
-
-    return transfer;
-  }
-
-  /**
-   * Update inventory transfer status
-   */
-  static async updateInventoryTransfer(
-    transferId: string,
-    data: UpdateInventoryTransferRequest
-  ) {
-    // Validate transfer exists
-    const transfer = await prisma.inventoryTransfer.findUnique({
-      where: { id: transferId },
-    });
-
-    if (!transfer) {
-      throw new Error(`Transfer with ID "${transferId}" not found`);
-    }
-
-    // Validate status transition
-    if (transfer.status === 'COMPLETED') {
-      throw new Error('Cannot update a completed transfer');
-    }
-
-    if (transfer.status === 'CANCELLED') {
-      throw new Error('Cannot update a cancelled transfer');
-    }
-
-    // Update transfer
-    const updated = await prisma.inventoryTransfer.update({
-      where: { id: transferId },
-      data: {
-        status: data.status,
-        notes: data.notes ? `${transfer.notes ? transfer.notes + '\n' : ''}${data.notes}` : transfer.notes,
-      },
-      include: {
-        fromWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        toWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        variant: {
-          select: {
-            id: true,
-            name: true,
-            skuCode: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Invalidate cache
-    await this.incrementInventoryVersion();
-
-    return updated;
-  }
-
-  /**
-   * Complete an inventory transfer (moves inventory between warehouses)
-   */
-  static async completeInventoryTransfer(
-    transferId: string,
-    data?: ApproveInventoryTransferRequest
-  ) {
-    // Validate transfer exists
-    const transfer = await prisma.inventoryTransfer.findUnique({
-      where: { id: transferId },
-    });
-
-    if (!transfer) {
-      throw new Error(`Transfer with ID "${transferId}" not found`);
-    }
-
-    // Validate status
-    if (transfer.status === 'COMPLETED') {
-      throw new Error('Transfer is already completed');
-    }
-
-    if (transfer.status === 'CANCELLED') {
-      throw new Error('Cannot complete a cancelled transfer');
-    }
-
-    // Use transaction to ensure consistency
-    const result = await prisma.$transaction(async (tx) => {
-      // Get source inventory
-      const sourceInventory = await tx.warehouseInventory.findUnique({
-        where: {
-          warehouseId_variantId: {
-            warehouseId: transfer.fromWarehouseId,
-            variantId: transfer.variantId,
-          },
-        },
-      });
-
-      if (!sourceInventory || sourceInventory.available < transfer.quantity) {
-        throw new Error(
-          `Insufficient available inventory in source warehouse. Available: ${sourceInventory?.available || 0}, Required: ${transfer.quantity}`
-        );
-      }
-
-      // Decrease source warehouse inventory
-      const newSourceQuantity = sourceInventory.quantity - transfer.quantity;
-      const newSourceAvailable = Math.max(0, newSourceQuantity - sourceInventory.reserved);
-
-      await tx.warehouseInventory.update({
-        where: { id: sourceInventory.id },
-        data: {
-          quantity: newSourceQuantity,
-          available: newSourceAvailable,
-        },
-      });
-
-      // Get or create destination inventory
-      let destInventory = await tx.warehouseInventory.findUnique({
-        where: {
-          warehouseId_variantId: {
-            warehouseId: transfer.toWarehouseId,
-            variantId: transfer.variantId,
-          },
-        },
-      });
-
-      if (!destInventory) {
-        // Create new inventory record
-        destInventory = await tx.warehouseInventory.create({
-          data: {
-            warehouseId: transfer.toWarehouseId,
-            variantId: transfer.variantId,
-            quantity: transfer.quantity,
-            reserved: 0,
-            available: transfer.quantity,
-            lowStock: 10, // Default threshold
-          },
-        });
-      } else {
-        // Update existing inventory
-        const newDestQuantity = destInventory.quantity + transfer.quantity;
-        const newDestAvailable = newDestQuantity - destInventory.reserved;
-
-        await tx.warehouseInventory.update({
-          where: { id: destInventory.id },
-          data: {
-            quantity: newDestQuantity,
-            available: newDestAvailable,
-          },
-        });
-      }
-
-      // Create adjustment records for audit trail
-      await tx.inventoryAdjustment.createMany({
-        data: [
-          // Source warehouse adjustment (negative)
-          {
-            warehouseId: transfer.fromWarehouseId,
-            variantId: transfer.variantId,
-            type: 'manual',
-            quantity: -transfer.quantity,
-            reason: `Transfer to ${transfer.toWarehouseId}`,
-            notes: data?.notes,
-            userId: transfer.userId,
-            referenceId: transfer.id,
-            metadata: { transferId: transfer.id, type: 'transfer_out' },
-          },
-          // Destination warehouse adjustment (positive)
-          {
-            warehouseId: transfer.toWarehouseId,
-            variantId: transfer.variantId,
-            type: 'manual',
-            quantity: transfer.quantity,
-            reason: `Transfer from ${transfer.fromWarehouseId}`,
-            notes: data?.notes,
-            userId: transfer.userId,
-            referenceId: transfer.id,
-            metadata: { transferId: transfer.id, type: 'transfer_in' },
-          },
-        ],
-      });
-
-      // Update transfer status
-      const updatedTransfer = await tx.inventoryTransfer.update({
-        where: { id: transferId },
-        data: {
-          status: 'COMPLETED',
-          completedAt: new Date(),
-          notes: data?.notes ? `${transfer.notes ? transfer.notes + '\n' : ''}${data.notes}` : transfer.notes,
-        },
-        include: {
-          fromWarehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          toWarehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          variant: {
-            select: {
-              id: true,
-              name: true,
-              skuCode: true,
-              product: {
-                select: {
-                  id: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
-      });
-
-      return updatedTransfer;
-    });
-
-    // Invalidate cache
-    await this.incrementInventoryVersion();
-
-    return result;
-  }
-
-  /**
-   * Cancel an inventory transfer
-   */
-  static async cancelInventoryTransfer(
-    transferId: string,
-    data: CancelInventoryTransferRequest
-  ) {
-    // Validate transfer exists
-    const transfer = await prisma.inventoryTransfer.findUnique({
-      where: { id: transferId },
-    });
-
-    if (!transfer) {
-      throw new Error(`Transfer with ID "${transferId}" not found`);
-    }
-
-    // Validate status
-    if (transfer.status === 'COMPLETED') {
-      throw new Error('Cannot cancel a completed transfer');
-    }
-
-    if (transfer.status === 'CANCELLED') {
-      throw new Error('Transfer is already cancelled');
-    }
-
-    // Update transfer
-    const updated = await prisma.inventoryTransfer.update({
-      where: { id: transferId },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: new Date(),
-        reason: data.reason,
-        notes: data.notes ? `${transfer.notes ? transfer.notes + '\n' : ''}${data.notes}` : transfer.notes,
-      },
-      include: {
-        fromWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        toWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        variant: {
-          select: {
-            id: true,
-            name: true,
-            skuCode: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Invalidate cache
-    await this.incrementInventoryVersion();
-
-    return updated;
-  }
-
-  /**
-   * Get inventory transfer by ID
-   */
-  static async getInventoryTransferById(transferId: string): Promise<InventoryTransferWithDetails> {
-    // Check cache
-    const version = await this.getInventoryVersion();
-    const cacheKey = `${this.CACHE_PREFIX}v${version}:transfer:${transferId}`;
-    const cached = await CacheService.get<InventoryTransferWithDetails>(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
-    const transfer = await prisma.inventoryTransfer.findUnique({
-      where: { id: transferId },
-      include: {
-        fromWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        toWarehouse: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-        variant: {
-          select: {
-            id: true,
-            name: true,
-            skuCode: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!transfer) {
-      throw new Error(`Transfer with ID "${transferId}" not found`);
-    }
-
-    // Transform to match interface
-    const result: InventoryTransferWithDetails = {
-      id: transfer.id,
-      fromWarehouseId: transfer.fromWarehouseId,
-      toWarehouseId: transfer.toWarehouseId,
-      variantId: transfer.variantId,
-      quantity: transfer.quantity,
-      status: transfer.status as any,
-      reason: transfer.reason || undefined,
-      notes: transfer.notes || undefined,
-      userId: transfer.userId || undefined,
-      referenceId: transfer.referenceId || undefined,
-      metadata: parseJsonValue(transfer.metadata),
-      completedAt: transfer.completedAt?.toISOString(),
-      cancelledAt: transfer.cancelledAt?.toISOString(),
-      createdAt: transfer.createdAt.toISOString(),
-      updatedAt: transfer.updatedAt.toISOString(),
-      fromWarehouse: transfer.fromWarehouse
-        ? {
-            id: transfer.fromWarehouse.id,
-            name: transfer.fromWarehouse.name,
-            code: transfer.fromWarehouse.code,
-          }
-        : undefined,
-      toWarehouse: transfer.toWarehouse
-        ? {
-            id: transfer.toWarehouse.id,
-            name: transfer.toWarehouse.name,
-            code: transfer.toWarehouse.code,
-          }
-        : undefined,
-      variant: transfer.variant
-        ? {
-            id: transfer.variant.id,
-            name: transfer.variant.name,
-            skuCode: transfer.variant.skuCode || undefined,
-          }
-        : undefined,
-      product: transfer.variant?.product
-        ? {
-            id: transfer.variant.product.id,
-            name: transfer.variant.product.name,
-          }
-        : undefined,
-    };
-
-    // Cache result
-    await CacheService.set(cacheKey, result, { ttl: this.CACHE_TTL });
-
-    return result;
-  }
-
-  /**
-   * Normalize transfer filters for stable cache keys
-   */
-  private static normalizeTransferFilters(filters: InventoryTransferFilters) {
-    const validFilters: Record<string, any> = {};
-
-    if (filters.fromWarehouseId) validFilters.fromWarehouseId = filters.fromWarehouseId;
-    if (filters.toWarehouseId) validFilters.toWarehouseId = filters.toWarehouseId;
-    if (filters.variantId) validFilters.variantId = filters.variantId;
-    if (filters.productId) validFilters.productId = filters.productId;
-    if (filters.status) validFilters.status = filters.status;
-    if (filters.userId) validFilters.userId = filters.userId;
-    if (filters.startDate) validFilters.startDate = filters.startDate;
-    if (filters.endDate) validFilters.endDate = filters.endDate;
-
-    if (filters.sortBy) validFilters.sortBy = filters.sortBy;
-    if (filters.sortOrder) validFilters.sortOrder = filters.sortOrder;
-
-    // Sort by key to ensure stable serialization
-    return Object.keys(validFilters)
-      .sort()
-      .reduce((obj, key) => {
-        obj[key] = validFilters[key];
-        return obj;
-      }, {} as Record<string, any>);
-  }
-
-  /**
-   * Get inventory transfers with pagination and filtering
-   */
-  static async getInventoryTransfers(
-    page = 1,
-    limit = 20,
-    filters: InventoryTransferFilters = {}
-  ): Promise<InventoryTransferResult> {
-    const skip = (page - 1) * limit;
-
-    // Build where clause
-    const where: any = {};
-
-    if (filters.fromWarehouseId) {
-      where.fromWarehouseId = filters.fromWarehouseId;
-    }
-
-    if (filters.toWarehouseId) {
-      where.toWarehouseId = filters.toWarehouseId;
-    }
-
-    if (filters.variantId) {
-      where.variantId = filters.variantId;
-    }
-
-    if (filters.productId) {
-      where.variant = {
-        productId: filters.productId,
-      };
-    }
-
-    if (filters.status) {
-      where.status = filters.status;
-    }
-
-    if (filters.userId) {
-      where.userId = filters.userId;
-    }
-
-    if (filters.startDate || filters.endDate) {
-      where.createdAt = {};
-      if (filters.startDate) {
-        where.createdAt.gte = new Date(filters.startDate);
-      }
-      if (filters.endDate) {
-        where.createdAt.lte = new Date(filters.endDate);
-      }
-    }
-
-    // Build orderBy
-    const orderBy: any = {};
-    if (filters.sortBy && ['quantity', 'status', 'createdAt', 'completedAt'].includes(filters.sortBy)) {
-      orderBy[filters.sortBy] = filters.sortOrder || 'desc';
-    } else {
-      orderBy.createdAt = 'desc';
-    }
-
-    // Check cache
-    const version = await this.getInventoryVersion();
-    const normalizedFilters = this.normalizeTransferFilters(filters);
-    const filterHash = Buffer.from(JSON.stringify(normalizedFilters)).toString('base64');
-    const cacheKey = `${this.CACHE_PREFIX}v${version}:transfers:${page}:${limit}:${filterHash}`;
-    const cached = await CacheService.get<InventoryTransferResult>(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
-    // Fetch data
-    const [transfers, total] = await Promise.all([
-      prisma.inventoryTransfer.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy,
-        include: {
-          fromWarehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          toWarehouse: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-            },
-          },
-          variant: {
-            select: {
-              id: true,
-              name: true,
-              skuCode: true,
-              product: {
-                select: {
-                  id: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
-      }),
-      prisma.inventoryTransfer.count({ where }),
-    ]);
-
-    // Transform to match interface
-    const items = transfers.map((transfer) => ({
-      id: transfer.id,
-      fromWarehouseId: transfer.fromWarehouseId,
-      toWarehouseId: transfer.toWarehouseId,
-      variantId: transfer.variantId,
-      quantity: transfer.quantity,
-      status: transfer.status as any,
-      reason: transfer.reason || undefined,
-      notes: transfer.notes || undefined,
-      userId: transfer.userId || undefined,
-      referenceId: transfer.referenceId || undefined,
-      metadata: parseJsonValue(transfer.metadata),
-      completedAt: transfer.completedAt?.toISOString(),
-      cancelledAt: transfer.cancelledAt?.toISOString(),
-      createdAt: transfer.createdAt.toISOString(),
-      updatedAt: transfer.updatedAt.toISOString(),
-      fromWarehouse: transfer.fromWarehouse
-        ? {
-            id: transfer.fromWarehouse.id,
-            name: transfer.fromWarehouse.name,
-            code: transfer.fromWarehouse.code,
-          }
-        : undefined,
-      toWarehouse: transfer.toWarehouse
-        ? {
-            id: transfer.toWarehouse.id,
-            name: transfer.toWarehouse.name,
-            code: transfer.toWarehouse.code,
-          }
-        : undefined,
-      variant: transfer.variant
-        ? {
-            id: transfer.variant.id,
-            name: transfer.variant.name,
-            skuCode: transfer.variant.skuCode || undefined,
-          }
-        : undefined,
-      product: transfer.variant?.product
-        ? {
-            id: transfer.variant.product.id,
-            name: transfer.variant.product.name,
-          }
-        : undefined,
-    }));
-
-    const result: InventoryTransferResult = {
-      items,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-
-    // Cache result
-    await CacheService.set(cacheKey, result, { ttl: this.CACHE_TTL });
-
-    return result;
-  }
-
-  /**
-   * Export inventory to CSV format
-   *
-   * Exports all warehouse inventory with product and variant details in CSV format.
-   * Suitable for bulk editing and reimporting.
-   *
-   * @param warehouseId - Optional warehouse filter, if not provided exports all warehouses
-   * @returns CSV string with inventory data
-   */
-  static async exportInventoryCSV(warehouseId?: string): Promise<string> {
-    // Build query
-    const where: any = {};
-    if (warehouseId) {
-      where.warehouseId = warehouseId;
-    }
-
-    // Fetch all inventory with relations
-    const inventories = await prisma.warehouseInventory.findMany({
-      where,
-      include: {
-        warehouse: {
-          select: {
-            code: true,
-            name: true,
-          },
-        },
-        variant: {
-          select: {
-            skuCode: true,
-            name: true,
-            product: {
-              select: {
-                name: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: [
-        { warehouse: { code: 'asc' } },
-        { variant: { skuCode: 'asc' } },
-      ],
-    });
-
-    // Generate CSV
-    const headers = [
-      'Warehouse Code',
-      'Warehouse Name',
-      'SKU Code',
-      'Variant Name',
-      'Product Name',
-      'Quantity',
-      'Reserved',
-      'Available',
-      'Low Stock Threshold',
-    ];
-    const csvLines = [headers.join(',')];
-
-    for (const inv of inventories) {
-      const row = [
-        inv.warehouse?.code || '',
-        `"${(inv.warehouse?.name || '').replace(/"/g, '""')}"`,
-        inv.variant?.skuCode || '',
-        `"${(inv.variant?.name || '').replace(/"/g, '""')}"`,
-        `"${(inv.variant?.product?.name || '').replace(/"/g, '""')}"`,
-        inv.quantity.toString(),
-        inv.reserved.toString(),
-        inv.available.toString(),
-        (inv.lowStock ?? '').toString(),
-      ];
-      csvLines.push(row.join(','));
-    }
-
-    return csvLines.join('\n');
-  }
-
-  /**
-   * Import inventory from CSV format
-   *
-   * Imports and updates inventory from CSV data. Validates warehouses and variants exist.
-   * CSV format: Warehouse Code, SKU Code, Quantity, Low Stock Threshold (optional)
-   *
-   * @param csvData - CSV string with inventory updates
-   * @param userId - User ID performing the import (for audit trail)
-   * @returns Import result with success/failure details
-   */
-  static async importInventoryCSV(
-    csvData: string,
-    userId?: string
-  ): Promise<ImportInventoryResult> {
-    const result: ImportInventoryResult = {
-      success: false,
-      processedRows: 0,
-      successfulUpdates: 0,
-      failedUpdates: 0,
-      errors: [],
-    };
-
-    try {
-      // Parse CSV
-      const lines = csvData.trim().split('\n');
-      if (lines.length < 2) {
-        result.errors.push({
-          row: 0,
-          field: 'file',
-          message: 'CSV file is empty or contains only headers',
-        });
-        return result;
-      }
-
-      // Skip header row
-      const dataLines = lines.slice(1);
-
-      // Validate and collect updates
-      const updates: BulkInventoryUpdate[] = [];
-      const warehouseCodes = new Set<string>();
-      const skuCodes = new Set<string>();
-
-      for (let i = 0; i < dataLines.length; i++) {
-        const line = dataLines[i].trim();
-        if (!line) continue;
-
-        result.processedRows++;
-        const rowNumber = i + 2; // +2 because we skipped header and arrays are 0-indexed
-
-        // Parse CSV row (handle quoted fields)
-        const fields = this.parseCSVLine(line);
-
-        if (fields.length < 3) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'row',
-            message: 'Insufficient columns. Expected: Warehouse Code, SKU Code, Quantity, [Low Stock Threshold]',
-          });
-          result.failedUpdates++;
-          continue;
-        }
-
-        const [warehouseCode, skuCode, quantityStr, lowStockStr] = fields;
-
-        // Validate required fields
-        if (!warehouseCode || !warehouseCode.trim()) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'warehouseCode',
-            message: 'Warehouse Code is required',
-          });
-          result.failedUpdates++;
-          continue;
-        }
-
-        if (!skuCode || !skuCode.trim()) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'skuCode',
-            message: 'SKU Code is required',
-          });
-          result.failedUpdates++;
-          continue;
-        }
-
-        // Validate quantity
-        const quantity = parseInt(quantityStr, 10);
-        if (isNaN(quantity) || quantity < 0) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'quantity',
-            message: 'Quantity must be a non-negative integer',
-          });
-          result.failedUpdates++;
-          continue;
-        }
-
-        // Validate low stock threshold (optional)
-        let lowStock: number | undefined;
-        if (lowStockStr && lowStockStr.trim()) {
-          lowStock = parseInt(lowStockStr, 10);
-          if (isNaN(lowStock) || lowStock < 0) {
-            result.errors.push({
-              row: rowNumber,
-              field: 'lowStock',
-              message: 'Low Stock Threshold must be a non-negative integer',
-            });
-            result.failedUpdates++;
-            continue;
-          }
-        }
-
-        warehouseCodes.add(warehouseCode.trim());
-        skuCodes.add(skuCode.trim());
-
-        updates.push({
-          warehouseId: '', // Will be resolved below
-          variantId: '', // Will be resolved below
-          quantity,
-          lowStock,
-        });
-      }
-
-      if (updates.length === 0) {
-        result.errors.push({
-          row: 0,
-          field: 'file',
-          message: 'No valid rows to import',
-        });
-        return result;
-      }
-
-      // Fetch warehouses and variants in bulk
-      const [warehouses, variants] = await Promise.all([
-        prisma.warehouse.findMany({
-          where: { code: { in: Array.from(warehouseCodes) } },
-          select: { id: true, code: true },
-        }),
-        prisma.productVariant.findMany({
-          where: { skuCode: { in: Array.from(skuCodes) } },
-          select: { id: true, skuCode: true },
-        }),
-      ]);
-
-      const warehouseMap = new Map(warehouses.map((w) => [w.code, w.id]));
-      const variantMap = new Map(variants.map((v) => [v.skuCode!, v.id]));
-
-      // Process updates in a transaction
-      let successCount = 0;
-      const dataLines2 = dataLines.filter((line) => line.trim());
-
-      for (let i = 0; i < updates.length; i++) {
-        const rowNumber = i + 2;
-        const line = dataLines2[i];
-        const fields = this.parseCSVLine(line);
-        const [warehouseCode, skuCode] = fields;
-
-        const warehouseId = warehouseMap.get(warehouseCode.trim());
-        const variantId = variantMap.get(skuCode.trim());
-
-        if (!warehouseId) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'warehouseCode',
-            message: `Warehouse with code '${warehouseCode}' not found`,
-          });
-          result.failedUpdates++;
-          continue;
-        }
-
-        if (!variantId) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'skuCode',
-            message: `Variant with SKU '${skuCode}' not found`,
-          });
-          result.failedUpdates++;
-          continue;
-        }
-
-        updates[i].warehouseId = warehouseId;
-        updates[i].variantId = variantId;
-
-        try {
-          // Update or create inventory record
-          await prisma.$transaction(async (tx) => {
-            const existing = await tx.warehouseInventory.findUnique({
-              where: {
-                warehouseId_variantId: {
-                  warehouseId,
-                  variantId,
-                },
-              },
-            });
-
-            const newQuantity = updates[i].quantity;
-            const reserved = existing?.reserved || 0;
-            const available = Math.max(0, newQuantity - reserved);
-
-            const data: any = {
-              quantity: newQuantity,
-              available,
-            };
-
-            if (updates[i].lowStock !== undefined) {
-              data.lowStock = updates[i].lowStock;
-            }
-
-            if (existing) {
-              // Update existing record
-              await tx.warehouseInventory.update({
-                where: {
-                  warehouseId_variantId: {
-                    warehouseId,
-                    variantId,
-                  },
-                },
-                data,
-              });
-
-              // Create adjustment record for audit trail
-              const quantityChange = newQuantity - existing.quantity;
-              if (quantityChange !== 0) {
-                await tx.inventoryAdjustment.create({
-                  data: {
-                    warehouseId,
-                    variantId,
-                    type: 'manual',
-                    quantity: quantityChange,
-                    reason: 'CSV bulk import',
-                    userId,
-                  },
-                });
-              }
-            } else {
-              // Create new record
-              await tx.warehouseInventory.create({
-                data: {
-                  warehouseId,
-                  variantId,
-                  ...data,
-                },
-              });
-
-              // Create adjustment record for initial stock
-              await tx.inventoryAdjustment.create({
-                data: {
-                  warehouseId,
-                  variantId,
-                  type: 'initial',
-                  quantity: newQuantity,
-                  reason: 'CSV bulk import - initial stock',
-                  userId,
-                },
-              });
-            }
-
-          });
-
-          successCount++;
-          result.successfulUpdates++;
-        } catch (error: any) {
-          result.errors.push({
-            row: rowNumber,
-            field: 'update',
-            message: error.message || 'Failed to update inventory',
-          });
-          result.failedUpdates++;
-        }
-      }
-
-      // Invalidate cache on successful updates
-      if (successCount > 0) {
-        await this.incrementInventoryVersion();
-      }
-
-      result.success = result.successfulUpdates > 0;
-      return result;
-    } catch (error: any) {
-      result.errors.push({
-        row: 0,
-        field: 'import',
-        message: error.message || 'Unexpected error during import',
-      });
-      return result;
-    }
-  }
-
-  /**
-   * Parse a single CSV line, handling quoted fields
-   *
-   * @param line - CSV line to parse
-   * @returns Array of field values
-   */
-  private static parseCSVLine(line: string): string[] {
-    const fields: string[] = [];
-    let currentField = '';
-    let insideQuotes = false;
-
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
-      const nextChar = line[i + 1];
-
-      if (char === '"') {
-        if (insideQuotes && nextChar === '"') {
-          // Escaped quote
-          currentField += '"';
-          i++; // Skip next quote
-        } else {
-          // Toggle quote state
-          insideQuotes = !insideQuotes;
-        }
-      } else if (char === ',' && !insideQuotes) {
-        // Field separator
-        fields.push(currentField.trim());
-        currentField = '';
-      } else {
-        currentField += char;
-      }
-    }
-
-    // Add last field
-    fields.push(currentField.trim());
-
-    return fields;
+    return { items, page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) };
   }
 }

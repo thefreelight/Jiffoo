@@ -12,19 +12,9 @@ interface AuthenticatedUser {
   email: string;
   username: string;
   role: string;
-  storeId?: string | null;
   emailVerified?: boolean;
-  permissions?: string[];
   roles?: any[];
   isServiceAccount?: boolean;
-  // Resolved admin identity (stamped by requirePermission / admin guards)
-  adminRole?: string | null;
-  isOwner?: boolean;
-  admin?: {
-    role: string;
-    status: string;
-    isOwner: boolean;
-  } | null;
 }
 
 // ============================================
@@ -99,7 +89,7 @@ declare module 'fastify' {
     // Plugin Gateway Decorators
     // ============================================
 
-    registerExternalPluginRoutes(): Promise<{
+    registerPluginRoutes(): Promise<{
       registeredCount: number;
     }>;
 
@@ -110,7 +100,7 @@ declare module 'fastify' {
     checkRateLimit(
       request: FastifyRequest,
       reply: FastifyReply,
-      limitType?: 'plugin-api' | 'external-plugin' | 'high-frequency'
+      limitType?: 'plugin-api' | 'plugin-gateway' | 'high-frequency'
     ): Promise<boolean>;
 
     // Plugin error boundary (with fallback value)
@@ -146,25 +136,6 @@ declare module 'fastify' {
       meta?: Record<string, any>
     ): void;
 
-    // ============================================
-    // Prometheus Metrics Decorators
-    // ============================================
-
-    recordDbQuery(operation: string, durationMs: number): void;
-
-    recordRedisOp(operation: string, hit?: boolean): void;
-
-    setRedisStatus(connected: boolean): void;
-
-    setPluginMetrics(loaded: number, failed: number): void;
-
-    recordPluginApiRequest(pluginId: string): void;
-
-    recordPluginError(pluginId: string): void;
-
-    recordPluginExecution(pluginId: string, durationMs: number): void;
-
-    recordRateLimitExceeded(identifier: string): void;
   }
 
   interface FastifySchema {
@@ -188,24 +159,9 @@ declare module 'fastify' {
     traceContext?: TraceContext;
     apiVersion?: string;
     versionMetadata?: any;
-    storeContext?: StoreContext;
   }
 }
 
-// Store context type
-interface StoreContext {
-  id: string;
-  name: string;
-  slug: string;
-  domain: string;
-  status: string;
-  currency: string;
-  defaultLocale: string;
-  supportedLocales: string[];
-  settings?: any;
-  logo?: string | null;
-  themeConfig?: any;
-}
 
 // Trace context type
 interface TraceContext {

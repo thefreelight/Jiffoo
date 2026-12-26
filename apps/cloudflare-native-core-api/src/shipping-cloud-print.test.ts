@@ -7,7 +7,7 @@ const getNativePluginConfig = vi.fn();
 vi.mock('./auth', () => ({ authenticateNativeAdmin, authenticateNativeUser }));
 vi.mock('./plugin-settings', () => ({ getNativePluginConfig }));
 
-const { tryNativeShipping } = await import('./shipping');
+const { processNativeDomesticShipmentTracking, tryNativeShipping } = await import('./shipping');
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -528,7 +528,7 @@ describe('Cloudflare-native E31G cloud print routes', () => {
 
     const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/orders/ord-bo-1/pickup-print', {
       method: 'POST',
-      body: JSON.stringify({ carrierCode: 'jd', payMode: 'offline', weightKg: 0.5 }),
+      body: JSON.stringify({ carrierCode: 'jd', payMode: 'offline', weightKg: 0.5, returnType: '' }),
     }), { DB: db } as never);
     expect(res?.status).toBe(200);
     await expect(res?.json()).resolves.toMatchObject({
@@ -992,5 +992,241 @@ describe('Cloudflare-native E31G cloud print routes', () => {
       },
     });
     expect(cancelParam).toMatchObject({ taskId: 'TASK-YD-1', orderId: '464298108', cancelMsg: '客户取消' });
+  });
+
+  it('defers KuaiMai print when Kuaidi100 returnType=20 label arrives async via webhook (prints once, never twice)', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key-1',
+        kuaidi100Secret: 'kd-sec-1',
+        kuaidi100SenderName: 'SMITH',
+        kuaidi100SenderMobile: '18987401636',
+        kuaidi100SenderAddress: '广东省深圳市光明区测试仓',
+        kuaimaiEnabled: true,
+        kuaimaiAppId: 'km-app',
+        kuaimaiAppSecret: 'km-sec',
+        kuaimaiDeviceSn: 'KME31G25220050',
+      },
+    });
+
+    let kuaimaiPrintCount = 0;
+    let capturedCallbackUrl = '';
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('borderapi.do')) {
+        const form = new URLSearchParams(String(init?.body ?? ''));
+        const param = JSON.parse(form.get('param') ?? '{}') as Record<string, unknown>;
+        capturedCallbackUrl = String(param.callBackUrl ?? '');
+        return new Response(JSON.stringify({
+          result: true,
+          returnCode: '200',
+          data: { taskId: 'TASK-ASYNC-1', orderId: 'ORD-ASYNC-1', kuaidinum: '313150199999999' },
+        }), { status: 200 });
+      }
+      if (url.includes('getImage/yunda-async')) {
+        return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      if (url.includes('tsplXmlWrite')) {
+        kuaimaiPrintCount += 1;
+        return new Response(JSON.stringify({ status: true, data: { jobIds: [`KM-${kuaimaiPrintCount}`] } }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+
+    let storedRow: { id: string; request_hash: string; state: string; tracking_number: string | null; response_json: string | null } | null = null;
+    const db = {
+      prepare: vi.fn((sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          first: async () => storedRow,
+          run: async () => {
+            if (sql.includes('INSERT OR IGNORE INTO native_shipping_provider_orders')) {
+              storedRow = { id: 'row-async-1', request_hash: String(args[5]), state: 'PROCESSING', tracking_number: null, response_json: null };
+            } else if (sql.includes("UPDATE native_shipping_provider_orders SET state = 'COMPLETED'")) {
+              storedRow = { ...storedRow!, state: 'COMPLETED', tracking_number: String(args[1]), response_json: String(args[2]) };
+            } else if (sql.includes('SET tracking_number = COALESCE')) {
+              storedRow = { ...storedRow!, response_json: String(args[1]) };
+            }
+            return { meta: { changes: 1 } };
+          },
+        }),
+      })),
+    };
+
+    const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/pickup-print', {
+      method: 'POST',
+      body: JSON.stringify({
+        reference: 'ADHOC-ASYNC1',
+        carrierCode: 'yunda',
+        printMode: 'kuaimai',
+        recMan: { name: '张三', mobile: '13800138000', printAddr: '上海市浦东新区张江路1号' },
+      }),
+    }), { DB: db } as never);
+    expect(res?.status).toBe(200);
+    await expect(res?.json()).resolves.toMatchObject({
+      success: true,
+      data: { awaitingOfficialLabel: true, kuaimaiDispatched: true },
+    });
+    // Must NOT have printed a fallback XML copy before the webhook arrives.
+    expect(kuaimaiPrintCount).toBe(0);
+
+    // Webhook delivers the official waybill image ~3s later -> prints ONCE.
+    const cbRes = await tryNativeShipping(new Request(capturedCallbackUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        kuaidinum: '313150199999999',
+        label: 'http://api.kuaidi100.com/label/getImage/yunda-async.png',
+      }),
+    }), { DB: db } as never);
+    expect(cbRes?.status).toBe(200);
+    expect(kuaimaiPrintCount).toBe(1);
+
+    // Duplicate webhook callback must NOT trigger a second print.
+    await tryNativeShipping(new Request(capturedCallbackUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        kuaidinum: '313150199999999',
+        label: 'http://api.kuaidi100.com/label/getImage/yunda-async.png',
+      }),
+    }), { DB: db } as never);
+    expect(kuaimaiPrintCount).toBe(1);
+  });
+
+  it('automatically syncs stale active domestic shipments in background cron', async () => {
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: {
+        kuaidi100Enabled: true,
+        kuaidi100Key: 'kd-key-1',
+        kuaidi100Secret: 'kd-sec-1',
+        kuaidi100Customer: 'kd-cust-1',
+      },
+    });
+
+    const staleRow = {
+      id: 'cron-row-1',
+      provider_key: 'kuaidi100',
+      merchant_reference: 'ADHOC-CRON1',
+      order_id: 'ADHOC-CRON1',
+      state: 'COMPLETED',
+      external_order_id: 'TASK-CRON-1',
+      tracking_number: '313150156120925',
+      created_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+      response_json: JSON.stringify({
+        data: { kuaidinum: '313150156120925' },
+        _meta: { carrierCode: 'yunda', recMobile: '18777024040', trackingStage: 'AWAITING_PICKUP' },
+      }),
+    };
+    let savedJson = '';
+    const db = {
+      prepare: vi.fn((sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          all: async () => ({ results: [staleRow] }),
+          first: async () => null,
+          run: async () => {
+            if (sql.includes('UPDATE native_shipping_provider_orders SET response_json')) {
+              savedJson = String(args[0]);
+            }
+            return { meta: { changes: 1 } };
+          },
+        }),
+      })),
+    };
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      if (String(input).includes('/poll/query.do')) {
+        return new Response(JSON.stringify({
+          message: 'ok',
+          status: '200',
+          state: '1',
+          data: [{ ftime: '2026-12-20 18:30:03', context: '【深圳市】韵达快递已揽收' }],
+        }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    }));
+
+    const summary = await processNativeDomesticShipmentTracking({ DB: db } as never);
+    expect(summary).toEqual({ checked: 1, updated: 1, failed: 0 });
+    expect(JSON.parse(savedJson)._meta).toMatchObject({
+      trackingStage: 'PICKED_UP',
+      latestEventText: '【深圳市】韵达快递已揽收',
+    });
+  });
+
+  it('reverts mall order status from SHIPPED back to pre-ship status when its only shipment is cancelled', async () => {
+    authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
+    getNativePluginConfig.mockResolvedValue({
+      enabled: true,
+      config: { kuaidi100Enabled: true, kuaidi100Key: 'kd-key-1', kuaidi100Secret: 'kd-sec-1' },
+    });
+
+    const providerRow = {
+      id: 'ship-ord-cancel-1',
+      provider_key: 'kuaidi100',
+      merchant_reference: 'bo_ord_test_1',
+      order_id: 'ord_test_1',
+      state: 'COMPLETED',
+      external_order_id: 'TASK-ORD-1',
+      tracking_number: '313150213790813',
+      response_json: JSON.stringify({
+        data: { orderId: '464999999', taskId: 'TASK-ORD-1', kuaidinum: '313150213790813' },
+        _meta: { carrierCode: 'yunda' },
+      }),
+    };
+    let updatedOrderStatus = 'SHIPPED';
+    let updatedOrderPayload = '';
+    const db = {
+      batch: vi.fn(async (stmts: Array<{ sql: string; args: unknown[] }>) => {
+        for (const s of stmts) {
+          if (s.sql.includes('UPDATE native_order_snapshots')) {
+            updatedOrderStatus = String(s.args[0]);
+            updatedOrderPayload = String(s.args[1]);
+          }
+        }
+        return stmts.map(() => ({ success: true, meta: { changes: 1 } }));
+      }),
+      prepare: vi.fn((sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          sql,
+          args,
+          first: async () => {
+            if (sql.includes('FROM native_shipping_provider_orders')) return providerRow;
+            if (sql.includes('COUNT(*) AS cnt FROM native_shipments')) return { cnt: 0 };
+            if (sql.includes('FROM native_order_snapshots')) {
+              return { status: 'SHIPPED', payload: JSON.stringify({ id: 'ord_test_1', status: 'SHIPPED', paymentStatus: 'PENDING' }) };
+            }
+            if (sql.includes('FROM native_order_audit')) return { from_status: 'PENDING' };
+            return null;
+          },
+          run: async () => ({ meta: { changes: 1 } }),
+        }),
+      })),
+    };
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: true, returnCode: '200', message: '取消成功' }), { status: 200 })));
+
+    const res = await tryNativeShipping(new Request('https://api.example/api/v1/extensions/plugin/shipping/api/admin/shipments/ship-ord-cancel-1/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ cancelMsg: '测试撤单' }),
+    }), { DB: db } as never);
+    expect(res?.status).toBe(200);
+    await expect(res?.json()).resolves.toMatchObject({
+      success: true,
+      data: {
+        state: 'CANCELLED',
+        logisticsStage: 'CANCELLED',
+        orderReverted: true,
+        orderStatus: 'PENDING',
+      },
+    });
+    expect(updatedOrderStatus).toBe('PENDING');
+    expect(JSON.parse(updatedOrderPayload).status).toBe('PENDING');
   });
 });

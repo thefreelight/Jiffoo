@@ -7,6 +7,7 @@
 
 import type { Metadata, Viewport } from 'next';
 import '@/styles/globals.css';
+import '@/styles/core-theme-layout.css';
 import { Providers } from './providers';
 import { DevTools } from '@/components/dev-tools';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
@@ -22,6 +23,8 @@ import { isTrafficCollectionEnabled } from '@/lib/traffic-server';
 import { StorefrontTracker } from '@/components/storefront-tracker';
 import { storefrontPluginScripts } from '@/lib/storefront-plugin-scripts';
 import { StorefrontPluginScripts } from '@/components/storefront-plugin-scripts';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { getSelfHostedTheme, selfHostedThemeCss } from '@/lib/self-hosted-theme';
 
 /**
  * Viewport configuration for PWA support
@@ -213,6 +216,7 @@ export default async function RootLayout({
   const scripts = await pluginScripts;
   // The page's language: the root layout is the only place <html lang> can be set.
   const locale = await documentLocale();
+  const coreTheme = isSelfHostedShop() ? await getSelfHostedTheme(locale) : null;
 
   // Generate dynamic theme styles ONLY for builtin themes
   // For installed Theme Packs, the client-side ThemePackProvider will handle CSS injection
@@ -234,7 +238,7 @@ export default async function RootLayout({
    *
    * Defense in depth: assertSafeCSS() provides an additional runtime check below.
    */
-  const themeStyles = (!isInstalledTheme && context?.theme)
+  const themeStyles = coreTheme ? selfHostedThemeCss(coreTheme) : (!isInstalledTheme && context?.theme)
     ? generateThemeStyles(context.theme)
     : '';
 

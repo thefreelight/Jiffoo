@@ -1,15 +1,8 @@
 import { headers } from 'next/headers';
+import { storefrontApiPath } from './server-api-path';
 
 function stripTrailingSlash(value: string): string {
   return value.endsWith('/') ? value.slice(0, -1) : value;
-}
-
-function toApiPath(path: string): string {
-  if (path.startsWith('/api/')) {
-    return path;
-  }
-
-  return path.startsWith('/') ? `/api${path}` : `/api/${path}`;
 }
 
 async function readRequestOrigin(): Promise<string | null> {
@@ -62,5 +55,5 @@ export async function resolveServerApiOrigin(): Promise<string> {
 
 export async function buildServerApiUrl(path: string): Promise<string> {
   const origin = await resolveServerApiOrigin();
-  return new URL(toApiPath(path), origin).toString();
+  return new URL(storefrontApiPath(path, process.env.JIFFOO_DEPLOYMENT), origin).toString();
 }

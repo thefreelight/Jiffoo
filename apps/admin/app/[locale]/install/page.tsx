@@ -11,6 +11,7 @@ import { useT } from 'shared/src/i18n/react';
 type InstallStatus = { isInstalled: boolean; version?: string; siteName?: string }
 type DatabaseStatus = { connected: boolean; error?: string }
 type InstallResult = { success: boolean; error?: string }
+const selfHosted = process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted'
 
 function getApiBaseUrl() {
   const base = (process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/$/, '')
@@ -24,8 +25,11 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   })
   const data = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(data?.error || data?.message || 'Request failed')
-  return data as T
+  if (!response.ok || (selfHosted && data?.success !== true)) {
+    const error = typeof data?.error === 'string' ? data.error : data?.error?.message
+    throw new Error(error || data?.message || 'Request failed')
+  }
+  return (selfHosted ? data.data : data) as T
 }
 
 const inputClass = 'h-12 w-full rounded-md border border-white/10 bg-white/[0.045] px-3.5 text-sm font-medium text-white outline-none transition placeholder:text-zinc-600 focus:border-emerald-400/70 focus:bg-white/[0.07] focus:ring-2 focus:ring-emerald-400/10'
@@ -60,7 +64,11 @@ export default function InstallPage() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([requestJson<InstallStatus>('/install/status'), requestJson<DatabaseStatus>('/install/check-database')])
+    const statusRequest = requestJson<InstallStatus>('/install/status')
+    const readiness = selfHosted
+      ? statusRequest.then(async status => [status, status.isInstalled ? null : await requestJson<DatabaseStatus>('/install/check-database')] as const)
+      : Promise.all([statusRequest, requestJson<DatabaseStatus>('/install/check-database')])
+    readiness
       .then(([status, database]) => {
         if (cancelled) return
         setInstallStatus(status)
@@ -78,6 +86,7 @@ export default function InstallPage() {
     if (!databaseStatus?.connected) return setError('Database connection is not ready yet.')
     if (!siteName.trim()) return setError('Enter an instance name.')
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/.test(username.trim())) return setError('Use 2–64 letters, numbers, dots, dashes, or underscores for the login name.')
+    if (selfHosted && !email.trim()) return setError('Enter an email for the owner account.')
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter a valid email or leave it blank.')
     if (password.length < 8) return setError('Password must be at least 8 characters.')
     if (password !== confirmPassword) return setError('Passwords do not match.')
@@ -138,8 +147,8 @@ export default function InstallPage() {
               <Field label={getText('merchant.install.loginName', 'Login name')} hint="Required">
                 <input className={inputClass} value={username} onChange={(event) => setUsername(event.target.value)} placeholder="admin" autoComplete="username" required />
               </Field>
-              <Field label={getText('merchant.install.email', 'Email')} hint="Optional — add it later in Settings">
-                <input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" />
+              <Field label={getText('merchant.install.email', 'Email')} hint={selfHosted ? 'Required' : 'Optional — add it later in Settings'}>
+                <input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" required={selfHosted} />
               </Field>
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field label={getText('merchant.install.password', 'Password')} hint="8+ characters">

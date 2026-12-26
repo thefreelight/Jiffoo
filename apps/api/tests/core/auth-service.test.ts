@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 // ---------------------------------------------------------------------------
 // Mocks - declared before the service import so vi.mock hoisting works
@@ -16,6 +17,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('@/config/database', () => ({
   prisma: {
+    $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback(prisma)),
+    systemSettings: { findUnique: vi.fn() },
+    eventRecord: { create: vi.fn().mockResolvedValue({ id: 'event-id' }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     user: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -23,9 +29,6 @@ vi.mock('@/config/database', () => ({
       create: vi.fn(),
       update: vi.fn(),
     },
-    // login records a `login.success` security event in one transaction
-    securityEvent: { create: vi.fn() },
-    $transaction: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -44,21 +47,11 @@ vi.mock('@/utils/jwt', () => ({
   },
 }));
 
-vi.mock('@/services/email-verification.service', () => ({
+vi.mock('@/core/auth/email-verification.service', () => ({
   EmailVerificationService: {
     sendVerificationEmail: vi.fn(),
+    createVerification: vi.fn(),
   },
-}));
-
-vi.mock('@/core/auth/bootstrap', () => ({
-  shouldRequirePasswordRotation: vi.fn().mockResolvedValue(false),
-  getAuthBootstrapState: vi.fn().mockResolvedValue({
-    mode: 'normal',
-    showDemoCredentials: false,
-    requiresPasswordRotation: false,
-    email: 'admin@jiffoo.com',
-    updatedAt: new Date().toISOString(),
-  }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -69,8 +62,8 @@ import { AuthService } from '@/core/auth/service';
 import { prisma } from '@/config/database';
 import { PasswordUtils } from '@/utils/password';
 import { JwtUtils } from '@/utils/jwt';
-import { EmailVerificationService } from '@/services/email-verification.service';
-import { resetAuthCompatibilityCache } from '@/core/auth/user-compat';
+import { EmailVerificationService } from '@/core/auth/email-verification.service';
+import jwt from 'jsonwebtoken';
 
 // ---------------------------------------------------------------------------
 // Typed mock helpers
@@ -83,6 +76,18 @@ const mockPrismaUser = prisma.user as {
   create: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 };
+
+const mockPrismaTransaction = prisma.$transaction as unknown as ReturnType<typeof vi.fn>;
+const mockPrismaQueryRaw = prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
+
+/**
+ * The transaction-scoped advisory lock of the registration is a database
+ * lock: the second registration of one username waits for the first one to
+ * commit. The double below reproduces that behaviour - a per-key FIFO lock
+ * that the transaction releases when its callback settles.
+ */
+const transactionLocks = new AsyncLocalStorage<{ releases: Array<() => void> }>();
+const lockTails = new Map<string, Promise<void>>();
 
 const mockPasswordUtils = PasswordUtils as {
   hash: ReturnType<typeof vi.fn>;
@@ -97,6 +102,7 @@ const mockJwtUtils = JwtUtils as {
 
 const mockEmailVerification = EmailVerificationService as {
   sendVerificationEmail: ReturnType<typeof vi.fn>;
+  createVerification: ReturnType<typeof vi.fn>;
 };
 
 // ---------------------------------------------------------------------------
@@ -112,12 +118,12 @@ const TEST_USER = {
   isActive: true,
   emailVerified: true,
   avatar: null,
+  sessionVersion: 0,
   createdAt: new Date('2025-01-01T00:00:00Z'),
 };
 
 const ACCESS_TOKEN = 'mock-access-token';
 const REFRESH_TOKEN = 'mock-refresh-token';
-const ORIGINAL_AUTH_REQUIRE_EMAIL_VERIFICATION = process.env.AUTH_REQUIRE_EMAIL_VERIFICATION;
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -126,56 +132,11 @@ const ORIGINAL_AUTH_REQUIRE_EMAIL_VERIFICATION = process.env.AUTH_REQUIRE_EMAIL_
 describe('AuthService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    resetAuthCompatibilityCache();
-    if (ORIGINAL_AUTH_REQUIRE_EMAIL_VERIFICATION === undefined) {
-      delete process.env.AUTH_REQUIRE_EMAIL_VERIFICATION;
-    } else {
-      process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = ORIGINAL_AUTH_REQUIRE_EMAIL_VERIFICATION;
-    }
-  });
-
-  describe('guest', () => {
-    it('creates a resumable guest account from the installation id', async () => {
-      const createdGuest = {
-        ...TEST_USER,
-        id: 'guest-user-id',
-        email: '8a91375e84c389c8a7c3827a313ac363@guest.bokmoo.invalid',
-        username: 'guest_8a91375e84c389c8a7c3827a313ac363',
-        role: 'GUEST',
-      };
-      mockPrismaUser.findUnique.mockResolvedValueOnce(null);
-      mockPrismaUser.create.mockResolvedValueOnce(createdGuest);
-      mockPasswordUtils.hash.mockResolvedValue('guest-password');
-      mockJwtUtils.sign.mockReturnValue(ACCESS_TOKEN);
-      mockJwtUtils.signRefresh.mockReturnValue(REFRESH_TOKEN);
-
-      const result = await AuthService.guest({ installId: 'install-123' });
-
-      expect(result).toMatchObject({
-        accountType: 'guest',
-        guestId: 'guest_8a91375e84c389c8a7c3827a313ac363',
-        access_token: ACCESS_TOKEN,
-        refresh_token: REFRESH_TOKEN,
-      });
-      expect(mockPrismaUser.create).toHaveBeenCalledOnce();
-    });
-
-    it('resumes a guest using the returned guest id', async () => {
-      const guest = {
-        ...TEST_USER,
-        email: '55c52f20c115c1877104893650a70d62@guest.bokmoo.invalid',
-        username: 'guest_55c52f20c115c1877104893650a70d62',
-        role: 'GUEST',
-      };
-      mockPrismaUser.findUnique.mockResolvedValueOnce(guest);
-      mockJwtUtils.sign.mockReturnValue(ACCESS_TOKEN);
-      mockJwtUtils.signRefresh.mockReturnValue(REFRESH_TOKEN);
-
-      const result = await AuthService.guest({ guestId: guest.username });
-
-      expect(result.guestId).toBe(guest.username);
-      expect(mockPrismaUser.create).not.toHaveBeenCalled();
-    });
+    // Every test starts from the default transaction and lock behaviour.
+    mockPrismaUser.findFirst.mockReset();
+    mockPrismaUser.create.mockReset();
+    mockPrismaTransaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(prisma));
+    mockPrismaQueryRaw.mockImplementation(async () => []);
   });
 
   // -----------------------------------------------------------------------
@@ -198,12 +159,14 @@ describe('AuthService', () => {
         role: 'USER',
         avatar: null,
         emailVerified: false,
+        locale: 'en',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
       };
 
       mockPrismaUser.findUnique.mockResolvedValue(null);
       mockPasswordUtils.hash.mockResolvedValue('hashed-pw');
       mockPrismaUser.create.mockResolvedValue(createdUser);
-      mockEmailVerification.sendVerificationEmail.mockResolvedValue({ success: true });
+      mockEmailVerification.createVerification.mockResolvedValue(undefined);
       mockJwtUtils.sign.mockReturnValue(ACCESS_TOKEN);
       mockJwtUtils.signRefresh.mockReturnValue(REFRESH_TOKEN);
 
@@ -230,26 +193,17 @@ describe('AuthService', () => {
           password: 'hashed-pw',
           role: 'USER',
           emailVerified: false,
-        },
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          password: true,
-          role: true,
-          isActive: true,
-          emailVerified: true,
-          storeId: true,
-          avatar: true,
+          locale: 'en',
         },
       });
 
-      // Verify verification email was sent
-      expect(mockEmailVerification.sendVerificationEmail).toHaveBeenCalledWith(
+      expect(mockEmailVerification.createVerification).toHaveBeenCalledWith(
+        expect.objectContaining({ user: expect.any(Object) }),
         createdUser.id,
         createdUser.email,
         createdUser.username
       );
+      expect(mockEmailVerification.sendVerificationEmail).not.toHaveBeenCalled();
 
       // Verify JWT tokens were generated
       expect(mockJwtUtils.sign).toHaveBeenCalledWith({
@@ -270,7 +224,7 @@ describe('AuthService', () => {
           role: createdUser.role,
           emailVerified: false,
           avatar: null,
-          requiresPasswordRotation: false,
+          locale: 'en',
         },
         access_token: ACCESS_TOKEN,
         token_type: 'Bearer',
@@ -280,17 +234,22 @@ describe('AuthService', () => {
       });
     });
 
-    it('does not issue an authenticated session when verification delivery fails', async () => {
+    it('issues an authenticated session without calling a delivery provider during registration', async () => {
       mockPrismaUser.findUnique.mockResolvedValue(null);
       mockPasswordUtils.hash.mockResolvedValue('hashed-pw');
       mockPrismaUser.create.mockResolvedValue({
         id: 'failed-email-user', email: registerData.email, username: registerData.username,
-        password: 'hashed-pw', role: 'USER', avatar: null, emailVerified: false,
+        password: 'hashed-pw', role: 'USER', avatar: null, emailVerified: false, locale: 'en',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
       });
       mockEmailVerification.sendVerificationEmail.mockResolvedValue({ success: false, error: 'SMTP unavailable' });
+      mockJwtUtils.sign.mockReturnValue(ACCESS_TOKEN);
+      mockJwtUtils.signRefresh.mockReturnValue(REFRESH_TOKEN);
 
-      await expect(AuthService.register(registerData)).rejects.toThrow('SMTP unavailable');
-      expect(mockJwtUtils.sign).not.toHaveBeenCalled();
+      const result = await AuthService.register(registerData);
+      expect(result.access_token).toBe(ACCESS_TOKEN);
+      expect(mockEmailVerification.createVerification).toHaveBeenCalledOnce();
+      expect(mockEmailVerification.sendVerificationEmail).not.toHaveBeenCalled();
     });
 
     it('should throw when a user with the same email or username already exists', async () => {
@@ -320,8 +279,7 @@ describe('AuthService', () => {
       expect(mockPasswordUtils.hash).not.toHaveBeenCalled();
     });
 
-    it('should create a verified user and skip verification email when email verification is disabled', async () => {
-      process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = 'false';
+    it('should create an unverified user and queue verification', async () => {
 
       const createdUser = {
         id: 'new-user-id',
@@ -330,7 +288,9 @@ describe('AuthService', () => {
         password: 'hashed-pw',
         role: 'USER',
         avatar: null,
-        emailVerified: true,
+        emailVerified: false,
+        locale: 'en',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
       };
 
       mockPrismaUser.findUnique.mockResolvedValue(null);
@@ -347,58 +307,70 @@ describe('AuthService', () => {
           username: registerData.username,
           password: 'hashed-pw',
           role: 'USER',
-          emailVerified: true,
-        },
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          password: true,
-          role: true,
-          isActive: true,
-          emailVerified: true,
-          storeId: true,
-          avatar: true,
+          emailVerified: false,
+          locale: 'en',
         },
       });
-      expect(mockEmailVerification.sendVerificationEmail).not.toHaveBeenCalled();
-      expect(result.user.emailVerified).toBe(true);
+      expect(mockEmailVerification.createVerification).toHaveBeenCalled();
+      expect(result.user.emailVerified).toBe(false);
     });
-  });
 
-  describe('convertGuest', () => {
-    it('upgrades the same user id so guest-owned data remains attached', async () => {
-      const guest = {
-        ...TEST_USER,
-        email: 'abc@guest.bokmoo.invalid',
-        role: 'GUEST',
-      };
-      const converted = {
-        ...guest,
-        email: 'member@bokmoo.com',
-        username: 'member',
-        role: 'USER',
-        emailVerified: true,
-      };
-      mockPrismaUser.findUnique.mockResolvedValueOnce(guest);
-      mockPrismaUser.findFirst.mockResolvedValueOnce(null);
-      mockPrismaUser.update.mockResolvedValueOnce(converted);
-      mockPasswordUtils.hash.mockResolvedValue('new-hash');
+    it('lets only one of two concurrent registrations of the same username create the account', async () => {
+      // The advisory lock of the registration serializes the two registrations
+      // of one username, and the username is re-checked inside the lock.
+      const createdUsernames = new Set<string>();
+      mockPrismaUser.findUnique.mockResolvedValue(null);
+      mockPrismaUser.findFirst.mockImplementation(async ({ where }: { where: { username: string } }) =>
+        createdUsernames.has(where.username) ? { id: 'existing-user-id' } : null);
+      mockPrismaUser.create.mockImplementation(async ({ data }: { data: { username: string; email: string; password: string } }) => {
+        createdUsernames.add(data.username);
+        return {
+          id: 'created-user-id', email: data.email, username: data.username, password: data.password,
+          role: 'USER', avatar: null, emailVerified: false, locale: 'en', createdAt: new Date('2025-01-01T00:00:00Z'),
+        };
+      });
+      mockPasswordUtils.hash.mockResolvedValue('hashed-pw');
       mockJwtUtils.sign.mockReturnValue(ACCESS_TOKEN);
       mockJwtUtils.signRefresh.mockReturnValue(REFRESH_TOKEN);
-      process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = 'false';
 
-      const result = await AuthService.convertGuest(guest.id, {
-        email: converted.email,
-        username: converted.username,
-        password: 'Password123!',
+      mockPrismaQueryRaw.mockImplementation(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+        const key = String(values[0]);
+        const previous = lockTails.get(key) ?? Promise.resolve();
+        let release!: () => void;
+        const current = new Promise<void>((resolve) => { release = resolve; });
+        lockTails.set(key, previous.then(() => current));
+        transactionLocks.getStore()?.releases.push(release);
+        await previous;
+        return [];
+      });
+      mockPrismaTransaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const context = { releases: [] as Array<() => void> };
+        return transactionLocks.run(context, async () => {
+          try {
+            return await callback(prisma);
+          } finally {
+            context.releases.forEach((release) => release());
+          }
+        });
       });
 
-      expect(result.user.id).toBe(guest.id);
-      expect(result.user.role).toBe('USER');
-      expect(mockPrismaUser.update).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: guest.id },
-      }));
+      const results = await Promise.allSettled([
+        AuthService.register(registerData),
+        AuthService.register(registerData),
+      ]);
+
+      const fulfilled = results.filter((result) => result.status === 'fulfilled');
+      const rejected = results.filter((result) => result.status === 'rejected');
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'REGISTRATION_FAILED' });
+      // Exactly one account was created, so the login lookup stays unambiguous.
+      expect(mockPrismaUser.create).toHaveBeenCalledTimes(1);
+      // The username was re-checked inside the locked transaction.
+      expect(mockPrismaUser.findFirst).toHaveBeenCalledWith({
+        where: { username: registerData.username },
+        select: { id: true },
+      });
     });
   });
 
@@ -426,9 +398,10 @@ describe('AuthService', () => {
           password: true,
           role: true,
           isActive: true,
+          removedAt: true,
           emailVerified: true,
-          storeId: true,
           avatar: true,
+          sessionVersion: true,
         },
       });
       expect(mockPasswordUtils.verify).toHaveBeenCalledWith(
@@ -444,7 +417,6 @@ describe('AuthService', () => {
           role: TEST_USER.role,
           emailVerified: TEST_USER.emailVerified,
           avatar: TEST_USER.avatar,
-          requiresPasswordRotation: false,
         },
         access_token: ACCESS_TOKEN,
         token_type: 'Bearer',
@@ -463,7 +435,7 @@ describe('AuthService', () => {
       const result = await AuthService.login({ identifier: TEST_USER.username, password: loginData.password });
 
       expect(mockPrismaUser.findMany).toHaveBeenCalledWith({
-        where: { username: TEST_USER.username },
+        where: { username: TEST_USER.username, role: 'USER' },
         take: 2,
         select: {
           id: true,
@@ -472,9 +444,10 @@ describe('AuthService', () => {
           password: true,
           role: true,
           isActive: true,
+          removedAt: true,
           emailVerified: true,
           avatar: true,
-          storeId: true,
+          sessionVersion: true,
         },
       });
       expect(result.user.username).toBe(TEST_USER.username);
@@ -486,7 +459,7 @@ describe('AuthService', () => {
       await expect(AuthService.login({ identifier: TEST_USER.username, password: loginData.password })).rejects.toThrow(
         'Invalid email or password'
       );
-      expect(mockPasswordUtils.verify).not.toHaveBeenCalled();
+      expect(mockPasswordUtils.verify).toHaveBeenCalledWith(loginData.password, expect.any(String));
     });
 
     it('should throw when the email does not exist', async () => {
@@ -496,7 +469,7 @@ describe('AuthService', () => {
         'Invalid email or password'
       );
 
-      expect(mockPasswordUtils.verify).not.toHaveBeenCalled();
+      expect(mockPasswordUtils.verify).toHaveBeenCalledWith(loginData.password, expect.any(String));
     });
 
     it('should throw when the password is incorrect', async () => {
@@ -520,64 +493,25 @@ describe('AuthService', () => {
       );
     });
 
-    it('should throw when the email is not verified', async () => {
+    it('allows login when the email is not verified', async () => {
       const unverifiedUser = { ...TEST_USER, emailVerified: false };
       mockPrismaUser.findUnique.mockResolvedValue(unverifiedUser);
-      mockPasswordUtils.verify.mockResolvedValue(true);
-
-      await expect(AuthService.login(loginData)).rejects.toThrow(
-        'Email not verified. Please check your email for verification link.'
-      );
-    });
-
-    it('should fall back to legacy user records when emailVerified column is unavailable', async () => {
-      const legacyUser = {
-        id: TEST_USER.id,
-        email: TEST_USER.email,
-        username: TEST_USER.username,
-        password: TEST_USER.password,
-        role: TEST_USER.role,
-        isActive: TEST_USER.isActive,
-        avatar: TEST_USER.avatar,
-      };
-
-      mockPrismaUser.findUnique
-        .mockRejectedValueOnce(new Error('The column `users.emailVerified` does not exist in the current database.'))
-        .mockResolvedValueOnce(legacyUser);
       mockPasswordUtils.verify.mockResolvedValue(true);
       mockJwtUtils.sign.mockReturnValue(ACCESS_TOKEN);
       mockJwtUtils.signRefresh.mockReturnValue(REFRESH_TOKEN);
 
       const result = await AuthService.login(loginData);
+      expect(result.access_token).toBe(ACCESS_TOKEN);
+      expect(result.user.emailVerified).toBe(false);
+    });
 
-      expect(mockPrismaUser.findUnique).toHaveBeenNthCalledWith(1, {
-        where: { email: loginData.email },
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          password: true,
-          role: true,
-          isActive: true,
-          emailVerified: true,
-          storeId: true,
-          avatar: true,
-        },
-      });
-      expect(mockPrismaUser.findUnique).toHaveBeenNthCalledWith(2, {
-        where: { email: loginData.email },
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          password: true,
-          role: true,
-          isActive: true,
-          storeId: true,
-          avatar: true,
-        },
-      });
-      expect(result.user.emailVerified).toBe(true);
+    it('propagates login schema failures without legacy queries', async () => {
+
+      const failure = new Error('Canonical user query failed');
+      mockPrismaUser.findUnique.mockRejectedValueOnce(failure);
+      await expect(AuthService.login(loginData)).rejects.toBe(failure);
+      expect(mockPrismaUser.findUnique).toHaveBeenCalledTimes(1);
+      expect(mockJwtUtils.sign).not.toHaveBeenCalled();
     });
   });
 
@@ -586,6 +520,12 @@ describe('AuthService', () => {
   // -----------------------------------------------------------------------
 
   describe('getCurrentUser', () => {
+    it.each([null, 'local-credential-hash'])('reports only a boolean capability and never the stored credential (%s)', async password => {
+      mockPrismaUser.findUnique.mockResolvedValue({ ...TEST_USER, password });
+      const result = await AuthService.getCurrentUser(TEST_USER.id);
+      expect(result.hasPassword).toBe(password !== null);
+      expect(result).not.toHaveProperty('password');
+    });
     it('should return the user profile for a valid active user', async () => {
       const userProfile = {
         id: TEST_USER.id,
@@ -608,14 +548,14 @@ describe('AuthService', () => {
           username: true,
           role: true,
           isActive: true,
+          removedAt: true,
           avatar: true,
+          password: true,
           createdAt: true,
         },
       });
-      expect(result).toEqual({
-        ...userProfile,
-        requiresPasswordRotation: false,
-      });
+      expect(result).toEqual({ ...userProfile, hasPassword: false });
+      expect(result).not.toHaveProperty('password');
     });
 
     it('should throw when the user is not found', async () => {
@@ -650,7 +590,7 @@ describe('AuthService', () => {
 
   describe('refreshSession', () => {
     it('should return new tokens when given a valid refresh token', async () => {
-      const refreshPayload = { userId: TEST_USER.id, type: 'refresh' as const };
+      const refreshPayload = { userId: TEST_USER.id, type: 'refresh' as const, sv: 0 };
 
       mockJwtUtils.verify.mockReturnValue(refreshPayload);
       mockPrismaUser.findUnique.mockResolvedValue(TEST_USER);
@@ -669,9 +609,10 @@ describe('AuthService', () => {
           password: true,
           role: true,
           isActive: true,
+          removedAt: true,
           emailVerified: true,
-          storeId: true,
           avatar: true,
+          sessionVersion: true,
         },
       });
 
@@ -692,33 +633,18 @@ describe('AuthService', () => {
       });
     });
 
-    it('should refresh sessions against legacy user rows when emailVerified is unavailable', async () => {
-      const refreshPayload = { userId: TEST_USER.id, type: 'refresh' as const };
-      const legacyUser = {
-        id: TEST_USER.id,
-        email: TEST_USER.email,
-        username: TEST_USER.username,
-        password: TEST_USER.password,
-        role: TEST_USER.role,
-        isActive: TEST_USER.isActive,
-        avatar: TEST_USER.avatar,
-      };
-
-      mockJwtUtils.verify.mockReturnValue(refreshPayload);
-      mockPrismaUser.findUnique
-        .mockRejectedValueOnce(new Error('The column `users.emailVerified` does not exist in the current database.'))
-        .mockResolvedValueOnce(legacyUser);
-      mockJwtUtils.sign.mockReturnValue('new-access-token');
-      mockJwtUtils.signRefresh.mockReturnValue('new-refresh-token');
-
-      const result = await AuthService.refreshSession('valid-refresh-token');
-
-      expect(result.user.emailVerified).toBe(true);
+    it('propagates refresh schema failures without legacy queries', async () => {
+      mockJwtUtils.verify.mockReturnValue({ userId: TEST_USER.id, sv: 0, type: 'refresh' });
+      const failure = new Error('Canonical user query failed');
+      mockPrismaUser.findUnique.mockRejectedValueOnce(failure);
+      await expect(AuthService.refreshSession('refresh-token')).rejects.toBe(failure);
+      expect(mockPrismaUser.findUnique).toHaveBeenCalledTimes(1);
+      expect(mockJwtUtils.sign).not.toHaveBeenCalled();
     });
 
     it('should throw when the refresh token is invalid (verify throws)', async () => {
       mockJwtUtils.verify.mockImplementation(() => {
-        throw new Error('jwt expired');
+        throw new jwt.TokenExpiredError('jwt expired', new Date());
       });
 
       await expect(AuthService.refreshSession('expired-token')).rejects.toThrow(

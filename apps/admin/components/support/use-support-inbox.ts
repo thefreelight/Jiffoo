@@ -165,7 +165,7 @@ export function useSupportInbox(options: { installationId: string; enabled: bool
         if (!current || current.conversationId !== conversationId) return current;
         const serverLast = data.messages[data.messages.length - 1]?.id;
         const localLast = current.messages[current.messages.length - 1]?.id;
-        if (serverLast === localLast && data.messages.length === current.messages.length) return current;
+        if (serverLast === localLast && data.messages.length === current.messages.length && JSON.stringify(current.followUp) === JSON.stringify(data.followUp)) return current;
         return { ...data, messages: mergeTranscriptMessages(data.messages, current.messages) };
       });
     } catch {

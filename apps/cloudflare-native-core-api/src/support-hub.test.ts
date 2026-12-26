@@ -81,7 +81,7 @@ describe('native support hub adapter', () => {
     const db = fakeDb();
     const health = await tryNativeSupportHub(storeRequest('/health'), { DB: db } as never);
     expect(health?.status).toBe(200);
-    await expect(health?.json()).resolves.toMatchObject({ status: 'healthy', plugin: 'support-hub', version: '0.0.9' });
+    await expect(health?.json()).resolves.toMatchObject({ status: 'healthy', plugin: 'support-hub', version: '0.0.10' });
 
     const config = await tryNativeSupportHub(storeRequest('/config'), { DB: db } as never);
     await expect(config?.json()).resolves.toMatchObject({ success: true, data: { enabled: true, channels: [] } });
@@ -91,7 +91,7 @@ describe('native support hub adapter', () => {
   it('serves the same contract through the gateway alias', async () => {
     const db = fakeDb();
     const health = await tryNativeSupportHub(gatewayRequest('/store/health'), { DB: db } as never);
-    await expect(health?.json()).resolves.toMatchObject({ status: 'healthy', version: '0.0.9' });
+    await expect(health?.json()).resolves.toMatchObject({ status: 'healthy', version: '0.0.10' });
     const config = await tryNativeSupportHub(gatewayRequest('/store/config'), { DB: db } as never);
     await expect(config?.json()).resolves.toMatchObject({ success: true, data: { enabled: true, channels: [] } });
   });
@@ -164,7 +164,7 @@ describe('native marketplace install of support-hub', () => {
     authenticateNativeAdmin.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json({ data: { items: [
-        { slug: 'support-hub', kind: 'plugin', installable: true, sellableVersion: '0.0.9', pricingModel: 'member', packageAccess: 'license' },
+        { slug: 'support-hub', kind: 'plugin', installable: true, sellableVersion: '0.0.10', pricingModel: 'member', packageAccess: 'license' },
       ] } }))
       .mockResolvedValueOnce(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
@@ -178,9 +178,9 @@ describe('native marketplace install of support-hub', () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'plugin' }),
     }), { DB: db } as never);
     expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toMatchObject({ success: true, data: { slug: 'support-hub', version: '0.0.9' } });
+    await expect(response?.json()).resolves.toMatchObject({ success: true, data: { slug: 'support-hub', version: '0.0.10' } });
     expect(run).toHaveBeenCalledOnce();
-    expect((fetchMock.mock.calls[1]?.[0] as Request).url).toBe('https://platform-api.jiffoo.com/api/marketplace/official/package/plugin/support-hub/0.0.9');
+    expect((fetchMock.mock.calls[1]?.[0] as Request).url).toBe('https://platform-api.jiffoo.com/api/marketplace/official/package/plugin/support-hub/0.0.10');
   });
 });
 
@@ -425,7 +425,7 @@ describe('native support hub 0.0.4 chat', () => {
     const db = chatFakeDb();
     const config = await tryNativeSupportHub(storeRequest('/config'), { DB: db } as never);
     const body = await config?.json();
-    expect(body.data.chat).toEqual({ enabled: false, welcomeMessage: 'Hi! How can we help you today?' });
+    expect(body.data.chat).toEqual({ enabled: false, followUp: true, welcomeMessage: 'Hi! How can we help you today?' });
   });
 
   it('404s chat endpoints when chat is disabled', async () => {
@@ -701,14 +701,12 @@ describe('native support hub 0.0.5 agent takeover', () => {
     const aiCalls = calls.filter((call) => call.url === AI_URL);
     expect(aiCalls).toHaveLength(1);
     const payload = JSON.parse(String(aiCalls[0]?.init?.body)) as { messages: Array<{ role: string; content: string }> };
-    // The message just sent is stored before the reply is composed, so it also
-    // closes the history: the context is the system prompt, the ten newest
-    // stored messages, then the message itself.
+    // Ten previous turns plus exactly one copy of the current message.
     expect(payload.messages.map((message) => message.content)).toEqual([
       payload.messages[0].content,
-      'message 197', 'message 198', 'message 199', 'message 200',
+      'message 196', 'message 197', 'message 198', 'message 199', 'message 200',
       'message 201', 'message 202', 'message 203', 'message 204', 'message 205',
-      'and one more thing', 'and one more thing',
+      'and one more thing',
     ]);
   });
 
@@ -785,7 +783,7 @@ describe('native support hub RBAC enforcement', () => {
   });
 });
 
-describe('native support hub 0.0.9 visitor locale', () => {
+describe('native support hub 0.0.10 visitor locale', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     isNativePluginEnabled.mockResolvedValue(true);

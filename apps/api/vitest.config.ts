@@ -16,15 +16,11 @@ export default defineConfig({
       'tests/**/*.spec.ts',
       'tests/routes/**/*.test.ts',
       'tests/contract/**/*.test.ts',
-      'src/modules/**/__tests__/*.test.ts',
     ],
     exclude: [
       'node_modules/**',
       'dist/**',
       'tests/e2e/**',
-      // node:test benchmark suite, not a vitest file (vitest reports it as an
-      // empty suite); run via `node --test` when benchmarking.
-      'tests/performance/benchmarks.test.ts',
     ],
     
     // Timeouts
@@ -34,7 +30,9 @@ export default defineConfig({
     // Coverage configuration
     coverage: {
       provider: 'v8',
-      enabled: true,
+      // Keep the full integration suite free of coverage worker artifacts.
+      // `vitest run --coverage` enables this explicitly for coverage runs.
+      enabled: false,
       reporter: ['text', 'json', 'html', 'lcov'],
       reportsDirectory: './coverage',
       
@@ -81,12 +79,26 @@ export default defineConfig({
     // Run test files sequentially
     fileParallelism: false,
     
-    // Retry failed tests
-    retry: 1,
+    // Surface failures without retries
+    retry: 0,
     
     // Snapshot configuration
     snapshotFormat: {
       printBasicPrototype: false,
+    },
+
+    // The Prisma packages are CommonJS. The generated client (Prisma 6.19.1) is
+    // re-exported through `module.exports = { ...require('#main-entry-point') }`
+    // and resolves `#main-entry-point` through the `imports` map of its own
+    // package. When the runner transforms those packages instead of loading
+    // them natively, the named exports of `@prisma/client` (`Prisma`,
+    // `OrderStatus`, ...) are not always present, and the modules that read
+    // them while they are evaluated break. Externalizing them lets Node load
+    // them with their CommonJS exports intact.
+    server: {
+      deps: {
+        external: ['@prisma/client', 'node_modules/.prisma/'],
+      },
     },
   },
   
@@ -98,9 +110,14 @@ export default defineConfig({
       '@plugins': path.resolve(__dirname, './src/plugins'),
       '@config': path.resolve(__dirname, './src/config'),
       'shared': path.resolve(__dirname, '../../packages/shared/src'),
-      '@jiffoo/shared': path.resolve(__dirname, '../../packages/shared/src'),
+      '@jiffoo/shared/versioning': path.resolve(__dirname, '../../packages/shared/src/versioning'),
+      '@jiffoo/shared': path.resolve(__dirname, '../../packages/shared/src/core-runtime.ts'),
       '@shared/security': path.resolve(__dirname, '../../packages/shared/src/security'),
-      '@shared/observability': path.resolve(__dirname, '../../packages/shared/src/observability'),
+      // The generated Prisma client resolves `#main-entry-point` through the
+      // `imports` map of `node_modules/.prisma/client/package.json`. A module
+      // transformed by the runner does not resolve that specifier the way Node
+      // does, so it is aliased to the generated client entry point directly.
+      '#main-entry-point': path.resolve(__dirname, '../../node_modules/.prisma/client/index.js'),
     },
   },
 });

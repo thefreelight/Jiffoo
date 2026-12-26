@@ -13,6 +13,7 @@ import { useCartStore } from '@/store/cart';
 import { associateAffiliateVisitor, useAuthStore } from '@/store/auth';
 import { useStoreContext } from '@/store/store';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
+import { EasyPayQr, type ScanPayment } from './EasyPayQr';
 import { apiClient, ordersApi, paymentApi } from '@/lib/api';
 import { useT } from 'shared/src/i18n/react';
 import { toast } from '@/components/ui/toaster';
@@ -26,6 +27,10 @@ import {
 } from '@/lib/checkout-selection';
 import { StripeCheckoutModal } from '@/components/stripe-checkout-modal';
 import { guestCheckoutAllowed, paymentFailureText, takesNoPayment, type PaymentAnswer } from '@/lib/checkout-payment';
+import { isSelfHostedShop, selfHostedCart, selfHostedRequest } from '@/lib/self-hosted-commerce';
+import type { CoreCheckoutItem, CoreShippingAddress } from '@/lib/self-hosted-checkout';
+import { useCoreCheckoutIntent } from './core-intent';
+import { CoreCheckoutReview } from './core-checkout-review';
 
 type PaymentMethodOption = {
   name: string;
@@ -51,12 +56,20 @@ const readLegacyStripeIntentResponse = (
 };
 
 export default function CheckoutPage() {
+  const selfHosted = isSelfHostedShop();
+  const coreIntent = useCoreCheckoutIntent();
+  const [coreCartReady, setCoreCartReady] = React.useState(false);
+  const [coreCartError, setCoreCartError] = React.useState(false);
+  const [coreDraft, setCoreDraft] = React.useState<{
+    address?: CoreShippingAddress; paymentMethod: string; items: CoreCheckoutItem[];
+  }>();
   const { theme, config, isLoading: themeLoading } = useShopTheme();
   const nav = useLocalizedNavigation();
   const { cart } = useCartStore();
   const { user } = useAuthStore();
   const storeContext = useStoreContext();
   const t = useT();
+  const [scan, setScan] = React.useState<ScanPayment | null>(null);
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [availablePaymentMethods, setAvailablePaymentMethods] = React.useState<PaymentMethodOption[]>([]);
   // True once the store answered which ways it takes payment — as opposed to the list failing to load.
@@ -106,7 +119,31 @@ export default function CheckoutPage() {
   React.useEffect(() => {
     if (!isAuthenticated || savedAddress) return;
     let cancelled = false;
+    const readLastOrderAddress = async () => {
+      try {
+        const response = await ordersApi.getOrders(selfHosted ? { limit: 1 } : {});
+        const latest = response.data?.items?.[0]?.shippingAddress;
+        if (cancelled || !latest) return;
+        setSavedAddress({
+          email: user?.email,
+          firstName: latest.firstName,
+          lastName: latest.lastName,
+          phone: latest.phone,
+          addressLine1: latest.addressLine1 || latest.street || latest.address,
+          city: latest.city,
+          state: latest.state,
+          postalCode: latest.postalCode,
+          country: latest.country,
+        });
+      } catch {
+        // Prefill is best-effort.
+      }
+    };
     (async () => {
+      if (selfHosted) {
+        await readLastOrderAddress();
+        return;
+      }
       // Preferred source: the shopper's address book (#391) — default address
       // first. Falls back to the most recent order's shipping address.
       try {
@@ -156,29 +193,12 @@ export default function CheckoutPage() {
       } catch {
         // Address book unavailable (guest or API error) — try last order.
       }
-      try {
-        const response = await ordersApi.getOrders({});
-        const latest = response.data?.items?.[0]?.shippingAddress;
-        if (cancelled || !latest) return;
-        setSavedAddress({
-          email: user?.email,
-          firstName: latest.firstName,
-          lastName: latest.lastName,
-          phone: latest.phone,
-          addressLine1: latest.addressLine1 || latest.street || latest.address,
-          city: latest.city,
-          state: latest.state,
-          postalCode: latest.postalCode,
-          country: latest.country,
-        });
-      } catch {
-        // Prefill is best-effort.
-      }
+      await readLastOrderAddress();
     })();
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, savedAddress, user?.email]);
+  }, [isAuthenticated, savedAddress, selfHosted, user?.email]);
 
   const handlePickSavedAddress = React.useCallback((address: SavedAddress) => {
     const nameParts = (address.name || '').trim().split(/\s+/).filter(Boolean);
@@ -195,7 +215,22 @@ export default function CheckoutPage() {
     });
   }, [user?.email]);
 
-  const checkoutItems = React.useMemo(() => {
+  React.useEffect(() => {
+    if (!selfHosted) return;
+    let current = true;
+    void selfHostedCart('GET', '/cart').then(result => {
+      if (!current) return;
+      if (result.success && result.data) {
+        useCartStore.setState({ cart: result.data as Cart });
+        setCoreCartReady(true);
+      } else setCoreCartError(true);
+    }).catch(() => {
+      if (current) setCoreCartError(true);
+    });
+    return () => { current = false; };
+  }, [selfHosted]);
+
+  const selectedItems = React.useMemo(() => {
     if (!selectedCartItemIds || selectedCartItemIds.length === 0) {
       return cart.items;
     }
@@ -203,6 +238,7 @@ export default function CheckoutPage() {
     const selectedIdSet = new Set(selectedCartItemIds);
     return cart.items.filter((item) => selectedIdSet.has(item.id));
   }, [cart.items, selectedCartItemIds]);
+  const checkoutItems = selfHosted ? cart.items : selectedItems;
 
   const requireShippingAddress = React.useMemo(
     () => checkoutItems.some((item) => item.requiresShipping !== false),
@@ -238,11 +274,12 @@ export default function CheckoutPage() {
   // as the server saw it (empty), before the shopper's saved cart is taken into account, and acting on
   // that render sent everyone who opened or refreshed /checkout straight back to the cart.
   React.useEffect(() => {
+    if (selfHosted && (!coreCartReady || coreDraft)) return;
     if (useCartStore.getState().cart.items.length === 0) {
       clearSelectedCartItemIds();
       nav.push('/cart');
     }
-  }, [cart.items.length, nav]);
+  }, [cart.items.length, nav, selfHosted, coreCartReady, coreDraft]);
 
   React.useEffect(() => {
     if (cart.items.length === 0) return;
@@ -262,7 +299,9 @@ export default function CheckoutPage() {
 
     const loadPaymentMethods = async () => {
       try {
-        const response = await paymentApi.getAvailableMethods();
+        const response = selfHosted
+          ? await selfHostedRequest<PaymentMethodOption[]>('GET', '/payments/available-methods')
+          : await paymentApi.getAvailableMethods();
         if (!mounted) return [];
         if (response.error?.code === 'ROUTE_NOT_FOUND') return null;
         if (response.success && Array.isArray(response.data)) {
@@ -290,12 +329,25 @@ export default function CheckoutPage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [selfHosted]);
 
   const submitting = React.useRef(false);
   // Handle form submit
   const handleSubmit = async (data: CheckoutFormData) => {
-    if (submitting.current) return;
+    if (selfHosted) {
+      const address = requireShippingAddress ? {
+        firstName: data.firstName.trim(), lastName: data.lastName.trim(), phone: data.phone.trim(),
+        addressLine1: data.addressLine1.trim(), city: data.city.trim(), country: data.country.trim(),
+        ...(data.state.trim() ? { state: data.state.trim() } : {}),
+        ...(data.postalCode.trim() ? { postalCode: data.postalCode.trim() } : {}),
+      } : undefined;
+      setCoreDraft({
+        address, paymentMethod: data.paymentMethod,
+        items: checkoutItems.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })),
+      });
+      return;
+    }
+    if (submitting.current || scan) return;
     // Older stores can provide a theme-selected method without the discovery route.
     submitting.current = true;
     const methods = data.paymentMethod && paymentDiscovery.current ? await paymentDiscovery.current : [];
@@ -416,12 +468,19 @@ export default function CheckoutPage() {
       // Easy-pay: Alipay / WeChat through the store's own gateway. The core opens the gateway's
       // casher page on a route of its own; the shopper is sent straight there.
       if (data.paymentMethod === 'epay') {
-        const easyPay = await apiClient.post<{ payUrl?: string }>('/payments/epay/session', { orderId });
+        const easyPay = await apiClient.post<{ payUrl?: string; amount?: string }>('/payments/epay/session', { orderId });
         const payUrl = easyPay?.data?.payUrl;
         if (!easyPay?.success || !payUrl) {
           throw new Error(paymentMessage(easyPay));
         }
         setIsProcessing(false);
+        const target = new URL(payUrl);
+        if (target.protocol !== 'https:') throw new Error('Invalid payment session response');
+        if (target.hostname === 'qr.alipay.com') {
+          if (payUrl.length > 1024) throw new Error('Invalid payment session response');
+          setScan({ orderId, url: payUrl, amount: easyPay.data?.amount });
+          return;
+        }
         window.location.href = payUrl;
         return;
       }
@@ -516,6 +575,8 @@ export default function CheckoutPage() {
     nav.push('/cart');
   };
 
+  if (scan) return <EasyPayQr payment={scan} zh={nav.locale.startsWith('zh')} navigate={nav.push} />;
+
   // Theme loading state - use unified LoadingState component
   if (themeLoading) {
     return (
@@ -527,8 +588,14 @@ export default function CheckoutPage() {
     );
   }
 
+  if (selfHosted && !coreCartReady) {
+    return coreCartError
+      ? <ErrorState message={getText('common.errors.checkoutUnavailable', 'Unable to load the checkout cart.')} fullPage />
+      : <LoadingState type="spinner" message={getText('common.actions.loading', 'Loading...')} fullPage />;
+  }
+
   // Cart is empty, waiting for redirect
-  if (cart.items.length === 0 || checkoutItems.length === 0) {
+  if (!coreDraft && (cart.items.length === 0 || checkoutItems.length === 0)) {
     return null;
   }
 
@@ -559,7 +626,7 @@ export default function CheckoutPage() {
 
   // The store takes no payment at the moment. Said here, before an order is made that could never
   // be paid — only once the store has answered which ways it takes payment.
-  if (takesNoPayment(paymentMethodsAnswered, availablePaymentMethods)) {
+  if (!coreDraft && takesNoPayment(paymentMethodsAnswered, availablePaymentMethods)) {
     return (
       <ErrorState
         title={getText('common.errors.paymentUnavailable', 'Payment unavailable')}
@@ -573,9 +640,8 @@ export default function CheckoutPage() {
   // Render with theme component
   const CheckoutPageComponent = theme.components.CheckoutPage;
 
-  return (
-    <>
-      <CheckoutPageComponent
+  const form = (
+    <CheckoutPageComponent
         cart={checkoutCart}
         isLoading={false}
         isProcessing={isProcessing}
@@ -591,7 +657,23 @@ export default function CheckoutPage() {
         availablePaymentMethods={availablePaymentMethods}
         onSubmit={handleSubmit}
         onBack={handleBack}
-      />
+    />
+  );
+
+  return (
+    <>
+      {selfHosted ? <div hidden={Boolean(coreDraft)}>{form}</div> : form}
+      {coreDraft && (
+        <CoreCheckoutReview
+          locale={nav.locale}
+          items={coreDraft.items}
+          shippingAddress={coreDraft.address}
+          initialPaymentMethod={coreDraft.paymentMethod}
+          purchaseOriginId={coreIntent}
+          onBack={() => setCoreDraft(undefined)}
+          text={getText}
+        />
+      )}
       <StripeCheckoutModal
         isOpen={isStripeModalOpen}
         onOpenChange={setIsStripeModalOpen}

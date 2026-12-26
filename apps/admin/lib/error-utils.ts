@@ -120,7 +120,11 @@ export function resolveApiErrorMessage(
   defaultKey: string = 'common.errors.general',
   defaultFallback: string = 'Something went wrong. Please try again.'
 ): string {
+  if (isAdminApiError(error) && error.source === 'plugin-business') return error.message;
   const code = readErrorCode(error);
+  if (isAdminApiError(error) && code === 'REQUEST_FAILED') {
+    return getTranslatedText(t, 'common.errors.requestCouldNotBeCompleted', 'The request could not be completed.');
+  }
   if (code === 'PLUGIN_CONFIG_REQUIRED') {
     const missingFields = readMissingFields(error);
     if (missingFields.length > 0) {

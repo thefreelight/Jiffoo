@@ -31,7 +31,7 @@ interface ProviderOrderRow {
   merchant_reference?: string;
   order_id?: string;
   request_hash: string;
-  state: 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+  state: 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN' | 'CANCELLED';
   response_json: string | null;
 }
 
@@ -132,20 +132,57 @@ function isTemplateRejectionError(error: unknown): boolean {
   return /tempid|tempId|returnType|模板|短链|不支持.*打印/i.test(error.message);
 }
 
-async function createBorderPickupResilient(
+function isBorderServiceOrRouteError(error: unknown): boolean {
+  if (!(error instanceof ShippingProviderError)) return false;
+  return /当前线路不可达|不支持.*业务类型|serviceType/i.test(error.message);
+}
+
+async function createBorderPickupSingle(
   provider: Kuaidi100NativeProvider,
-  borderInput: JsonObject,
+  input: JsonObject,
 ): Promise<JsonObject> {
   try {
-    return await provider.createPickup(borderInput);
+    return await provider.createPickup(input);
   } catch (error) {
-    if ((borderInput.returnType || borderInput.tempid) && isTemplateRejectionError(error)) {
-      const fallbackInput: JsonObject = { ...borderInput };
+    if ((input.returnType || input.tempid) && isTemplateRejectionError(error)) {
+      const fallbackInput: JsonObject = { ...input };
       delete fallbackInput.returnType;
       delete fallbackInput.tempid;
       return await provider.createPickup(fallbackInput);
     }
     throw error;
+  }
+}
+
+async function createBorderPickupResilient(
+  provider: Kuaidi100NativeProvider,
+  borderInput: JsonObject,
+): Promise<JsonObject> {
+  try {
+    return await createBorderPickupSingle(provider, borderInput);
+  } catch (error) {
+    if (!isBorderServiceOrRouteError(error)) throw error;
+    const kuaidicom = string(borderInput.kuaidicom)?.toLowerCase() ?? '';
+    const currentSvc = string(borderInput.serviceType);
+    const fallbackServices: Array<string | null> = kuaidicom === 'jd'
+      ? ['标准快递', '特快送', null].filter((svc) => svc !== currentSvc)
+      : (currentSvc ? [null] : []);
+    let lastError: unknown = error;
+    for (const nextSvc of fallbackServices) {
+      const altInput: JsonObject = { ...borderInput };
+      if (nextSvc === null) {
+        delete altInput.serviceType;
+      } else {
+        altInput.serviceType = nextSvc;
+      }
+      try {
+        return await createBorderPickupSingle(provider, altInput);
+      } catch (retryErr) {
+        lastError = retryErr;
+        if (!isBorderServiceOrRouteError(retryErr)) throw retryErr;
+      }
+    }
+    throw lastError;
   }
 }
 
@@ -241,15 +278,23 @@ async function providerCreate(
 ): Promise<{ replayed: boolean; response: unknown }> {
   const requestHash = await sha256Hex(JSON.stringify(payload));
   let existing = await env.DB.prepare(
-    'SELECT request_hash, state, response_json FROM native_shipping_provider_orders WHERE provider_key = ?1 AND operation = ?2 AND merchant_reference = ?3',
-  ).bind(provider, operation, reference).first<ProviderOrderRow>();
+    'SELECT request_hash, state, response_json, error_code FROM native_shipping_provider_orders WHERE provider_key = ?1 AND operation = ?2 AND merchant_reference = ?3',
+  ).bind(provider, operation, reference).first<ProviderOrderRow & { error_code?: string | null }>();
   if (existing) {
-    if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
-    if (existing.state === 'COMPLETED') return { replayed: true, response: json(existing.response_json) };
-    if (existing.state !== 'FAILED') throw new ShippingProviderError('The provider request is processing or needs reconciliation', 'PROVIDER_REQUEST_PENDING', true);
+    const canReclaim = existing.state === 'FAILED'
+      || existing.state === 'CANCELLED'
+      || (existing.state === 'UNKNOWN' && Boolean(existing.error_code) && existing.error_code !== 'TIMEOUT' && existing.error_code !== 'NETWORK_ERROR');
+    if (existing.state === 'COMPLETED') {
+      if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
+      return { replayed: true, response: json(existing.response_json) };
+    }
+    if (!canReclaim) {
+      if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
+      throw new ShippingProviderError('The provider request is processing or needs reconciliation', 'PROVIDER_REQUEST_PENDING', true);
+    }
     const reclaimed = await env.DB.prepare(
-      "UPDATE native_shipping_provider_orders SET state = 'PROCESSING', error_code = NULL, error_message = NULL, updated_at = ?1 WHERE provider_key = ?2 AND operation = ?3 AND merchant_reference = ?4 AND state = 'FAILED'",
-    ).bind(new Date().toISOString(), provider, operation, reference).run();
+      "UPDATE native_shipping_provider_orders SET request_hash = ?1, state = 'PROCESSING', error_code = NULL, error_message = NULL, updated_at = ?2 WHERE provider_key = ?3 AND operation = ?4 AND merchant_reference = ?5 AND state IN ('FAILED', 'CANCELLED', 'UNKNOWN')",
+    ).bind(requestHash, new Date().toISOString(), provider, operation, reference).run();
     if ((reclaimed.meta.changes ?? 0) !== 1) throw new ShippingProviderError('The provider request is already processing', 'PROVIDER_REQUEST_PENDING', true);
   } else {
     const now = new Date().toISOString();
@@ -262,8 +307,11 @@ async function providerCreate(
       existing = await env.DB.prepare(
         'SELECT request_hash, state, response_json FROM native_shipping_provider_orders WHERE provider_key = ?1 AND operation = ?2 AND merchant_reference = ?3',
       ).bind(provider, operation, reference).first<ProviderOrderRow>();
-      if (existing?.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
-      if (existing?.state === 'COMPLETED') return { replayed: true, response: json(existing.response_json) };
+      if (!existing) {
+        throw new ShippingProviderError(`Unable to record shipping order for provider "${provider}" (ensure D1 migration 0097 is applied)`, 'PROVIDER_CLAIM_FAILED');
+      }
+      if (existing.request_hash !== requestHash) throw new ShippingProviderError('The provider reference was already used with a different payload', 'IDEMPOTENCY_CONFLICT');
+      if (existing.state === 'COMPLETED') return { replayed: true, response: json(existing.response_json) };
       throw new ShippingProviderError('The provider request is already processing', 'PROVIDER_REQUEST_PENDING', true);
     }
   }
@@ -570,11 +618,12 @@ async function kuaidi100Webhook(request: Request, env: NativeShippingEnv): Promi
     const trackingNumber = string(lastResult.nu) ?? string(lastResult.number);
     let matchedOrderId: string | null = null;
     if (trackingNumber) {
-    const operation = await env.DB.prepare(
-      `SELECT order_id FROM native_shipping_provider_orders WHERE provider_key = 'kuaidi100' AND tracking_number = ?1
-       ORDER BY updated_at DESC LIMIT 1`,
-    ).bind(trackingNumber).first<{ order_id: string }>();
-    matchedOrderId = operation?.order_id ?? null;
+      const operation = await env.DB.prepare(
+        `SELECT id, order_id, response_json FROM native_shipping_provider_orders
+         WHERE provider_key IN ('kuaidi100', 'yunyang') AND tracking_number = ?1
+         ORDER BY updated_at DESC LIMIT 1`,
+      ).bind(trackingNumber).first<{ id: string; order_id: string; response_json: string | null }>();
+      matchedOrderId = operation?.order_id ?? null;
       if (!matchedOrderId) {
         // Shipments recorded directly by the admin ship flow (no provider
         // operation row) still receive pushes: fall back to the shipment.
@@ -585,15 +634,51 @@ async function kuaidi100Webhook(request: Request, env: NativeShippingEnv): Promi
       }
       if (matchedOrderId) {
         const overallStatus = callbackStatus(event, lastResult);
-        await upsertSupplierShipment(env.DB, {
-          orderId: matchedOrderId,
-          carrierCode: string(lastResult.com),
-          carrierName: string(lastResult.com),
-          trackingNumber,
-          status: overallStatus,
-          lastCheckedAt: new Date().toISOString(),
-          events: callbackEvents(lastResult, overallStatus),
-        });
+        const pushEvents = callbackEvents(lastResult, overallStatus);
+        const syncedAt = new Date().toISOString();
+        if (!matchedOrderId.startsWith('ADHOC-')) {
+          await upsertSupplierShipment(env.DB, {
+            orderId: matchedOrderId,
+            carrierCode: string(lastResult.com),
+            carrierName: string(lastResult.com),
+            trackingNumber,
+            status: overallStatus,
+            lastCheckedAt: syncedAt,
+            events: pushEvents,
+          });
+        }
+        if (operation) {
+          const existingResp = object(json(operation.response_json));
+          const savedMeta = object(existingResp._meta);
+          const rawData = Array.isArray(lastResult.data) ? lastResult.data : [];
+          const normalizedEvents = rawData
+            .map((entry) => {
+              const rec = object(entry);
+              const time = string(rec.ftime) ?? string(rec.time) ?? '';
+              const context = string(rec.context) ?? '';
+              const location = string(rec.location);
+              return context ? { time, context, ...(location ? { location } : {}) } : null;
+            })
+            .filter((v): v is { time: string; context: string; location?: string } => Boolean(v));
+          let pushStage = mapKuaidi100QueryState(lastResult.state);
+          if (normalizedEvents.length > 0 && pushStage === 'AWAITING_PICKUP') {
+            pushStage = 'IN_TRANSIT';
+          }
+          const mergedResp: JsonObject = {
+            ...existingResp,
+            _meta: {
+              ...savedMeta,
+              trackingStage: pushStage,
+              latestEventText: normalizedEvents[0]?.context ?? string(savedMeta.latestEventText) ?? null,
+              latestEventTime: normalizedEvents[0]?.time ?? string(savedMeta.latestEventTime) ?? null,
+              ...(normalizedEvents.length > 0 ? { trackingEvents: normalizedEvents.slice(0, 30) } : {}),
+              lastTrackedAt: syncedAt,
+            },
+          };
+          await env.DB.prepare(
+            `UPDATE native_shipping_provider_orders SET response_json = ?1, updated_at = ?2 WHERE id = ?3`,
+          ).bind(JSON.stringify(mergedResp), syncedAt, operation.id).run();
+        }
       }
     }
     await env.DB.prepare(
@@ -656,10 +741,13 @@ async function kuaidi100BorderWebhook(request: Request, env: NativeShippingEnv):
     ? meta.labelImages
     : (Array.isArray(savedMeta.labelImages) ? savedMeta.labelImages.map(string).filter((v): v is string => Boolean(v)) : []);
   let officialLabelPrinted = savedMeta.officialLabelPrinted === true;
+  let awaitingOfficialLabel = savedMeta.awaitingOfficialLabel === true;
+  const kuaimaiPrintRequested = savedMeta.kuaimaiPrintRequested !== false;
+  const targetKuaiMaiSn = string(savedMeta.kuaimaiSn) ?? settings.kuaimaiDeviceSn;
   const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
-  if ((labelUrl || labelImages.length > 0) && !officialLabelPrinted && settings.kuaimaiEnabled && settings.kuaimaiDeviceSn) {
+  if ((labelUrl || labelImages.length > 0) && !officialLabelPrinted && kuaimaiPrintRequested && settings.kuaimaiEnabled && targetKuaiMaiSn) {
     try {
-      const dispatched = await dispatchKuaiMaiPickupLabel(env, settings.kuaimaiDeviceSn, {
+      const dispatched = await dispatchKuaiMaiPickupLabel(env, targetKuaiMaiSn, {
         orderId: ref,
         carrierName: string(savedMeta.carrierName) ?? 'Express',
         trackingNumber,
@@ -678,11 +766,27 @@ async function kuaidi100BorderWebhook(request: Request, env: NativeShippingEnv):
         labelUrl,
         labelImages,
       }, settings);
-      if (dispatched.officialImageUsed) officialLabelPrinted = true;
+      if (dispatched.officialImageUsed || awaitingOfficialLabel) {
+        officialLabelPrinted = true;
+        awaitingOfficialLabel = false;
+      }
     } catch {
       // Do not fail Kuaidi100 callback on printer error; labelUrl is still persisted for reprint.
     }
   }
+  const borderData = object(payload.data);
+  const borderStatusRaw = String(borderData.status ?? payload.status ?? '').trim();
+  const currentSavedStage = string(savedMeta.trackingStage);
+  let borderStageUpdate: LogisticsStage | null = null;
+  if (borderStatusRaw === '10' || borderStatusRaw === '2') {
+    borderStageUpdate = 'PICKED_UP';
+  } else if (borderStatusRaw === '99' || borderStatusRaw === '13') {
+    borderStageUpdate = 'CANCELLED';
+  }
+  const shouldApplyBorderStage = Boolean(
+    borderStageUpdate
+    && (!currentSavedStage || currentSavedStage === 'AWAITING_PICKUP' || borderStageUpdate === 'CANCELLED'),
+  );
   const mergedResp: JsonObject = {
     ...existingResp,
     ...(labelUrl ? { label: labelUrl } : {}),
@@ -690,7 +794,9 @@ async function kuaidi100BorderWebhook(request: Request, env: NativeShippingEnv):
       ...savedMeta,
       ...(labelUrl ? { labelUrl } : {}),
       ...(labelImages.length > 0 ? { labelImages } : {}),
+      ...(shouldApplyBorderStage && borderStageUpdate ? { trackingStage: borderStageUpdate } : {}),
       officialLabelPrinted,
+      awaitingOfficialLabel,
       lastBorderCallbackAt: new Date().toISOString(),
     },
   };
@@ -746,7 +852,7 @@ async function adminShipForm(request: Request, env: NativeShippingEnv, path: str
       carriers,
       defaultCarrierCode: carriers[0]?.code ?? null,
       kuaidi100: { enabled: kuaidi100.enabled, callbackConfigured: Boolean(kuaidi100.callbackUrl) },
-      cloudPrint: cloudPrintSummary(kuaidi100),
+      cloudPrint: cloudPrintSummary(kuaidi100, stored.config),
     });
   }
   const body = object(await request.json<unknown>().catch(() => null));
@@ -942,7 +1048,8 @@ function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
   };
 }
 
-function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
+function cloudPrintSummary(settings: Kuaidi100RuntimeSettings, rawConfig?: JsonObject): JsonObject {
+  const yunyangReady = rawConfig ? isYunyangReady(rawConfig) : false;
   const configuredCarriers = Object.entries(settings.carrierAccounts)
     .filter(([, account]) => Boolean(account.partnerId))
     .map(([code]) => code);
@@ -990,16 +1097,24 @@ function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
     };
   }
 
+  const senderMissing: string[] = [];
+  if (!settings.senderName) senderMissing.push('kuaidi100SenderName');
+  if (!settings.senderMobile) senderMissing.push('kuaidi100SenderMobile');
+  if (!settings.senderAddress) senderMissing.push('kuaidi100SenderAddress');
+
   const pickupMissing: string[] = [];
-  if (!settings.enabled) pickupMissing.push('kuaidi100Enabled');
-  if (!settings.key) pickupMissing.push('kuaidi100Key');
-  if (!settings.secret) pickupMissing.push('kuaidi100Secret');
-  if (!settings.senderName) pickupMissing.push('kuaidi100SenderName');
-  if (!settings.senderMobile) pickupMissing.push('kuaidi100SenderMobile');
-  if (!settings.senderAddress) pickupMissing.push('kuaidi100SenderAddress');
+  if (!settings.enabled && !yunyangReady) pickupMissing.push('kuaidi100Enabled');
+  if (!yunyangReady) {
+    if (!settings.key) pickupMissing.push('kuaidi100Key');
+    if (!settings.secret) pickupMissing.push('kuaidi100Secret');
+  }
+  pickupMissing.push(...senderMissing);
+
+  const kuaidi100PickupReady = settings.enabled && Boolean(settings.key && settings.secret) && senderMissing.length === 0;
+  const yunyangPickupReady = yunyangReady && senderMissing.length === 0;
 
   return {
-    enabled: settings.enabled,
+    enabled: settings.enabled || yunyangReady,
     ready: browserReady || kuaimaiReady || kuaidi100CloudReady,
     defaultMode,
     missingFields: cloudMissing,
@@ -1013,13 +1128,16 @@ function cloudPrintSummary(settings: Kuaidi100RuntimeSettings): JsonObject {
     defaultExpType: settings.expType,
     defaultPayType: settings.payType,
     defaultCargo: settings.defaultCargo,
-    senderConfigured: Boolean(settings.senderName && settings.senderMobile && settings.senderAddress),
+    senderConfigured: senderMissing.length === 0,
     carrierProfiles,
     pickup: {
-      enabled: settings.enabled,
-      ready: pickupMissing.length === 0,
+      enabled: settings.enabled || yunyangReady,
+      ready: kuaidi100PickupReady || yunyangPickupReady,
       missingFields: pickupMissing,
       defaultPayMode: settings.pickupPayMode,
+      kuaidi100Ready: kuaidi100PickupReady,
+      yunyangReady: yunyangPickupReady,
+      defaultPlatform: kuaidi100PickupReady ? 'kuaidi100' : (yunyangPickupReady ? 'yunyang' : 'kuaidi100'),
       kuaimaiReady: settings.kuaimaiEnabled && Boolean(settings.kuaimaiAppId && settings.kuaimaiAppSecret && settings.kuaimaiDeviceSn),
       kuaimaiDeviceSn: settings.kuaimaiDeviceSn,
     },
@@ -1498,12 +1616,15 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
 
   try {
     const provider = await kuaidi100(env);
+    const officialLabelRequested = Boolean(borderInput.returnType === '20' && borderInput.tempid);
     const created = await providerCreate(env, 'kuaidi100', manualRef, 'pickup.order', manualRef, borderInput, async () => {
       const resp = await createBorderPickupResilient(provider, borderInput);
       const syncMedia = extractKuaidi100BorderOrderMeta(resp);
+      const hasSyncMedia = Boolean(syncMedia.labelUrl || syncMedia.labelImages.length > 0);
       return {
         ...resp,
         _meta: {
+          platform: 'kuaidi100',
           carrierCode,
           carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : (matchedCarrier?.name ?? carrierCode),
           recName,
@@ -1515,6 +1636,10 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
           cargo,
           remark: note ?? null,
           payMode,
+          kuaimaiPrintRequested: printMode === 'kuaimai',
+          kuaimaiSn: printMode === 'kuaimai' ? (kuaimaiSn ?? null) : null,
+          officialLabelPrinted: false,
+          awaitingOfficialLabel: officialLabelRequested && !hasSyncMedia && printMode === 'kuaimai',
           ...(syncMedia.labelUrl ? { labelUrl: syncMedia.labelUrl } : {}),
           ...(syncMedia.labelImages.length > 0 ? { labelImages: syncMedia.labelImages } : {}),
         },
@@ -1544,20 +1669,38 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
       ...(meta.labelImages.length > 0 ? { labelImages: meta.labelImages } : {}),
     };
 
+    const hasSyncOfficialMedia = Boolean(meta.labelUrl || meta.labelImages.length > 0);
+    const deferPrintForOfficialWebhook = officialLabelRequested && !hasSyncOfficialMedia && printMode === 'kuaimai';
     let kuaimaiDispatched = false;
     let kuaimaiJobIds: string[] = [];
     let kuaimaiError: string | null = null;
     let officialImageUsed = false;
     if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
-      try {
-        const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
-        const kmRes = dispatched.response;
-        const kmData = object(kmRes.data);
-        kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
+      if (deferPrintForOfficialWebhook) {
+        // Kuaidi100 borderapi.do sends the official carrier waybill image via kuaidi100-border
+        // webhook ~2-3s after bOrder; deferring avoids printing a duplicate fallback label first.
         kuaimaiDispatched = true;
-        officialImageUsed = dispatched.officialImageUsed;
-      } catch (err) {
-        kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+      } else {
+        try {
+          const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+          const kmRes = dispatched.response;
+          const kmData = object(kmRes.data);
+          kuaimaiJobIds = Array.isArray(kmData.jobIds) ? kmData.jobIds.map(String) : [];
+          kuaimaiDispatched = true;
+          officialImageUsed = dispatched.officialImageUsed;
+          const respObj = object(created.response);
+          const prevMeta = object(respObj._meta);
+          await env.DB.prepare(
+            `UPDATE native_shipping_provider_orders SET response_json = ?1, updated_at = ?2
+             WHERE provider_key = 'kuaidi100' AND operation = 'pickup.order' AND merchant_reference = ?3`,
+          ).bind(
+            JSON.stringify({ ...respObj, _meta: { ...prevMeta, officialLabelPrinted: true, awaitingOfficialLabel: false } }),
+            new Date().toISOString(),
+            manualRef,
+          ).run().catch(() => undefined);
+        } catch (err) {
+          kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+        }
       }
     }
 
@@ -1575,6 +1718,7 @@ async function adminManualPickupPrint(request: Request, env: NativeShippingEnv, 
       bulkpen: meta.bulkpen,
       kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
       kuaimaiDispatched,
+      awaitingOfficialLabel: deferPrintForOfficialWebhook,
       officialImageUsed,
       labelUrl: meta.labelUrl,
       kuaimaiJobIds,
@@ -1626,9 +1770,11 @@ function mapKuaidi100QueryState(stateRaw: unknown): LogisticsStage {
 
 function resolveShipmentStage(providerState: string, savedMeta: JsonObject): LogisticsStage {
   const upper = providerState.toUpperCase();
-  if (upper === 'CANCELLED') return 'CANCELLED';
-  if (upper === 'FAILED' || upper === 'UNKNOWN') return 'FAILED';
   const savedStage = string(savedMeta.trackingStage)?.toUpperCase();
+  if (upper === 'CANCELLED' || savedMeta.cancelled === true || savedStage === 'CANCELLED') {
+    return 'CANCELLED';
+  }
+  if (upper === 'FAILED' || upper === 'UNKNOWN') return 'FAILED';
   if (
     savedStage === 'AWAITING_PICKUP'
     || savedStage === 'PICKED_UP'
@@ -1636,7 +1782,6 @@ function resolveShipmentStage(providerState: string, savedMeta: JsonObject): Log
     || savedStage === 'OUT_FOR_DELIVERY'
     || savedStage === 'DELIVERED'
     || savedStage === 'EXCEPTION'
-    || savedStage === 'CANCELLED'
   ) {
     return savedStage;
   }
@@ -1671,14 +1816,77 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     updated_at: string;
   }>();
 
-  const items = (rows.results ?? []).map((row) => {
+  const rawRows = rows.results ?? [];
+  const enrichOrderIds = Array.from(new Set(
+    rawRows
+      .filter((row) => !row.order_id.startsWith('ADHOC-'))
+      .map((row) => row.order_id),
+  ));
+
+  const shipmentByOrder = new Map<string, { carrierCode: string | null; carrierName: string | null }>();
+  const orderById = new Map<string, JsonObject>();
+  if (enrichOrderIds.length > 0) {
+    const placeholders = enrichOrderIds.map((_, idx) => `?${idx + 1}`).join(', ');
+    try {
+      const shipRows = await env.DB.prepare(
+        `SELECT order_id, tracking_number, carrier_code, carrier_name, carrier
+         FROM native_shipments
+         WHERE order_id IN (${placeholders})
+         ORDER BY created_at DESC`,
+      ).bind(...enrichOrderIds).all<{
+        order_id: string;
+        tracking_number: string | null;
+        carrier_code: string | null;
+        carrier_name: string | null;
+        carrier: string | null;
+      }>();
+      for (const s of shipRows.results ?? []) {
+        if (!shipmentByOrder.has(s.order_id)) {
+          shipmentByOrder.set(s.order_id, {
+            carrierCode: s.carrier_code ?? null,
+            carrierName: s.carrier_name ?? s.carrier ?? null,
+          });
+        }
+      }
+    } catch {
+      // Best-effort enrichment when native_shipments is unavailable in minimal test fixtures.
+    }
+    try {
+      const orderRows = await env.DB.prepare(
+        `SELECT id, payload FROM native_order_snapshots WHERE id IN (${placeholders})`,
+      ).bind(...enrichOrderIds).all<{ id: string; payload: string }>();
+      for (const o of orderRows.results ?? []) {
+        orderById.set(o.id, object(json(o.payload)));
+      }
+    } catch {
+      // Best-effort enrichment.
+    }
+  }
+
+  const items = rawRows.map((row) => {
     const resp = object(json(row.response_json));
     const meta = extractKuaidi100BorderOrderMeta(resp);
     const saved = object(resp._meta);
     const isManual = row.order_id.startsWith('ADHOC-');
     const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
-    const carrierCode = string(saved.carrierCode) ?? 'sf';
-    const carrierName = string(saved.carrierName) ?? carrierCode;
+    const fallbackShip = shipmentByOrder.get(row.order_id);
+    const fallbackOrder = orderById.get(row.order_id);
+    const fallbackRec = fallbackOrder ? formatShippingAddress(fallbackOrder.shippingAddress) : null;
+    const detectedCarrier = trackingNumber ? detectCarriers(trackingNumber)[0] : undefined;
+    const carrierCode = string(saved.carrierCode)
+      ?? string(fallbackShip?.carrierCode)
+      ?? detectedCarrier?.code
+      ?? '';
+    const matchedCarrier = carrierCode ? (getCarrier(carrierCode.toLowerCase()) ?? matchCarrierByName(carrierCode)) : null;
+    const carrierName = string(saved.carrierName)
+      ?? (matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : matchedCarrier?.name)
+      ?? string(fallbackShip?.carrierName)
+      ?? (carrierCode || '未知快递');
+    const recName = string(saved.recName) ?? (fallbackRec?.name || '');
+    const recMobile = string(saved.recMobile) ?? (fallbackRec?.mobile || '');
+    const recAddr = string(saved.recAddr) ?? (fallbackRec?.printAddr || '');
+    const cargo = string(saved.cargo) ?? (fallbackOrder ? deriveOrderCargo(fallbackOrder, settings.defaultCargo) : '');
+    const remark = string(saved.remark) ?? (fallbackOrder ? string(fallbackOrder.adminNote) : null);
     const labelUrl = meta.labelUrl ?? string(saved.labelUrl);
     const labelImages = meta.labelImages.length > 0
       ? meta.labelImages
@@ -1701,14 +1909,14 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
       bulkpen: meta.bulkpen,
       destName: meta.destName,
       pkgName: meta.pkgName,
-      recipientName: string(saved.recName) ?? '',
-      recipientMobile: string(saved.recMobile) ?? '',
-      recipientAddress: string(saved.recAddr) ?? '',
+      recipientName: recName,
+      recipientMobile: recMobile,
+      recipientAddress: recAddr,
       senderName: string(saved.sendName) ?? settings.senderName ?? '',
       senderMobile: string(saved.sendMobile) ?? settings.senderMobile ?? '',
       senderAddress: string(saved.sendAddr) ?? settings.senderAddress ?? '',
-      cargo: string(saved.cargo) ?? settings.defaultCargo ?? 'Goods',
-      remark: string(saved.remark),
+      cargo: cargo || settings.defaultCargo || 'Goods',
+      remark,
       payMode: string(saved.payMode) === 'online' ? 'online' : 'offline',
       ...(labelUrl ? { labelUrl } : {}),
       ...(labelImages.length > 0 ? { labelImages } : {}),
@@ -1726,6 +1934,7 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
       logisticsStageLabel: logisticsStageLabel(logisticsStage),
       latestEventText: string(saved.latestEventText) ?? (trackingEvents[0]?.context ?? null),
       latestEventTime: string(saved.latestEventTime) ?? (trackingEvents[0]?.time ?? null),
+      lastTrackedAt: string(saved.lastTrackedAt) ?? null,
       trackingEvents,
       canCancel: logisticsStage === 'AWAITING_PICKUP' || logisticsStage === 'FAILED',
       taskId: row.external_order_id ?? meta.taskId,
@@ -1733,11 +1942,11 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
       bulkpen: meta.bulkpen,
       carrierCode,
       carrierName,
-      recipientName: string(saved.recName) ?? '',
-      recipientMobile: string(saved.recMobile) ?? '',
-      recipientAddress: string(saved.recAddr) ?? '',
-      cargo: string(saved.cargo) ?? '',
-      remark: string(saved.remark) ?? '',
+      recipientName: recName,
+      recipientMobile: recMobile,
+      recipientAddress: recAddr,
+      cargo,
+      remark: remark ?? '',
       payMode: string(saved.payMode) ?? settings.pickupPayMode,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -1753,6 +1962,74 @@ async function adminListShipments(request: Request, env: NativeShippingEnv, path
     pickupPayMode: settings.pickupPayMode,
     yunyangEnabled: isYunyangReady(stored.config),
   });
+}
+
+async function revertOrderStatusIfNoActiveShipments(
+  env: NativeShippingEnv,
+  orderId: string,
+  actorId: string,
+  cancelMsg: string,
+  now: string,
+): Promise<{ orderReverted: boolean; orderStatus: string | null }> {
+  if (!orderId || orderId.startsWith('ADHOC-')) {
+    return { orderReverted: false, orderStatus: null };
+  }
+  try {
+    const activeShip = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM native_shipments WHERE order_id = ?1 AND UPPER(COALESCE(status, '')) != 'CANCELLED'`,
+    ).bind(orderId).first<{ cnt: number }>();
+    if ((activeShip?.cnt ?? 0) > 0) {
+      return { orderReverted: false, orderStatus: null };
+    }
+    const orderRow = await env.DB.prepare(
+      'SELECT payload, status FROM native_order_snapshots WHERE id = ?1',
+    ).bind(orderId).first<{ payload: string; status: string }>();
+    if (!orderRow) return { orderReverted: false, orderStatus: null };
+    const order = object(json(orderRow.payload));
+    const currentStatus = (string(order.status) ?? orderRow.status ?? '').toUpperCase();
+    if (currentStatus !== 'SHIPPED') {
+      return { orderReverted: false, orderStatus: currentStatus || null };
+    }
+
+    let restoredStatus: string | null = null;
+    try {
+      const prevAudit = await env.DB.prepare(
+        `SELECT from_status FROM native_order_audit
+         WHERE order_id = ?1 AND action IN ('order.pickup_print_ship', 'order.cloud_print_ship', 'order.fulfill')
+         ORDER BY created_at DESC LIMIT 1`,
+      ).bind(orderId).first<{ from_status: string | null }>();
+      const candidate = (prevAudit?.from_status ?? '').trim().toUpperCase();
+      if (candidate === 'PENDING' || candidate === 'PAID' || candidate === 'PROCESSING') {
+        restoredStatus = candidate;
+      }
+    } catch {
+      // Best-effort lookup; fall back to paymentStatus below.
+    }
+    if (!restoredStatus) {
+      const paymentStatus = (string(order.paymentStatus) ?? '').toUpperCase();
+      restoredStatus = (paymentStatus === 'PAID' || paymentStatus === 'PARTIALLY_REFUNDED') ? 'PAID' : 'PENDING';
+    }
+
+    Object.assign(order, { status: restoredStatus, updatedAt: now });
+    await env.DB.batch([
+      env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
+        .bind(restoredStatus, JSON.stringify(order), now, orderId),
+      env.DB.prepare(
+        `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+         VALUES (?1, ?2, ?3, 'order.shipment_cancelled', 'SHIPPED', ?4, ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(),
+        orderId,
+        actorId,
+        restoredStatus,
+        JSON.stringify({ cancelMsg }),
+        now,
+      ),
+    ]);
+    return { orderReverted: true, orderStatus: restoredStatus };
+  } catch {
+    return { orderReverted: false, orderStatus: null };
+  }
 }
 
 async function adminCancelShipment(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
@@ -1780,13 +2057,21 @@ async function adminCancelShipment(request: Request, env: NativeShippingEnv, pat
     response_json: string | null;
   }>();
   if (!row) return failure(404, 'SHIPMENT_NOT_FOUND', '未找到对应寄件记录');
-  if (row.state === 'CANCELLED') {
-    return success({ id: row.id, state: 'CANCELLED', logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', alreadyCancelled: true });
-  }
 
   const resp = object(json(row.response_json));
   const dataObj = object(resp.data);
   const saved = object(resp._meta);
+  if (row.state === 'CANCELLED' || saved.cancelled === true || string(saved.trackingStage)?.toUpperCase() === 'CANCELLED') {
+    const healed = await revertOrderStatusIfNoActiveShipments(env, row.order_id, administrator.id, cancelMsg, new Date().toISOString());
+    return success({
+      id: row.id,
+      state: 'CANCELLED',
+      logisticsStage: 'CANCELLED',
+      logisticsStageLabel: '已撤销',
+      alreadyCancelled: true,
+      ...healed,
+    });
+  }
   let providerResponse: JsonObject | null = null;
 
   if (row.state === 'COMPLETED') {
@@ -1804,8 +2089,14 @@ async function adminCancelShipment(request: Request, env: NativeShippingEnv, pat
         }
       }
     } catch (error) {
-      const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError('取消寄件失败', 'CANCEL_FAILED');
-      return failure(502, normalized.code, normalized.message);
+      const msg = error instanceof Error ? error.message : '';
+      // If upstream confirms the pickup was already cancelled earlier (e.g. before local DB persisted),
+      // proceed to mark the local record CANCELLED instead of failing again.
+      if (!/已取消|已撤销|重复取消|already\s*cancel/i.test(msg)) {
+        const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError(msg || '取消寄件失败', 'CANCEL_FAILED');
+        return failure(502, normalized.code, normalized.message);
+      }
+      providerResponse = { alreadyCancelledUpstream: true, message: msg };
     }
   }
 
@@ -1814,68 +2105,143 @@ async function adminCancelShipment(request: Request, env: NativeShippingEnv, pat
     ...resp,
     _meta: {
       ...saved,
+      cancelled: true,
       trackingStage: 'CANCELLED',
       cancelledAt: now,
       cancelMsg,
+      awaitingOfficialLabel: false,
       ...(providerResponse ? { cancelResponse: providerResponse } : {}),
     },
   };
+  // Use state='FAILED' + error_code='CANCELLED' to honor the D1 CHECK constraint
+  // `state IN ('PROCESSING', 'COMPLETED', 'FAILED', 'UNKNOWN')` and allow re-shipping the same order.
   await env.DB.prepare(
-    `UPDATE native_shipping_provider_orders SET state = 'CANCELLED', response_json = ?1, updated_at = ?2 WHERE id = ?3`,
-  ).bind(JSON.stringify(nextResp), now, row.id).run();
+    `UPDATE native_shipping_provider_orders
+     SET state = 'FAILED', error_code = 'CANCELLED', error_message = ?1, response_json = ?2, updated_at = ?3
+     WHERE id = ?4`,
+  ).bind(cancelMsg, JSON.stringify(nextResp), now, row.id).run();
+
+  if (!row.order_id.startsWith('ADHOC-') && row.tracking_number) {
+    try {
+      await env.DB.prepare(
+        `UPDATE native_shipments SET status = 'CANCELLED', updated_at = ?1 WHERE order_id = ?2 AND tracking_number = ?3`,
+      ).bind(now, row.order_id, row.tracking_number).run();
+    } catch {
+      // Best-effort sync.
+    }
+  }
+
+  const orderRollback = await revertOrderStatusIfNoActiveShipments(env, row.order_id, administrator.id, cancelMsg, now);
 
   return success({
     id: row.id,
     state: 'CANCELLED',
     logisticsStage: 'CANCELLED',
     logisticsStageLabel: '已撤销',
+    ...orderRollback,
     providerResponse,
   });
 }
 
-async function adminTrackShipment(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
-  const match = path.match(/^\/admin\/shipments\/([^/]+)\/track$/);
-  if (!match || request.method !== 'POST') return null;
-  const administrator = await authenticateNativeAdmin(request, env);
-  if (!administrator) return failure(401, 'UNAUTHORIZED', 'Administrator authentication is required');
-  const stored = await getNativePluginConfig(env, 'shipping');
-  if (!stored?.enabled) return failure(404, 'PLUGIN_DISABLED', 'The shipping plugin is not enabled');
-  const shipmentId = decodeURIComponent(match[1]!);
+interface ProviderShipmentTrackRow {
+  id: string;
+  provider_key: string;
+  merchant_reference: string;
+  order_id: string;
+  state: string;
+  external_order_id: string | null;
+  tracking_number: string | null;
+  response_json: string | null;
+}
 
-  const row = await env.DB.prepare(
-    `SELECT id, provider_key, merchant_reference, order_id, state, external_order_id, tracking_number, response_json
-     FROM native_shipping_provider_orders WHERE id = ?1 OR merchant_reference = ?1 LIMIT 1`,
-  ).bind(shipmentId).first<{
-    id: string;
-    provider_key: string;
-    merchant_reference: string;
-    order_id: string;
-    state: string;
-    external_order_id: string | null;
-    tracking_number: string | null;
-    response_json: string | null;
-  }>();
-  if (!row) return failure(404, 'SHIPMENT_NOT_FOUND', '未找到对应寄件记录');
+function logisticsStageToShipmentStatus(stage: LogisticsStage): string {
+  switch (stage) {
+    case 'DELIVERED': return 'DELIVERED';
+    case 'OUT_FOR_DELIVERY': return 'OUT_FOR_DELIVERY';
+    case 'IN_TRANSIT': return 'IN_TRANSIT';
+    case 'EXCEPTION': return 'EXCEPTION';
+    case 'CANCELLED': return 'CANCELLED';
+    case 'AWAITING_PICKUP':
+    case 'PICKED_UP':
+    case 'FAILED':
+    default:
+      return 'SHIPPED';
+  }
+}
 
+async function refreshShipmentTrackingRow(
+  env: NativeShippingEnv,
+  row: ProviderShipmentTrackRow,
+  provider: Kuaidi100NativeProvider,
+): Promise<{
+  id: string;
+  trackingNumber: string;
+  logisticsStage: LogisticsStage;
+  logisticsStageLabel: string;
+  latestEventText: string;
+  latestEventTime: string | null;
+  events: Array<{ time: string; context: string; location?: string }>;
+  lastTrackedAt: string;
+}> {
   const resp = object(json(row.response_json));
   const meta = extractKuaidi100BorderOrderMeta(resp);
   const saved = object(resp._meta);
   const trackingNumber = row.tracking_number ?? meta.trackingNumber ?? '';
-  if (!trackingNumber) return failure(400, 'NO_TRACKING_NUMBER', '该记录尚无运单号，无法查询轨迹');
+  if (!trackingNumber) {
+    throw new ShippingProviderError('该记录尚无运单号，无法查询轨迹', 'NO_TRACKING_NUMBER');
+  }
   if (row.state === 'CANCELLED') {
-    return success({ id: row.id, trackingNumber, logisticsStage: 'CANCELLED', logisticsStageLabel: '已撤销', latestEventText: '寄件订单已撤销', latestEventTime: string(saved.cancelledAt), events: [] });
+    const now = new Date().toISOString();
+    return {
+      id: row.id,
+      trackingNumber,
+      logisticsStage: 'CANCELLED',
+      logisticsStageLabel: '已撤销',
+      latestEventText: '寄件订单已撤销',
+      latestEventTime: string(saved.cancelledAt),
+      events: [],
+      lastTrackedAt: now,
+    };
   }
 
-  const carrierCode = string(saved.carrierCode) ?? 'yunda';
+  let carrierCode = string(saved.carrierCode) ?? '';
+  let recMobileRaw = string(saved.recMobile) ?? '';
+  if ((!carrierCode || !recMobileRaw) && !row.order_id.startsWith('ADHOC-')) {
+    if (!carrierCode) {
+      try {
+        const shipRow = await env.DB.prepare(
+          'SELECT carrier_code FROM native_shipments WHERE order_id = ?1 ORDER BY created_at DESC LIMIT 1',
+        ).bind(row.order_id).first<{ carrier_code: string | null }>();
+        carrierCode = string(shipRow?.carrier_code) ?? '';
+      } catch {
+        // Best-effort.
+      }
+    }
+    if (!recMobileRaw) {
+      try {
+        const orderRow = await env.DB.prepare(
+          'SELECT payload FROM native_order_snapshots WHERE id = ?1',
+        ).bind(row.order_id).first<{ payload: string }>();
+        if (orderRow) {
+          recMobileRaw = formatShippingAddress(object(json(orderRow.payload)).shippingAddress).mobile;
+        }
+      } catch {
+        // Best-effort.
+      }
+    }
+  }
+  if (!carrierCode) {
+    carrierCode = detectCarriers(trackingNumber)[0]?.code ?? 'yunda';
+  }
   const kuaidicom = kuaidi100CodeFor(carrierCode) ?? carrierCode;
-  const recMobile = (string(saved.recMobile) ?? '').replace(/\D/g, '');
+  const recMobile = recMobileRaw.replace(/\D/g, '');
   let stage: LogisticsStage = 'AWAITING_PICKUP';
   let events: Array<{ time: string; context: string; location?: string }> = [];
   let latestEventText = '快递员尚未揽收，暂无最新轨迹';
   let latestEventTime: string | null = null;
 
   try {
-    const queryRes = await (await kuaidi100(env)).query({
+    const queryRes = await provider.query({
       com: kuaidicom,
       num: trackingNumber,
       ...(recMobile.length >= 4 ? { phone: recMobile.slice(-4) } : {}),
@@ -1900,10 +2266,12 @@ async function adminTrackShipment(request: Request, env: NativeShippingEnv, path
     }
   } catch (error) {
     const msg = error instanceof Error ? error.message : '';
-    if (!/查无结果|无轨迹|暂无|未查到|不存在/i.test(msg)) {
-      const normalized = error instanceof ShippingProviderError ? error : new ShippingProviderError(msg || '查询物流轨迹失败', 'TRACK_FAILED');
-      return failure(502, normalized.code, normalized.message);
+    if (!/查询?无结果|无轨迹|暂无|未查到|不存在|隔段时间再查|no\s*result/i.test(msg)) {
+      throw error instanceof ShippingProviderError
+        ? error
+        : new ShippingProviderError(msg || '查询物流轨迹失败', 'TRACK_FAILED');
     }
+    latestEventText = '快递员尚未揽收扫描，暂无物流轨迹';
   }
 
   const now = new Date().toISOString();
@@ -1922,7 +2290,30 @@ async function adminTrackShipment(request: Request, env: NativeShippingEnv, path
     `UPDATE native_shipping_provider_orders SET response_json = ?1, updated_at = ?2 WHERE id = ?3`,
   ).bind(JSON.stringify(nextResp), now, row.id).run();
 
-  return success({
+  if (!row.order_id.startsWith('ADHOC-') && events.length > 0) {
+    try {
+      const matchedCarrier = getCarrier(carrierCode.toLowerCase()) ?? matchCarrierByName(carrierCode);
+      const shipmentStatus = logisticsStageToShipmentStatus(stage);
+      await upsertSupplierShipment(env.DB, {
+        orderId: row.order_id,
+        carrierCode,
+        carrierName: matchedCarrier?.name ?? carrierCode,
+        trackingNumber,
+        trackingUrl: trackingUrlFor(carrierCode, trackingNumber),
+        status: shipmentStatus,
+        lastCheckedAt: now,
+        events: events.slice(0, 30).map((ev) => ({
+          status: shipmentStatus,
+          description: ev.context,
+          occurredAt: ev.time || now,
+        })),
+      });
+    } catch {
+      // Best-effort sync to native_shipments.
+    }
+  }
+
+  return {
     id: row.id,
     trackingNumber,
     logisticsStage: stage,
@@ -1930,7 +2321,150 @@ async function adminTrackShipment(request: Request, env: NativeShippingEnv, path
     latestEventText,
     latestEventTime,
     events,
-  });
+    lastTrackedAt: now,
+  };
+}
+
+const DOMESTIC_TRACK_MIN_INTERVAL_MS = 10 * 60_000;
+const DOMESTIC_TRACK_MAX_PER_TICK = 6;
+const DOMESTIC_TRACK_LOOKBACK_MS = 30 * 24 * 60 * 60_000;
+
+export async function processNativeDomesticShipmentTracking(env: NativeShippingEnv): Promise<{
+  checked: number;
+  updated: number;
+  failed: number;
+  skipped?: boolean;
+}> {
+  const stored = await getNativePluginConfig(env, 'shipping').catch(() => null);
+  if (!stored?.enabled) return { checked: 0, updated: 0, failed: 0, skipped: true };
+  const settings = kuaidi100Settings(stored.config);
+  if (!settings.enabled || !settings.key || !settings.customer) {
+    return { checked: 0, updated: 0, failed: 0, skipped: true };
+  }
+
+  const sinceIso = new Date(Date.now() - DOMESTIC_TRACK_LOOKBACK_MS).toISOString();
+  const rows = await env.DB.prepare(
+    `SELECT id, provider_key, merchant_reference, order_id, state, external_order_id, tracking_number, response_json, created_at
+     FROM native_shipping_provider_orders
+     WHERE provider_key IN ('kuaidi100', 'yunyang')
+       AND operation IN ('pickup.order', 'label.order')
+       AND state = 'COMPLETED'
+       AND tracking_number IS NOT NULL
+       AND tracking_number != ''
+       AND created_at >= ?1
+     ORDER BY created_at DESC
+     LIMIT 30`,
+  ).bind(sinceIso).all<ProviderShipmentTrackRow & { created_at?: string }>();
+
+  const nowMs = Date.now();
+  const staleRows: ProviderShipmentTrackRow[] = [];
+  for (const row of rows.results ?? []) {
+    const resp = object(json(row.response_json));
+    const saved = object(resp._meta);
+    const stage = resolveShipmentStage(row.state, saved);
+    if (stage === 'DELIVERED' || stage === 'CANCELLED') continue;
+
+    // Fallback safety net: if an order deferred printing for an async official waybill image
+    // and Kuaidi100 has not delivered the callback after 90s, print the built-in 76x130 label once.
+    const createdMs = row.created_at ? Date.parse(row.created_at) : 0;
+    const targetSn = string(saved.kuaimaiSn) ?? settings.kuaimaiDeviceSn;
+    if (
+      saved.awaitingOfficialLabel === true
+      && saved.kuaimaiPrintRequested === true
+      && saved.officialLabelPrinted !== true
+      && settings.kuaimaiEnabled
+      && targetSn
+      && row.tracking_number
+      && Number.isFinite(createdMs)
+      && createdMs > 0
+      && nowMs - createdMs >= 90_000
+    ) {
+      try {
+        const meta = extractKuaidi100BorderOrderMeta(resp);
+        await dispatchKuaiMaiPickupLabel(env, targetSn, {
+          orderId: row.order_id,
+          carrierName: string(saved.carrierName) ?? 'Express',
+          trackingNumber: row.tracking_number,
+          bulkpen: meta.bulkpen,
+          destName: meta.destName,
+          pkgName: meta.pkgName,
+          recipientName: string(saved.recName) ?? '',
+          recipientMobile: string(saved.recMobile) ?? '',
+          recipientAddress: string(saved.recAddr) ?? '',
+          senderName: string(saved.sendName) ?? settings.senderName ?? '',
+          senderMobile: string(saved.sendMobile) ?? settings.senderMobile ?? '',
+          senderAddress: string(saved.sendAddr) ?? settings.senderAddress ?? '',
+          cargo: string(saved.cargo) ?? settings.defaultCargo ?? 'Goods',
+          remark: string(saved.remark),
+          payMode: string(saved.payMode) === 'offline' ? 'offline' : 'online',
+          ...(meta.labelUrl ? { labelUrl: meta.labelUrl } : {}),
+        }, settings);
+        const syncedNow = new Date().toISOString();
+        const patched = { ...resp, _meta: { ...saved, officialLabelPrinted: true, awaitingOfficialLabel: false } };
+        await env.DB.prepare(
+          `UPDATE native_shipping_provider_orders SET response_json = ?1, updated_at = ?2 WHERE id = ?3`,
+        ).bind(JSON.stringify(patched), syncedNow, row.id).run();
+        row.response_json = JSON.stringify(patched);
+      } catch {
+        // Retry on next cron tick if printer is temporarily busy.
+      }
+    }
+
+    const lastTracked = string(saved.lastTrackedAt);
+    const lastMs = lastTracked ? Date.parse(lastTracked) : 0;
+    if (Number.isFinite(lastMs) && lastMs > 0 && nowMs - lastMs < DOMESTIC_TRACK_MIN_INTERVAL_MS) {
+      continue;
+    }
+    staleRows.push(row);
+    if (staleRows.length >= DOMESTIC_TRACK_MAX_PER_TICK) break;
+  }
+
+  if (staleRows.length === 0) {
+    return { checked: 0, updated: 0, failed: 0 };
+  }
+
+  const provider = await kuaidi100(env);
+  let updated = 0;
+  let failed = 0;
+  for (const row of staleRows) {
+    try {
+      await refreshShipmentTrackingRow(env, row, provider);
+      updated += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { checked: staleRows.length, updated, failed };
+}
+
+async function adminTrackShipment(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
+  const match = path.match(/^\/admin\/shipments\/([^/]+)\/track$/);
+  if (!match || request.method !== 'POST') return null;
+  const administrator = await authenticateNativeAdmin(request, env);
+  if (!administrator) return failure(401, 'UNAUTHORIZED', 'Administrator authentication is required');
+  const stored = await getNativePluginConfig(env, 'shipping');
+  if (!stored?.enabled) return failure(404, 'PLUGIN_DISABLED', 'The shipping plugin is not enabled');
+  const shipmentId = decodeURIComponent(match[1]!);
+
+  const row = await env.DB.prepare(
+    `SELECT id, provider_key, merchant_reference, order_id, state, external_order_id, tracking_number, response_json
+     FROM native_shipping_provider_orders WHERE id = ?1 OR merchant_reference = ?1 LIMIT 1`,
+  ).bind(shipmentId).first<ProviderShipmentTrackRow>();
+  if (!row) return failure(404, 'SHIPMENT_NOT_FOUND', '未找到对应寄件记录');
+
+  try {
+    const provider = await kuaidi100(env);
+    const result = await refreshShipmentTrackingRow(env, row, provider);
+    return success(result);
+  } catch (error) {
+    if (error instanceof ShippingProviderError && error.code === 'NO_TRACKING_NUMBER') {
+      return failure(400, error.code, error.message);
+    }
+    const normalized = error instanceof ShippingProviderError
+      ? error
+      : new ShippingProviderError(error instanceof Error ? error.message : '查询物流轨迹失败', 'TRACK_FAILED');
+    return failure(502, normalized.code, normalized.message);
+  }
 }
 
 async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, path: string): Promise<Response | null> {
@@ -1992,6 +2526,232 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     : (settings.kuaimaiEnabled && settings.kuaimaiDeviceSn ? 'kuaimai' : 'browser');
   const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
   const reference = (string(body.reference) ?? `bo_${orderId}`).slice(0, 32);
+  const requestedPlatform = string(body.platform);
+  const channelId = string(body.channelId);
+  const platform: 'yunyang' | 'kuaidi100' = requestedPlatform === 'kuaidi100'
+    ? 'kuaidi100'
+    : (requestedPlatform === 'yunyang' || Boolean(channelId) || (isYunyangReady(stored.config) && !settings.enabled))
+      ? 'yunyang'
+      : 'kuaidi100';
+
+  const completeAutoShip = async (args: {
+    carrierName: string;
+    trackingNumber: string | null;
+    trackingUrl: string | null;
+    taskId: string | null;
+    bulkpen: string | null;
+    kuaimaiJobIds: string[];
+    replayed: boolean;
+    providerTag: string;
+    effectivePayMode: 'online' | 'offline';
+  }): Promise<{ shipped: boolean; trackingSubscribed: boolean }> => {
+    if (body.autoShip === false || !args.trackingNumber) {
+      return { shipped: false, trackingSubscribed: false };
+    }
+    const shipmentId = await upsertSupplierShipment(env.DB, {
+      orderId,
+      carrierName: args.carrierName,
+      carrierCode,
+      trackingNumber: args.trackingNumber,
+      trackingUrl: args.trackingUrl,
+      status: 'SHIPPED',
+    });
+    const now = new Date().toISOString();
+    Object.assign(order, { status: 'SHIPPED', updatedAt: now });
+    if (note) order.adminNote = note;
+    await env.DB.batch([
+      env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
+        .bind('SHIPPED', JSON.stringify(order), now, orderId),
+      env.DB.prepare(
+        `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
+         VALUES (?1, ?2, ?3, 'order.pickup_print_ship', ?4, 'SHIPPED', ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(), orderId, administrator.id, fromStatus,
+        JSON.stringify({
+          platform,
+          carrierCode,
+          carrierName: args.carrierName,
+          kuaidicom,
+          payMode: args.effectivePayMode,
+          printMode,
+          trackingNumber: args.trackingNumber,
+          taskId: args.taskId,
+          bulkpen: args.bulkpen,
+          kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
+          kuaimaiJobIds: args.kuaimaiJobIds,
+          note,
+          replayed: args.replayed,
+        }),
+        now,
+      ),
+      env.DB.prepare(
+        `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
+         VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
+      ).bind(
+        crypto.randomUUID(), orderRow.user_id, 'Order shipped',
+        `Order ${orderId} has shipped via ${args.carrierName}. Tracking: ${args.trackingNumber}${args.trackingUrl ? ` (${args.trackingUrl})` : ''}`,
+        JSON.stringify({ orderId, trackingNumber: args.trackingNumber, carrier: args.carrierName, scope: 'domestic', provider: args.providerTag, taskId: args.taskId }),
+        now,
+      ),
+    ]);
+    let trackingSubscribed = false;
+    if (shipmentId) {
+      try {
+        const { enqueueShipmentEmail } = await import('./mail-outbox');
+        await enqueueShipmentEmail(env as never, { orderId, shipmentId, status: 'SHIPPED', carrier: args.carrierName, trackingNumber: args.trackingNumber, trackingUrl: args.trackingUrl });
+      } catch {
+        // Best-effort.
+      }
+    }
+    try {
+      const sub = await subscribeKuaidi100Tracking(env, orderId, carrierCode, args.trackingNumber);
+      trackingSubscribed = sub.subscribed;
+    } catch {
+      // Best-effort.
+    }
+    return { shipped: true, trackingSubscribed };
+  };
+
+  if (platform === 'yunyang') {
+    if (!sendName || !sendMobile || !sendAddr) {
+      return failure(400, 'SENDER_REQUIRED', 'Sender name, phone, and address are required');
+    }
+    const sendParts = parseChinaAddressParts(sendAddr);
+    const recParts = parseChinaAddressParts(recAddr);
+    const subTag = YUNYANG_CARRIER_TO_SUBTAG[carrierCode];
+    const addBillContent: JsonObject = {
+      channelTag: '智能',
+      ...(channelId ? { channelId } : {}),
+      ...(!channelId && subTag ? { channelSubTag: subTag } : {}),
+      sender: sendName,
+      senderMobile: sendMobile,
+      senderProvince: sendParts.province,
+      senderCity: sendParts.city,
+      senderCounty: sendParts.county,
+      senderLocation: sendParts.location,
+      receiver: recName,
+      receiverMobile: recMobile,
+      receiveProvince: recParts.province,
+      receiveCity: recParts.city,
+      receiveCounty: recParts.county,
+      receiveLocation: recParts.location,
+      weight: Math.max(1, Math.ceil(Number.isFinite(weightRaw) && weightRaw > 0 ? weightRaw : 1)),
+      packageCount: 1,
+      itemName: cargo,
+      ...(note ? { billRemark: note } : {}),
+      extendField1: reference,
+    };
+
+    try {
+      const provider = await yunyang(env);
+      const created = await providerCreate(env, 'yunyang', reference, 'pickup.order', orderId, addBillContent, async () => {
+        const resp = await provider.addBill(addBillContent);
+        return {
+          ...resp,
+          _meta: {
+            platform: 'yunyang',
+            carrierCode,
+            carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : (matchedCarrier?.name ?? carrierCode),
+            recName,
+            recMobile,
+            recAddr,
+            sendName,
+            sendMobile,
+            sendAddr,
+            cargo,
+            remark: note ?? null,
+            payMode: 'online',
+          },
+        };
+      });
+      const respObj = object(created.response);
+      const resData = object(respObj.result);
+      const trackingNumber = string(resData.waybill) ?? string(respObj.message);
+      const taskId = string(resData.shopbill);
+      const bulkpen = string(resData.distributeCode)
+        ?? [string(resData.targetCenterName), string(resData.siteName), string(resData.slideNo)].filter(Boolean).join('-')
+        ?? null;
+      const carrierName = matchedCarrier?.name ?? carrierCode;
+      const trackingUrl = trackingNumber ? trackingUrlFor(carrierCode, trackingNumber) : null;
+      const pickupLabel: PickupLabelData = {
+        orderId,
+        carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${carrierName})` : carrierName,
+        trackingNumber: trackingNumber ?? '',
+        bulkpen: bulkpen || null,
+        destName: string(resData.targetCenterName),
+        pkgName: string(resData.siteName),
+        recipientName: recName,
+        recipientMobile: recMobile,
+        recipientAddress: recAddr,
+        senderName: sendName,
+        senderMobile: sendMobile,
+        senderAddress: sendAddr,
+        cargo,
+        remark: note,
+        payMode: 'online',
+      };
+
+      let kuaimaiDispatched = false;
+      let kuaimaiJobIds: string[] = [];
+      let kuaimaiError: string | null = null;
+      let officialImageUsed = false;
+      if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
+        try {
+          const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+          const kmResp = dispatched.response;
+          const kmData = object(kmResp.data);
+          kuaimaiJobIds = Array.isArray(kmData.jobIds)
+            ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
+            : [];
+          kuaimaiDispatched = true;
+          officialImageUsed = dispatched.officialImageUsed;
+        } catch (err) {
+          kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+        }
+      }
+
+      const { shipped, trackingSubscribed } = await completeAutoShip({
+        carrierName,
+        trackingNumber,
+        trackingUrl,
+        taskId,
+        bulkpen: bulkpen || null,
+        kuaimaiJobIds,
+        replayed: created.replayed,
+        providerTag: 'yunyang_pickup',
+        effectivePayMode: 'online',
+      });
+
+      return success({
+        orderId,
+        platform: 'yunyang',
+        carrierCode,
+        carrierName,
+        kuaidicom,
+        payMode: 'online',
+        printMode,
+        trackingNumber,
+        trackingUrl,
+        taskId,
+        bulkpen: bulkpen || null,
+        freight: Number(resData.freight) || null,
+        kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null,
+        kuaimaiDispatched,
+        officialImageUsed,
+        kuaimaiJobIds,
+        kuaimaiError,
+        pickupLabel,
+        labelWidthMm: settings.kuaimaiLabelWidthMm,
+        labelHeightMm: settings.kuaimaiLabelHeightMm,
+        shipped,
+        replayed: created.replayed,
+        trackingSubscribed,
+        providerResponse: created.response,
+      });
+    } catch (error) {
+      return providerFailure(error);
+    }
+  }
 
   const resolvedWaybill = resolveCarrierWaybillAccount(settings, carrierCode);
   const officialTempId = string(body.tempid) ?? string(body.tempId) ?? resolvedWaybill.tempId;
@@ -2016,11 +2776,37 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
 
   try {
     const provider = await kuaidi100(env);
+    const officialLabelRequested = Boolean(borderInput.returnType === '20' && borderInput.tempid);
     const created = await providerCreate(env, 'kuaidi100', reference, 'pickup.order', orderId, borderInput, async () => {
       for (let attempt = 1; attempt <= 2; attempt++) {
         if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, 750));
         try {
-          return await createBorderPickupResilient(provider, borderInput);
+          const resp = await createBorderPickupResilient(provider, borderInput);
+          const syncMedia = extractKuaidi100BorderOrderMeta(resp);
+          const hasSyncMedia = Boolean(syncMedia.labelUrl || syncMedia.labelImages.length > 0);
+          return {
+            ...resp,
+            _meta: {
+              platform: 'kuaidi100',
+              carrierCode,
+              carrierName: matchedCarrier?.nameZh ? `${matchedCarrier.nameZh} (${matchedCarrier.name})` : (matchedCarrier?.name ?? carrierCode),
+              recName,
+              recMobile,
+              recAddr,
+              sendName,
+              sendMobile,
+              sendAddr,
+              cargo,
+              remark: note ?? null,
+              payMode,
+              kuaimaiPrintRequested: printMode === 'kuaimai',
+              kuaimaiSn: printMode === 'kuaimai' ? (kuaimaiSn ?? null) : null,
+              officialLabelPrinted: false,
+              awaitingOfficialLabel: officialLabelRequested && !hasSyncMedia && printMode === 'kuaimai',
+              ...(syncMedia.labelUrl ? { labelUrl: syncMedia.labelUrl } : {}),
+              ...(syncMedia.labelImages.length > 0 ? { labelImages: syncMedia.labelImages } : {}),
+            },
+          };
         } catch (error) {
           if (!(error instanceof ShippingProviderError) || !error.retryable || attempt === 2) throw error;
         }
@@ -2051,79 +2837,58 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
       ...(meta.labelImages.length > 0 ? { labelImages: meta.labelImages } : {}),
     };
 
+    const hasSyncOfficialMedia = Boolean(meta.labelUrl || meta.labelImages.length > 0);
+    const deferPrintForOfficialWebhook = officialLabelRequested && !hasSyncOfficialMedia && printMode === 'kuaimai';
     let kuaimaiDispatched = false;
     let kuaimaiJobIds: string[] = [];
     let kuaimaiError: string | null = null;
     let officialImageUsed = false;
     if (printMode === 'kuaimai' && kuaimaiSn && trackingNumber) {
-      try {
-        const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
-        const kmResp = dispatched.response;
-        const kmData = object(kmResp.data);
-        kuaimaiJobIds = Array.isArray(kmData.jobIds)
-          ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
-          : [];
+      if (deferPrintForOfficialWebhook) {
+        // Kuaidi100 delivers official carrier waybill image ~2-3s later via kuaidi100-border webhook;
+        // deferring prevents double-printing a fallback XML copy before the official label arrives.
         kuaimaiDispatched = true;
-        officialImageUsed = dispatched.officialImageUsed;
-      } catch (err) {
-        kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+      } else {
+        try {
+          const dispatched = await dispatchKuaiMaiPickupLabel(env, kuaimaiSn, pickupLabel, settings);
+          const kmResp = dispatched.response;
+          const kmData = object(kmResp.data);
+          kuaimaiJobIds = Array.isArray(kmData.jobIds)
+            ? kmData.jobIds.map(string).filter((v): v is string => Boolean(v))
+            : [];
+          kuaimaiDispatched = true;
+          officialImageUsed = dispatched.officialImageUsed;
+          const respObj = object(created.response);
+          const prevMeta = object(respObj._meta);
+          await env.DB.prepare(
+            `UPDATE native_shipping_provider_orders SET response_json = ?1, updated_at = ?2
+             WHERE provider_key = 'kuaidi100' AND operation = 'pickup.order' AND merchant_reference = ?3`,
+          ).bind(
+            JSON.stringify({ ...respObj, _meta: { ...prevMeta, officialLabelPrinted: true, awaitingOfficialLabel: false } }),
+            new Date().toISOString(),
+            reference,
+          ).run().catch(() => undefined);
+        } catch (err) {
+          kuaimaiError = err instanceof Error ? err.message : 'KuaiMai pickup label print failed';
+        }
       }
     }
 
-    let shipped = false;
-    let trackingSubscribed = false;
-    if (body.autoShip !== false && trackingNumber) {
-      const shipmentId = await upsertSupplierShipment(env.DB, {
-        orderId,
-        carrierName,
-        carrierCode,
-        trackingNumber,
-        trackingUrl,
-        status: 'SHIPPED',
-      });
-      const now = new Date().toISOString();
-      Object.assign(order, { status: 'SHIPPED', updatedAt: now });
-      if (note) order.adminNote = note;
-      await env.DB.batch([
-        env.DB.prepare('UPDATE native_order_snapshots SET status = ?1, payload = ?2, source_updated_at = ?3 WHERE id = ?4')
-          .bind('SHIPPED', JSON.stringify(order), now, orderId),
-        env.DB.prepare(
-          `INSERT INTO native_order_audit (id, order_id, actor_id, action, from_status, to_status, payload, created_at)
-           VALUES (?1, ?2, ?3, 'order.pickup_print_ship', ?4, 'SHIPPED', ?5, ?6)`,
-        ).bind(
-          crypto.randomUUID(), orderId, administrator.id, fromStatus,
-          JSON.stringify({ carrierCode, carrierName, kuaidicom, payMode, printMode, trackingNumber, taskId: meta.taskId, bulkpen: meta.bulkpen, kuaimaiSn: printMode === 'kuaimai' ? kuaimaiSn : null, kuaimaiJobIds, note, replayed: created.replayed }),
-          now,
-        ),
-        env.DB.prepare(
-          `INSERT INTO native_bokmoo_notifications (id, user_id, type, title, body, metadata_json, created_at)
-           VALUES (?1, ?2, 'order', ?3, ?4, ?5, ?6)`,
-        ).bind(
-          crypto.randomUUID(), orderRow.user_id, 'Order shipped',
-          `Order ${orderId} has shipped via ${carrierName}. Tracking: ${trackingNumber}${trackingUrl ? ` (${trackingUrl})` : ''}`,
-          JSON.stringify({ orderId, trackingNumber, carrier: carrierName, scope: 'domestic', provider: 'kuaidi100_pickup', taskId: meta.taskId }),
-          now,
-        ),
-      ]);
-      shipped = true;
-      if (shipmentId) {
-        try {
-          const { enqueueShipmentEmail } = await import('./mail-outbox');
-          await enqueueShipmentEmail(env as never, { orderId, shipmentId, status: 'SHIPPED', carrier: carrierName, trackingNumber, trackingUrl });
-        } catch {
-          // Best-effort.
-        }
-      }
-      try {
-        const sub = await subscribeKuaidi100Tracking(env, orderId, carrierCode, trackingNumber);
-        trackingSubscribed = sub.subscribed;
-      } catch {
-        // Best-effort.
-      }
-    }
+    const { shipped, trackingSubscribed } = await completeAutoShip({
+      carrierName,
+      trackingNumber,
+      trackingUrl,
+      taskId: meta.taskId,
+      bulkpen: meta.bulkpen,
+      kuaimaiJobIds,
+      replayed: created.replayed,
+      providerTag: 'kuaidi100_pickup',
+      effectivePayMode: payMode,
+    });
 
     return success({
       orderId,
+      platform: 'kuaidi100',
       carrierCode,
       carrierName,
       kuaidicom,

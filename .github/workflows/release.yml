@@ -1,0 +1,157 @@
+name: Publish Core release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Frozen dev tip with successful full CI and full update evidence
+        required: true
+        type: string
+
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: core-release-${{ inputs.commit }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'thefreelight/Jiffoo' && github.ref == 'refs/heads/main'
+    environment: self-hosted-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_COMMIT: ${{ inputs.commit }}
+      RELEASE_ENABLED: ${{ vars.SELF_HOSTED_RELEASE_ENABLED }}
+    steps:
+      - name: Resolve exact dev CI and full update evidence
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SOURCE_COMMIT" | grep -Eq '^[a-f0-9]{40}$'
+          test "$RELEASE_ENABLED" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')" = "$SOURCE_COMMIT"
+          mkdir -p "$RUNNER_TEMP/ci-inspection" "$RUNNER_TEMP/update-inspection"
+          ci_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=dev&event=push&head_sha=$SOURCE_COMMIT&per_page=100" --jq '.workflow_runs | sort_by(.created_at) | reverse | .[0].id')
+          update_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/update-full.yml/runs?branch=dev&event=workflow_dispatch&head_sha=$SOURCE_COMMIT&per_page=100" --jq '.workflow_runs | sort_by(.created_at) | reverse | .[0].id')
+          fetch_run() {
+            local id="$1" directory="$2" event="$3" attempt
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$directory/run.json"
+            jq -er '[.head_sha,.status,.conclusion,.head_branch,.event,.head_repository.full_name] | join(" ")' "$directory/run.json" | grep -Fx "$SOURCE_COMMIT completed success dev $event $GITHUB_REPOSITORY"
+            attempt=$(jq -er '.run_attempt | select(type == "number" and . > 0)' "$directory/run.json")
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt/jobs?per_page=100" | jq -e '[.[].jobs[]]' > "$directory/jobs.json"
+          }
+          fetch_run "$ci_id" "$RUNNER_TEMP/ci-inspection" push
+          fetch_run "$update_id" "$RUNNER_TEMP/update-inspection" workflow_dispatch
+          update_attempt=$(jq -er '.run_attempt' "$RUNNER_TEMP/update-inspection/run.json")
+          gh run download "$update_id" --name "update-full-summary-$update_attempt" --dir "$RUNNER_TEMP/update-inspection/evidence"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Freeze and build exact dev source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          reviewed_update=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/update-full.yml?ref=$GITHUB_SHA" --jq '.sha')
+          test "$(git rev-parse "$SOURCE_COMMIT:.github/workflows/update-full.yml")" = "$reviewed_update"
+          git archive "$SOURCE_COMMIT" > "$RUNNER_TEMP/release-source.tar"
+          version=$(git show "$SOURCE_COMMIT:package.json" | jq -er '.version | sub("-opensource$"; "")')
+          printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'
+          printf '%s\n' "$version" > "$RUNNER_TEMP/release-version"
+          for role in backend admin shop; do
+            tag="ghcr.io/thefreelight/jiffoo-core-$role:commit-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker build --platform linux/amd64 -f deploy/compose/Dockerfile --target "$role" --build-arg "REVISION=$SOURCE_COMMIT" --build-arg "RELEASE_VERSION=$version" -t "$tag" - < "$RUNNER_TEMP/release-source.tar"
+            docker image inspect "$tag" | jq -e --arg role "$role" --arg source "$SOURCE_COMMIT" --arg version "$version" '
+              length == 1 and (.[0] | .Os == "linux" and .Architecture == "amd64" and
+              .Config.Labels["org.opencontainers.image.revision"] == $source and
+              .Config.Labels["org.opencontainers.image.version"] == $version and
+              .Config.Labels["io.jiffoo.role"] == $role)' >/dev/null
+          done
+      - name: Verify the complete test evidence before registry writes
+        run: |
+          set -euo pipefail
+          chmod -R a+rX "$RUNNER_TEMP/ci-inspection" "$RUNNER_TEMP/update-inspection"
+          docker run --rm --network none --entrypoint node \
+            --mount "type=bind,source=$RUNNER_TEMP/ci-inspection,target=/ci,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/update-inspection,target=/update,readonly" \
+            "ghcr.io/thefreelight/jiffoo-core-backend:commit-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --input-type=module -e '
+              import {readFileSync} from "node:fs";
+              import {assertSuccessfulCi,assertFullUpdateEvidence} from "/app/deploy/release/identity.mjs";
+              const json = p => JSON.parse(readFileSync(p,"utf8"));
+              const commit = process.argv[1];
+              assertSuccessfulCi(json("/ci/run.json"),json("/ci/jobs.json"),commit);
+              assertFullUpdateEvidence(json("/update/run.json"),json("/update/jobs.json"),json("/update/evidence/verify-result.json"),commit);
+            ' "$SOURCE_COMMIT"
+      - name: Push and independently resolve immutable registry references
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')" = "$SOURCE_COMMIT"
+          inspection="$RUNNER_TEMP/release-inspection"
+          mkdir -p "$inspection" "$RUNNER_TEMP/release-output"
+          chmod 777 "$RUNNER_TEMP/release-output"
+          cp "$RUNNER_TEMP/ci-inspection/run.json" "$inspection/ci-run.json"
+          cp "$RUNNER_TEMP/ci-inspection/jobs.json" "$inspection/ci-jobs.json"
+          inspect_registry() {
+            local role="$1" ref="$2"
+            printf '%s\n' "$ref" > "$inspection/$role.ref"
+            docker pull --platform linux/amd64 "$ref"
+            docker image inspect "$ref" > "$inspection/$role.json"
+            docker manifest inspect "$ref" > "$inspection/$role.manifest.json"
+          }
+          for role in postgres redis silo nginx; do
+            case "$role" in
+              postgres) prefix='postgres:';; redis) prefix='redis:';; silo) prefix='pgsty/silo:';; nginx) prefix='nginx:';;
+            esac
+            ref=$(git show "$SOURCE_COMMIT:deploy/compose/compose.yml" | sed -n 's/^ *image: \([^$ ]*@sha256:[a-f0-9]*\)$/\1/p' | grep -F "$prefix" | sort -u)
+            inspect_registry "$role" "$ref"
+          done
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for role in backend admin shop; do
+            repo="ghcr.io/thefreelight/jiffoo-core-$role"
+            tag="$repo:commit-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+            docker push "$tag" | tee "$inspection/$role.push.log"
+            digest=$(sed -nE 's/^.* digest: (sha256:[a-f0-9]{64}) size: [0-9]+$/\1/p' "$inspection/$role.push.log")
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            inspect_registry "$role" "$repo@$digest"
+            test "$(jq -er '.[0].Id' "$inspection/$role.json")" = "$image_id"
+          done
+          chmod -R a+rX "$inspection"
+          backend=$(cat "$inspection/backend.ref")
+          docker run --rm --network none --entrypoint node --mount "type=bind,source=$inspection,target=/inspection,readonly" --mount "type=bind,source=$RUNNER_TEMP/release-output,target=/output" "$backend" /app/deploy/release/prepare.mjs /output /inspection "$SOURCE_COMMIT" "$(cat "$RUNNER_TEMP/release-version")"
+          "$RUNNER_TEMP/release-output/bin/jiffoo-host" verify "$RUNNER_TEMP/release-output" "$SOURCE_COMMIT"
+      - name: Attach verified bundle and provenance to a release draft
+        run: |
+          set -euo pipefail
+          version=$(cat "$RUNNER_TEMP/release-version")
+          tag="core-v$version-${SOURCE_COMMIT:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Release already exists; refusing to overwrite' >&2; exit 1; fi
+          status=0
+          git ls-remote --exit-code origin "refs/tags/$tag" || status=$?
+          test "$status" -eq 2
+          tar -C "$RUNNER_TEMP/release-output" -czf "$RUNNER_TEMP/jiffoo-$tag.tar.gz" .
+          manifest_sha=$(sha256sum "$RUNNER_TEMP/release-output/release.json" | cut -d' ' -f1)
+          bundle_sha=$(sha256sum "$RUNNER_TEMP/jiffoo-$tag.tar.gz" | cut -d' ' -f1)
+          jq -n --arg controlCommit "$GITHUB_SHA" --arg sourceCommit "$SOURCE_COMMIT" \
+            --arg releaseRun "$GITHUB_RUN_ID" --arg releaseAttempt "$GITHUB_RUN_ATTEMPT" \
+            --arg manifestSha256 "$manifest_sha" --arg bundleSha256 "$bundle_sha" \
+            --slurpfile ci "$RUNNER_TEMP/ci-inspection/run.json" \
+            --slurpfile update "$RUNNER_TEMP/update-inspection/run.json" \
+            '{controlCommit:$controlCommit,sourceCommit:$sourceCommit,releaseRun:$releaseRun,releaseAttempt:$releaseAttempt,
+              ci:($ci[0] | {id,run_attempt,head_sha}),update:($update[0] | {id,run_attempt,head_sha}),
+              manifestSha256:$manifestSha256,bundleSha256:$bundleSha256}' > "$RUNNER_TEMP/release-evidence.json"
+          gh release create "$tag" "$RUNNER_TEMP/release-output/release.json" "$RUNNER_TEMP/jiffoo-$tag.tar.gz" "$RUNNER_TEMP/release-evidence.json" --draft --target "$SOURCE_COMMIT" --title "$tag" --notes "Source commit: $SOURCE_COMMIT. Publication requires an independent artifact review."
+      - name: Remove registry session
+        if: always()
+        run: docker logout ghcr.io

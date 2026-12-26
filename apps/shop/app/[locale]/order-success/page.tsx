@@ -13,7 +13,7 @@ import { useShopTheme } from '@/lib/themes/provider';
 import { useSearchParams } from 'next/navigation';
 import { useCartStore } from '@/store/cart';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
-import { paymentApi } from '@/lib/api';
+import { apiClient, paymentApi } from '@/lib/api';
 import { useT } from 'shared/src/i18n/react';
 import {
   clearSelectedCartItemIds,
@@ -81,6 +81,31 @@ function OrderSuccessContent() {
   React.useEffect(() => {
     const sessionId = searchParams?.get('session_id');
 
+    const returnedId = searchParams?.get('orderId');
+    if (returnedId && !sessionId) {
+      let current = true;
+      const verifyOrder = async () => {
+        try {
+          const result = await apiClient.get<{ id: string; paymentStatus: string; orderNumber?: string; status?: string }>(
+            '/orders/' + encodeURIComponent(returnedId),
+          );
+          if (!current) return;
+          if (!result.success || result.data?.id !== returnedId || result.data.paymentStatus !== 'PAID' ||
+              result.data.status === 'CANCELLED') {
+            nav.push('/orders');
+            return;
+          }
+          setOrderId(returnedId);
+          setOrderNumber(result.data.orderNumber || returnedId);
+          setIsVerifying(false);
+          await clearPurchasedItems();
+        } catch {
+          if (current) nav.push('/orders');
+        }
+      };
+      void verifyOrder();
+      return () => { current = false; };
+    }
     if (sessionId) {
       verifyPaymentSession(sessionId);
     } else {
@@ -97,6 +122,10 @@ function OrderSuccessContent() {
       })();
     }
   }, [searchParams, clearPurchasedItems, verifyPaymentSession]);
+
+  if (searchParams?.get('orderId') && !searchParams.get('session_id') && orderId !== searchParams.get('orderId')) {
+    return <p role="status" className="p-8 text-center">{nav.locale.startsWith('zh') ? '正在核对付款状态…' : 'Checking payment…'}</p>;
+  }
 
   // Theme loading state
   if (themeLoading) {

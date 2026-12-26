@@ -31,12 +31,6 @@ vi.mock('@/config/database', () => ({
       findMany: vi.fn(),
       count: vi.fn(),
     },
-    externalProductLink: {
-      findMany: vi.fn(),
-    },
-    externalVariantLink: {
-      findMany: vi.fn(),
-    },
   },
 }));
 
@@ -53,6 +47,10 @@ vi.mock('@/core/inventory/service', () => ({
     getAvailableStockByVariantIds: vi.fn(),
     getVariantIdsByAvailability: vi.fn(),
   },
+}));
+
+vi.mock('@/core/settings/service', () => ({
+  systemSettingsService: { getShopLocale: vi.fn().mockResolvedValue('en') },
 }));
 
 // ---------------------------------------------------------------------------
@@ -82,12 +80,6 @@ const mockPrisma = prisma as unknown as {
   category: {
     findMany: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
-  };
-  externalProductLink: {
-    findMany: ReturnType<typeof vi.fn>;
-  };
-  externalVariantLink: {
-    findMany: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -145,8 +137,6 @@ describe('ProductService', () => {
     mockCache.getProductVersion.mockResolvedValue(1);
     mockCache.get.mockResolvedValue(null);
     mockCache.set.mockResolvedValue(true);
-    mockPrisma.externalProductLink.findMany.mockResolvedValue([]);
-    mockPrisma.externalVariantLink.findMany.mockResolvedValue([]);
     mockInventory.getVariantIdsByAvailability.mockResolvedValue([]);
     mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map());
   });
@@ -156,6 +146,34 @@ describe('ProductService', () => {
   // -----------------------------------------------------------------------
 
   describe('getPublicProducts', () => {
+    it('hashes full stable filters beyond the old 48-byte prefix', async () => {
+      mockPrisma.product.findMany.mockResolvedValue([]);
+      mockPrisma.product.count.mockResolvedValue(0);
+      const category = 'cm00000000000000000000000';
+      const created = { category, sortBy: 'createdAt', sortOrder: 'asc' as const };
+      const named = { category, sortBy: 'name', sortOrder: 'asc' as const };
+      const oldKey = (filters: object) => Buffer.from(JSON.stringify(filters)).toString('base64').slice(0, 64);
+      expect(oldKey(created)).toBe(oldKey(named));
+      await ProductService.getPublicProducts(2, 12, created, 'en');
+      await ProductService.getPublicProducts(2, 12, named, 'en');
+      await ProductService.getPublicProducts(2, 12, { sortOrder: 'asc', sortBy: 'name', category }, 'en');
+      const keys = mockCache.get.mock.calls.map(([key]) => key);
+      expect(keys[0]).not.toBe(keys[1]);
+      expect(keys[1]).toBe(keys[2]);
+      expect(keys[0]).toMatch(/^pub:products:list:v1:en:2:12:[a-f0-9]{64}$/);
+    });
+
+    it('separates search queries sharing the old encoded prefix', async () => {
+      mockPrisma.product.findMany.mockResolvedValue([]);
+      mockPrisma.product.count.mockResolvedValue(0);
+      const prefix = 'a'.repeat(48);
+      await ProductService.searchProducts(`${prefix} first`, 2, 12, 'en');
+      await ProductService.searchProducts(`${prefix} second`, 2, 12, 'en');
+      const keys = mockCache.get.mock.calls.map(([key]) => key);
+      expect(keys[0]).not.toBe(keys[1]);
+      expect(keys[0]).toMatch(/^pub:products:search:v1:en:2:12:[a-f0-9]{64}$/);
+    });
+
     it('should return paginated products with correct page/limit metadata', async () => {
       mockPrisma.product.findMany.mockResolvedValue([MOCK_PRODUCT, MOCK_PRODUCT_2]);
       mockPrisma.product.count.mockResolvedValue(2);
@@ -274,7 +292,7 @@ describe('ProductService', () => {
         name: 'Small',
         skuCode: 'WDG-S',
         salePrice: 9.99,
-        baseStock: 50,
+        stock: 50,
         attributes: { size: 'S' },
       });
     });
@@ -335,6 +353,7 @@ describe('ProductService', () => {
       expect(mockPrisma.product.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           include: {
+            category: { include: { translations: { where: { locale: 'en' } } } },
             variants: {
               where: { isActive: true },
             },

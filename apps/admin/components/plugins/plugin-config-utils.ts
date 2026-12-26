@@ -14,6 +14,10 @@ export type PluginConfigDescriptor = {
   required?: boolean;
   enum?: string[];
   placeholder?: string;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
 };
 
 export type PluginConfigSchema = Record<string, PluginConfigDescriptor>;

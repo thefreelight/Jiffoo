@@ -1,225 +1,139 @@
-/**
- * Admin Inventory Forecasting Endpoints Tests
- *
- * Coverage:
- * - GET /api/admin/inventory/dashboard
- * - POST /api/admin/inventory/forecast
- * - POST /api/admin/inventory/recompute-all
- * - POST /api/admin/inventory/alerts/check
- * - PUT /api/admin/inventory/alerts/:id/dismiss
- * - PUT /api/admin/inventory/alerts/:id/resolve
- * - PUT /api/admin/inventory/alerts/:id/status
- * - POST /api/admin/inventory/accuracy/:forecastId
- * - Removed read endpoints should return 404
- */
-
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { v4 as uuidv4 } from 'uuid';
 import { createTestApp } from '../helpers/create-test-app';
-import {
-  createUserWithToken,
-  createAdminWithToken,
-  deleteAllTestUsers,
-} from '../helpers/auth';
-import { createTestProduct, deleteAllTestProducts } from '../helpers/fixtures';
+import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
+import { getTestPrisma } from '../helpers/db';
 
-describe('Admin Inventory Forecasting Endpoints', () => {
+describe('Admin Inventory Endpoints', () => {
   let app: FastifyInstance;
-  let userToken: string;
   let adminToken: string;
+  let staffToken: string;
   let productId: string;
-  let forecastId: string | undefined;
+  let variantId: string;
 
   beforeAll(async () => {
     app = await createTestApp();
+    const { token } = await createAdminWithToken();
+    adminToken = token;
+    const { token: staffAuthToken } = await createUserWithToken();
+    staffToken = staffAuthToken;
 
-    const { token: uToken } = await createUserWithToken();
-    const { token: aToken } = await createAdminWithToken();
-    userToken = uToken;
-    adminToken = aToken;
-
-    const product = await createTestProduct({
-      name: 'Inventory Test Product',
-      price: 42.5,
-      stock: 80,
-      category: 'inventory-test',
+    const product = await getTestPrisma().product.create({
+      data: {
+        name: 'Inventory route test product',
+        spuCode: `INVENTORY-${Date.now()}`,
+        slug: `inventory-route-test-${Date.now()}`,
+        variants: {
+          create: { name: 'Default', stock: 2, skuCode: `INVENTORY-${Date.now()}-01` },
+        },
+      },
+      include: { variants: true },
     });
     productId = product.id;
+    variantId = product.variants[0].id;
   });
 
   afterAll(async () => {
-    await deleteAllTestProducts();
+    await getTestPrisma().product.delete({ where: { id: productId } });
     await deleteAllTestUsers();
     await app.close();
   });
 
-  it('GET /api/admin/inventory/dashboard should return 401 without token', async () => {
-    const response = await app.inject({
-      method: 'GET',
-      url: '/api/admin/inventory/dashboard',
-    });
+  it.each([
+    ['GET', '/api/v1/admin/inventory', undefined],
+    ['POST', '/api/v1/admin/inventory/set', { variantId: 'missing', quantity: 1 }],
+    ['POST', '/api/v1/admin/inventory/adjustments', { variantId: 'missing', type: 'manual', quantity: 1 }],
+  ])('%s %s returns 401 without a token', async (method, url, payload) => {
+    const response = await app.inject({ method, url, payload });
     expect(response.statusCode).toBe(401);
   });
 
-  it('GET /api/admin/inventory/dashboard should return 403 for regular user', async () => {
+  it('GET /api/v1/admin/inventory succeeds for an admin', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: '/api/admin/inventory/dashboard',
-      headers: { authorization: `Bearer ${userToken}` },
+      url: '/api/v1/admin/inventory',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  it('GET /api/v1/admin/inventory returns 403 for a customer', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/inventory',
+      headers: { authorization: `Bearer ${staffToken}` },
     });
     expect(response.statusCode).toBe(403);
   });
 
-  it('GET /api/admin/inventory/dashboard should return aggregated payload for admin', async () => {
-    const response = await app.inject({
-      method: 'GET',
-      url: '/api/admin/inventory/dashboard?page=1&limit=10&status=ACTIVE',
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body).toHaveProperty('success', true);
-    expect(body.data).toHaveProperty('alerts');
-    expect(body.data).toHaveProperty('context');
-    expect(body.data).toHaveProperty('accuracy');
-    expect(body.data).toHaveProperty('latestForecast');
-    expect(body.data.alerts).toHaveProperty('items');
-    expect(body.data.alerts).toHaveProperty('total');
-  });
-
-  it('POST /api/admin/inventory/forecast should generate forecast for admin', async () => {
+  it('POST /api/v1/admin/inventory/set succeeds for an admin', async () => {
     const response = await app.inject({
       method: 'POST',
-      url: '/api/admin/inventory/forecast',
+      url: '/api/v1/admin/inventory/set',
+      payload: { variantId, quantity: 7 },
       headers: { authorization: `Bearer ${adminToken}` },
-      payload: { productId },
     });
-
     expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body).toHaveProperty('success', true);
-    expect(body.data).toHaveProperty('id');
-    forecastId = body.data.id;
   });
 
-  it('POST /api/admin/inventory/recompute-all should run bulk recompute for admin', async () => {
+  it('POST /api/v1/admin/inventory/set guards the write with expectedStock and records the ledger row', async () => {
+    const prisma = getTestPrisma();
+    const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId }, select: { stock: true } })).stock;
+    const rowsBefore = await prisma.inventoryAdjustment.count({ where: { variantId } });
+
+    // The caller observed another level, so the write is refused and nothing changes.
+    const conflict = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/inventory/set',
+      payload: { variantId, quantity: stockBefore + 4, expectedStock: stockBefore + 1 },
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json().error.code).toBe('CONFLICT');
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId }, select: { stock: true } })).stock).toBe(stockBefore);
+    expect(await prisma.inventoryAdjustment.count({ where: { variantId } })).toBe(rowsBefore);
+
+    // The caller observed the stored level, so the write lands and is ledgered.
+    const applied = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/inventory/set',
+      payload: { variantId, quantity: stockBefore + 4, expectedStock: stockBefore },
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.json().data).toEqual({ variantId, stock: stockBefore + 4 });
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId }, select: { stock: true } })).stock).toBe(stockBefore + 4);
+    const rows = await prisma.inventoryAdjustment.findMany({ where: { variantId } });
+    expect(rows).toHaveLength(rowsBefore + 1);
+    expect(rows.filter(row => row.quantity === 4 && row.type === 'correction' && row.reason === 'admin_stock_set')).toHaveLength(1);
+  });
+
+  it('accepts exactly one concurrent stock correction for the same observed stock', async () => {
+    const prisma = getTestPrisma();
+    const before = await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } });
+    const previous = await prisma.inventoryAdjustment.findMany({ where: { variantId } });
+    const quantities = [before.stock + 3, before.stock + 5];
+    const responses = await Promise.all(quantities.map(quantity => app.inject({
+      method: 'POST', url: '/api/v1/admin/inventory/set',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { variantId, quantity, expectedStock: before.stock },
+    })));
+    expect(responses.map(response => response.statusCode).sort()).toEqual([200, 409]);
+    const winner = responses.findIndex(response => response.statusCode === 200);
+    expect(responses.find(response => response.statusCode === 409)!.json().error.code).toBe('CONFLICT');
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock).toBe(quantities[winner]);
+    const added = (await prisma.inventoryAdjustment.findMany({ where: { variantId } }))
+      .filter(row => !previous.some(old => old.id === row.id));
+    expect(added).toEqual([expect.objectContaining({ quantity: quantities[winner] - before.stock, type: 'correction', reason: 'admin_stock_set' })]);
+  });
+
+  it('POST /api/v1/admin/inventory/adjustments succeeds for an admin', async () => {
     const response = await app.inject({
       method: 'POST',
-      url: '/api/admin/inventory/recompute-all',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: {},
-    });
-
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body).toHaveProperty('success', true);
-    expect(body.data).toHaveProperty('processedSkus');
-    expect(body.data).toHaveProperty('forecastsGenerated');
-    expect(body.data).toHaveProperty('alertsCreated');
-    expect(body.data).toHaveProperty('failedSkus');
-  });
-
-  it('GET /api/admin/inventory/dashboard should return context forecast with productId', async () => {
-    const response = await app.inject({
-      method: 'GET',
-      url: `/api/admin/inventory/dashboard?productId=${productId}&status=ACTIVE`,
+      url: '/api/v1/admin/inventory/adjustments',
+      payload: { variantId, type: 'manual', quantity: 2 },
       headers: { authorization: `Bearer ${adminToken}` },
     });
-
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body).toHaveProperty('success', true);
-    expect(body.data.context).toHaveProperty('productId', productId);
-    expect(body.data.latestForecast).toBeTruthy();
-  });
-
-  it('POST /api/admin/inventory/alerts/check should run alert check for admin', async () => {
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/admin/inventory/alerts/check',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { productId },
-    });
-
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body).toHaveProperty('success', true);
-    expect(body.data).toHaveProperty('alertsCreated');
-  });
-
-  it('PUT /api/admin/inventory/alerts/:id/dismiss should return 404 for non-existent alert', async () => {
-    const response = await app.inject({
-      method: 'PUT',
-      url: `/api/admin/inventory/alerts/${uuidv4()}/dismiss`,
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { reason: 'test' },
-    });
-    expect(response.statusCode).toBe(404);
-  });
-
-  it('PUT /api/admin/inventory/alerts/:id/resolve should return 404 for non-existent alert', async () => {
-    const response = await app.inject({
-      method: 'PUT',
-      url: `/api/admin/inventory/alerts/${uuidv4()}/resolve`,
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-    expect(response.statusCode).toBe(404);
-  });
-
-  it('PUT /api/admin/inventory/alerts/:id/status should return 404 for non-existent alert', async () => {
-    const response = await app.inject({
-      method: 'PUT',
-      url: `/api/admin/inventory/alerts/${uuidv4()}/status`,
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { status: 'DISMISSED' },
-    });
-    expect(response.statusCode).toBe(404);
-  });
-
-  it('POST /api/admin/inventory/accuracy/:forecastId should record accuracy for admin', async () => {
-    if (!forecastId) {
-      throw new Error('forecastId not available from forecast generation test');
-    }
-
-    const response = await app.inject({
-      method: 'POST',
-      url: `/api/admin/inventory/accuracy/${forecastId}`,
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { actualDemand: 12 },
-    });
-
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body).toHaveProperty('success', true);
-    expect(body).toHaveProperty('data');
-  });
-
-  it('Removed read endpoints should return 404', async () => {
-    const endpoints = [
-      '/api/admin/inventory/forecast',
-      '/api/admin/inventory/alerts?page=1&limit=10',
-      `/api/admin/inventory/alerts/${uuidv4()}`,
-      `/api/admin/inventory/accuracy?productId=${productId}`,
-    ];
-
-    for (const url of endpoints) {
-      const response = await app.inject({
-        method: 'GET',
-        url,
-        headers: { authorization: `Bearer ${adminToken}` },
-      });
-      expect(response.statusCode).toBe(404);
-    }
-  });
-
-  it('Removed forecast list endpoint should return 404', async () => {
-    const response = await app.inject({
-      method: 'GET',
-      url: `/api/admin/inventory/forecasts?page=1&limit=5&productId=${productId}`,
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-    expect(response.statusCode).toBe(404);
+    expect(response.statusCode).toBe(201);
   });
 });

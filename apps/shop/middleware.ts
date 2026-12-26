@@ -295,6 +295,11 @@ export function coreApiAddressForward(request: ProxyRequest): NextResponse | nul
 }
 
 export async function middleware(request: ProxyRequest) {
+  if (process.env.JIFFOO_DEPLOYMENT === 'self-hosted' &&
+      (request.nextUrl.pathname === '/bff' || request.nextUrl.pathname.startsWith('/bff/') ||
+        /^\/r\/[^/]+\/[^/]+\/?$/.test(request.nextUrl.pathname))) {
+    return NextResponse.next();
+  }
   // A Core API path goes on to the rewrite rules at once: no redirect, no
   // lookup, no fetch of its own.
   const forwarded = coreApiAddressForward(request);

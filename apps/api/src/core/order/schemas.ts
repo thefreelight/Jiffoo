@@ -10,30 +10,23 @@ import {
   createTypedReadResponses,
   createTypedUpdateResponses,
   createPageResultSchema,
+  createSuccessResponseSchema,
+  errorResponseSchema,
 } from '@/types/common-dto';
+import {
+  orderItemFulfillmentStatusValues,
+  orderStatusValues,
+  paymentStatusValues,
+  shipmentStatusValues,
+} from './policy';
 
-const orderStatusEnum = [
-  'PENDING',
-  'PAID',
-  'PROCESSING',
-  'COMPLETED',
-  'SHIPPED',
-  'DELIVERED',
-  'CANCELLED',
-  'REFUNDED',
-] as const;
+const orderStatusEnum = [...orderStatusValues()];
 
-const paymentStatusEnum = ['PENDING', 'PAID', 'FAILED', 'REFUNDED'] as const;
+const paymentStatusEnum = [...paymentStatusValues()];
 
-const fulfillmentStatusEnum = [
-  'pending',
-  'processing',
-  'shipped',
-  'delivered',
-  'failed',
-] as const;
+const fulfillmentStatusEnum = [...orderItemFulfillmentStatusValues()];
 
-const shipmentStatusEnum = ['PENDING', 'SHIPPED', 'DELIVERED', 'FAILED', 'CANCELLED'] as const;
+const shipmentStatusEnum = [...shipmentStatusValues()];
 
 // ============================================================================
 // Order Item Response Schema
@@ -45,11 +38,13 @@ const orderItemResponseSchema = {
     id: { type: 'string', description: 'Order item ID' },
     productId: { type: 'string', description: 'Product ID' },
     productName: { type: 'string', description: 'Product name snapshot' },
+    productImages: { type: 'array', items: { type: 'string' }, description: 'Product image snapshots' },
     variantId: { type: 'string', description: 'Product variant ID' },
     variantName: { type: 'string', nullable: true, description: 'Variant name snapshot' },
     variantAttributes: { type: 'object', nullable: true, additionalProperties: true, description: 'Variant attributes snapshot' },
     quantity: { type: 'number', description: 'Quantity ordered' },
     unitPrice: { type: 'number', description: 'Unit price at time of order' },
+    taxAmount: { type: 'number', description: 'Tax recorded for this item' },
     totalPrice: { type: 'number', description: 'Total price for this item' },
     fulfillmentStatus: {
       type: 'string',
@@ -93,26 +88,34 @@ const shipmentResponseSchema = {
 const orderResponseSchema = {
   type: 'object',
   properties: {
+    pluginReturnTarget: { type: 'object', additionalProperties: false, required: ['path', 'title'], properties: {
+      path: { type: 'string' }, title: { type: 'object', additionalProperties: false, required: ['en', 'zh-Hans', 'zh-Hant'],
+        properties: { en: { type: 'string' }, 'zh-Hans': { type: 'string' }, 'zh-Hant': { type: 'string' } } } } },
+    orderNumber: { type: 'string', pattern: '^[A-Z]{2,6}-[0-9]{8}-[0-9]{4,}$' },
     id: { type: 'string', description: 'Order ID' },
     userId: { type: 'string', description: 'User ID who placed the order' },
     status: { type: 'string', enum: orderStatusEnum, description: 'Order status' },
     paymentStatus: { type: 'string', enum: paymentStatusEnum, description: 'Payment status' },
-    subtotalAmount: { type: 'number', description: 'Subtotal before discount/tax/shipping' },
-    totalAmount: { type: 'number', description: 'Total order amount' },
-    discountAmount: { type: 'number', description: 'Discount amount applied to this order' },
-    appliedDiscounts: {
-      type: 'array',
-      description: 'Applied discount entries',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          code: { type: 'string' },
-          discountAmount: { type: 'number' },
-        },
-        required: ['id', 'code', 'discountAmount'],
+    subtotalAmount: { type: 'number', description: 'Subtotal before tax/shipping' },
+    shippingAmount: { type: 'number', description: 'Shipping amount' },
+    shippingMethod: {
+      type: 'object', nullable: true,
+      properties: {
+        providerSlug: { type: 'string' }, optionId: { type: 'string' },
+        label: { type: 'string' }, amountMinor: { type: 'integer' },
       },
+      required: ['providerSlug', 'optionId', 'label', 'amountMinor'],
     },
+    taxAmount: { type: 'number', description: 'Total tax recorded' },
+    taxInclusive: { type: 'boolean', description: 'Whether prices include tax' },
+    totalAmount: { type: 'number', description: 'Total order amount' },
+    paymentMethod: { type: 'string', nullable: true },
+    paymentInstructions: { type: 'string', nullable: true },
+    paymentSessionId: { type: 'string', nullable: true },
+    paymentId: { type: 'string', nullable: true },
+    paymentAttemptState: { type: 'string', nullable: true },
+    refundRequired: { type: 'boolean' },
+    unpaidExpiresAt: { type: 'string', format: 'date-time', nullable: true },
     currency: { type: 'string', description: 'Currency code (e.g., USD)' },
     shippingAddress: { type: 'object', nullable: true, additionalProperties: true, description: 'Shipping address snapshot' },
     shipments: { type: 'array', items: shipmentResponseSchema, description: 'Shipment records (if any)' },
@@ -122,7 +125,7 @@ const orderResponseSchema = {
     cancelReason: { type: 'string', nullable: true, description: 'Cancellation reason (if cancelled)' },
     cancelledAt: { type: 'string', format: 'date-time', nullable: true, description: 'Cancellation time (if cancelled)' },
   },
-  required: ['id', 'userId', 'status', 'paymentStatus', 'totalAmount', 'currency', 'items', 'createdAt', 'updatedAt'],
+  required: ['id', 'orderNumber', 'userId', 'status', 'paymentStatus', 'totalAmount', 'currency', 'items', 'createdAt', 'updatedAt'],
 } as const;
 
 // ============================================================================
@@ -130,11 +133,27 @@ const orderResponseSchema = {
 // ============================================================================
 
 export const orderSchemas = {
+  trackingClaim: {
+    params: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string', minLength: 1 } },
+    },
+    response: {
+      ...createTypedUpdateResponses({
+        type: 'object',
+        additionalProperties: false,
+        required: ['claimed'],
+        properties: { claimed: { type: 'boolean' } },
+      }),
+      409: errorResponseSchema,
+    },
+  },
   // POST /api/orders/
   createOrder: {
     body: {
       type: 'object',
-      required: ['items'],
+      required: ['items', 'shippingOptionId', 'paymentMethod', 'expectedTotal', 'idempotencyKey'],
       properties: {
         items: {
           type: 'array',
@@ -146,12 +165,6 @@ export const orderSchemas = {
               productId: { type: 'string', description: 'Product ID to order' },
               variantId: { type: 'string', description: 'Product variant ID' },
               quantity: { type: 'integer', minimum: 1, description: 'Quantity to order' },
-              fulfillmentData: {
-                type: 'object',
-                nullable: true,
-                additionalProperties: true,
-                description: 'Supplier fulfillment payload such as cardUid or shippingAddress',
-              },
             },
           },
           description: 'List of items to order',
@@ -176,19 +189,33 @@ export const orderSchemas = {
           },
           description: 'Shipping address for the order',
         },
+        taxAddress: { type: 'object', required: ['country'], additionalProperties: false, properties: { country: { type: 'string', pattern: '^[A-Za-z]{2}$' }, state: { type: 'string' }, city: { type: 'string' }, postalCode: { type: 'string' }, addressLine1: { type: 'string' }, addressLine2: { type: 'string' } } },
         customerEmail: {
           type: 'string',
           format: 'email',
           description: 'Customer contact email (optional, defaults to authenticated user email)',
         },
-        discountCodes: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Optional discount codes to apply during order creation',
+        pluginPurchaseOriginId: { type: 'string', format: 'uuid' },
+        attributionToken: { type: 'string', maxLength: 4096 },
+        shippingOptionId: { type: 'string', minLength: 1, description: 'Selected shipping option ID' },
+        paymentMethod: { type: 'string', minLength: 1, description: 'Selected payment provider slug' },
+        expectedTotal: { type: 'string', pattern: '^\\d+(?:\\.\\d+)?$', description: 'Confirmed quote total' },
+        currency: { type: 'string', description: 'Optional assertion of the currency of the store; a currency that differs from the store is refused' },
+        idempotencyKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          pattern: '^.*\\S.*$',
+          description: 'Client generated key that makes a repeated request return the original order',
         },
       },
     },
-    response: createTypedCreateResponses(orderResponseSchema),
+    response: {
+      ...createTypedCreateResponses(orderResponseSchema),
+      200: createSuccessResponseSchema(orderResponseSchema),
+      500: { ...errorResponseSchema, description: 'Includes PLUGIN_PACKAGE_CORRUPT' },
+      503: { ...errorResponseSchema, description: 'PLUGIN_PACKAGE_UNAVAILABLE or PLUGIN_PACKAGE_MATERIALIZATION_TIMEOUT' },
+    },
   },
 
   // GET /api/orders/ (paginated)
@@ -210,7 +237,7 @@ export const orderSchemas = {
       type: 'object',
       required: ['id'],
       properties: {
-        id: { type: 'string', description: 'Order ID' },
+        id: { type: 'string', description: 'Internal order ID or readable order number' },
       },
     },
     response: createTypedReadResponses(orderResponseSchema),
@@ -232,6 +259,6 @@ export const orderSchemas = {
         cancelReason: { type: 'string', minLength: 1, description: 'Reason for cancellation' },
       },
     },
-    response: createTypedUpdateResponses(orderResponseSchema),
+    response: { ...createTypedUpdateResponses(orderResponseSchema), 409: errorResponseSchema },
   },
 } as const;

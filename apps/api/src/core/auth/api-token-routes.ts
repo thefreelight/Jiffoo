@@ -1,3 +1,4 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
  * API Token Management Routes (Admin)
  *
@@ -10,14 +11,28 @@
  */
 
 import { FastifyInstance } from 'fastify';
-import { authMiddleware, requireAdmin } from '@/core/auth/middleware';
 import { sendSuccess, sendError } from '@/utils/response';
 import { ApiTokenService, type ApiTokenScope } from '@/core/auth/api-token';
+import { sendKnownError } from '@/utils/api-errors';
+import { createSuccessResponseSchema, errorResponseSchema } from '@/types/common-dto';
+
+/** The record of a token as the list route answers with it. */
+const apiTokenRecordSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    tokenHash: { type: 'string' },
+    label: { type: 'string' },
+    scopes: { type: 'array', items: { type: 'string' } },
+    createdAt: { type: 'string', format: 'date-time' },
+    lastUsedAt: { type: ['string', 'null'], format: 'date-time' },
+    revokedAt: { type: ['string', 'null'], format: 'date-time' },
+  },
+  required: ['id', 'tokenHash', 'label', 'scopes', 'createdAt', 'lastUsedAt', 'revokedAt'],
+} as const;
 
 export async function apiTokenRoutes(fastify: FastifyInstance) {
   // All routes require admin authentication
-  fastify.addHook('onRequest', authMiddleware);
-  fastify.addHook('onRequest', requireAdmin);
 
   // Create a new API token
   fastify.post('/', {
@@ -47,6 +62,24 @@ export async function apiTokenRoutes(fastify: FastifyInstance) {
           },
         },
       },
+      response: {
+        201: createSuccessResponseSchema({
+          type: 'object',
+          properties: {
+            token: { type: 'string', description: 'The raw token; it is shown only once' },
+            id: { type: 'string' },
+            label: { type: 'string' },
+            scopes: { type: 'array', items: { type: 'string' } },
+            createdAt: { type: 'string', format: 'date-time' },
+            message: { type: 'string' },
+          },
+          required: ['token', 'id', 'label', 'scopes', 'createdAt', 'message'],
+        }),
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+        403: errorResponseSchema,
+        500: errorResponseSchema,
+      },
     },
   }, async (request, reply) => {
     try {
@@ -61,9 +94,7 @@ export async function apiTokenRoutes(fastify: FastifyInstance) {
         createdAt: result.record.createdAt,
         message: 'Save this token securely — it will not be shown again.',
       }, 'Token created successfully', 201);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // List all active tokens
@@ -73,14 +104,18 @@ export async function apiTokenRoutes(fastify: FastifyInstance) {
       summary: 'List API tokens',
       description: 'List all active (non-revoked) API tokens. Does not return the raw token value.',
       security: [{ bearerAuth: [] }],
+      response: {
+        200: createSuccessResponseSchema({ type: 'array', items: apiTokenRecordSchema }),
+        401: errorResponseSchema,
+        403: errorResponseSchema,
+        500: errorResponseSchema,
+      },
     },
   }, async (_request, reply) => {
     try {
       const tokens = await ApiTokenService.listTokens();
       return sendSuccess(reply, tokens);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Revoke a token
@@ -97,17 +132,27 @@ export async function apiTokenRoutes(fastify: FastifyInstance) {
           tokenId: { type: 'string', description: 'Token ID to revoke' },
         },
       },
+      response: {
+        200: createSuccessResponseSchema({
+          type: 'object',
+          properties: {
+            tokenId: { type: 'string' },
+            revoked: { type: 'boolean' },
+          },
+          required: ['tokenId', 'revoked'],
+        }),
+        401: errorResponseSchema,
+        403: errorResponseSchema,
+        500: errorResponseSchema,
+      },
     },
   }, async (request, reply) => {
     try {
       const { tokenId } = request.params as { tokenId: string };
-      await ApiTokenService.revokeToken(tokenId);
+      // The route lives under the admin scope, so the acting administrator is
+      // known. It is recorded with the revocation, in the same write.
+      await ApiTokenService.revokeToken(tokenId, request.user?.id);
       return sendSuccess(reply, { tokenId, revoked: true }, 'Token revoked successfully');
-    } catch (error: any) {
-      if (error.statusCode === 404 || error.code === 'NOT_FOUND') {
-        return sendError(reply, 404, 'NOT_FOUND', error.message);
-      }
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 }

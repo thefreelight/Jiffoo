@@ -11,6 +11,7 @@ import type { ActiveTheme } from './theme-pack/types';
 export interface ServerStoreContext {
   storeId: string;
   storeName: string;
+  currency?: string;
   logo: string | null;
   platformBranding?: {
     mode: 'oss' | 'managed';

@@ -153,9 +153,10 @@ export const productsApi = {
     page = 1,
     limit = 10,
     search?: string,
-    productType?: string
+    productType?: string,
+    filter?: Pick<import('./core-products').CoreProductFilter, 'status' | 'categoryId'>
   ): Promise<ApiResponse<PageResult<AdminProductListItemDTO>>> =>
-    apiClient.get('/admin/products', { params: { page, limit, search, productType } }),
+    apiClient.get('/admin/products', { params: { page, limit, search, productType, ...filter } }),
 
   getStats: (params?: {
     search?: string;
@@ -269,10 +270,10 @@ export const shipFormApi = {
   cloudPrintOrder: (orderId: string, data: CloudPrintOrderInput): Promise<ApiResponse<CloudPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/cloud-print`, data),
 
-  pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput): Promise<ApiResponse<PickupPrintOrderResult>> =>
+  pickupPrintOrder: (orderId: string, data: PickupPrintOrderInput & { pickupStartTime?: string; pickupEndTime?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post(`/extensions/plugin/shipping/api/admin/orders/${encodeURIComponent(orderId)}/pickup-print`, data),
 
-  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string; platform?: 'yunyang' | 'kuaidi100'; channelId?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
+  manualPickupPrint: (data: PickupPrintOrderInput & { reference?: string; platform?: 'yunyang' | 'kuaidi100'; channelId?: string; pickupStartTime?: string; pickupEndTime?: string }): Promise<ApiResponse<PickupPrintOrderResult>> =>
     apiClient.post('/extensions/plugin/shipping/api/admin/pickup-print', data),
 
   queryPickupQuotes: (data: {

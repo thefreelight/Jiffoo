@@ -1,15 +1,16 @@
+import { sendMappedError } from '@/utils/api-errors';
 /**
- * Product Routes (Multi-Store Version)
+ * Product Routes
  */
 
 import { createHash } from 'crypto';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { ProductService } from './service';
-import { DEFAULT_LOCALE } from '@/utils/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/utils/i18n';
 import { sendSuccess, sendError } from '@/utils/response';
 import { productSchemas } from './schemas';
 import { CacheService } from '@/core/cache/service';
-import { storeContextMiddleware } from '@/middleware/store-context';
+import { sendKnownError } from '@/utils/api-errors';
 
 function setHttpCache(reply: FastifyReply, data: any, maxAge: number, swr: number) {
   const etag = `"${createHash('md5').update(JSON.stringify(data)).digest('hex')}"`;
@@ -19,9 +20,6 @@ function setHttpCache(reply: FastifyReply, data: any, maxAge: number, swr: numbe
 }
 
 export async function productRoutes(fastify: FastifyInstance) {
-  // Apply store context middleware to all product routes
-  fastify.addHook('onRequest', storeContextMiddleware);
-
   // Get products list
   fastify.get('/', {
     schema: {
@@ -48,9 +46,7 @@ export async function productRoutes(fastify: FastifyInstance) {
         return reply.code(304).send();
       }
       return sendSuccess(reply, result);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get categories
@@ -67,16 +63,27 @@ export async function productRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit } = request.query as { page?: number; limit?: number };
-      const categories = await ProductService.getCategories(page, limit);
+      const { page, limit, locale } = request.query as { page?: number; limit?: number; locale?: Locale };
+      const categories = await ProductService.getCategories(page, limit, locale || DEFAULT_LOCALE);
       const etag = setHttpCache(reply, categories, 60, 120);
       if (request.headers['if-none-match'] === etag) {
         return reply.code(304).send();
       }
       return sendSuccess(reply, categories);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.get('/by-slug/:slug', {
+    schema: {
+      tags: ['products'],
+      summary: 'Get active product by slug',
+      ...productSchemas.getProductBySlug,
+    },
+  }, async (request, reply) => {
+    const { slug } = request.params as { slug: string };
+    const { locale } = request.query as { locale?: Locale };
+    const product = await ProductService.getProductBySlug(slug, locale || DEFAULT_LOCALE);
+    return product ? sendSuccess(reply, product) : sendError(reply, 404, 'NOT_FOUND', 'Product not found');
   });
 
   // Search products
@@ -105,9 +112,7 @@ export async function productRoutes(fastify: FastifyInstance) {
         return reply.code(304).send();
       }
       return sendSuccess(reply, products);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 
   // Get product by ID (Must be last to avoid collision with static routes)
@@ -135,8 +140,6 @@ export async function productRoutes(fastify: FastifyInstance) {
         return reply.code(304).send();
       }
       return sendSuccess(reply, product);
-    } catch (error: any) {
-      return sendError(reply, 500, 'INTERNAL_SERVER_ERROR', error.message);
-    }
+    } catch (error) { return sendMappedError(reply, error); }
   });
 }

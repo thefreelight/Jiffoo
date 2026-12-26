@@ -1,18 +1,38 @@
+import { PluginPageService } from "@/core/plugin-pages/service";
+import { ApiError, knownPrismaOperation } from '@/utils/api-errors';
 import { prisma } from '@/config/database';
 import { PasswordUtils } from '@/utils/password';
 import { UpdateEmailRequest, UpdateProfileRequest } from './types';
-import { EmailVerificationService } from '@/services/email-verification.service';
+import { EmailVerificationService } from '@/core/auth/email-verification.service';
+import { AuthIdentityService } from '@/core/auth/identity-service';
 
 /**
  * User Account Service
  * Focused on personal profile management
  */
 export class AccountService {
+  static async removeAvatar(userId: string) {
+    const profile = await knownPrismaOperation(() => AuthIdentityService.removeAvatar(prisma, userId, this.profileSelect), { notFound: 'NOT_FOUND' });
+    return { ...profile, ...(await this.getOrderStats(userId)) };
+  }
+  static async deleteAccount(userId: string, currentPassword: string): Promise<void> {
+    await knownPrismaOperation(() => prisma.$transaction(async (tx) => {
+      const user = await AuthIdentityService.requireAccountWithCredentials(tx, userId);
+      if (typeof user.password !== 'string' || !await PasswordUtils.verify(currentPassword, user.password)) throw new ApiError('INVALID_PASSWORD');
+      if (user.role === 'ADMIN') {
+        const settings = await tx.systemSettings.findUnique({ where: { id: 'system' }, select: { installedBy: true } });
+        throw new ApiError(settings?.installedBy === userId ? 'INSTALL_ADMIN_PROTECTED' : 'SELF_REMOVAL_FORBIDDEN');
+      }
+      await AuthIdentityService.deactivateCustomer(tx, userId);
+      await PluginPageService.revokePrincipalSessions(tx, userId);
+    }), { notFound: 'NOT_FOUND' });
+  }
   private static readonly profileSelect = {
     id: true,
     email: true,
     username: true,
     avatar: true,
+    locale: true,
     emailVerified: true,
     role: true,
     isActive: true,
@@ -42,17 +62,15 @@ export class AccountService {
    * Get user profile
    */
   static async getProfile(userId: string) {
-    const profile = await prisma.user.findUnique({
-      where: { id: userId },
-      select: this.profileSelect
-    });
+    const profile = await AuthIdentityService.readAccount(prisma, userId, this.profileSelect);
 
     if (!profile) {
-      throw new Error('User not found');
+      throw new ApiError('NOT_FOUND');
     }
 
     return {
       ...profile,
+      hasPassword: await AuthIdentityService.hasPassword(prisma, userId),
       ...(await this.getOrderStats(userId)),
     };
   }
@@ -61,71 +79,48 @@ export class AccountService {
    * Update user profile
    */
   static async updateProfile(userId: string, updateData: UpdateProfileRequest) {
-    const updatedProfile = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...updateData,
-        updatedAt: new Date()
-      },
-      select: this.profileSelect
-    });
+    const updatedProfile = await knownPrismaOperation(() => AuthIdentityService.updateProfile(
+      prisma,
+      userId,
+      updateData,
+      this.profileSelect
+    ), { notFound: 'NOT_FOUND' });
 
     return {
       ...updatedProfile,
+      hasPassword: await AuthIdentityService.hasPassword(prisma, userId),
       ...(await this.getOrderStats(userId)),
     };
   }
 
   static async updateEmail(userId: string, data: UpdateEmailRequest) {
     const normalizedEmail = data.newEmail.trim().toLowerCase();
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const user = await AuthIdentityService.readAccountWithCredentials(prisma, userId);
 
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError('NOT_FOUND');
     }
 
-    const isValidPassword = await PasswordUtils.verify(data.currentPassword, user.password);
+    const isValidPassword = typeof user.password === 'string' && await PasswordUtils.verify(data.currentPassword, user.password);
     if (!isValidPassword) {
-      throw new Error('Current password is incorrect');
+      throw new ApiError('INVALID_PASSWORD');
     }
 
-    const existing = await prisma.user.findFirst({
-      where: {
-        email: normalizedEmail,
-        id: { not: userId },
-      },
-      select: { id: true },
-    });
+    const existing = await AuthIdentityService.findAccountByEmail(prisma, normalizedEmail, userId);
 
     if (existing) {
-      throw new Error('Email is already in use');
+      throw new ApiError('EMAIL_TAKEN');
     }
 
-    const updatedProfile = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        email: normalizedEmail,
-        emailVerified: false,
-        verificationToken: null,
-        verificationTokenExpiry: null,
-        updatedAt: new Date(),
-      },
-      select: this.profileSelect,
-    });
-
-    const verification = await EmailVerificationService.sendVerificationEmail(
-      userId,
-      updatedProfile.email,
-      updatedProfile.username,
-    );
-    if (!verification.success) {
-      throw new Error(verification.error || 'Failed to send email verification code');
-    }
+    const updatedProfile = await knownPrismaOperation(() => prisma.$transaction(async (tx) => {
+      const updated = await AuthIdentityService.changeEmail(tx, userId, normalizedEmail, this.profileSelect);
+      await EmailVerificationService.createVerification(tx, userId, updated.email, updated.username);
+      return updated;
+    }), { notFound: 'NOT_FOUND', duplicateEmail: 'EMAIL_TAKEN' });
 
     return {
       ...updatedProfile,
+      hasPassword: await AuthIdentityService.hasPassword(prisma, userId),
       ...(await this.getOrderStats(userId)),
     };
   }

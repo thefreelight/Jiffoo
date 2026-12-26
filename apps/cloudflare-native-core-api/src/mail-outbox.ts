@@ -668,7 +668,11 @@ export async function processNativeEmailOutbox(env: MailEnv, limit = 25): Promis
     const claimed = await env.DB.prepare(
       `UPDATE native_email_outbox SET status = 'SENDING', last_attempted_at = ?1,
        attempt_count = attempt_count + 1, updated_at = ?1
-       WHERE id = ?2 AND (status IN ('PENDING', 'RETRY') OR (status = 'SENDING' AND last_attempted_at < ?3))`,
+       WHERE id = ?2 AND (message_type != 'SUPPORT_REPLY' OR EXISTS (
+          SELECT 1 FROM native_support_hub_conversations c WHERE c.notify_email = native_email_outbox.recipient
+          AND native_email_outbox.dedupe_key = 'support:'||c.last_agent_id AND c.visitor_read_id IS NOT c.last_agent_id
+          AND c.notify_until > ?1))
+       AND (status IN ('PENDING', 'RETRY') OR (status = 'SENDING' AND last_attempted_at < ?3))`,
     ).bind(now, row.id, new Date(Date.now() - 5 * 60_000).toISOString()).run();
     if ((claimed.meta.changes ?? 0) !== 1) continue;
     try {

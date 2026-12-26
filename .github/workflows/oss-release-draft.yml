@@ -36,12 +36,13 @@ jobs:
           if [ -n "${PREV_TAG_OVERRIDE}" ]; then
             PREV_TAG="${PREV_TAG_OVERRIDE}"
           else
-            PREV_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName')"
+            PREV_TAG="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" | jq -r '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | startswith("core-v") | not))][0].tag_name // empty')"
           fi
           if [ -z "${PREV_TAG}" ]; then
             echo "No previous release found; nothing to diff against. Skipping."
             exit 0
           fi
+          case "$PREV_TAG" in core-v*) echo "Self-hosted Core tag is outside the OSS train" >&2; exit 1;; esac
           echo "Previous tag: ${PREV_TAG}"
 
           PREV_DATE="$(gh release view "${PREV_TAG}" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq '.publishedAt // empty')"

@@ -12,6 +12,34 @@ import { StorageAdapter, StorageAdapterFactory } from './storage-adapters';
 import type { ApiResponse as SharedApiResponse } from '../src/types/api';
 export type ApiResponse<T = any> = SharedApiResponse<T>;
 
+function isPluginGatewayUrl(value: string): boolean {
+  try {
+    const path = new URL(value, 'http://core.invalid').pathname;
+    return /^\/api\/v1\/extensions\/plugin\/[^/]+\/(?:api(?:\/|$)|health$|manifest$)/.test(path);
+  } catch {
+    return false;
+  }
+}
+
+function pluginBusinessError(body: unknown): ApiResponse<never>['error'] {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const value = body as { success?: unknown; error?: { code?: unknown; message?: unknown } };
+  const code = value.error?.code;
+  const message = value.error?.message;
+  if (value.success !== false || typeof code !== 'string' || !code.trim() || code.length > 128
+    || typeof message !== 'string' || !message.trim() || message.length > 512
+    || Array.from(message).some(character => {
+      const point = character.charCodeAt(0);
+      return point < 32 && point !== 9 && point !== 10 && point !== 13 || point === 127;
+    })) return undefined;
+  return { code, message };
+}
+
+export function isAuthRejection(status: number | undefined, code: string | undefined): boolean {
+  return status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN', 'SESSION_REVOKED', 'REFRESH_FAILED', 'NO_REFRESH_TOKEN', 'LOGIN_FAILED'].includes(code ?? '')
+    || status === 403 && code === 'ACCOUNT_INACTIVE';
+}
+
 /**
  * Normalize a 2xx response body into the ApiResponse envelope.
  * Self-hosted / native-core deployments may serve snapshot routes
@@ -213,7 +241,8 @@ export class ApiClient {
         }
 
         const refreshing = /\/auth\/refresh(?:\?|$)/.test(requestUrl);
-        if (error.response?.status === 401 && !originalRequest._retry && !isLoginRequest && !refreshing) {
+        if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isLoginRequest && !refreshing
+          && !isPluginGatewayUrl(this.axiosInstance.getUri(originalRequest))) {
           // A response for a previous session must never replay a write under a new account.
           const sent = originalRequest.headers?.Authorization;
           const current = this.getToken() ?? this.guestTokenFor(requestUrl);
@@ -240,7 +269,10 @@ export class ApiClient {
               return this.axiosInstance(originalRequest);
             }
           } catch (refreshError) {
-            if (this.onSessionExpired) return Promise.reject(refreshError);
+            if (this.onSessionExpired || !axios.isAxiosError(refreshError) ||
+              !isAuthRejection(refreshError.response?.status, refreshError.response?.data?.error?.code)) {
+              return Promise.reject(refreshError);
+            }
             // Refresh failed, clear auth and redirect to login
             this.clearAuth();
             if (typeof window !== 'undefined') {
@@ -405,7 +437,7 @@ export class ApiClient {
       }
 
       const response = await axios.post(
-        `${this.onSessionExpired ? this.axiosInstance.defaults.baseURL : envConfig.getApiServiceBaseUrl()}/auth/refresh`,
+        `${this.axiosInstance.defaults.baseURL}/auth/refresh`,
         { refresh_token: refreshToken },
         { withCredentials: true, timeout: this.axiosInstance.defaults.timeout }
       );
@@ -431,7 +463,9 @@ export class ApiClient {
     } catch (error) {
       if (this.onSessionExpired) {
         if (axios.isAxiosError(error) && error.response?.status === 401) expire();
-        else throw new Error('Session refresh unavailable. Please retry.');
+        else throw error;
+      } else {
+        throw error;
       }
     }
 
@@ -445,13 +479,25 @@ export class ApiClient {
       return normalizeApiResponse<T>(response.data);
     } catch (error) {
       if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
+        const gateway = isPluginGatewayUrl(this.axiosInstance.getUri(config));
+        if (gateway && status !== undefined && status >= 400 && status < 500) {
+          const business = pluginBusinessError(error.response?.data);
+          return {
+            success: false,
+            httpStatus: status,
+            pluginBusinessError: business !== undefined,
+            error: business ?? { code: 'REQUEST_FAILED', message: 'Request failed' },
+          };
+        }
         const apiError = error.response?.data as ApiResponse<T>;
         if (apiError) {
-          return apiError;
+          return { ...apiError, httpStatus: status, ...(gateway ? { pluginBusinessError: false } : {}) };
         }
 
         return {
           success: false,
+          httpStatus: error.response?.status,
           error: {
             code: 'REQUEST_FAILED',
             message: error.message

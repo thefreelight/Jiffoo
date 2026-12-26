@@ -1,10 +1,19 @@
+import { PluginPageService } from "@/core/plugin-pages/service";
 /**
  * Admin User Service
  */
 
 import { prisma } from '@/config/database';
+import { ApiError, knownPrismaOperation, type ErrorCode } from '@/utils/api-errors';
 import { PasswordUtils } from '@/utils/password';
 import { CacheService } from '@/core/cache/service';
+import { emitEvent } from '@/infra/events/emit';
+import { customerSnapshot } from '@/infra/events/snapshots';
+import { Prisma } from '@prisma/client';
+import { customerList, customerNeighbors, customerBase, customerItem, type CustomerQuery, type CustomerRow } from './list-query';
+import { AuditService } from '@/core/audit/service';
+import { AuthIdentityService } from '@/core/auth/identity-service';
+import { systemSettingsService } from '@/core/settings/service';
 
 function calculateTrendPercent(current: number, previous: number): number {
   if (previous === 0) {
@@ -55,121 +64,32 @@ export class AdminUserService {
     };
   }
 
-  /**
-   * Get users list - flattened response for UI display
-   * Returns: { items: [...], pagination: {...} }
-   * Uses versioned cache (30s TTL) similar to orders
-   */
-  static async getUsers(page = 1, limit = 10, search?: string) {
-    const skip = (page - 1) * limit;
-    const where: any = {
-      role: 'USER' // Only return users with USER role
-    };
+  static async getUsers(query: CustomerQuery = {}) {
+    return customerList(query);
+  }
 
-    if (search) {
-      where.OR = [
-        { username: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } }
-      ];
-    }
-
-    // Try cache first
-    const cached = await CacheService.getUserList(page, limit, { search });
-    if (cached) return cached;
-
-    const [users, total] = await Promise.all([
-      prisma.user.findMany({
-        where,
-        skip,
-        take: limit,
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          avatar: true,
-          role: true,
-          isActive: true,
-          createdAt: true,
-          updatedAt: true,
-          lastLoginAt: true,
-          lastLoginIp: true,
-        },
-        orderBy: { createdAt: 'desc' }
-      }),
-      prisma.user.count({ where })
-    ]);
-
-    const result = {
-      items: users.map(u => ({
-        ...u,
-        createdAt: u.createdAt.toISOString(),
-        updatedAt: u.updatedAt.toISOString(),
-        lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
-      })),
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit)
-    };
-
-    // Save to cache (30s TTL for admin users list)
-    await CacheService.setUserList(page, limit, result, { search }, 30);
-
-    return result;
+  static async getUserNeighbors(id: string, query: CustomerQuery = {}) {
+    return customerNeighbors(id, query);
   }
 
   static async getUserById(userId: string) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        username: true,
-        avatar: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        lastLoginAt: true,
-        lastLoginIp: true,
-        orders: {
-          select: {
-            id: true,
-            totalAmount: true,
-            status: true,
-            paymentStatus: true
-          }
-        }
-      }
-    });
-
-    if (!user) return null;
-
-    // Calculate order statistics
-    const totalOrders = user.orders.length;
-    const completedOrders = user.orders.filter(o => o.paymentStatus === 'PAID');
-    const totalSpent = completedOrders.reduce((sum, order) => sum + Number(order.totalAmount), 0);
-
-    return {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      avatar: user.avatar,
-      role: user.role,
-      isActive: user.isActive,
-      createdAt: user.createdAt.toISOString(),
-      updatedAt: user.updatedAt.toISOString(),
-      // Order statistics
-      totalOrders,
-      totalSpent,
-      lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
-      lastLoginIp: user.lastLoginIp,
-      recentEvents: await prisma.securityEvent.findMany({
-        where: { OR: [{ userId: user.id }, { email: user.email }] },
-        orderBy: { createdAt: 'desc' },
-        take: 10,
-        select: { id: true, action: true, source: true, ip: true, createdAt: true },
-      }),
+    const currency = await systemSettingsService.getShopCurrency();
+    const [rows, recentOrders, addressOrder] = await prisma.$transaction([
+      prisma.$queryRaw<CustomerRow[]>(Prisma.sql`${customerBase(Prisma.sql`u.role = 'USER' AND u.id = ${userId}`)}`),
+      prisma.order.findMany({ where: { userId }, take: 10, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, orderNumber: true, status: true, paymentStatus: true, totalAmount: true, currency: true, createdAt: true } }),
+      prisma.order.findFirst({ where: { userId, shippingAddress: { isNot: null } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, orderNumber: true, shippingAddress: true } }),
+    ], { isolationLevel: 'RepeatableRead' });
+    if (!rows[0]) return null;
+    const address = addressOrder?.shippingAddress;
+    return { ...customerItem(rows[0], currency),
+      recentOrders: recentOrders.map(order => ({ ...order, totalAmount: Number(order.totalAmount), createdAt: order.createdAt.toISOString() })),
+      latestShippingAddress: address ? {
+        orderId: addressOrder!.id, orderNumber: addressOrder!.orderNumber, recipientName: [address.firstName, address.lastName].filter(Boolean).join(' '),
+        phone: address.phone, street: address.addressLine1, street2: address.addressLine2,
+        city: address.city, state: address.state, zipCode: address.postalCode, country: address.country,
+      } : null,
     };
   }
 
@@ -179,32 +99,38 @@ export class AdminUserService {
     username?: string;
     role?: string;
   }) {
+    if (Object.prototype.hasOwnProperty.call(data, 'role')) {
+      throw new CustomerManagementError('Role cannot be changed here', 'ROLE_CHANGE_FORBIDDEN', 400);
+    }
     const existingUser = await prisma.user.findUnique({
       where: { email: data.email }
     });
 
     if (existingUser) {
-      throw new Error('Email already exists');
+      throw new ApiError('BAD_REQUEST');
     }
 
     const hashedPassword = await PasswordUtils.hash(data.password);
 
-    const user = await prisma.user.create({
-      data: {
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await AuthIdentityService.createCustomer(tx, {
         email: data.email,
         password: hashedPassword,
         username: data.username || data.email.split('@')[0],
-        role: data.role || 'USER'
-      },
-      select: {
+      }, {
         id: true,
         email: true,
         username: true,
         avatar: true,
         role: true,
         createdAt: true,
-        updatedAt: true
-      }
+        isActive: true,
+        updatedAt: true,
+        locale: true,
+        emailVerified: true,
+      });
+      await emitEvent(tx, 'customer.created', 1, created.id, customerSnapshot(created));
+      return created;
     });
 
     // Invalidate user list cache
@@ -220,13 +146,20 @@ export class AdminUserService {
   static async updateUser(userId: string, data: {
     username?: string;
     role?: string;
-    avatar?: string;
     isActive?: boolean;
-  }) {
-    const user = await prisma.user.update({
-      where: { id: userId },
-      data: data,
-      select: {
+  }, actorId: string) {
+    if (Object.prototype.hasOwnProperty.call(data, 'role')) {
+      throw new CustomerManagementError('Role cannot be changed here', 'ROLE_CHANGE_FORBIDDEN', 400);
+    }
+    const user = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.users WHERE id = ${userId} FOR UPDATE`);
+      const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true, email: true, username: true, isActive: true } });
+      if (!target) throw new ApiError('NOT_FOUND');
+      if (target?.role === 'ADMIN') throw new CustomerManagementError('Administrator accounts are managed separately', 'ADMIN_ACCOUNT_PROTECTED', 409);
+      const updated = await AuthIdentityService.updateCustomer(tx, userId, {
+        username: data.username,
+        isActive: data.isActive,
+      }, {
         id: true,
         email: true,
         username: true,
@@ -235,7 +168,19 @@ export class AdminUserService {
         isActive: true,
         createdAt: true,
         updatedAt: true
+      });
+      const summary = { email: updated.email, username: updated.username };
+      if (updated.username !== target.username) {
+        await AuditService.write(tx, { actorId, action: 'customer.renamed', targetType: 'customer', targetId: userId,
+          summary: { ...summary, from: target.username, to: updated.username } });
       }
+      if (updated.isActive !== target.isActive) {
+        if (!updated.isActive) {
+          await PluginPageService.revokePrincipalSessions(tx, userId);
+        }
+        await AuditService.write(tx, { actorId, action: updated.isActive ? 'customer.reactivated' : 'customer.deactivated', targetType: 'customer', targetId: userId, summary });
+      }
+      return updated;
     });
 
     // Invalidate user list cache and specific user cache
@@ -251,53 +196,28 @@ export class AdminUserService {
     };
   }
 
-  /**
-   * Deletes a customer account. By default only bare customer accounts are
-   * removable: orders carry the payments, refunds, and shipments of a sale, so
-   * an account that has any must be deactivated instead to keep the sales
-   * history intact. `force` removes the account together with them.
-   */
-  static async deleteUser(
-    userId: string,
-    options: { actorId?: string; force?: boolean } = {},
-  ): Promise<{ userId: string; deleted: boolean }> {
+  static async deleteUser(userId: string, actorId: string) {
     await prisma.$transaction(async (tx) => {
+      // Lock before reading the snapshot so it matches the deleted customer.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.users WHERE id = ${userId} FOR UPDATE`);
       const existingUser = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, role: true, adminMembership: { select: { id: true } } },
+        select: { id: true, role: true, email: true, username: true },
       });
 
       if (!existingUser) {
-        throw new Error('User not found');
+        throw new ApiError('NOT_FOUND');
+      }
+      if (existingUser.role === 'ADMIN') {
+        throw new CustomerManagementError('Administrator accounts are managed separately', 'ADMIN_ACCOUNT_PROTECTED', 409);
       }
 
-      // Staff and other admins are not removable, and nobody deletes themselves.
-      if (existingUser.role !== 'USER' || existingUser.adminMembership || options.actorId === userId) {
-        throw Object.assign(new Error('Only customer accounts can be deleted'), {
-          code: 'CUSTOMER_DELETE_NOT_ALLOWED',
-        });
-      }
+      if (await tx.order.count({ where: { userId } }) > 0) throw new ApiError('CUSTOMER_HAS_ORDERS');
+      await PluginPageService.revokePrincipalSessions(tx, userId);
 
-      const orderCount = await tx.order.count({ where: { userId } });
-      if (orderCount > 0 && !options.force) {
-        throw Object.assign(new Error('Customer has orders and cannot be deleted'), {
-          code: 'USER_HAS_DATA',
-          details: { orders: orderCount },
-        });
-      }
-
-      if (orderCount > 0) {
-        // A forced delete takes the sale with the account.
-        const orderIds = (await tx.order.findMany({ where: { userId }, select: { id: true } })).map((order) => order.id);
-        await tx.refund.deleteMany({ where: { orderId: { in: orderIds } } });
-        await tx.shipment.deleteMany({ where: { orderId: { in: orderIds } } });
-        await tx.payment.deleteMany({ where: { orderId: { in: orderIds } } });
-        await tx.order.deleteMany({ where: { id: { in: orderIds } } });
-      }
-
-      await tx.user.delete({
-        where: { id: userId },
-      });
+      await knownPrismaOperation(() => AuthIdentityService.deleteCustomer(tx, userId), { notFound: 'NOT_FOUND' });
+      await AuditService.write(tx, { actorId, action: 'customer.deleted', targetType: 'customer', targetId: userId,
+        summary: { email: existingUser.email, username: existingUser.username } });
     });
 
     // Invalidate user list cache and specific user cache
@@ -312,14 +232,10 @@ export class AdminUserService {
     };
   }
 
-  static async resetPassword(userId: string, newPassword: string) {
-    const hashedPassword = await PasswordUtils.hash(newPassword);
-    await prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword }
-    });
+}
 
-    // Invalidate specific user cache (password change doesn't affect list)
-    await CacheService.deleteUser(userId);
+export class CustomerManagementError extends ApiError {
+  constructor(_message: string, code: ErrorCode, _statusCode: number) {
+    super(code);
   }
 }

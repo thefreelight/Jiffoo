@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { AffiliateNativeWorkspace } from '@/components/plugins/AffiliateNativeWorkspace';
+import { ShippingFrequentSendersCard } from '@/components/plugins/ShippingFrequentSendersCard';
 import {
   I18nNativeWorkspace,
   NativeConnectionTest,
@@ -57,11 +58,12 @@ import {
   workspacePrimaryButtonClass,
 } from '@/components/plugins/plugin-workspace-ui';
 import { useWorkspaceText } from '@/components/plugins/use-workspace-text';
+import { DeclaredPluginNavigation } from '@/components/plugins/DeclaredPluginNavigation';
 
 // Support Hub renders its AI/chat controls and contact channels in dedicated
 // sections; keep those fields out of the generic schema form.
 const SUPPORT_HUB_AI_FIELDS = new Set([
-  'chatEnabled', 'aiEnabled', 'aiProvider', 'aiBaseUrl', 'aiApiKey', 'aiModel',
+  'chatEnabled', 'aiEnabled', 'aiProvider', 'aiBaseUrl', 'aiApiKey', 'aiModel', 'aiFallbackModel',
   'aiSystemPrompt', 'aiWelcomeMessage', 'aiHandoffMessage',
 ]);
 const SUPPORT_HUB_CHANNEL_FIELD_SET = new Set(SUPPORT_HUB_CHANNEL_FIELDS);
@@ -536,6 +538,7 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
 
   return renderShell(
     <>
+      {process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' && <DeclaredPluginNavigation slug={slug} locale={locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en'} enabled={instances.some(instance => instance.enabled)} />}
       {draftReadiness.configRequired && !draftReadiness.configReady ? (
         <WorkspaceNotice tone="warning">
           {tf(
@@ -642,6 +645,13 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
             return (
               <div className="space-y-6">
                 <PluginConfigSection {...commonProps} configSchema={maskSchema(senderKeys)} title="1. 默认发件人信息" />
+                <ShippingFrequentSendersCard
+                  onApplyDefault={({ name, mobile, address }) => {
+                    updateConfigField('kuaidi100SenderName', name);
+                    updateConfigField('kuaidi100SenderMobile', mobile);
+                    updateConfigField('kuaidi100SenderAddress', address);
+                  }}
+                />
                 <PluginConfigSection {...commonProps} configSchema={maskSchema(yunyangKeys)} title="2. 云洋物流聚合（含顺丰 / 京东特惠）" />
                 <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaidiKeys)} title="3. 快递100 账号与寄件模式" />
                 <PluginConfigSection {...commonProps} configSchema={maskSchema(kuaimaiKeys)} title="4. 快麦 E31G 云打印机" />

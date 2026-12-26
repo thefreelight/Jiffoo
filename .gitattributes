@@ -1,0 +1,5 @@
+apps/api/prisma/migrations/**/migration.sql -text
+deploy/compose/*.sh text eol=lf
+deploy/compose/*.envsh text eol=lf
+deploy/release/*.sh text eol=lf
+bin/jiffoo-host text eol=lf

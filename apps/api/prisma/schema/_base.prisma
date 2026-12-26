@@ -16,11 +16,9 @@ datasource db {
 // ============================================================
 enum OrderStatus {
   PENDING
-  PAID
   PROCESSING
   SHIPPED
   DELIVERED
-  COMPLETED
   CANCELLED
   REFUNDED
 
@@ -56,20 +54,13 @@ enum ShipmentStatus {
   @@schema("public")
 }
 
-enum InventoryReservationStatus {
-  ACTIVE
-  RELEASED
-  CONSUMED
-  EXPIRED
-  CANCELLED
-
-  @@schema("public")
-}
-
 // ============================================================
 // ENUMS: PAYMENT
 // ============================================================
 enum PaymentAttemptStatus {
+  UNKNOWN
+  REQUIRES_REVIEW
+  CREATING
   PENDING
   SUCCEEDED
   FAILED
@@ -101,25 +92,6 @@ enum RefundLedgerEventType {
   CREATED
   SUCCEEDED
   FAILED
-
-  @@schema("public")
-}
-
-// ============================================================
-// ENUMS: INVENTORY / STOCK ALERT
-// ============================================================
-enum StockAlertType {
-  LOW_STOCK
-  OUT_OF_STOCK
-  RESTOCK_NEEDED
-
-  @@schema("public")
-}
-
-enum StockAlertStatus {
-  ACTIVE
-  RESOLVED
-  DISMISSED
 
   @@schema("public")
 }

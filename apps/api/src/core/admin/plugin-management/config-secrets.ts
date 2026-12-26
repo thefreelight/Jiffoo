@@ -1,3 +1,6 @@
+import { parsePluginConfigSchema } from '@jiffoo/shared';
+import { decryptPluginConfig } from './config-crypto';
+
 type GenericObject = Record<string, unknown>;
 
 export type PluginConfigMeta = {
@@ -29,9 +32,10 @@ function getConfigSchema(manifestJson: unknown): GenericObject {
 
 function getSecretFields(manifestJson: unknown): string[] {
   const configSchema = getConfigSchema(manifestJson);
-  return Object.entries(configSchema)
-    .filter(([, descriptor]) => isPlainObject(descriptor)
-      && (descriptor.type === 'secret' || descriptor.secret === true || descriptor.sensitive === true))
+  const { schema } = parsePluginConfigSchema(configSchema);
+  if (!schema) return [];
+  return Object.entries(schema.properties)
+    .filter(([, descriptor]) => descriptor.sensitive === true)
     .map(([field]) => field);
 }
 
@@ -51,8 +55,16 @@ export function sanitizePluginConfigForAdmin(
   const sanitized = { ...config };
   const secretMeta: Record<string, { configured: boolean }> = {};
   for (const field of secretFields) {
+    let configured = hasConfiguredSecretValue(config[field]);
+    if (configured) {
+      try {
+        decryptPluginConfig(parseJsonObject(manifestJson), { [field]: config[field] });
+      } catch {
+        configured = false;
+      }
+    }
     secretMeta[field] = {
-      configured: hasConfiguredSecretValue(config[field]),
+      configured,
     };
     sanitized[field] = '';
   }

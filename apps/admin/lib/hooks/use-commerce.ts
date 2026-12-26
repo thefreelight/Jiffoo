@@ -29,11 +29,11 @@ import { useAuthStore } from '../store';
 import { queryKeys, useLocalizedApiFeedback } from './use-query-helpers';
 
 // Products hooks
-export function useProducts(params: PaginationParams = {}) {
+export function useProducts(params: PaginationParams = {}, coreFilter?: Pick<import('../api/core-products').CoreProductFilter, 'status' | 'categoryId'>) {
   return useQuery({
-    queryKey: [...queryKeys.products, params],
+    queryKey: [...queryKeys.products, params, coreFilter],
     queryFn: async () => {
-      const response = await productsApi.getAll(params.page, params.limit, params.search, (params as any).productType);
+      const response = await productsApi.getAll(params.page, params.limit, params.search, params.productType, coreFilter);
       const data = unwrapApiResponse(response);
 
       // Adapt PageResult to frontend pagination structure

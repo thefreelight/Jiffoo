@@ -2,6 +2,8 @@ export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   message?: string;
+  httpStatus?: number;
+  pluginBusinessError?: boolean;
   error?: {
     code: string;
     message: string;

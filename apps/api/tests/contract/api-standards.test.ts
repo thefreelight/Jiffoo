@@ -9,12 +9,15 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getAllOperations, loadOpenApiSpec, type Operation } from '../helpers/openapi';
+import { getAllOperations, type Operation } from '../helpers/openapi';
+import { derefSchema, getSuccessSchema, isTypedDataSchema, successEnvelopeViolations } from '../helpers/success-envelope';
 
 type JsonSchema = Record<string, any>;
 
-const PASSTHROUGH_TAGS = new Set(['plugin-gateway', 'theme-app-gateway']);
+const PASSTHROUGH_TAGS = new Set(['plugin-gateway']);
 const NON_BUSINESS_PATHS = new Set([
+  // OAuth callbacks are fixed 303 redirects, not JSON business response operations.
+  '/api/v1/auth/identity/{slug}/callback',
   '/',
   '/openapi.json',
   '/health',
@@ -22,54 +25,16 @@ const NON_BUSINESS_PATHS = new Set([
   '/health/ready',
 ]);
 const NON_PAGE_RESULT_PATHS = new Set([
-  '/api/admin/inventory/dashboard',
+  '/api/v1/admin/inventory/dashboard',
 ]);
 
 function isBusinessJsonOperation(path: string, operation: Operation): boolean {
-  if (!path.startsWith('/api/')) return false;
+  if (!path.startsWith('/api/v1/')) return false;
   if (NON_BUSINESS_PATHS.has(path)) return false;
   const tags = operation.tags || [];
   if (tags.some((tag) => PASSTHROUGH_TAGS.has(tag))) return false;
-  if (path.startsWith('/api/extensions/plugin/{slug}/api')) return false;
-  if (path.startsWith('/theme-app/')) return false;
+  if (path.startsWith('/api/v1/extensions/plugin/{slug}/api')) return false;
   return true;
-}
-
-function derefSchema(schema: JsonSchema | undefined | null): JsonSchema | undefined {
-  if (!schema) return undefined;
-  if (!schema.$ref) return schema;
-
-  const spec = loadOpenApiSpec();
-  const ref = String(schema.$ref);
-  if (!ref.startsWith('#/components/schemas/')) return schema;
-  const key = ref.replace('#/components/schemas/', '');
-  return (spec.components?.schemas?.[key] as JsonSchema | undefined) || schema;
-}
-
-function getSuccessSchema(operation: Operation): JsonSchema | undefined {
-  const responses = operation.responses || {};
-  const success = responses['200'] || responses['201'];
-  return derefSchema(success?.content?.['application/json']?.schema as JsonSchema | undefined);
-}
-
-function isTypedDataSchema(dataSchema: JsonSchema | undefined): boolean {
-  if (!dataSchema) return false;
-  const schema = derefSchema(dataSchema) || dataSchema;
-
-  if (schema.oneOf || schema.anyOf || schema.allOf || schema.$ref) {
-    return true;
-  }
-
-  if (schema.type === 'object') {
-    const props = schema.properties ? Object.keys(schema.properties) : [];
-    const hasProps = props.length > 0;
-    const hasAdditional = Object.prototype.hasOwnProperty.call(schema, 'additionalProperties');
-    const hasPattern = Object.prototype.hasOwnProperty.call(schema, 'patternProperties');
-    return hasProps || hasAdditional || hasPattern;
-  }
-
-  // array / string / number / boolean / null are all typed
-  return Object.keys(schema).length > 0;
 }
 
 function hasPageLimitQuery(operation: Operation): boolean {
@@ -132,42 +97,25 @@ describe('API Standards Contract', () => {
     expect(violations).toEqual([]);
   });
 
-  // KNOWN-FAILURE (repo-hardening-2026h2 §3.1): ~200 routes still lack typed
-  // response schemas in their OpenAPI declarations. Re-enable after the
-  // schema-annotation debt is paid down; see tests/KNOWN-FAILURES.md.
-  it.skip('business JSON operations should use ApiResponse<T> envelope with typed data', () => {
+  // LIVE SUITE: the JSON success envelope rule is enforced again. Operations
+  // whose success response is deliberately not a JSON document (a CSV export,
+  // a file download) are out of scope of this rule; every other business JSON
+  // operation must declare the envelope. The remaining annotation gaps in the
+  // generated document are closed by the schema-annotation batch.
+  it('business JSON operations should use ApiResponse<T> envelope with typed data', () => {
     const violations: string[] = [];
 
     for (const { path, method, operation } of getAllOperations()) {
       if (!isBusinessJsonOperation(path, operation)) continue;
 
-      const successSchema = getSuccessSchema(operation);
-      if (!successSchema) {
-        violations.push(`${method} ${path}: missing application/json success schema`);
-        continue;
-      }
-
-      const required = new Set(successSchema.required || []);
-      if (!required.has('success') || !required.has('data')) {
-        violations.push(`${method} ${path}: success response must require success and data`);
-      }
-
-      const successProp = successSchema.properties?.success;
-      if (!successProp || !Array.isArray(successProp.enum) || successProp.enum[0] !== true) {
-        violations.push(`${method} ${path}: success property should be enum [true]`);
-      }
-
-      const dataSchema = derefSchema(successSchema.properties?.data as JsonSchema | undefined);
-      if (!isTypedDataSchema(dataSchema)) {
-        violations.push(`${method} ${path}: data schema is untyped`);
-      }
+      violations.push(...successEnvelopeViolations(path, method, operation));
     }
 
     expect(violations).toEqual([]);
   });
 
-  // KNOWN-FAILURE (repo-hardening-2026h2 §3.1): see note above.
-  it.skip('paging endpoints should return PageResult<T>', () => {
+  // LIVE SUITE: the PageResult rule is enforced together with the envelope rule above.
+  it('paging endpoints should return PageResult<T>', () => {
     const violations: string[] = [];
 
     for (const { path, method, operation } of getAllOperations()) {
@@ -213,7 +161,7 @@ describe('API Standards Contract', () => {
     expect(violations).toEqual([]);
   });
 
-  it('multipart upload endpoints should include UploadResult fields in success data', () => {
+  it('multipart upload and preview endpoints should declare their canonical success fields', () => {
     const violations: string[] = [];
     const requiredUploadFields = ['filename', 'originalName', 'size', 'mimetype', 'url'];
 
@@ -225,7 +173,14 @@ describe('API Standards Contract', () => {
       const dataSchema = derefSchema(successSchema?.properties?.data as JsonSchema | undefined);
       const required = new Set(dataSchema?.required || []);
 
-      const missing = requiredUploadFields.filter((field) => !required.has(field));
+      const expectedFields = path === '/api/v1/extensions/plugin/preview' && method === 'POST'
+        ? ['package', 'current', 'operation', 'compatibility', 'migrationPlan', 'requiresUnsignedConfirmation', 'expiresAt', 'previewToken']
+        : path === '/api/v1/extensions/plugin/install' && method === 'POST'
+          ? ['operationId']
+        : path === '/api/v1/extensions/theme/install' && method === 'POST'
+          ? ['slug', 'version', 'target', 'name', 'manifestJson', 'packageHash', 'source', 'trustLevel', 'installedAt', 'updatedAt', 'packageState', 'activatedAt']
+        : requiredUploadFields;
+      const missing = expectedFields.filter((field) => !required.has(field));
       if (missing.length > 0) {
         violations.push(`${method} ${path}: multipart success data missing UploadResult fields ${missing.join(',')}`);
       }

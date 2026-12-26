@@ -9,6 +9,7 @@ import {
   createTypedCreateResponses,
   createTypedReadResponses,
   createTypedUpdateResponses,
+  errorResponseSchema,
 } from '@/types/common-dto';
 
 // ============================================================================
@@ -22,9 +23,10 @@ const userProfileSchema = {
     email: { type: 'string', format: 'email', description: 'User email address' },
     username: { type: 'string', description: 'Username' },
     avatar: { type: 'string', description: 'Avatar URL', nullable: true },
+    locale: { type: ['string', 'null'], enum: ['en', 'zh-Hans', 'zh-Hant', null] },
     role: { type: 'string', description: 'User role (admin, customer, etc.)' },
     emailVerified: { type: 'boolean', description: 'Whether email has been verified' },
-    requiresPasswordRotation: { type: 'boolean', description: 'Whether this user must rotate an initial bootstrap password before normal admin use' },
+    hasPassword: { type: 'boolean' },
   },
   required: ['id', 'email', 'username', 'role'],
 } as const;
@@ -33,7 +35,7 @@ const userProfileSchema = {
 // Auth Response (OAuth2-like + user + compatibility fields)
 // ============================================================================
 
-const authResponseSchema = {
+export const authResponseSchema = {
   type: 'object',
   properties: {
     user: userProfileSchema,
@@ -60,43 +62,10 @@ const changePasswordResultSchema = {
   properties: {
     passwordChanged: { type: 'boolean', description: 'Whether password was changed successfully' },
     changedAt: { type: 'string', format: 'date-time', description: 'Password change time' },
+    access_token: { type: 'string' },
+    refresh_token: { type: 'string' },
   },
-  required: ['passwordChanged', 'changedAt'],
-} as const;
-
-const loginConfigSchema = {
-  type: 'object',
-  properties: {
-    demoModeEnabled: { type: 'boolean', description: 'Whether demo mode is enabled for this instance' },
-    demoCredentials: {
-      type: 'object',
-      nullable: true,
-      properties: {
-        email: { type: 'string', format: 'email', description: 'Demo admin email' },
-        password: { type: 'string', description: 'Demo admin password' },
-      },
-      required: ['email', 'password'],
-    },
-  },
-  required: ['demoModeEnabled', 'demoCredentials'],
-} as const;
-
-const bootstrapStatusSchema = {
-  type: 'object',
-  properties: {
-    mode: { type: 'string', enum: ['bootstrap', 'demo', 'normal'] },
-    showDemoCredentials: { type: 'boolean' },
-    requiresPasswordRotation: { type: 'boolean' },
-    credentials: {
-      type: ['object', 'null'],
-      properties: {
-        email: { type: 'string', format: 'email' },
-        password: { type: 'string' },
-      },
-      required: ['email', 'password'],
-    },
-  },
-  required: ['mode', 'showDemoCredentials', 'requiresPasswordRotation'],
+  required: ['passwordChanged', 'changedAt', 'access_token', 'refresh_token'],
 } as const;
 
 // ============================================================================
@@ -113,6 +82,7 @@ export const authSchemas = {
         email: { type: 'string', format: 'email', description: 'User email address' },
         username: { type: 'string', minLength: 3, description: 'Username (min 3 characters)' },
         password: { type: 'string', minLength: 6, description: 'Password (min 6 characters)' },
+        locale: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'] },
         referralCode: { type: 'string', description: 'Optional referral code' },
       },
     },
@@ -132,24 +102,15 @@ export const authSchemas = {
         identifier: { type: 'string', minLength: 1, description: 'User email address or username' },
         email: { type: 'string', format: 'email', description: 'Legacy user email address' },
         password: { type: 'string', description: 'User password' },
+        surface: { type: 'string', enum: ['admin', 'storefront'], default: 'storefront' },
       },
     },
-    response: createTypedCrudResponses(authResponseSchema),
-  },
-
-  // GET /api/auth/login-config
-  loginConfig: {
-    response: createTypedReadResponses(loginConfigSchema),
+    response: { ...createTypedCrudResponses(authResponseSchema), 403: errorResponseSchema, 429: errorResponseSchema, 503: errorResponseSchema },
   },
 
   // GET /api/auth/me
   me: {
     response: createTypedReadResponses(userProfileSchema),
-  },
-
-  // GET /api/auth/bootstrap-status
-  bootstrapStatus: {
-    response: createTypedReadResponses(bootstrapStatusSchema),
   },
 
   // POST /api/auth/refresh
@@ -179,6 +140,6 @@ export const authSchemas = {
         newPassword: { type: 'string', minLength: 6, description: 'New password (min 6 characters)' },
       },
     },
-    response: createTypedUpdateResponses(changePasswordResultSchema),
+    response: { ...createTypedUpdateResponses(changePasswordResultSchema), 429: errorResponseSchema, 503: errorResponseSchema },
   },
 } as const;

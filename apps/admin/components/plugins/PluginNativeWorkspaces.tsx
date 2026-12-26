@@ -11,6 +11,7 @@ import { Cable, Globe2, Loader2, Package, Printer, RefreshCw, Send, ShieldCheck,
 import { toast } from 'sonner';
 import { apiClient, shipFormApi, unwrapApiResponse } from '@/lib/api';
 import { openPickupLabelPrintWindow } from '@/lib/waybill-print';
+import { readShippingPrefs, saveShippingPrefs } from '@/lib/shipping-prefs';
 import { parseChineseAddress } from '@/lib/smart-address-parse';
 import type { PluginInstance } from '@/lib/api';
 import type { PickupLabelData } from '@/lib/types';
@@ -784,12 +785,12 @@ export function ShippingNativeWorkspace(props: {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Quick Ship (ad-hoc / samples / KOL) + Shipments list state
-  const [qsCarrier, setQsCarrier] = useState('sf');
-  const [qsPlatform, setQsPlatform] = useState<'yunyang' | 'kuaidi100'>('kuaidi100');
+  const [qsCarrier, setQsCarrier] = useState(() => readShippingPrefs().carrierCode || 'sf');
+  const [qsPlatform, setQsPlatform] = useState<'yunyang' | 'kuaidi100'>(() => readShippingPrefs().platform || 'kuaidi100');
   const [qsYunyangReady, setQsYunyangReady] = useState(false);
   const [qsChannelId, setQsChannelId] = useState<string>('');
-  const [qsPayMode, setQsPayMode] = useState<'online' | 'offline'>('online');
-  const [qsPrintMode, setQsPrintMode] = useState<'kuaimai' | 'browser' | 'none'>('kuaimai');
+  const [qsPayMode, setQsPayMode] = useState<'online' | 'offline'>(() => readShippingPrefs().payMode || 'online');
+  const [qsPrintMode, setQsPrintMode] = useState<'kuaimai' | 'browser' | 'none'>(() => readShippingPrefs().printMode || 'kuaimai');
   const [qsKuaiMaiSn, setQsKuaiMaiSn] = useState('');
   const [qsRecName, setQsRecName] = useState('');
   const [qsRecMobile, setQsRecMobile] = useState('');
@@ -831,24 +832,58 @@ export function ShippingNativeWorkspace(props: {
   const [qsNewWhAddr, setQsNewWhAddr] = useState('');
   const [qsSubmitting, setQsSubmitting] = useState(false);
 
+  const [qsPickupWindow, setQsPickupWindow] = useState<string>('');
+  const pickupTimeOptions = useMemo(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const todayStr = fmtDate(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowStr = fmtDate(tomorrow);
+    const nextHour = now.getHours() + (now.getMinutes() > 15 ? 1 : 0);
+    const options: Array<{ value: string; label: string; start: string; end: string }> = [];
+    for (let h = Math.max(9, nextHour); h <= 20; h += 2) {
+      const endH = Math.min(h + 2, 22);
+      const start = `${todayStr} ${pad(h)}:00`;
+      const end = `${todayStr} ${pad(endH)}:00`;
+      options.push({ value: `${start}|${end}`, label: `今天 ${pad(h)}:00-${pad(endH)}:00`, start, end });
+    }
+    for (const h of [9, 11, 14, 16, 18]) {
+      const endH = h + 2;
+      const start = `${tomorrowStr} ${pad(h)}:00`;
+      const end = `${tomorrowStr} ${pad(endH)}:00`;
+      options.push({ value: `${start}|${end}`, label: `明天 ${pad(h)}:00-${pad(endH)}:00`, start, end });
+    }
+    return options;
+  }, []);
+  const selectedPickupTime = useMemo(
+    () => pickupTimeOptions.find((opt) => opt.value === qsPickupWindow) ?? null,
+    [pickupTimeOptions, qsPickupWindow],
+  );
+
   const CONTACTS_STORAGE_KEY = 'jiffoo_shipping_frequent_contacts_v1';
   const WAREHOUSES_STORAGE_KEY = 'jiffoo_shipping_warehouses_v1';
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setQsContacts(parsed);
+    const syncStorage = () => {
+      try {
+        const raw = window.localStorage.getItem(CONTACTS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setQsContacts(parsed);
+        }
+        const whRaw = window.localStorage.getItem(WAREHOUSES_STORAGE_KEY);
+        if (whRaw) {
+          const parsedWh = JSON.parse(whRaw);
+          if (Array.isArray(parsedWh)) setQsWarehouses(parsedWh);
+        }
+      } catch {
+        // ignore storage errors
       }
-      const whRaw = window.localStorage.getItem(WAREHOUSES_STORAGE_KEY);
-      if (whRaw) {
-        const parsedWh = JSON.parse(whRaw);
-        if (Array.isArray(parsedWh)) setQsWarehouses(parsedWh);
-      }
-    } catch {
-      // ignore storage errors
-    }
+    };
+    syncStorage();
+    window.addEventListener('jiffoo:shipping-senders-updated', syncStorage);
+    return () => window.removeEventListener('jiffoo:shipping-senders-updated', syncStorage);
   }, []);
 
   const persistWarehouses = (next: Array<{ id: string; label: string; name: string; mobile: string; address: string }>) => {
@@ -865,6 +900,28 @@ export function ShippingNativeWorkspace(props: {
     [qsWarehouses, qsSelectedWarehouseId],
   );
 
+  const [qsNewWhSmartText, setQsNewWhSmartText] = useState('');
+
+  const applySmartWarehouseAddress = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      toast.error('请先粘贴寄件地址信息');
+      return;
+    }
+    const parsed = parseChineseAddress(trimmed);
+    if (!parsed.name && !parsed.mobile && !parsed.address) {
+      toast.error('未能识别出寄件人、手机号或地址，请检查粘贴内容');
+      return;
+    }
+    if (parsed.name) setQsNewWhName(parsed.name);
+    if (parsed.mobile) setQsNewWhMobile(parsed.mobile);
+    if (parsed.address) setQsNewWhAddr(parsed.address);
+    if (!qsNewWhLabel.trim() && parsed.name) {
+      setQsNewWhLabel(parsed.name);
+    }
+    toast.success('已智能识别并填充仓库寄件信息');
+  };
+
   const addWarehouse = () => {
     const label = qsNewWhLabel.trim() || qsNewWhName.trim();
     const name = qsNewWhName.trim();
@@ -877,6 +934,7 @@ export function ShippingNativeWorkspace(props: {
     const id = `wh_${Date.now()}`;
     persistWarehouses([...qsWarehouses, { id, label, name, mobile, address }]);
     setQsSelectedWarehouseId(id);
+    setQsNewWhSmartText('');
     setQsNewWhLabel('');
     setQsNewWhName('');
     setQsNewWhMobile('');
@@ -1017,20 +1075,26 @@ export function ShippingNativeWorkspace(props: {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [trackingId, setTrackingId] = useState<string | null>(null);
   const [expandedTrackId, setExpandedTrackId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [labelDims, setLabelDims] = useState({ widthMm: 76, heightMm: 130 });
 
-  const loadShipments = useCallback(async () => {
+  const loadShipments = useCallback(async (silent = false) => {
     if (!enabled) return;
-    setShipmentsLoading(true);
+    if (!silent) setShipmentsLoading(true);
     try {
       const res = await shipFormApi.listShipments();
       const data = unwrapApiResponse<any>(res);
       if (Array.isArray(data?.items)) setShipments(data.items);
       if (data?.kuaimaiDeviceSn && !qsKuaiMaiSn) setQsKuaiMaiSn(String(data.kuaimaiDeviceSn));
-      if (data?.pickupPayMode === 'online' || data?.pickupPayMode === 'offline') setQsPayMode(data.pickupPayMode);
+      const savedPrefs = readShippingPrefs();
+      if (!savedPrefs.payMode && (data?.pickupPayMode === 'online' || data?.pickupPayMode === 'offline')) {
+        setQsPayMode(data.pickupPayMode);
+      }
       if (data?.yunyangEnabled) {
         setQsYunyangReady(true);
-        setQsPlatform('yunyang');
+        if (!savedPrefs.platform) {
+          setQsPlatform('yunyang');
+        }
       }
       if (data?.labelWidthMm && data?.labelHeightMm) {
         setLabelDims({ widthMm: Number(data.labelWidthMm), heightMm: Number(data.labelHeightMm) });
@@ -1038,13 +1102,18 @@ export function ShippingNativeWorkspace(props: {
     } catch {
       // silent when plugin not yet configured
     } finally {
-      setShipmentsLoading(false);
+      if (!silent) setShipmentsLoading(false);
     }
   }, [enabled, qsKuaiMaiSn]);
 
   useEffect(() => {
     void loadShipments();
-  }, [loadShipments]);
+    if (!enabled) return;
+    const timer = setInterval(() => {
+      void loadShipments(true);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [enabled, loadShipments]);
 
   const submitQuickShip = async () => {
     if (!enabled) {
@@ -1071,6 +1140,7 @@ export function ShippingNativeWorkspace(props: {
         ...(qsCargo.trim() ? { cargo: qsCargo.trim() } : {}),
         ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
         ...(qsRemark.trim() ? { remark: qsRemark.trim() } : {}),
+        ...(selectedPickupTime ? { pickupStartTime: selectedPickupTime.start, pickupEndTime: selectedPickupTime.end } : {}),
         recMan: {
           name: qsRecName.trim(),
           mobile: qsRecMobile.trim(),
@@ -1135,6 +1205,7 @@ export function ShippingNativeWorkspace(props: {
           ...(qsCargo.trim() ? { cargo: qsCargo.trim() } : {}),
           ...(Number.isFinite(parsedWeight) && parsedWeight > 0 ? { weight: parsedWeight } : {}),
           ...(qsRemark.trim() ? { remark: qsRemark.trim() } : {}),
+          ...(selectedPickupTime ? { pickupStartTime: selectedPickupTime.start, pickupEndTime: selectedPickupTime.end } : {}),
           recMan: {
             name: row.name.trim(),
             mobile: row.mobile.trim(),
@@ -1178,9 +1249,7 @@ export function ShippingNativeWorkspace(props: {
 
   const handleCancelShipment = async (item: { id: string; orderId: string; trackingNumber: string | null }) => {
     const label = item.trackingNumber || item.orderId;
-    if (typeof window !== 'undefined' && !window.confirm(`确认撤销寄件订单（${label}）吗？仅支持快递员未揽收前的订单。`)) {
-      return;
-    }
+    setConfirmCancelId(null);
     setCancellingId(item.id);
     try {
       const res = await shipFormApi.cancelShipment(item.id, '管理员手动撤销寄件');
@@ -1214,6 +1283,7 @@ export function ShippingNativeWorkspace(props: {
               latestEventText: data.latestEventText,
               latestEventTime: data.latestEventTime,
               trackingEvents: data.events,
+              canCancel: data.logisticsStage === 'AWAITING_PICKUP' || data.logisticsStage === 'FAILED',
             }
           : row
       )));
@@ -1447,34 +1517,21 @@ export function ShippingNativeWorkspace(props: {
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">发货仓库 / 寄件地址</span>
-              <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700">发件人 / 寄件地址</span>
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={qsSelectedWarehouseId}
                   onChange={(e) => setQsSelectedWarehouseId(e.target.value)}
                   className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                 >
-                  <option value="default">默认仓库（使用物流设置中的发件人）</option>
+                  <option value="default">默认发件人（使用物流设置中的发件人）</option>
                   {qsWarehouses.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.label}（{w.name} · {w.mobile.slice(-4)}）
                     </option>
                   ))}
                 </select>
-                {selectedWarehouse ? (
-                  <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-red-500 hover:text-red-600" onClick={() => removeWarehouse(selectedWarehouse.id)}>
-                    删除
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 rounded-lg px-2.5 text-xs"
-                  onClick={() => setQsAddingWarehouse((prev) => !prev)}
-                >
-                  {qsAddingWarehouse ? '取消' : '+ 新增仓库'}
-                </Button>
+                <span className="text-[11px] text-slate-400">可在「配置 → 常用发件人地址簿」中管理</span>
               </div>
             </div>
             {selectedWarehouse ? (
@@ -1482,19 +1539,24 @@ export function ShippingNativeWorkspace(props: {
                 当前寄件：{selectedWarehouse.name} {selectedWarehouse.mobile} · {selectedWarehouse.address}
               </p>
             ) : null}
-            {qsAddingWarehouse ? (
-              <div className="grid gap-2 pt-1 md:grid-cols-4">
-                <Input value={qsNewWhLabel} onChange={(e) => setQsNewWhLabel(e.target.value)} placeholder="仓库名称（如：深圳南山仓）" className="h-8 bg-white text-xs" />
-                <Input value={qsNewWhName} onChange={(e) => setQsNewWhName(e.target.value)} placeholder="寄件人姓名" className="h-8 bg-white text-xs" />
-                <Input value={qsNewWhMobile} onChange={(e) => setQsNewWhMobile(e.target.value)} placeholder="寄件人手机" className="h-8 bg-white text-xs" />
-                <div className="flex gap-1.5">
-                  <Input value={qsNewWhAddr} onChange={(e) => setQsNewWhAddr(e.target.value)} placeholder="仓库完整地址" className="h-8 bg-white text-xs" />
-                  <Button type="button" size="sm" className="h-8 shrink-0 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700" onClick={addWarehouse}>
-                    保存
-                  </Button>
-                </div>
-              </div>
-            ) : null}
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">预约上门取件时间</span>
+              <select
+                value={qsPickupWindow}
+                onChange={(e) => setQsPickupWindow(e.target.value)}
+                className="h-8 min-w-[220px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="">尽快上门（默认）</option>
+                {pickupTimeOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-2.5">
@@ -1550,7 +1612,10 @@ export function ShippingNativeWorkspace(props: {
               <select
                 id="qs-carrier"
                 value={qsCarrier}
-                onChange={(e) => setQsCarrier(e.target.value)}
+                onChange={(e) => {
+                  setQsCarrier(e.target.value);
+                  saveShippingPrefs({ carrierCode: e.target.value });
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
                 <option value="sf">顺丰速运 (SF)</option>
@@ -1567,7 +1632,11 @@ export function ShippingNativeWorkspace(props: {
               <select
                 id="qs-pay-mode"
                 value={qsPayMode}
-                onChange={(e) => setQsPayMode(e.target.value as 'online' | 'offline')}
+                onChange={(e) => {
+                  const next = e.target.value as 'online' | 'offline';
+                  setQsPayMode(next);
+                  saveShippingPrefs({ payMode: next });
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
                 <option value="online">线上支付（快递100余额）</option>
@@ -1578,7 +1647,11 @@ export function ShippingNativeWorkspace(props: {
               <select
                 id="qs-print-mode"
                 value={qsPrintMode}
-                onChange={(e) => setQsPrintMode(e.target.value as 'kuaimai' | 'browser' | 'none')}
+                onChange={(e) => {
+                  const next = e.target.value as 'kuaimai' | 'browser' | 'none';
+                  setQsPrintMode(next);
+                  saveShippingPrefs({ printMode: next });
+                }}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
               >
                 <option value="kuaimai">快麦 E31G 云打印</option>
@@ -1615,7 +1688,22 @@ export function ShippingNativeWorkspace(props: {
               <Input id="qs-cargo" value={qsCargo} onChange={(e) => setQsCargo(e.target.value)} placeholder="如：测试样品 / 配件" className={inputClass} />
             </WorkspaceField>
             <WorkspaceField label="备注（如：送大V / 测评）" htmlFor="qs-remark">
-              <Input id="qs-remark" value={qsRemark} onChange={(e) => setQsRemark(e.target.value)} placeholder="可选" className={inputClass} />
+              <div className="space-y-1.5">
+                <Input id="qs-remark" value={qsRemark} onChange={(e) => setQsRemark(e.target.value)} placeholder="可选" className={inputClass} />
+                <div className="flex flex-wrap gap-1.5">
+                  {['给博主寄的测评样机', '内部测试样品', '商品问题售后补发', '合作伙伴样品', '赠品'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={qsRemark === preset}
+                      onClick={() => setQsRemark(preset)}
+                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </WorkspaceField>
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2.5">
@@ -1627,6 +1715,7 @@ export function ShippingNativeWorkspace(props: {
                   onChange={(e) => {
                     const next = e.target.value === 'yunyang' ? 'yunyang' : 'kuaidi100';
                     setQsPlatform(next);
+                    saveShippingPrefs({ platform: next });
                     setQsChannelId('');
                     setQsQuotes([]);
                   }}
@@ -1659,6 +1748,7 @@ export function ShippingNativeWorkspace(props: {
                       disabled={!q.available}
                       onClick={() => {
                         setQsCarrier(q.carrierCode);
+                        saveShippingPrefs({ carrierCode: q.carrierCode, platform: qsPlatform });
                         setQsChannelId(q.channelId || '');
                       }}
                       className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${
@@ -1735,7 +1825,8 @@ export function ShippingNativeWorkspace(props: {
         description=""
       >
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-slate-400">系统后台每 10 分钟自动同步最新物流状态（页面每分钟自动刷新）</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void loadShipments()} disabled={shipmentsLoading} className={workspaceOutlineButtonClass}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${shipmentsLoading ? 'animate-spin' : ''}`} />
               {tf('shipping.shipmentsRefresh', 'Refresh')}
@@ -1795,10 +1886,18 @@ export function ShippingNativeWorkspace(props: {
                             variant="outline"
                             size="sm"
                             disabled={trackingId === item.id}
-                            onClick={() => void handleTrackShipment(item)}
+                            onClick={() => {
+                              if (isExpanded) {
+                                setExpandedTrackId(null);
+                              } else if (item.trackingEvents && item.trackingEvents.length > 0) {
+                                setExpandedTrackId(item.id);
+                              } else {
+                                void handleTrackShipment(item);
+                              }
+                            }}
                           >
                             {trackingId === item.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-                            查物流
+                            {isExpanded ? '收起轨迹' : (item.trackingEvents && item.trackingEvents.length > 0 ? '查看轨迹' : '查物流')}
                           </Button>
                         ) : null}
                         {item.pickupLabel && badge.stage !== 'CANCELLED' ? (
@@ -1817,16 +1916,39 @@ export function ShippingNativeWorkspace(props: {
                           </>
                         ) : null}
                         {canCancelRow ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={cancellingId === item.id}
-                            className="text-red-500 hover:bg-red-50 hover:text-red-600"
-                            onClick={() => void handleCancelShipment(item)}
-                          >
-                            {cancellingId === item.id ? '撤销中...' : '撤销订单'}
-                          </Button>
+                          confirmCancelId === item.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                disabled={cancellingId === item.id}
+                                onClick={() => void handleCancelShipment(item)}
+                              >
+                                {cancellingId === item.id ? '撤销中...' : '确认撤销'}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={cancellingId === item.id}
+                                onClick={() => setConfirmCancelId(null)}
+                              >
+                                取消
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={cancellingId === item.id}
+                              className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                              onClick={() => setConfirmCancelId(item.id)}
+                            >
+                              {cancellingId === item.id ? '撤销中...' : '撤销订单'}
+                            </Button>
+                          )
                         ) : null}
                       </td>
                     </tr>
@@ -1837,13 +1959,23 @@ export function ShippingNativeWorkspace(props: {
                             <span className="text-xs font-semibold text-slate-700">
                               物流轨迹（{item.carrierName} · {item.trackingNumber}）
                             </span>
-                            <button
-                              type="button"
-                              className="text-xs text-slate-400 hover:text-slate-600"
-                              onClick={() => setExpandedTrackId(null)}
-                            >
-                              收起
-                            </button>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                disabled={trackingId === item.id}
+                                className="text-xs text-blue-600 hover:text-blue-700 disabled:opacity-50"
+                                onClick={() => void handleTrackShipment(item)}
+                              >
+                                {trackingId === item.id ? '同步中...' : '立即同步'}
+                              </button>
+                              <button
+                                type="button"
+                                className="text-xs text-slate-400 hover:text-slate-600"
+                                onClick={() => setExpandedTrackId(null)}
+                              >
+                                收起
+                              </button>
+                            </div>
                           </div>
                           {item.trackingEvents && item.trackingEvents.length > 0 ? (
                             <ol className="space-y-1.5 border-l-2 border-blue-200 pl-3">

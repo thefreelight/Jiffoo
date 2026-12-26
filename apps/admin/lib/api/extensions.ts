@@ -22,6 +22,7 @@ import type {
   PluginConfigMeta,
   PluginState,
 } from '../types';
+import { corePluginConfigFields } from '../core-plugin-config';
 import {
   AdminApiError,
   apiClient,
@@ -241,7 +242,7 @@ function parseManifestJson(value: any): Record<string, any> | null {
 function toPluginState(slug: string, detail: any, instance: PluginInstance | null): PluginState {
   const parsedManifest = parseManifestJson(detail?.manifestJson);
 
-  const configSchema = (parsedManifest?.configSchema || detail?.configSchema || undefined) as Record<string, any> | undefined;
+  const configSchema = getPluginConfigFields(parsedManifest?.configSchema ?? detail?.configSchema);
   const config = (instance?.config || {}) as Record<string, any>;
   const readiness = evaluateConfigReadiness(configSchema, config, instance?.configMeta);
 
@@ -263,6 +264,10 @@ function toPluginState(slug: string, detail: any, instance: PluginInstance | nul
     runtimeType: detail?.runtimeType,
     source: detail?.source || 'installed',
   } as PluginState;
+}
+
+function getPluginConfigFields(raw: any): Record<string, any> | undefined {
+  return process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' ? corePluginConfigFields(raw) : raw ?? undefined;
 }
 
 async function fetchPluginDetail(slug: string): Promise<any> {
@@ -383,7 +388,7 @@ export const pluginsApi = {
       (response.data.items || []).map(async (plugin: any) => {
         const defaultInstance = await getDefaultInstance(plugin.slug).catch(() => null);
         const parsedManifest = parseManifestJson(plugin?.manifestJson);
-        const configSchema = (parsedManifest?.configSchema || plugin?.configSchema || undefined) as Record<string, any> | undefined;
+        const configSchema = getPluginConfigFields(parsedManifest?.configSchema ?? plugin?.configSchema);
         const config = (defaultInstance?.config || {}) as Record<string, any>;
         const readiness = evaluateConfigReadiness(configSchema, config, defaultInstance?.configMeta);
 

@@ -1,0 +1,52 @@
+name: Full update acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact current dev tip; dispatch this workflow on dev
+        required: true
+        type: string
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  update-full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/jiffoo_core_test
+      SOURCE_COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Bind dispatch to the canonical dev commit
+        run: |
+          test "$GITHUB_REPOSITORY" = thefreelight/Jiffoo
+          test "$GITHUB_REF" = refs/heads/dev
+          printf '%s\n' "$SOURCE_COMMIT" | grep -Eq '^[a-f0-9]{40}$'
+          test "$GITHUB_SHA" = "$SOURCE_COMMIT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate exact source commit
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.13.1
+      - name: Install acceptance dependencies
+        run: corepack enable && corepack pnpm install --frozen-lockfile
+      - name: Verify full update profile
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          node scripts/verify-update.mjs --profile=full
+      - name: Upload full update evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-full-summary-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verification/
+          retention-days: 14
+          if-no-files-found: error

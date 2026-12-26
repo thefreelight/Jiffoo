@@ -20,6 +20,7 @@ import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
 import { useT } from 'shared/src/i18n/react';
 import { LoadingState, ErrorState, EmptyState } from '@/components/ui/state-components';
 import { TemplateRenderer } from '@/lib/theme-pack';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
 
 export default function ProductsPageClient() {
   const { theme, config, isLoading: themeLoading } = useShopTheme();
@@ -31,6 +32,8 @@ export default function ProductsPageClient() {
 
   // Get category filter from URL
   const categoryFromUrl = searchParams.get('category');
+  const selfHosted = isSelfHostedShop();
+  const inStockOnly = selfHosted && searchParams.get('inStock') === 'true';
 
   // Helper function for translations with fallback
   const getText = (key: string, fallback: string): string => {
@@ -47,9 +50,13 @@ export default function ProductsPageClient() {
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalProducts, setTotalProducts] = React.useState(0);
   const [searchQuery, setSearchQuery] = React.useState('');
+  const coreSearch = React.useRef('');
+  const requestSequence = React.useRef(0);
 
   // Load products with locale for translated data
   const loadProducts = React.useCallback(async (page = 1, filters: ProductSearchFilters = {}, query?: string) => {
+    const sequence = ++requestSequence.current;
+    const search = (query ?? (selfHosted ? coreSearch.current : '')).trim();
     try {
       setLoading(true);
       setError(null);
@@ -62,8 +69,8 @@ export default function ProductsPageClient() {
       let response;
       
       // Use search API if query is provided
-      if (query && query.trim()) {
-        response = await ProductService.searchProducts(query.trim(), page, 12, {
+      if (!selfHosted && search) {
+        response = await ProductService.searchProducts(search, page, 12, {
           ...filters,
           ...categoryFilter,
           sortBy: sortBy === 'rating' ? 'name' : sortBy as 'price' | 'name' | 'createdAt' | 'stock',
@@ -74,27 +81,32 @@ export default function ProductsPageClient() {
         response = await ProductService.getProducts(page, 12, {
           ...filters,
           ...categoryFilter,
+          ...(inStockOnly ? { inStock: true } : {}),
+          ...(selfHosted && search ? { search } : {}),
           sortBy: sortBy === 'rating' ? 'name' : sortBy as 'price' | 'name' | 'createdAt' | 'stock',
           sortOrder,
           locale: nav.locale,
         });
       }
 
+      if (selfHosted && sequence !== requestSequence.current) return;
       setProducts(response.items);
       setCurrentPage(response.page);
       setTotalPages(response.totalPages);
       setTotalProducts(response.total);
     } catch (err) {
+      if (selfHosted && sequence !== requestSequence.current) return;
       setError(err instanceof Error ? err.message : 'Unknown error');
       console.error('Failed to load products:', err);
     } finally {
-      setLoading(false);
+      if (!selfHosted || sequence === requestSequence.current) setLoading(false);
     }
-  }, [sortBy, nav.locale, categoryFromUrl]);
+  }, [sortBy, nav.locale, categoryFromUrl, selfHosted, inStockOnly]);
 
   // Handle sort change
   const handleSortChange = (newSortBy: string) => {
     setSortBy(newSortBy);
+    if (selfHosted) return;
     let sortOrder: 'asc' | 'desc' = 'desc';
 
     if (newSortBy === 'price') {
@@ -148,6 +160,7 @@ export default function ProductsPageClient() {
 
   // Handle search
   const handleSearch = (query: string) => {
+    if (selfHosted) coreSearch.current = query;
     setSearchQuery(query);
     setCurrentPage(1);
     loadProducts(1, {}, query);

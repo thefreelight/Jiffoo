@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware';
 import { apiClient, cartApi, productsApi } from '@/lib/api';
 import type { Cart, CartItem } from 'shared/src/types/cart';
 import { getOfflineManager } from '@/lib/pwa/offline-manager';
+import { isSelfHostedShop } from '@/lib/self-hosted-commerce';
+import { useAuthStore } from '@/store/auth';
 
 // Re-export types for convenience
 export type { Cart, CartItem };
@@ -255,7 +257,7 @@ export const useCartStore = create<CartState & CartActions>()(
       // sign-in left in the family cookie
       isLoggedIn: () => {
         if (typeof window === 'undefined') return false;
-        return !!apiClient.getToken();
+        return isSelfHostedShop() ? useAuthStore.getState().isAuthenticated : Boolean(apiClient.getToken());
       },
 
       // Actions

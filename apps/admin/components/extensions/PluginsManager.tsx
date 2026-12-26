@@ -39,6 +39,8 @@ import { resolveApiErrorMessage } from '@/lib/error-utils';
 import { useRouter } from 'next/navigation';
 import { OfficialPluginsCatalog } from '@/components/extensions/OfficialPluginsCatalog';
 import { useManagedMode } from '@/lib/managed-mode';
+import { PluginUpload } from './PluginUpload';
+import { CorePluginMarketplace } from './CorePluginMarketplace';
 
 export function PluginsManager() {
   const router = useRouter();
@@ -213,7 +215,7 @@ export function PluginsManager() {
             </Button>
           ) : null}
 
-          {view === 'marketplace' && !(officialCatalogData?.officialMarketOnly || record) ? (
+          {process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' ? <PluginUpload testSigningMode={false} /> : view === 'marketplace' && !(officialCatalogData?.officialMarketOnly || record) ? (
             <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
               <DialogTrigger asChild>
                 <Button className="rounded-lg shadow-lg shadow-blue-500/20">
@@ -337,7 +339,7 @@ export function PluginsManager() {
         </div>
 
         <div style={{ order: 1 }}>
-        <OfficialPluginsCatalog
+        {process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' ? <CorePluginMarketplace /> : <OfficialPluginsCatalog
           locale={locale}
           items={officialPluginItems}
           isLoading={isOfficialCatalogLoading}
@@ -353,7 +355,7 @@ export function PluginsManager() {
           onConfigure={(item) => void handleConfigOpen(item)}
           onManage={(item) => router.push(`/${locale}/plugins/${item.slug}`)}
           getText={getText}
-        />
+        />}
         </div>
           </>
         ) : null}

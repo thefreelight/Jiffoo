@@ -4,12 +4,13 @@ import { evaluatePluginConfigReadiness } from '@/core/admin/extension-installer/
 function createManifestWithSchema(configSchema: Record<string, unknown>): string {
   return JSON.stringify({
     schemaVersion: 1,
-    slug: 'stripe',
-    name: 'Stripe',
+    slug: 'test-gateway',
+    name: 'Test Gateway',
     version: '1.0.0',
-    description: 'Stripe payment plugin',
-    runtimeType: 'external-http',
-    externalBaseUrl: 'http://127.0.0.1:4211',
+    description: 'Test payment plugin',
+    runtimeType: 'internal-fastify',
+    hostProtocol: 'internal-fastify-v1',
+    entryModule: 'dist/index.js',
     permissions: [],
     configSchema,
   });
@@ -23,8 +24,9 @@ describe('Plugin Config Readiness', () => {
       name: 'Simple',
       version: '1.0.0',
       description: 'No config plugin',
-      runtimeType: 'external-http',
-      externalBaseUrl: 'http://127.0.0.1:4211',
+      runtimeType: 'internal-fastify',
+      hostProtocol: 'internal-fastify-v1',
+      entryModule: 'dist/index.js',
       permissions: [],
     });
 
@@ -35,16 +37,20 @@ describe('Plugin Config Readiness', () => {
     expect(readiness.missingFields).toEqual([]);
   });
 
-  it('detects missing required fields for stripe-like schema', () => {
+  it('detects missing required fields for a payment schema', () => {
     const manifest = createManifestWithSchema({
-      mode: { type: 'string', required: true, enum: ['test', 'live'] },
-      test: { type: 'object', required: true },
-      live: { type: 'object', required: true },
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['test', 'live'] },
+        test: { type: 'string' },
+        live: { type: 'string' },
+      },
+      required: ['mode', 'test', 'live'],
     });
 
     const readiness = evaluatePluginConfigReadiness(manifest, {
       mode: 'test',
-      test: {},
+      test: '',
     });
 
     expect(readiness.requiresConfiguration).toBe(true);
@@ -55,15 +61,19 @@ describe('Plugin Config Readiness', () => {
 
   it('marks ready when required fields are all present', () => {
     const manifest = createManifestWithSchema({
-      mode: { type: 'string', required: true, enum: ['test', 'live'] },
-      test: { type: 'object', required: true },
-      live: { type: 'object', required: true },
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['test', 'live'] },
+        test: { type: 'string' },
+        live: { type: 'string' },
+      },
+      required: ['mode', 'test', 'live'],
     });
 
     const readiness = evaluatePluginConfigReadiness(manifest, {
       mode: 'test',
-      test: { secretKey: 'sk_test_123' },
-      live: { secretKey: 'sk_live_123' },
+      test: 'sk_test_123',
+      live: 'sk_live_123',
     });
 
     expect(readiness.requiresConfiguration).toBe(true);

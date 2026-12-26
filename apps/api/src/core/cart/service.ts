@@ -1,49 +1,152 @@
-import { CacheService } from '@/core/cache/service';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/config/database';
-import {
-  buildFulfillmentSignature,
-  getSupplierProductProfile,
-  parseJsonRecord,
-  resolveSupplierFulfillmentData,
-} from '@/core/external-orders/utils';
-import { InventoryService } from '@/core/inventory/service';
+import { ApiError } from '@/utils/api-errors';
+import { ProductService } from '@/core/product/service';
+import { systemSettingsService } from '@/core/settings/service';
+import { currencyExponent } from '@/core/shared/money';
+import { lineRequiresShippingAddress, stockCeilingFor } from '@/core/shared/fulfillment-policy';
+
+/**
+ * A cart line, read under the row lock of the line.
+ */
+type LockedCartLine = {
+  id: string;
+  productId: string;
+  variantId: string;
+  quantity: number;
+};
+
+/**
+ * The transaction surface required to lock the lines of a cart. A Prisma
+ * transaction client satisfies it, so the caller passes its own transaction
+ * client straight through.
+ */
+type CartLineLockTx = {
+  $queryRaw: (...args: any[]) => Promise<any>;
+};
+
+/**
+ * Transaction surface required to consume purchased cart lines. A Prisma
+ * transaction client satisfies it, so the caller passes its own transaction
+ * client straight through.
+ */
+export type CartPurchaseTx = CartLineLockTx & {
+  cart: {
+    findUnique(args: any): Promise<any>;
+  };
+  cartItem: {
+    delete(args: any): Promise<any>;
+    update(args: any): Promise<any>;
+  };
+};
+
+export class InsufficientCartStockError extends ApiError {
+
+  constructor(readonly availableQuantity: number) {
+    super('INSUFFICIENT_STOCK', { availableQuantity });
+  }
+}
+
+function parseJsonRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+/**
+ * An amount of the cart, written with the scale of the currency of the store.
+ *
+ * The amount of the cart is money, so it is an exact decimal, and the wire
+ * carries it with the number of decimal places of the currency of the store:
+ * a store whose currency has two decimal places answers "10.00", and a store
+ * whose currency has none answers "10". The quote of the checkout answers its
+ * amounts the same way, so the two answers of a cart agree as strings.
+ *
+ * The padding never rounds and never truncates. An amount that carries more
+ * decimal places than the currency has keeps its exact digits, because such
+ * an amount cannot be represented in the currency and the quote of the
+ * checkout refuses it: the cart must not pretend it is representable.
+ *
+ * @param value The exact amount of the cart
+ * @param exponent The number of decimal places of the currency of the store
+ */
+function scaleAmount(value: Prisma.Decimal, exponent: number): string {
+  // The exact decimal of the amount, in normal notation: the value is never
+  // rounded, and the exponent notation of a very large or a very small
+  // amount is not a decimal string the wire can carry.
+  const text = value.toFixed();
+  const separator = text.indexOf('.');
+  if (separator === -1) return exponent > 0 ? `${text}.${'0'.repeat(exponent)}` : text;
+  const fraction = text.length - separator - 1;
+  if (fraction >= exponent) return text;
+  return `${text}${'0'.repeat(exponent - fraction)}`;
+}
 
 export interface CartItem {
   id: string;
   productId: string;
   productName: string;
   productImage: string;
-  price: number;
+  /**
+   * The exact price of the line.
+   *
+   * The price of a line is money, so it is an exact decimal and never a
+   * float: the wire carries the exact decimal string, the way the quote of
+   * the checkout carries its amounts.
+   */
+  price: string;
   quantity: number;
   variantId: string;
   variantName?: string;
   variantAttributes?: Record<string, unknown> | null;
   requiresShipping: boolean;
   maxQuantity: number;
-  subtotal: number;
-  fulfillmentData?: Record<string, unknown> | null;
+  /**
+   * The exact amount of the line.
+   *
+   * The amount of a line is money, so it is an exact decimal and never a
+   * float: the arithmetic of the cart is exact and the wire carries the
+   * exact decimal string, the way the quote of the checkout carries its
+   * amounts.
+   */
+  subtotal: string;
 }
 
-export interface AppliedCartDiscount {
-  id: string;
-  code: string;
-  type: string;
-  value: number;
-  amount: number;
+/**
+ * The fulfilment projection of a cart line.
+ *
+ * The projection carries the product type of the line, because the product
+ * type is the key of the fulfilment policy, and the shipping requirement of
+ * the line. It is a projection of its own: the public cart response keeps
+ * its shape.
+ */
+export interface CartLineFulfillment {
+  productId: string;
+  variantId: string;
+  quantity: number;
+  /** The product type of the line, the key of the fulfilment policy. */
+  productType: string;
+  /** The line needs a shipping address. */
+  requiresShipping: boolean;
 }
 
 export interface Cart {
   id: string;
   userId: string;
   items: CartItem[];
-  total: number;
+  /**
+   * The exact amount of the cart.
+   *
+   * The amount of a cart is money, so it is an exact decimal and never a
+   * float: the wire carries the exact decimal string, the way the quote of
+   * the checkout carries its amounts.
+   */
+  total: string;
   itemCount: number;
-  subtotal: number;
+  /** The exact amount of the lines of the cart. */
+  subtotal: string;
   tax: number;
   shipping: number;
-  discount: number;
-  discountAmount: number;
-  appliedDiscounts: AppliedCartDiscount[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -56,36 +159,6 @@ export interface Cart {
  * Handles cart item management including adding, updating, removing items and cart totals calculation.
  */
 export class CartService {
-  private static CART_CACHE_PREFIX = 'user_cart:';
-  private static CART_DISCOUNT_CACHE_PREFIX = 'user_cart_discounts:';
-  private static CART_CACHE_TTL = 86400 * 7; // 7 days
-  private static inMemoryDiscountCodes = new Map<string, string[]>();
-
-  private static async ensureProductPurchasable(productId: string, variantId: string): Promise<void> {
-    const [productLink, variantLink] = await Promise.all([
-      prisma.externalProductLink.findFirst({
-        where: {
-          coreProductId: productId,
-        },
-        select: {
-          sourceIsActive: true,
-        },
-      }),
-      prisma.externalVariantLink.findFirst({
-        where: {
-          coreProductId: productId,
-          coreVariantId: variantId,
-        },
-        select: {
-          sourceIsActive: true,
-        },
-      }),
-    ]);
-
-    if (productLink?.sourceIsActive === false || variantLink?.sourceIsActive === false) {
-      throw new Error('Product is no longer available from source');
-    }
-  }
 
   /**
    * Get user cart with caching
@@ -105,30 +178,15 @@ export class CartService {
    * Error handling: Returns empty cart on any errors to ensure a valid response
    */
   static async getCart(userId: string): Promise<Cart> {
+    // The currency of the store is the scale of the amounts of the cart, so
+    // it is read once per read of the cart, before the cart is read.
+    const currency = await this.storeCurrency();
     try {
-      const cacheKey = this.buildCacheKey(userId);
-
-      // 1. Try to get from Redis cache first
-      const cachedCart = await CacheService.get<unknown>(cacheKey);
-      if (cachedCart) {
-        // Backward-compatible normalization for old cached payloads.
-        const parsed = typeof cachedCart === 'string' ? JSON.parse(cachedCart) : cachedCart;
-        const normalized = this.normalizeCart(parsed, userId);
-        return this.attachAppliedDiscountState(userId, normalized);
-      }
-
-      // 2. Get from database
-      const dbCart = await this.getCartFromDatabase(userId);
-
-      if (dbCart) {
-        await CacheService.set(cacheKey, dbCart, { ttl: this.CART_CACHE_TTL });
-        return this.attachAppliedDiscountState(userId, dbCart);
-      }
-
-      return this.createEmptyCart(userId);
+      const dbCart = await this.getCartFromDatabase(userId, currency);
+      return dbCart ?? await this.createEmptyCart(userId, currency);
     } catch (error) {
       console.error('Error getting cart:', error);
-      return this.createEmptyCart(userId);
+      return this.createEmptyCart(userId, currency);
     }
   }
 
@@ -163,88 +221,68 @@ export class CartService {
     fulfillmentData?: Record<string, unknown>
   ): Promise<Cart> {
     try {
-      // Get or create cart
-      let cart = await prisma.cart.findUnique({
-        where: { userId },
-        include: { items: true }
-      });
+      // The cart of a customer is written in one transaction: the cart, the
+      // cart of a customer that does not have one yet and the line of the
+      // product belong to the same write, so a crash cannot leave an empty
+      // cart or an orphan line behind.
+      await this.runCartWrite(async (tx) => {
+        // Every writer of the cart of a customer serializes on that cart, and
+        // every writer of a line serializes on the row lock of that line, so
+        // the quantity of a line is never read and written at the same time.
+        await this.lockCartWrites(tx, userId);
+        const cart = await this.ensureCart(tx, userId);
 
-      if (!cart) {
-        cart = await prisma.cart.create({
-          data: { userId, status: 'ACTIVE' },
-          include: { items: true }
-        });
-      }
+        const product = (await ProductService.getSellableCatalog(tx, [productId])).get(productId);
 
-      const product = await prisma.product.findUnique({
-        where: { id: productId },
-        include: {
-          variants: {
-            where: { isActive: true },
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-            select: {
-              id: true,
-              name: true,
-              salePrice: true,
-              isActive: true,
-            },
-          },
-        },
-      });
+        if (!product || !product.isActive) {
+          throw new ApiError('BAD_REQUEST');
+        }
 
-      if (!product || !product.isActive) {
-        throw new Error('Product is not available');
-      }
+        const variant = variantId
+          ? product.sellableVariants.find((item) => item.id === variantId)
+          : product.sellableVariants[0];
 
-      const variant = variantId
-        ? product.variants.find((item) => item.id === variantId)
-        : product.variants[0];
+        if (!variant) {
+          throw new ApiError('NOT_FOUND');
+        }
 
-      if (!variant) {
-        throw new Error('Product or variant not found');
-      }
+        // The line of the variant is locked before the ceiling is checked, so
+        // the ceiling is checked against the quantity the cart holds under the
+        // lock and not against a quantity that a concurrent consumption of the
+        // purchased lines has already taken out of the line.
+        const locked = await this.lockCartLines(tx, cart.id, [variant.id]);
+        const currentQuantity = locked.length ? locked[0].quantity : 0;
+        // The stock ceiling of the line is read under the lock of the line,
+        // but never under the lock of the stock row. The order path takes the
+        // stock row first and the line row second, so a cart writer that took
+        // the stock row after the line row would invert that order and
+        // deadlock with the order path. The ceiling is therefore advisory,
+        // and the authoritative guard is the conditional decrement of the
+        // sale, which refuses the sale when the stock is not there: the cart
+        // can offer a line the stock no longer covers, and the order
+        // placement rejects it.
+        const availableQuantity = await this.lockedStockCeiling(tx, product, variant.id);
+        if (currentQuantity + quantity > availableQuantity) {
+          throw new InsufficientCartStockError(availableQuantity);
+        }
 
-      await this.ensureProductPurchasable(productId, variant.id);
-
-      const supplierProfile = getSupplierProductProfile(product.typeData);
-      const resolvedFulfillmentData = supplierProfile.isSupplierProduct
-        ? resolveSupplierFulfillmentData(supplierProfile, fulfillmentData)
-        : null;
-      const fulfillmentSignature = supplierProfile.isSupplierProduct
-        ? buildFulfillmentSignature(resolvedFulfillmentData)
-        : null;
-
-      // Check if item already exists
-      const existingItem = cart.items.find(
-        (item) =>
-          item.productId === productId &&
-          item.variantId === variant.id &&
-          buildFulfillmentSignature(parseJsonRecord(item.fulfillmentData)) === fulfillmentSignature
-      );
-
-      if (existingItem) {
-        // Update quantity
-        await prisma.cartItem.update({
-          where: { id: existingItem.id },
-          data: { quantity: existingItem.quantity + quantity }
-        });
-      } else {
-        // Add new item
-        await prisma.cartItem.create({
-          data: {
+        // The database owns the line: the unique key of a line is its cart and
+        // its variant, so an add that arrives while another add of the same
+        // variant is running increments the same row instead of writing a
+        // second row for the same variant.
+        await tx.cartItem.upsert({
+          where: { cartId_variantId: { cartId: cart.id, variantId: variant.id } },
+          create: {
             cartId: cart.id,
             productId,
             variantId: variant.id,
             quantity,
-            price: variant.salePrice,
-            fulfillmentData: (resolvedFulfillmentData ?? null) as any,
-          }
+          },
+          update: { quantity: { increment: quantity } },
         });
-      }
+      });
 
       // Invalidate cache and return updated cart
-      await this.clearAppliedDiscountCodes(userId);
-      await this.invalidateCache(userId);
       return this.getCart(userId);
     } catch (error) {
       console.error('Error adding to cart:', error);
@@ -254,6 +292,12 @@ export class CartService {
 
   /**
    * Batch add items to cart atomically.
+   *
+   * The batch is one write of one cart: every line of the batch is written
+   * in one transaction, so a batch that is refused writes nothing. The stock
+   * ceiling of every line of the batch is checked before the first line is
+   * written, and a line that the ceiling does not cover refuses the whole
+   * batch.
    */
   static async batchAddToCart(
     userId: string,
@@ -265,170 +309,108 @@ export class CartService {
     }>
   ): Promise<Cart> {
     if (!Array.isArray(items) || items.length === 0) {
-      throw new Error('Items are required');
+      throw new ApiError('INTERNAL_SERVER_ERROR');
     }
 
-    await prisma.$transaction(async (tx) => {
-      let cart = await tx.cart.findUnique({
-        where: { userId },
-        include: { items: true },
-      });
-
-      if (!cart) {
-        cart = await tx.cart.create({
-          data: { userId, status: 'ACTIVE' },
-          include: { items: true },
-        });
-      }
+    await this.runCartWrite(async (tx) => {
+      // The batch is one write of one cart: the writers of the cart of a
+      // customer serialize on that cart, and every writer of a line
+      // serializes on the row lock of that line, so the quantity of a line is
+      // never read and written at the same time.
+      await this.lockCartWrites(tx, userId);
+      const cart = await this.ensureCart(tx, userId);
 
       const productIds = Array.from(new Set(items.map((item) => item.productId)));
-      const products = await tx.product.findMany({
-        where: { id: { in: productIds } },
-        include: {
-          variants: {
-            where: { isActive: true },
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-            select: {
-              id: true,
-              name: true,
-              salePrice: true,
-              isActive: true,
-            },
-          },
-        },
-      });
-      const productMap = new Map(products.map((product) => [product.id, product]));
+      const catalog = await ProductService.getSellableCatalog(tx, productIds);
+
+      // The lines of the batch are written under the row lock of the line, so
+      // every writer of a cart locks the lines of that cart in one order and
+      // cannot deadlock with a writer that locks more than one line.
+      const lines: Array<{ productId: string; variantId: string; quantity: number; productType: string }> = [];
 
       for (const item of items) {
         const quantity = Number(item.quantity ?? 1);
         const normalizedQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.trunc(quantity) : 1;
-        const product = productMap.get(item.productId);
+        const product = catalog.get(item.productId);
 
         if (!product) {
-          throw new Error('Product or variant not found');
+          throw new ApiError('NOT_FOUND');
         }
+        // A product that is not sellable is refused the same way the single
+        // add refuses it, with the same error code and the same status.
         if (!product.isActive) {
-          throw new Error('Product is not available');
+          throw new ApiError('BAD_REQUEST');
         }
 
         const variant = item.variantId
-          ? product.variants.find((entry) => entry.id === item.variantId)
-          : product.variants[0];
+          ? product.sellableVariants.find((entry) => entry.id === item.variantId)
+          : product.sellableVariants[0];
 
         if (!variant) {
-          throw new Error('Product or variant not found');
+          throw new ApiError('NOT_FOUND');
         }
 
-        await this.ensureProductPurchasable(item.productId, variant.id);
-
-        const supplierProfile = getSupplierProductProfile(product.typeData);
-        const resolvedFulfillmentData = supplierProfile.isSupplierProduct
-          ? resolveSupplierFulfillmentData(supplierProfile, item.fulfillmentData)
-          : null;
-        const fulfillmentSignature = supplierProfile.isSupplierProduct
-          ? buildFulfillmentSignature(resolvedFulfillmentData)
-          : null;
-
-        const existingItem = await tx.cartItem.findFirst({
-          where: {
-            cartId: cart.id,
-            productId: item.productId,
-            variantId: variant.id,
-          },
+        lines.push({
+          productId: item.productId,
+          variantId: variant.id,
+          quantity: normalizedQuantity,
+          productType: product.productType,
         });
+      }
 
-        if (
-          existingItem &&
-          buildFulfillmentSignature(parseJsonRecord(existingItem.fulfillmentData)) === fulfillmentSignature
-        ) {
-          await tx.cartItem.update({
-            where: { id: existingItem.id },
-            data: { quantity: existingItem.quantity + normalizedQuantity },
-          });
+      // The lines of the batch are locked before they are written, so the
+      // increment of a line cannot interleave with the consumption of the
+      // purchased lines of the order module, which takes the same row lock of
+      // the line. The locks are taken in the order of the database, the global
+      // order of the line locks of a cart.
+      const locked = await this.lockCartLines(tx, cart.id, lines.map((line) => line.variantId));
+      const lockedQuantityByVariant = new Map(locked.map((row) => [row.variantId, row.quantity]));
+
+      // The quantities of the batch that share a variant are added up, because
+      // the batch writes them one after the other on the same line.
+      const batchByVariant = new Map<string, { productType: string; quantity: number }>();
+      for (const line of lines) {
+        const existing = batchByVariant.get(line.variantId);
+        if (existing) {
+          existing.quantity += line.quantity;
         } else {
-          await tx.cartItem.create({
-            data: {
-              cartId: cart.id,
-              productId: item.productId,
-              variantId: variant.id,
-              quantity: normalizedQuantity,
-              price: variant.salePrice,
-              fulfillmentData: (resolvedFulfillmentData ?? null) as any,
-            },
-          });
+          batchByVariant.set(line.variantId, { productType: line.productType, quantity: line.quantity });
         }
       }
+
+      // The stock ceiling of every line of the batch is checked before any
+      // line of the batch is written, so a rejected batch leaves no partial
+      // write. The ceiling is read under the lock of the line and never under
+      // the lock of the stock row: the order path takes the stock row first
+      // and the line row second, so taking the stock row here would invert
+      // that order and deadlock with the order path. The ceiling is therefore
+      // advisory, and the authoritative guard is the conditional decrement of
+      // the sale, which refuses the sale when the stock is not there.
+      for (const [variantId, batch] of batchByVariant) {
+        const currentQuantity = lockedQuantityByVariant.get(variantId) ?? 0;
+        const availableQuantity = await this.lockedStockCeiling(tx, { productType: batch.productType }, variantId);
+        if (currentQuantity + batch.quantity > availableQuantity) {
+          throw new InsufficientCartStockError(availableQuantity);
+        }
+      }
+
+      for (const line of lines) {
+        // The database owns the line: the unique key of a line is its cart and
+        // its variant, so the batch increments the line of the variant instead
+        // of reading the quantity and writing it back. The increment is atomic
+        // in the database, and the line is already locked.
+        await tx.cartItem.upsert({
+          where: { cartId_variantId: { cartId: cart.id, variantId: line.variantId } },
+          create: {
+            cartId: cart.id,
+            productId: line.productId,
+            variantId: line.variantId,
+            quantity: line.quantity,
+          },
+          update: { quantity: { increment: line.quantity } },
+        });
+      }
     });
-
-    await this.clearAppliedDiscountCodes(userId);
-    await this.invalidateCache(userId);
-    return this.getCart(userId);
-  }
-
-  /**
-   * Apply a single discount code to current cart.
-   */
-  static async applyDiscount(userId: string, code: string): Promise<Cart> {
-    const normalizedCode = code.trim().toUpperCase();
-    const cart = await this.getCart(userId);
-    if (!cart.items.length) {
-      throw new Error('Cart is empty');
-    }
-
-    const { DiscountEngine } = await import('@/core/discount/engine');
-    const { DiscountService } = await import('@/core/discount/service');
-    const validation = await DiscountService.validateDiscount({
-      code: normalizedCode,
-      userId,
-      cartTotal: cart.subtotal,
-      productIds: cart.items.map((item) => item.productId),
-    });
-
-    if (!validation.isValid) {
-      throw new Error(validation.errors?.[0] || 'Invalid discount code');
-    }
-
-    const existingCodes = await this.getAppliedDiscountCodes(userId);
-    const candidateCodes = existingCodes.includes(normalizedCode)
-      ? existingCodes
-      : [...existingCodes, normalizedCode];
-    const result = await DiscountEngine.calculateDiscount(cart, candidateCodes, { id: userId });
-
-    if (result.appliedDiscounts.length === 0) {
-      throw new Error('Discount code is not applicable');
-    }
-
-    const appliedCodes = result.appliedDiscounts.map((discount) => discount.code.toUpperCase());
-    await this.setAppliedDiscountCodes(userId, appliedCodes);
-
-    return {
-      ...cart,
-      discount: result.discountAmount,
-      total: result.finalTotal,
-      discountAmount: result.discountAmount,
-      appliedDiscounts: result.appliedDiscounts.map((discount) => ({
-        id: discount.id,
-        code: discount.code,
-        type: discount.type,
-        value: discount.value,
-        amount: discount.discountAmount,
-      })),
-    };
-  }
-
-  /**
-   * Remove discount from cart response (cart baseline stays unchanged in DB).
-   */
-  static async removeDiscount(userId: string, code: string): Promise<Cart> {
-    const normalizedCode = code.trim().toUpperCase();
-    const existingCodes = await this.getAppliedDiscountCodes(userId);
-    const nextCodes = existingCodes.filter((item) => item !== normalizedCode);
-
-    if (nextCodes.length === 0) {
-      await this.clearAppliedDiscountCodes(userId);
-    } else {
-      await this.setAppliedDiscountCodes(userId, nextCodes);
-    }
 
     return this.getCart(userId);
   }
@@ -462,31 +444,61 @@ export class CartService {
     quantity: number
   ): Promise<Cart> {
     try {
-      const cart = await prisma.cart.findUnique({
-        where: { userId },
-        include: { items: true }
+      await this.runCartWrite(async (tx) => {
+        await this.lockCartWrites(tx, userId);
+        const cart = await tx.cart.findUnique({
+          where: { userId }
+        });
+
+        if (!cart) {
+          throw new ApiError('NOT_FOUND');
+        }
+
+        // The line must belong to the cart of the caller, and the row lock of
+        // the line is taken before the quantity of the line is read or
+        // written. The lock is scoped to the cart of the caller, so a
+        // customer cannot change a line of another customer.
+        //
+        // The write is applied to the locked row, so it cannot overwrite the
+        // quantity that the consumption of the purchased lines of the order
+        // module took out of the line while this edit was running. An edit
+        // that writes an absolute quantity and does not take the row lock of
+        // the line would give the purchased units back to the cart.
+        const line = await this.lockCartLineById(tx, cart.id, itemId);
+        if (!line) {
+          throw new ApiError('NOT_FOUND');
+        }
+
+        if (quantity <= 0) {
+          // The delete of the locked line takes the row lock of the line as
+          // well, so the removal and the consumption of the purchased lines
+          // are one protocol.
+          await tx.cartItem.deleteMany({ where: { id: line.id, cartId: cart.id } });
+        } else {
+          // The catalog is read under the row lock of the line, so the
+          // quantity of the line and the ceiling of the line belong to the
+          // same locked state of the line. The stock of the ceiling is read
+          // as an unlocked snapshot and never under the lock of the stock
+          // row: the order path takes the stock row first and the line row
+          // second, so taking the stock row here would invert that order and
+          // deadlock with the order path. The ceiling is therefore advisory,
+          // and the authoritative guard is the conditional decrement of the
+          // sale, which refuses the sale when the stock is not there.
+          const catalog = await ProductService.getSellableCatalog(tx, [line.productId]);
+          const product = catalog.get(line.productId);
+          const variant = product?.variants.find((entry) => entry.id === line.variantId);
+          if (!variant) throw new ApiError('NOT_FOUND');
+          // The stock ceiling of a line of a product type that does not track
+          // its inventory is not the stock of the variant.
+          const availableQuantity = stockCeilingFor(product?.productType ?? '', variant.stock);
+          if (quantity > availableQuantity) throw new InsufficientCartStockError(availableQuantity);
+          await tx.cartItem.update({
+            where: { id: line.id },
+            data: { quantity }
+          });
+        }
       });
 
-      if (!cart) {
-        throw new Error('Cart not found');
-      }
-
-      const item = cart.items.find(i => i.id === itemId);
-      if (!item) {
-        throw new Error('Cart item not found');
-      }
-
-      if (quantity <= 0) {
-        await prisma.cartItem.delete({ where: { id: itemId } });
-      } else {
-        await prisma.cartItem.update({
-          where: { id: itemId },
-          data: { quantity }
-        });
-      }
-
-      await this.clearAppliedDiscountCodes(userId);
-      await this.invalidateCache(userId);
       return this.getCart(userId);
     } catch (error) {
       console.error('Error updating cart item:', error);
@@ -514,9 +526,28 @@ export class CartService {
    */
   static async removeFromCart(userId: string, itemId: string): Promise<Cart> {
     try {
-      await prisma.cartItem.deleteMany({ where: { id: itemId } });
-      await this.clearAppliedDiscountCodes(userId);
-      await this.invalidateCache(userId);
+      await this.runCartWrite(async (tx) => {
+        await this.lockCartWrites(tx, userId);
+        // The line is scoped to the cart of the caller, so a customer cannot
+        // delete a line of another customer. The delete of the line takes the
+        // row lock of the line, so the removal and the consumption of the
+        // purchased lines of the order module are one protocol. A writer that
+        // locks a single line has no order of its own, so it is consistent
+        // with the global order of the line locks of a cart.
+        const deleted = await tx.cartItem.deleteMany({
+          where: { id: itemId, cart: { userId } },
+        });
+        if (deleted.count === 0) {
+          // Nothing was deleted. A line that does not exist at all keeps the
+          // idempotent answer of the endpoint, and a line of another customer
+          // is a line the caller does not have.
+          const other = await tx.cartItem.findFirst({ where: { id: itemId }, select: { id: true } });
+          if (other) {
+            throw new ApiError('NOT_FOUND');
+          }
+        }
+      });
+
       return this.getCart(userId);
     } catch (error) {
       console.error('Error removing from cart:', error);
@@ -543,13 +574,24 @@ export class CartService {
    */
   static async clearCart(userId: string): Promise<Cart> {
     try {
-      const cart = await prisma.cart.findUnique({ where: { userId } });
-      if (cart) {
-        await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-      }
-      await this.clearAppliedDiscountCodes(userId);
-      await this.invalidateCache(userId);
-      return this.createEmptyCart(userId);
+      await this.runCartWrite(async (tx) => {
+        // The clear of a cart is a write of that cart, so it joins the
+        // protocol of the writers of the cart: the clear and an add of a line
+        // cannot interleave.
+        await this.lockCartWrites(tx, userId);
+        const cart = await tx.cart.findUnique({ where: { userId } });
+        if (cart) {
+          // The clear writes every line of the cart, so it takes the row lock
+          // of every line of the cart before it deletes them. The delete
+          // takes the row lock of the line as well, but the lock is taken
+          // here in the order of the database, the global order of the line
+          // locks of a cart, so the clear cannot deadlock with the
+          // consumption of the purchased lines.
+          await this.lockCartLines(tx, cart.id);
+          await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+        }
+      });
+      return this.createEmptyCart(userId, await this.storeCurrency());
     } catch (error) {
       console.error('Error clearing cart:', error);
       throw error;
@@ -557,117 +599,357 @@ export class CartService {
   }
 
   // ============================================
+  // Public Methods
+  // ============================================
+
+  /**
+   * Consume the purchased lines of the customer's cart inside the caller's transaction
+   *
+   * Removes a cart line when it is fully purchased and decrements its quantity when only
+   * part of it was purchased. The cart belongs to this module, so the order module asks
+   * this method to give the purchased lines back instead of writing the cart tables.
+   *
+   * The consumption does not take the cart-wide lock of the cart writers: it runs inside
+   * the transaction of the order, which already holds the order row and the stock row of
+   * the purchased variants, and the order must never wait for the cart. The row lock of
+   * the consumed lines is the granularity of this path.
+   *
+   * @param tx Transaction client owned by the caller
+   * @param userId The unique identifier of the user whose cart is consumed
+   * @param purchasedLines The purchased `{ productId, variantId, quantity }` lines
+   * @returns Promise resolving once the purchased lines are removed or decremented
+   *
+   * @example
+   * ```typescript
+   * await CartService.consumePurchasedItems(tx, 'user-123', [{ productId: 'p-1', variantId: 'v-1', quantity: 2 }]);
+   * ```
+   */
+  static async consumePurchasedItems(
+    tx: CartPurchaseTx,
+    userId: string,
+    purchasedLines: Array<{ productId: string; variantId: string; quantity: number }>
+  ): Promise<void> {
+    const purchased = new Map<string, number>();
+    for (const line of purchasedLines) {
+      const key = `${line.productId}:${line.variantId}`;
+      purchased.set(key, (purchased.get(key) ?? 0) + line.quantity);
+    }
+    if (purchased.size === 0) return;
+
+    // The consumption does NOT take the cart-wide lock of `lockCartWrites`.
+    // The order module calls this method from inside the transaction of the
+    // order, which already holds the order row and the stock row of the
+    // purchased variants, and the order must never wait for the cart: a cart
+    // edit that runs while the order is inside this consumption has to be
+    // applied while the order still commits completely. The row lock of the
+    // consumed lines below is the granularity of this path.
+    // The lines of the cart are read in the order of their identifiers, the
+    // same order every read of the lines of a cart uses: the identifier of a
+    // line is a cuid, so the order of the identifiers is the order of the
+    // insertion of the lines in practice.
+    const cart = await tx.cart.findUnique({ where: { userId }, include: { items: { orderBy: { id: 'asc' } } } });
+    if (!cart) return;
+
+    // The purchased lines of the cart, with the quantity that is purchased
+    // from every line.
+    const purchasedByLineId = new Map<string, number>();
+    const purchasedVariants: string[] = [];
+    for (const line of cart.items) {
+      const quantity = purchased.get(`${line.productId}:${line.variantId}`) ?? 0;
+      if (quantity <= 0) continue;
+      purchasedByLineId.set(line.id, quantity);
+      purchasedVariants.push(line.variantId);
+    }
+    if (!purchasedByLineId.size) return;
+
+    // The lines are locked in the order of the database, which is the global
+    // order of the line locks of a cart, so the consumption and the writers
+    // of the cart cannot deadlock with each other. The quantity of a line is
+    // read with the lock, so a concurrent cart edit cannot make it negative.
+    const locked = await this.lockCartLines(tx, cart.id, purchasedVariants);
+
+    for (const line of locked) {
+      const quantity = purchasedByLineId.get(line.id) ?? 0;
+      if (!quantity) continue;
+      // UPDATE and DELETE already take this row lock.
+      if (line.quantity <= quantity) {
+        await tx.cartItem.delete({ where: { id: line.id } });
+      } else {
+        await tx.cartItem.update({ where: { id: line.id }, data: { quantity: { decrement: quantity } } });
+      }
+    }
+  }
+
+  /**
+   * The fulfilment projection of the cart of a customer
+   *
+   * The cart owns the cart and reads the catalog, so it knows the product
+   * type of every line. The checkout reads that projection to resolve the
+   * fulfilment plan of a cart, and the projection is separate from the
+   * public cart response, which keeps its shape.
+   *
+   * @param userId - The unique identifier of the user whose cart is projected
+   * @returns Promise resolving to the fulfilment projection of every cart line
+   */
+  static async getLineFulfillments(userId: string): Promise<CartLineFulfillment[]> {
+    // The lines of the cart are read in the order of their identifiers, the
+    // same order every read of the lines of a cart uses: the answer of the
+    // cart and the consumption of the lines agree on it.
+    const cart = await prisma.cart.findUnique({
+      where: { userId },
+      include: { items: { orderBy: { id: 'asc' } } }
+    });
+    if (!cart) return [];
+
+    const catalog = await ProductService.getSellableCatalog(
+      prisma,
+      cart.items.map((item) => item.productId)
+    );
+
+    return cart.items.map((item) => {
+      const product = catalog.get(item.productId);
+      // A line the catalog does not know carries no product type, so the
+      // default policy of a product type applies to it.
+      const productType = product?.productType ?? '';
+      // The shipping requirement of a line is the shared address rule of a
+      // line, exactly as the public cart response reports it.
+      return {
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        productType,
+        requiresShipping: lineRequiresShippingAddress(productType, product?.requiresShipping ?? true),
+      };
+    });
+  }
+
+  // ============================================
   // Private Methods
   // ============================================
 
   /**
-   * Build Redis cache key for user cart
+   * Run a write of the cart of a customer in one transaction
    *
-   * @param userId - The unique identifier of the user
-   * @returns Formatted cache key string
+   * The write of a cart is a read-modify-write of a quantity, so the whole
+   * write belongs to one transaction. The transaction is retried when the
+   * unique index of `carts.userId` decides the race between two writers that
+   * create the cart of the same customer: the writer that lost the race reads
+   * the cart the winner created and writes its line into that cart.
+   *
+   * @param write The write of the cart, run with the transaction client
+   * @returns Promise resolving with the result of the write
    * @private
    */
-  private static buildCacheKey(userId: string): string {
-    return `${this.CART_CACHE_PREFIX}${userId}`;
-  }
-
-  private static buildDiscountStateKey(userId: string): string {
-    return `${this.CART_DISCOUNT_CACHE_PREFIX}${userId}`;
-  }
-
-  private static async getAppliedDiscountCodes(userId: string): Promise<string[]> {
-    const key = this.buildDiscountStateKey(userId);
-    const cachedCodes = await CacheService.get<unknown>(key);
-    if (Array.isArray(cachedCodes)) {
-      return cachedCodes
-        .filter((code): code is string => typeof code === 'string')
-        .map((code) => code.trim().toUpperCase())
-        .filter((code) => code.length > 0);
-    }
-    const memoryCodes = this.inMemoryDiscountCodes.get(userId);
-    return memoryCodes ? [...memoryCodes] : [];
-  }
-
-  private static async setAppliedDiscountCodes(userId: string, codes: string[]): Promise<void> {
-    const key = this.buildDiscountStateKey(userId);
-    const normalizedCodes = Array.from(
-      new Set(
-        codes
-          .filter((code) => typeof code === 'string')
-          .map((code) => code.trim().toUpperCase())
-          .filter((code) => code.length > 0)
-      )
-    );
-    if (!normalizedCodes.length) {
-      this.inMemoryDiscountCodes.delete(userId);
-      await CacheService.delete(key);
-      return;
-    }
-    this.inMemoryDiscountCodes.set(userId, normalizedCodes);
-    await CacheService.set(key, normalizedCodes, { ttl: this.CART_CACHE_TTL });
-  }
-
-  private static async clearAppliedDiscountCodes(userId: string): Promise<void> {
-    const key = this.buildDiscountStateKey(userId);
-    this.inMemoryDiscountCodes.delete(userId);
-    await CacheService.delete(key);
-  }
-
-  private static async attachAppliedDiscountState(userId: string, cart: Cart): Promise<Cart> {
-    const appliedCodes = await this.getAppliedDiscountCodes(userId);
-    if (!appliedCodes.length || cart.items.length === 0) {
-      if (appliedCodes.length && cart.items.length === 0) {
-        await this.clearAppliedDiscountCodes(userId);
+  private static async runCartWrite(write: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> {
+    let attempt = 0;
+    for (;;) {
+      attempt += 1;
+      try {
+        await prisma.$transaction(async (transaction) => {
+          // The transaction client of the extended client of the repository
+          // is the plain transaction client with the same operations.
+          const tx = transaction as unknown as Prisma.TransactionClient;
+          await write(tx);
+        }, {
+          // The writers of one cart wait for each other on the cart lock, so
+          // the transaction of a writer waits for the writers before it.
+          maxWait: 10_000,
+          timeout: 15_000,
+        });
+        return;
+      } catch (error) {
+        const code = (error as { code?: string } | null | undefined)?.code;
+        if (code !== 'P2002' || attempt >= 3) throw error;
       }
-      return {
-        ...cart,
-        discount: 0,
-        discountAmount: 0,
-        appliedDiscounts: [],
-        total: cart.subtotal + cart.tax + cart.shipping,
-      };
     }
+  }
 
-    const { DiscountEngine } = await import('@/core/discount/engine');
-    const result = await DiscountEngine.calculateDiscount(cart, appliedCodes, { id: userId });
-    const resultCodes = result.appliedDiscounts.map((discount) => discount.code.toUpperCase());
+  /**
+   * Serialize the writers of the cart of a customer
+   *
+   * The cart of a customer is the unit of the write, so the writers of that
+   * cart wait for each other. The lock is a transaction-scoped advisory lock
+   * keyed by the customer, so it is released when the transaction ends and two
+   * customers never wait for each other.
+   *
+   * The lock is taken on the transaction client of the caller, so a writer that
+   * runs inside the transaction of another module joins that transaction and
+   * holds the lock until that transaction ends.
+   *
+   * The lock covers the writers of a cart that own no other lock: an add, a
+   * batch add, an update, a remove and a clear. The consumption of the
+   * purchased lines is the exception and does NOT take it: the order module
+   * calls the consumption from inside the transaction of the order, which
+   * already holds the order row and the stock row of the purchased variants,
+   * and the order must never wait for the cart. A cart edit that runs while
+   * the order is inside the consumption has to be applied while the order
+   * still commits completely, so the consumption locks the rows of the lines
+   * it consumes instead of the cart. Do not "fix" that exception: the order
+   * would wait for the cart, and the order of a customer whose cart is being
+   * written would fail.
+   *
+   * The advisory lock is the lock of the cart and the row lock of a line is
+   * the lock of that line, and the two are one protocol:
+   *
+   * - Every writer of a line takes the row lock of that line, the writers of
+   *   the cart take the advisory lock of the cart first and the row lock of
+   *   the line second, and the consumption of the purchased lines takes the
+   *   row lock of the line only. The consumption therefore never waits for the
+   *   advisory lock, and the order never waits for the cart.
+   * - The lines of a cart are locked in the order of the database, the order
+   *   of the variants under the collation of the database, by every writer
+   *   that locks more than one line. That order is global and must not
+   *   change, so no writer of a cart and no consumption of a cart can
+   *   deadlock with each other.
+   * - The quantity of a line is read and written under the row lock of that
+   *   line, so an absolute write of a quantity cannot overwrite the quantity
+   *   that the consumption of the purchased lines took out of the line.
+   * - The stock ceiling of a line is read under the lock of the line and never
+   *   under the lock of the stock row. The order path takes the stock row
+   *   first and the line row second, so a cart writer that took the stock row
+   *   after the line row would invert that order and deadlock with the order
+   *   path. The ceiling is therefore advisory, and the authoritative guard is
+   *   the conditional decrement of the sale, which carries the predicate that
+   *   the stock has to cover the sale and refuses the sale when it does not.
+   *   The cart can offer a line the stock no longer covers, and the order
+   *   placement rejects it. Do not "fix" that: the cart path must never take
+   *   the stock row lock.
+   *
+   * @param tx The transaction client of the write
+   * @param userId The unique identifier of the owner of the cart
+   * @private
+   */
+  private static async lockCartWrites(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`jiffoo:cart:${userId}`}, 0))::text`;
+  }
 
-    if (resultCodes.length === 0) {
-      await this.clearAppliedDiscountCodes(userId);
-    } else if (
-      resultCodes.length !== appliedCodes.length ||
-      resultCodes.some((code, index) => code !== appliedCodes[index])
-    ) {
-      await this.setAppliedDiscountCodes(userId, resultCodes);
-    }
+  /**
+   * The cart of a customer, created when the customer does not have one yet
+   *
+   * @param tx The transaction client of the write
+   * @param userId The unique identifier of the owner of the cart
+   * @returns Promise resolving to the cart of the customer
+   * @private
+   */
+  private static async ensureCart(tx: Prisma.TransactionClient, userId: string) {
+    const cart = await tx.cart.findUnique({ where: { userId } });
+    if (cart) return cart;
+    return tx.cart.create({ data: { userId, status: 'ACTIVE' } });
+  }
 
+  /**
+   * A line of a cart, locked by its identifier
+   *
+   * The lock is the row lock of the line, the same lock the consumption of
+   * the purchased lines takes, and the lock is scoped to the cart of the
+   * caller: a line of another cart is neither locked nor found.
+   *
+   * A writer that locks a single line has no order of its own, so it is
+   * consistent with the global order of the line locks of a cart.
+   *
+   * @param tx The transaction client of the write
+   * @param cartId The identifier of the cart that owns the line
+   * @param itemId The identifier of the line
+   * @returns Promise resolving to the locked line, null when the cart does not
+   *          hold the line
+   * @private
+   */
+  private static async lockCartLineById(
+    tx: Prisma.TransactionClient,
+    cartId: string,
+    itemId: string
+  ): Promise<LockedCartLine | null> {
+    const rows: Array<{ id: string; productId: string; variantId: string; quantity: number }> = await tx.$queryRaw`
+      SELECT id, "productId", "variantId", quantity FROM public.cart_items
+      WHERE id = ${itemId} AND "cartId" = ${cartId} FOR UPDATE
+    `;
+    if (!rows.length) return null;
+    const row = rows[0];
     return {
-      ...cart,
-      discount: result.discountAmount,
-      discountAmount: result.discountAmount,
-      appliedDiscounts: result.appliedDiscounts.map((discount) => ({
-        id: discount.id,
-        code: discount.code,
-        type: discount.type,
-        value: discount.value,
-        amount: discount.discountAmount,
-      })),
-      total: result.finalTotal,
+      id: row.id,
+      productId: row.productId,
+      variantId: row.variantId,
+      quantity: Number(row.quantity)
     };
   }
 
   /**
-   * Invalidate cached cart for user
+   * The lines of a cart, locked in the order of the database
    *
-   * Deletes the cart from Redis cache to force fresh data on next retrieval.
+   * The lock of every line of the cart is the row lock of that line, the
+   * same lock the consumption of the purchased lines takes. The lines are
+   * locked in the order of their variant, and that order comes from the
+   * database, so every writer of a cart that locks more than one line locks
+   * the lines of that cart in the same order and cannot deadlock with another
+   * writer of that cart.
    *
-   * @param userId - The unique identifier of the user
-   * @returns Promise that resolves when cache is invalidated
+   * The order of the line locks of a cart is global: the order of the
+   * variants under the collation of the database. It must not change, because
+   * a writer that locks the lines of a cart in another order can deadlock
+   * with a writer that locks them in this order. A writer that locks a single
+   * line has no order at all and is consistent with it.
+   *
+   * @param tx The transaction client of the write
+   * @param cartId The identifier of the cart that owns the lines
+   * @param variantIds The variants of the lines to lock, every line of the
+   *                   cart when the list is omitted
+   * @returns Promise resolving to the locked lines, in the order of the locks
    * @private
    */
-  private static async invalidateCache(userId: string): Promise<void> {
-    const cacheKey = this.buildCacheKey(userId);
-    await CacheService.delete(cacheKey);
+  private static async lockCartLines(
+    tx: CartLineLockTx,
+    cartId: string,
+    variantIds?: string[]
+  ): Promise<LockedCartLine[]> {
+    if (variantIds && variantIds.length === 0) return [];
+
+    // The rows are sorted by the database before they are locked, so the locks
+    // are taken in the order of the variants under the collation of the
+    // database. That order is the one and only order of the line locks.
+    const rows: Array<{ id: string; productId: string; variantId: string; quantity: number }> = variantIds
+      ? await tx.$queryRaw`
+          SELECT id, "productId", "variantId", quantity FROM public.cart_items
+          WHERE "cartId" = ${cartId} AND "variantId" IN (${Prisma.join(variantIds)})
+          ORDER BY "variantId" FOR UPDATE
+        `
+      : await tx.$queryRaw`
+          SELECT id, "productId", "variantId", quantity FROM public.cart_items
+          WHERE "cartId" = ${cartId}
+          ORDER BY "variantId" FOR UPDATE
+        `;
+
+    return rows.map((row) => ({
+      id: row.id,
+      productId: row.productId,
+      variantId: row.variantId,
+      quantity: Number(row.quantity)
+    }));
+  }
+
+  /**
+   * The stock ceiling of a line, read under the lock of the line.
+   *
+   * Only the stock is read here: the catalogue of the product was already
+   * read by the caller, and reading the whole catalogue again would make
+   * every add to a cart run the catalogue queries twice. The stock is read
+   * under the lock of the line and never under the lock of the stock row: the
+   * order path takes the stock row first and the line row second, so taking
+   * the stock row here would invert that order and deadlock with the order
+   * path. The ceiling is therefore advisory, and the authoritative guard is
+   * the conditional decrement of the sale, which refuses the sale when the
+   * stock is not there.
+   */
+  private static async lockedStockCeiling(
+    tx: Prisma.TransactionClient,
+    product: { productType: string },
+    variantId: string
+  ): Promise<number> {
+    const stock = await ProductService.getVariantStockLevels([variantId], tx);
+    const level = stock.get(variantId);
+    if (level === undefined) {
+      throw new ApiError('NOT_FOUND');
+    }
+    return stockCeilingFor(product.productType, level);
   }
 
   /**
@@ -682,48 +964,75 @@ export class CartService {
    *
    * Note: Parses product images from typeData JSON field
    */
-  private static async getCartFromDatabase(userId: string): Promise<Cart | null> {
+  private static async getCartFromDatabase(userId: string, currency: string): Promise<Cart | null> {
+    // The lines of the cart are read in the order of their identifiers, the
+    // same order every read of the lines of a cart uses: the answer of the
+    // cart and the consumption of the lines agree on it.
     const cart = await prisma.cart.findUnique({
       where: { userId },
-      include: {
-        items: {
-          include: {
-            product: true,
-            variant: true
-          }
-        }
-      }
+      include: { items: { orderBy: { id: 'asc' } } }
     });
 
     if (!cart) return null;
 
-    const variantIds = cart.items.map(item => item.variantId).filter(Boolean);
-    const stockMap = await InventoryService.getAvailableStockByVariantIds(variantIds);
+    const catalog = await ProductService.getSellableCatalog(
+      prisma,
+      cart.items.map((item) => item.productId)
+    );
+
+    // The amounts of the cart are money, so they are computed with exact
+    // decimal arithmetic: a float sum of the prices of the lines carries a
+    // rounding error, and the storefront would report it.
+    //
+    // The amounts leave the module with the scale of the currency of the
+    // store, so the cart and the quote of the checkout answer the same amount
+    // with the same string.
+    const exponent = currencyExponent(currency);
+    let cartTotal = new Prisma.Decimal(0);
 
     const items: CartItem[] = cart.items.map(item => {
-      const typeData = parseJsonRecord(item.product?.typeData);
+      const product = catalog.get(item.productId);
+      const variant = product?.variants.find((entry) => entry.id === item.variantId);
+      if (!variant) throw new ApiError('NOT_FOUND');
+      const typeData = parseJsonRecord(product?.typeData);
       const images = Array.isArray(typeData?.images)
         ? typeData?.images.filter((image): image is string => typeof image === 'string')
         : [];
-      const availableStock = stockMap.get(item.variantId) ?? 0;
+      const availableStock = variant.stock;
+      // The price of a line is money, so it is an exact decimal and never a
+      // float: the wire carries the exact decimal string.
+      const unitPrice = new Prisma.Decimal(variant.salePrice);
+      // The amount of a line is the exact product of its price and its
+      // quantity, so the total of the cart is the exact sum of the lines.
+      const lineTotal = unitPrice.mul(item.quantity);
+      cartTotal = cartTotal.add(lineTotal);
+      // The shipping requirement of a cart line is the shared address rule of
+      // a line, the same rule the order placement resolves, so the cart and
+      // the order answer the address of a line the same way.
+      const productType = product?.productType ?? '';
       return {
         id: item.id,
         productId: item.productId,
-        productName: item.product?.name || 'Unknown Product',
+        productName: product?.name || 'Unknown Product',
         productImage: images[0] || '',
-        price: Number(item.price),
+        price: scaleAmount(unitPrice, exponent),
         quantity: item.quantity,
         variantId: item.variantId,
-        variantName: item.variant?.name || undefined,
-        variantAttributes: parseJsonRecord(item.variant?.attributes),
-        requiresShipping: item.product?.requiresShipping ?? true,
-        maxQuantity: availableStock,
-        subtotal: Number(item.price) * item.quantity,
-        fulfillmentData: parseJsonRecord(item.fulfillmentData),
+        variantName: variant?.name || undefined,
+        variantAttributes: parseJsonRecord(variant?.attributes),
+        requiresShipping: lineRequiresShippingAddress(productType, product?.requiresShipping ?? true),
+        maxQuantity: stockCeilingFor(productType, availableStock),
+        subtotal: scaleAmount(lineTotal, exponent),
       };
     });
 
-    const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
+    // The amount of the cart leaves the module as an exact decimal string,
+    // the way the quote of the checkout leaves its amounts, and it carries
+    // the scale of the currency of the store.
+    const subtotal = scaleAmount(cartTotal, exponent);
+    // The cart knows no tax and no shipping yet: the quote of the checkout
+    // resolves them, and the total of the cart is the sum of its lines.
+    const total = scaleAmount(cartTotal, exponent);
 
     return {
       id: cart.id,
@@ -732,10 +1041,7 @@ export class CartService {
       subtotal,
       tax: 0,
       shipping: 0,
-      discount: 0,
-      discountAmount: 0,
-      appliedDiscounts: [],
-      total: subtotal,
+      total,
       itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
       status: cart.status,
       createdAt: cart.createdAt.toISOString(),
@@ -750,56 +1056,51 @@ export class CartService {
    * when no cart exists or on errors.
    *
    * @param userId - The unique identifier of the user
+   * @param currency - The currency of the store, the scale of the amounts
    * @returns Empty Cart object with current timestamp
    * @private
    */
-  private static createEmptyCart(userId: string): Cart {
+  private static async createEmptyCart(userId: string, currency: string): Promise<Cart> {
     const now = new Date().toISOString();
+    // The empty cart carries the same exact amounts as a cart with lines:
+    // the amount of the cart is an exact decimal string, never a float, and
+    // it carries the scale of the currency of the store.
+    const zero = scaleAmount(new Prisma.Decimal(0), currencyExponent(currency));
     return {
       id: '',
       userId,
       items: [],
-      total: 0,
+      total: zero,
       itemCount: 0,
-      subtotal: 0,
+      subtotal: zero,
       tax: 0,
       shipping: 0,
-      discount: 0,
-      discountAmount: 0,
-      appliedDiscounts: [],
       status: 'ACTIVE',
       createdAt: now,
       updatedAt: now
     };
   }
 
-  private static normalizeCart(raw: any, userId: string): Cart {
-    const now = new Date().toISOString();
-    const items = Array.isArray(raw?.items) ? raw.items : [];
-    const subtotal = Number(raw?.subtotal ?? 0);
-    const tax = Number(raw?.tax ?? 0);
-    const shipping = Number(raw?.shipping ?? 0);
-    const discount = Number(raw?.discount ?? 0);
-    const discountAmount = Number(raw?.discountAmount ?? discount ?? 0);
-    const total = Number(raw?.total ?? (subtotal + tax + shipping - discount));
-    const itemCount = Number(raw?.itemCount ?? items.reduce((sum: number, item: any) => sum + Number(item?.quantity || 0), 0));
-    const appliedDiscounts = Array.isArray(raw?.appliedDiscounts) ? raw.appliedDiscounts : [];
-
-    return {
-      id: typeof raw?.id === 'string' ? raw.id : '',
-      userId: typeof raw?.userId === 'string' ? raw.userId : userId,
-      items,
-      subtotal,
-      tax,
-      shipping,
-      discount,
-      discountAmount,
-      appliedDiscounts,
-      total,
-      itemCount,
-      status: typeof raw?.status === 'string' ? raw.status : 'ACTIVE',
-      createdAt: typeof raw?.createdAt === 'string' ? raw.createdAt : now,
-      updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : now,
-    };
+  /**
+   * The currency of the store, the scale of the amounts of the cart
+   *
+   * The currency of the store is read through the public service of the
+   * settings module, the same way the quote of the checkout reads it, so the
+   * cart and the quote answer the amounts of a cart with the same scale.
+   *
+   * The read never fails the cart: a settings module that cannot be read
+   * answers the default currency of the store, so the cart stays available.
+   *
+   * @returns Promise resolving to the currency of the store
+   * @private
+   */
+  private static async storeCurrency(): Promise<string> {
+    try {
+      return await systemSettingsService.getShopCurrency();
+    } catch (error) {
+      console.error('Error reading the currency of the store:', error);
+      return 'USD';
+    }
   }
+
 }
