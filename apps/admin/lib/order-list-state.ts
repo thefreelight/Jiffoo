@@ -14,10 +14,6 @@ export const orderListFields: ListFields = {
 export type OrderListQuery = Pick<PaginationParams, 'status' | 'search' | 'paymentStatus' | 'paymentReview' | 'createdFrom' | 'createdTo' | 'customerId'> & {
   sortBy: 'createdAt' | 'totalAmount'; sortOrder: 'asc' | 'desc';
 };
-export function savedOrderListUrl(locale: string, saved: string | null): string {
-  const path = '/' + locale + '/orders';
-  return saved === path || saved?.startsWith(path + '?') ? saved : path;
-}
 export function orderListQuery(url: string, timezone: string, now?: Date): OrderListQuery {
   const state = readListState(url.split('?')[1] ?? '', orderListFields);
   return {

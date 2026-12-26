@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { orderListQuery, savedOrderListUrl } from '../lib/order-list-state';
+import { orderListQuery } from '../lib/order-list-state';
 import { orderHeaderActions, shippingAddressText, trackingUrl } from '../lib/order-detail';
 
 it('builds the same filter and sort from the saved URL, excluding pagination and display labels', () => {
   const url = '/zh-Hans/orders?status=PROCESSING&payment=review&search=buyer&customerId=user-1&customerEmail=buyer%40test.com&date=custom&start=2026-10-12&end=2026-10-13&sortBy=totalAmount&sortOrder=asc&page=3&pageSize=50';
   expect(orderListQuery(url, 'Asia/Shanghai')).toEqual({ status: 'PROCESSING', search: 'buyer', customerId: 'user-1', paymentReview: 'required', paymentStatus: undefined,
     createdFrom: '2026-10-11T16:00:00.000Z', createdTo: '2026-10-13T16:00:00.000Z', sortBy: 'totalAmount', sortOrder: 'asc' });
-  expect(savedOrderListUrl('en', 'https://example.test/en/orders')).toBe('/en/orders');
-  expect(savedOrderListUrl('zh-Hans', url)).toBe(url);
   expect(orderListQuery('/en/orders?sortBy=bad&sortOrder=bad&payment=paid', 'UTC')).toMatchObject({ sortBy: 'createdAt', sortOrder: 'desc', paymentStatus: 'PAID' });
   expect(() => orderListQuery('/en/orders?date=custom&start=2026-10-14&end=2026-10-13', 'UTC')).toThrow();
 });

@@ -330,7 +330,7 @@ async function exportCsv(path: string, data: unknown, locale: string) {
   }));
 }
 export const productsApi = {
-  neighbors: (id: string, params: ReturnType<typeof import('./product-list-state').productListQuery>) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/products/${id}/neighbors`, { params }),
+  neighbors: (id: string, params: ReturnType<typeof import('./product-list-state').productListQuery>, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/products/${id}/neighbors`, { params, signal }),
   bulk: async (action: ProductBulkAction, selection: ProductSelection, options: { dryRun?: boolean; categoryId?: string | null } = {}) => unwrapApiResponse(await apiClient.post<ProductBulkResult>('/admin/products/bulk', { action, selection, ...options })),
   bulkPrices: async (body: BulkPriceRequest) => unwrapApiResponse(await apiClient.post<BulkPriceResult>('/admin/products/bulk-prices', body)),
   export: (selection: ProductSelection, sort: Pick<PaginationParams, 'sortBy' | 'sortOrder'>, locale: string) => exportCsv('/admin/products/export', { selection, ...sort }, locale),
@@ -381,7 +381,7 @@ export interface OrderPrintOrder {
 export interface OrderPrintResult { matched: number; truncated: boolean; orders: OrderPrintOrder[] }
 export interface OrderPrintRequest { selection: OrderPrintSelection; sort?: { sortBy: 'createdAt' | 'totalAmount'; sortOrder: 'asc' | 'desc' } }
 export const ordersApi = {
-  neighbors: (id: string, params: import('./order-list-state').OrderListQuery) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/orders/${id}/neighbors`, { params }),
+  neighbors: (id: string, params: import('./order-list-state').OrderListQuery, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/orders/${id}/neighbors`, { params, signal }),
   getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId'> = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
     apiClient.get('/admin/orders', { params: { page, limit, status, search, paymentStatus, paymentReview, ...options } }),
 

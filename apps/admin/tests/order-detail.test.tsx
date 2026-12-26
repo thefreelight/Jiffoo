@@ -7,7 +7,7 @@ import { ShipOrderDialog } from '../components/orders/ShipOrderDialog';
 import { StoreTimeProvider } from '../lib/store-time';
 import { merchant } from '../../../packages/shared/src/i18n/messages/en/merchant';
 
-const state = vi.hoisted(() => ({ order: {} as any, neighbors: { position: 1, total: 1, previousId: null, nextId: null } as any, neighborQuery: {} as any, cancel: vi.fn(), payment: vi.fn(), ship: vi.fn(), refund: vi.fn(), deliver: vi.fn(), pending: false, error: null as unknown, refetch: vi.fn() }));
+const state = vi.hoisted(() => ({ order: {} as any, neighbors: { position: 1, total: 1, previousId: null, nextId: null } as any, neighborReads: vi.fn(), cancel: vi.fn(), payment: vi.fn(), ship: vi.fn(), refund: vi.fn(), deliver: vi.fn(), pending: false, error: null as unknown, refetch: vi.fn() }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'order-1' }) }));
 vi.mock('next/link', () => ({ default: ({ children, ...props }: any) => <a {...props}>{children}</a> }));
 vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => (key: string, params?: Record<string, string | number>) => {
@@ -16,7 +16,10 @@ vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => (ke
 } }));
 vi.mock('../lib/hooks/use-api', () => ({
   useOrder: () => ({ data: state.order, error: state.error, refetch: state.refetch }),
-  useOrderNeighbors: (_id: string, query: unknown) => { state.neighborQuery = query; return { data: state.neighbors, refetch: vi.fn() }; },
+  useOrderNeighbors: (_id: string, query: unknown, enabled = true) => {
+    if (enabled) state.neighborReads(query);
+    return { data: enabled ? state.neighbors : undefined, refetch: vi.fn() };
+  },
   useDeliverOrder: () => ({ mutate: state.deliver, isPending: state.pending }),
   useShipOrder: () => ({ mutateAsync: state.ship, isPending: state.pending }),
   useRefundOrder: () => ({ mutateAsync: state.refund, isPending: state.pending }),
@@ -47,6 +50,7 @@ async function openAction(name: string) {
 }
 beforeEach(() => {
   sessionStorage.clear();
+  state.neighborReads.mockClear();
   vi.clearAllMocks(); state.pending = false; state.error = null;
   state.neighbors = { position: 1, total: 1, previousId: null, nextId: null };
   state.order = { id: 'order-1', orderNumber: 'JF-20261012-0001', status: 'PROCESSING', paymentStatus: 'PAID', totalAmount: 25, currency: 'USD', createdAt: '2026-10-12T16:00:00Z',
@@ -64,7 +68,10 @@ it('returns to the complete last list URL', async () => {
   sessionStorage.setItem('orders-list:en', url);
   const container = await mount();
   expect(container.querySelector('a')?.getAttribute('href')).toBe(url);
-  expect(state.neighborQuery).toMatchObject({ status: 'PROCESSING', search: 'buyer', sortBy: 'totalAmount', sortOrder: 'asc' });
+  expect(state.neighborReads).toHaveBeenCalled();
+  for (const [query] of state.neighborReads.mock.calls) {
+    expect(query).toMatchObject({ status: 'PROCESSING', search: 'buyer', sortBy: 'totalAmount', sortOrder: 'asc' });
+  }
 });
 it('rejects an external return destination', async () => {
   sessionStorage.setItem('orders-list:en', 'https://example.invalid/en/orders');

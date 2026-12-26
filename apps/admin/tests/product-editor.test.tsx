@@ -9,7 +9,7 @@ import { duplicateDraft, productDraft, productPayload } from '../lib/product-edi
 import { productListQuery } from '../lib/product-list-state';
 import { merchant } from '../../../packages/shared/src/i18n/messages/en/merchant';
 
-const state = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), update: vi.fn(), create: vi.fn(), upload: vi.fn(), currency: 'EUR', query: {} as any }));
+const state = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), update: vi.fn(), create: vi.fn(), upload: vi.fn(), currency: 'EUR', neighborReads: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/en/products/product/edit', useRouter: () => ({ push: state.push, replace: state.replace }) }));
 vi.mock('next/link', () => ({ default: ({ children, href, ...props }: any) => <a href={href} {...props} onClick={event => { event.preventDefault(); state.push(href); }}>{children}</a> }));
 vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => (key: string, params?: Record<string, string | number>) => {
@@ -23,7 +23,10 @@ vi.mock('../lib/hooks/use-api', () => ({
   useCreateProduct: () => ({ mutateAsync: state.create, isPending: false }),
   useUpdateProduct: () => ({ mutateAsync: state.update, isPending: false }),
   useUploadProductImage: () => ({ mutateAsync: state.upload, isPending: false }),
-  useProductNeighbors: (_id: string, query: unknown) => { state.query = query; return { data: { position: 1, total: 2, previousId: null, nextId: 'next' } }; },
+  useProductNeighbors: (id: string, query: unknown, enabled = true) => {
+    if (id && enabled) state.neighborReads(query);
+    return { data: enabled ? { position: 1, total: 2, previousId: null, nextId: 'next' } : undefined };
+  },
 }));
 vi.mock('../lib/store-time', () => ({ useStoreDate: () => ({ timezone: 'Asia/Shanghai' }) }));
 const product = { id: 'product', slug: 'real-slug', currency: 'EUR', name: 'Shirt', spuCode: 'K7M2Q9XA', description: 'Linen', images: ['/a.png', '/b.png'], categoryId: 'category', isActive: true, requiresShipping: true,
@@ -70,6 +73,7 @@ beforeEach(() => {
   sessionStorage.clear(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   state.push.mockReset(); state.replace.mockReset(); state.upload.mockReset(); state.currency = 'EUR';
+  state.neighborReads.mockClear();
   state.update.mockReset().mockImplementation(async ({ data }: any) => ({ ...product, ...data, updatedAt: '2026-10-14T02:00:00Z' }));
   state.create.mockReset().mockImplementation(async (data: any) => ({ ...product, ...data, id: 'created', spuCode: 'NEWCODE8', updatedAt: '2026-10-14T02:00:00Z' }));
 });
@@ -151,7 +155,11 @@ it('continues multiple uploads after each per-file error', async () => {
 });
 it('builds the same product query from a saved filtered list and uses a real storefront slug', async () => {
   sessionStorage.setItem('products-list:en', '/en/products?status=active&category=category&sortBy=price&sortOrder=desc&page=2');
-  await mount(); expect(state.query).toMatchObject({ status: 'active', categoryId: 'category', sortBy: 'price', sortOrder: 'desc' });
+  await mount();
+  expect(state.neighborReads).toHaveBeenCalled();
+  for (const [query] of state.neighborReads.mock.calls) {
+    expect(query).toMatchObject({ status: 'active', categoryId: 'category', sortBy: 'price', sortOrder: 'desc' });
+  }
   expect(document.querySelector('a[aria-label="Next product"]')?.getAttribute('href')).toContain('/en/products/next/edit?status=active');
   await openMenu('More product actions'); const view = Array.from(document.querySelectorAll('a')).find(link => link.textContent === 'View in store')!;
   expect(view.getAttribute('href')).toBe('http://shop.test/en/products/real-slug'); expect(view.target).toBe('_blank'); expect(view.rel).toBe('noopener noreferrer');

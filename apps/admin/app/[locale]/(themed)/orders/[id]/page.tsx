@@ -1,17 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, MoreHorizontal, Package } from 'lucide-react';
+import { AlertTriangle, ExternalLink, MoreHorizontal, Package } from 'lucide-react';
 import { useLocale, useT } from 'shared/src/i18n/react';
 import { formatStoreTimestamp } from 'shared/store-time';
 import { useStoreDate } from '@/lib/store-time';
 import { useOrder, useOrderNeighbors, useDeliverOrder } from '@/lib/hooks/use-api';
-import { orderListQuery, savedOrderListUrl } from '@/lib/order-list-state';
+import { orderListQuery } from '@/lib/order-list-state';
+import { useSavedListUrl } from '@/lib/hooks/use-list-state';
 import { orderHeaderActions, shippingAddressText, trackingUrl } from '@/lib/order-detail';
 import { formatCurrency, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { DetailNeighbors } from '@/components/list/DetailNeighbors';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { StatusShape, PaymentPill } from '@/components/orders/order-badges';
 import { CopyButton } from '@/components/orders/CopyButton';
@@ -31,11 +33,10 @@ export default function OrderDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false), [paymentOpen, setPaymentOpen] = useState(false);
   const [review, setReview] = useState<{ paymentId: string; outcome: 'PAID' | 'NOT_CHARGED' } | null>(null);
   const [refundPayment, setRefundPayment] = useState<{ paymentId: string; providerPaymentId: string; amount: number; currency: string } | undefined>();
-  const [listUrl, setListUrl] = useState('/' + locale + '/orders');
-  useEffect(() => { setListUrl(savedOrderListUrl(locale, sessionStorage.getItem('orders-list:' + locale))); }, [locale]);
+  const { url: listUrl, ready: listReady } = useSavedListUrl(locale, 'orders');
   let query = orderListQuery('/' + locale + '/orders', timezone), invalidQuery = false;
   try { query = orderListQuery(listUrl, timezone); } catch { invalidQuery = true; }
-  const neighbors = useOrderNeighbors(orderId, query, !invalidQuery);
+  const neighbors = useOrderNeighbors(orderId, query, listReady && !invalidQuery);
   const back = <Link href={listUrl} className="text-muted-foreground hover:text-foreground hover:underline">{text('back')}</Link>;
   if (isLoading) return <p role="status" className="text-muted-foreground">{text('loading')}</p>;
   if (error || !order) return <div role="alert" className="space-y-3"><p>{text('error')}</p><Button variant="outline" onClick={() => refetch()}>{text('retry')}</Button><div>{back}</div></div>;
@@ -57,17 +58,10 @@ export default function OrderDetailPage() {
   return <section className="mx-auto min-w-0 max-w-[760px] [&:not(:first-child)]:mt-6">
     <header className="sticky top-0 z-30 space-y-2.5 border-b border-border bg-ground px-4 pb-3.5 pt-4 sm:px-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {back}<nav aria-label={text('orderNavigation')} className="flex items-center gap-1">
-          <span className="mr-1 font-mono text-xs text-faint">{neighbors.data ? (neighbors.data.position ?? '—') + ' / ' + neighbors.data.total : '— / —'}</span>
-          {(['previous', 'next'] as const).map(direction => {
-            const id = direction === 'previous' ? neighbors.data?.previousId : neighbors.data?.nextId;
-            const Icon = direction === 'previous' ? ChevronLeft : ChevronRight;
-            return id ? <Button key={direction} asChild variant="outline" size="icon" className="size-7"><Link aria-label={text(direction)} href={neighborHref(id)}><Icon aria-hidden="true" className="size-3" /></Link></Button>
-              : <Button key={direction} type="button" disabled variant="outline" size="icon" className="size-7" aria-label={text(direction)}><Icon aria-hidden="true" className="size-3" /></Button>;
-          })}
-        </nav>
+        {back}<DetailNeighbors label={text('orderNavigation')} previousLabel={text('previous')}
+          nextLabel={text('next')} neighbors={listReady && !invalidQuery ? neighbors.data : undefined} hrefFor={neighborHref} />
       </div>
-      {(invalidQuery || neighbors.error) && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><p>{text('neighborsError')}</p>{!invalidQuery && <Button type="button" size="sm" variant="outline" onClick={() => neighbors.refetch()}>{text('retry')}</Button>}</div>}
+      {listReady && (invalidQuery || neighbors.error) && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><p>{text('neighborsError')}</p>{!invalidQuery && <Button type="button" size="sm" variant="outline" onClick={() => neighbors.refetch()}>{text('retry')}</Button>}</div>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
           <h1 aria-labelledby="order-title order-id" className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 font-semibold tracking-tight"><span id="order-title" className="text-[22px]">{text('title')}</span><span id="order-id" className="break-all font-mono text-[15px] font-normal text-muted-foreground">{order.orderNumber}</span></h1>

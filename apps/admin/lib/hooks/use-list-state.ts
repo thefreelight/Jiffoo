@@ -24,6 +24,22 @@ export function writeListState(query: string, state: ListState, fields: ListFiel
 export const listChoice = (values: string[], fallback = values[0]): ListField => ({ default: fallback, valid: value => values.includes(value) });
 export const validListDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 
+export function useSavedListUrl(locale: string, list: 'products' | 'orders') {
+  const path = '/' + locale + '/' + list;
+  const [restored, setRestored] = useState<{ path: string; url: string }>();
+  useEffect(() => {
+    let url = path;
+    try {
+      const saved = sessionStorage.getItem(list + '-list:' + locale);
+      if (saved === path || saved?.startsWith(path + '?')) url = saved;
+    } catch {
+      // The default list remains available when browser storage is blocked.
+    }
+    setRestored({ path, url });
+  }, [list, locale, path]);
+  return restored?.path === path ? { url: restored.url, ready: true } : { url: path, ready: false };
+}
+
 export function useListState(fields: ListFields) {
   const pathname = usePathname(), params = useSearchParams();
   const raw = params.toString();

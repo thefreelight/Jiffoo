@@ -115,8 +115,12 @@ export function useProduct(id: string) {
   });
 }
 
-export function useProductNeighbors(id: string, params: ReturnType<typeof import('../product-list-state').productListQuery>) {
-  return useQuery({ queryKey: [...queryKeys.products, 'neighbors', id, params], queryFn: async () => unwrapApiResponse(await productsApi.neighbors(id, params)), enabled: !!id });
+export function useProductNeighbors(id: string, params: ReturnType<typeof import('../product-list-state').productListQuery>, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.products, 'neighbors', id, params],
+    queryFn: async ({ signal }) => unwrapApiResponse(await productsApi.neighbors(id, params, signal)),
+    enabled: !!id && enabled,
+  });
 }
 export function useProductEditorContext() {
   return useQuery({ queryKey: ['product-editor-context'], queryFn: async () => unwrapApiResponse(await apiClient.get<{ currency: string; defaultLocale: string }>('/store/context')) });
@@ -261,7 +265,7 @@ export function useOrder(id: string) {
 export function useOrderNeighbors(id: string, params: import('../order-list-state').OrderListQuery, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.orders, 'neighbors', id, params],
-    queryFn: async () => unwrapApiResponse(await ordersApi.neighbors(id, params)),
+    queryFn: async ({ signal }) => unwrapApiResponse(await ordersApi.neighbors(id, params, signal)),
     enabled: !!id && enabled,
   });
 }
@@ -902,6 +906,7 @@ export function useRecordManualPayment() {
       queryClient.invalidateQueries({ queryKey: queryKeys.order(variables.id) })
       queryClient.invalidateQueries({ queryKey: queryKeys.orders })
       queryClient.invalidateQueries({ queryKey: queryKeys.orderStats })
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard })
     },
   })
 }
@@ -916,6 +921,7 @@ export function useResolvePaymentReview() {
       queryClient.invalidateQueries({ queryKey: queryKeys.order(variables.id) })
       queryClient.invalidateQueries({ queryKey: queryKeys.orders })
       queryClient.invalidateQueries({ queryKey: queryKeys.orderStats })
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard })
     },
   })
 }
