@@ -866,6 +866,28 @@ export function ShippingNativeWorkspace(props: {
     [qsWarehouses, qsSelectedWarehouseId],
   );
 
+  const [qsNewWhSmartText, setQsNewWhSmartText] = useState('');
+
+  const applySmartWarehouseAddress = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      toast.error('请先粘贴寄件地址信息');
+      return;
+    }
+    const parsed = parseChineseAddress(trimmed);
+    if (!parsed.name && !parsed.mobile && !parsed.address) {
+      toast.error('未能识别出寄件人、手机号或地址，请检查粘贴内容');
+      return;
+    }
+    if (parsed.name) setQsNewWhName(parsed.name);
+    if (parsed.mobile) setQsNewWhMobile(parsed.mobile);
+    if (parsed.address) setQsNewWhAddr(parsed.address);
+    if (!qsNewWhLabel.trim() && parsed.name) {
+      setQsNewWhLabel(parsed.name);
+    }
+    toast.success('已智能识别并填充仓库寄件信息');
+  };
+
   const addWarehouse = () => {
     const label = qsNewWhLabel.trim() || qsNewWhName.trim();
     const name = qsNewWhName.trim();
@@ -878,6 +900,7 @@ export function ShippingNativeWorkspace(props: {
     const id = `wh_${Date.now()}`;
     persistWarehouses([...qsWarehouses, { id, label, name, mobile, address }]);
     setQsSelectedWarehouseId(id);
+    setQsNewWhSmartText('');
     setQsNewWhLabel('');
     setQsNewWhName('');
     setQsNewWhMobile('');
@@ -1494,15 +1517,40 @@ export function ShippingNativeWorkspace(props: {
               </p>
             ) : null}
             {qsAddingWarehouse ? (
-              <div className="grid gap-2 pt-1 md:grid-cols-4">
-                <Input value={qsNewWhLabel} onChange={(e) => setQsNewWhLabel(e.target.value)} placeholder="仓库名称（如：深圳南山仓）" className="h-8 bg-white text-xs" />
-                <Input value={qsNewWhName} onChange={(e) => setQsNewWhName(e.target.value)} placeholder="寄件人姓名" className="h-8 bg-white text-xs" />
-                <Input value={qsNewWhMobile} onChange={(e) => setQsNewWhMobile(e.target.value)} placeholder="寄件人手机" className="h-8 bg-white text-xs" />
-                <div className="flex gap-1.5">
-                  <Input value={qsNewWhAddr} onChange={(e) => setQsNewWhAddr(e.target.value)} placeholder="仓库完整地址" className="h-8 bg-white text-xs" />
-                  <Button type="button" size="sm" className="h-8 shrink-0 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700" onClick={addWarehouse}>
-                    保存
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200/80 bg-blue-50/50 p-2">
+                  <Input
+                    value={qsNewWhSmartText}
+                    onChange={(e) => setQsNewWhSmartText(e.target.value)}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData('text');
+                      if (pasted.trim()) {
+                        window.setTimeout(() => applySmartWarehouseAddress(pasted), 0);
+                      }
+                    }}
+                    placeholder="粘贴一整段寄件地址（姓名 手机号 省市区详细地址），自动识别填充"
+                    className="h-8 flex-1 min-w-[220px] bg-white text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 shrink-0 border-blue-200 bg-white px-2.5 text-xs text-blue-700 hover:bg-blue-50"
+                    onClick={() => applySmartWarehouseAddress(qsNewWhSmartText)}
+                  >
+                    智能识别
                   </Button>
+                </div>
+                <div className="grid gap-2 md:grid-cols-4">
+                  <Input value={qsNewWhLabel} onChange={(e) => setQsNewWhLabel(e.target.value)} placeholder="仓库名称（如：深圳南山仓）" className="h-8 bg-white text-xs" />
+                  <Input value={qsNewWhName} onChange={(e) => setQsNewWhName(e.target.value)} placeholder="寄件人姓名" className="h-8 bg-white text-xs" />
+                  <Input value={qsNewWhMobile} onChange={(e) => setQsNewWhMobile(e.target.value)} placeholder="寄件人手机" className="h-8 bg-white text-xs" />
+                  <div className="flex gap-1.5">
+                    <Input value={qsNewWhAddr} onChange={(e) => setQsNewWhAddr(e.target.value)} placeholder="仓库完整地址" className="h-8 bg-white text-xs" />
+                    <Button type="button" size="sm" className="h-8 shrink-0 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700" onClick={addWarehouse}>
+                      保存
+                    </Button>
+                  </div>
                 </div>
               </div>
             ) : null}
