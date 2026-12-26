@@ -12,6 +12,8 @@ RUN pnpm --filter admin build && pnpm --filter shop build
 
 FROM base AS dependencies
 COPY . .
+# Reuse the verified engines for this platform and lockfile in Prisma's own cache.
+COPY --from=build /root/.cache/prisma /root/.cache/prisma
 RUN pnpm install --prod --frozen-lockfile
 COPY --from=build /app/apps/api/prisma ./apps/api/prisma
 RUN DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jiffoo_core_test pnpm --filter api exec prisma generate
