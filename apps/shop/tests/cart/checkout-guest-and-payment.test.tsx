@@ -162,6 +162,21 @@ describe('the checkout page', () => {
       quiet.mockRestore();
     });
 
+    it('recovers from one failed guest bootstrap without replaying checkout', async () => {
+      h.api.ensureGuestSession.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      h.api.post.mockResolvedValue({ success: true, data: { payUrl: 'https://qr.alipay.com/example', amount: '68.00' } });
+      render(<CheckoutPage />);
+      await act(async () => {
+        screen.getByText('pay').click();
+        screen.getByText('pay').click();
+      });
+      await screen.findByRole('img', { name: '支付宝付款二维码' });
+      expect(h.api.ensureGuestSession).toHaveBeenCalledTimes(2);
+      expect(h.orders.createOrder).toHaveBeenCalledTimes(1);
+      expect(h.api.post).toHaveBeenCalledTimes(1);
+      expect(h.toast).not.toHaveBeenCalled();
+    });
+
     it('does not send an order when the guest session cannot be opened, and says so in words', async () => {
       h.api.ensureGuestSession.mockResolvedValue(false);
       render(<CheckoutPage />);
@@ -170,8 +185,8 @@ describe('the checkout page', () => {
       await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
       expect(h.orders.createOrder).not.toHaveBeenCalled();
       expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({
-        title: '下单失败',
-        description: '发生错误，请重试。',
+        title: '暂时无法开始结账',
+        description: expect.stringContaining('尚未下单'),
       }));
     });
   });
