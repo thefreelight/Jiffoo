@@ -4,6 +4,7 @@ import { tryNativeCart } from './cart';
 import { tryNativeOrderRead } from './orders';
 import { tryNativeAdminOrders } from './admin-orders';
 import { tryNativeAdminWrites, processNativePendingRefunds } from './admin-writes';
+import { processNativeCreatorCrmAutopilot } from './creator-crm-autopilot';
 import { tryNativeAdminWebhooks } from './admin-webhooks';
 import { tryNativeAdminUsers } from './admin-users';
 import { tryNativeAdminStaff } from './admin-staff';
@@ -507,6 +508,7 @@ export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'domesticShipments', run: (env) => processNativeDomesticShipmentTracking(env) },
   { name: 'odooHandOvers', run: (env) => processNativeExternalOrderRetries(env) },
   { name: 'refundFollowUps', run: (env) => processNativePendingRefunds(env) },
+  { name: 'creatorCrmAutopilot', run: (env) => processNativeCreatorCrmAutopilot(env) },
   { name: 'jobs', run: (env) => processNativeJobsSync(env) },
   { name: 'walletReservations', run: (env) => expireNativeWalletReservations(env) },
   { name: 'currencyReservations', run: (env) => expireNativeCurrencyReservations(env) },

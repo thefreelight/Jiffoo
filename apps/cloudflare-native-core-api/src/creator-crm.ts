@@ -2,6 +2,7 @@ import type { NativeAuthEnv } from './auth';
 import { requireAdminPermission } from './admin-access';
 import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
 import { isNativePluginEnabled } from './plugin-enabled';
+import { insertDiscoveredCreator, renderWechatIcebreaker } from './creator-crm-autopilot';
 
 function result(data: unknown, status = 200) {
   return Response.json(
@@ -14,6 +15,55 @@ const key = (value: string) => value.normalize('NFKC').toLowerCase().trim();
 
 export async function tryCreatorCrm(request: Request, env: NativeAuthEnv): Promise<Response | null> {
   const url = new URL(request.url);
+  if (url.pathname === '/api/v1/extensions/plugin/creator-crm/api/webhook/ingest') {
+    if (request.method !== 'POST') return result('METHOD_NOT_ALLOWED', 405);
+    if (!(await isNativePluginEnabled(env, 'creator-crm'))) return result('PLUGIN_NOT_ENABLED', 404);
+    const auth = request.headers.get('authorization') ?? '';
+    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (!token) return result('UNAUTHORIZED', 401);
+    const planRow = await env.DB.prepare(
+      `SELECT id,name,wechat_template FROM native_creator_plans WHERE webhook_token=?1 AND webhook_token<>''`,
+    )
+      .bind(token)
+      .first<{ id: string; name: string; wechat_template: string }>();
+    if (!planRow) return result('UNAUTHORIZED', 401);
+    const payload = await request.json<Record<string, unknown>>().catch(() => null);
+    if (!payload || typeof payload !== 'object') return result('INVALID', 400);
+    const rawItems = Array.isArray(payload.items) ? payload.items : [payload];
+    let inserted = 0;
+    let skipped = 0;
+    for (const raw of rawItems.slice(0, 100)) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        skipped += 1;
+        continue;
+      }
+      const item = raw as Record<string, unknown>;
+      const channel = item.channel === 'wechat' ? 'wechat' : 'email';
+      const platform = typeof item.platform === 'string' ? item.platform : '';
+      const handle = typeof item.handle === 'string' ? item.handle : '';
+      const contact = typeof item.contact === 'string' ? item.contact : '';
+      const source = typeof item.source === 'string' && item.source.trim() ? item.source : 'webhook';
+      const topic = typeof item.topic === 'string' ? item.topic : '';
+      const draft =
+        typeof item.draft === 'string' && item.draft.trim()
+          ? item.draft
+          : channel === 'wechat' && handle && platform
+            ? renderWechatIcebreaker({ handle, platform, topic }, planRow)
+            : '';
+      const res = await insertDiscoveredCreator(env.DB, planRow.id, 'autopilot:webhook', {
+        platform,
+        handle,
+        channel,
+        contact,
+        source,
+        topic,
+        draft,
+      });
+      if (res.inserted) inserted += 1;
+      else skipped += 1;
+    }
+    return result({ plan: planRow.id, inserted, skipped });
+  }
   if (url.pathname !== '/api/v1/extensions/plugin/creator-crm/api/admin/workspace') return null;
   if (!['GET', 'POST'].includes(request.method)) return result('METHOD_NOT_ALLOWED', 405);
   // Reading a roster reveals business contact details. Require management access even on reads.
@@ -23,13 +73,18 @@ export async function tryCreatorCrm(request: Request, env: NativeAuthEnv): Promi
   const db = env.DB,
     actor = gate.admin.id;
   if (request.method === 'GET') {
+    const todayStart = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
     const plans = (
       await db
         .prepare(
-          `SELECT p.id,p.name,p.target,COUNT(m.id) AS total,COUNT(m.partner_id) AS verified
+          `SELECT p.id,p.name,p.target,p.autopilot_enabled,p.daily_email_limit,p.follow_up_days_1,p.follow_up_days_2,
+                  p.youtube_keywords,p.feishu_webhook_url,p.webhook_token,p.email_template,p.wechat_template,
+                  COUNT(m.id) AS total,COUNT(m.partner_id) AS verified,
+                  SUM(CASE WHEN m.channel='email' AND m.last_outreach_at >= ?1 THEN 1 ELSE 0 END) AS sent_today
  FROM native_creator_plans p LEFT JOIN native_creator_members m ON m.plan_id=p.id
  GROUP BY p.id ORDER BY p.created_at DESC,p.id`,
         )
+        .bind(todayStart)
         .all<{ id: string }>()
     ).results;
     const plan = plans.find((x) => x.id === url.searchParams.get('plan'))?.id ?? plans[0]?.id;
@@ -37,7 +92,7 @@ export async function tryCreatorCrm(request: Request, env: NativeAuthEnv): Promi
       ? (
           await db
             .prepare(
-              `SELECT id,owner_id,platform,handle,channel,contact,source,topic,stage,stopped,follow_up,draft,partner_id,revision,history
+              `SELECT id,owner_id,platform,handle,channel,contact,source,topic,stage,stopped,follow_up,draft,partner_id,revision,history,outreach_count,last_outreach_at,feishu_notified_at
  FROM native_creator_members WHERE plan_id=? ORDER BY follow_up IS NULL,follow_up,id`,
             )
             .bind(plan)
@@ -61,6 +116,61 @@ export async function tryCreatorCrm(request: Request, env: NativeAuthEnv): Promi
   }
   try {
     const op = field('op');
+    if (op === 'autopilot') {
+      const planId = field('plan');
+      const enabled = body.autopilot_enabled ? 1 : 0;
+      const dailyLimit =
+        typeof body.daily_email_limit === 'number' && Number.isInteger(body.daily_email_limit)
+          ? Math.max(1, Math.min(200, body.daily_email_limit))
+          : 20;
+      const follow1 =
+        typeof body.follow_up_days_1 === 'number' && Number.isInteger(body.follow_up_days_1)
+          ? Math.max(1, Math.min(30, body.follow_up_days_1))
+          : 3;
+      const follow2 =
+        typeof body.follow_up_days_2 === 'number' && Number.isInteger(body.follow_up_days_2)
+          ? Math.max(1, Math.min(60, body.follow_up_days_2))
+          : 7;
+      const youtubeKeywords = field('youtube_keywords', 500, true);
+      const youtubeApiKey = field('youtube_api_key', 256, true);
+      const feishuWebhook = field('feishu_webhook_url', 500, true);
+      if (feishuWebhook && !/^https:\/\//.test(feishuWebhook)) return result('INVALID', 400);
+      const emailTemplate = field('email_template', 4000, true);
+      const wechatTemplate = field('wechat_template', 2000, true);
+      const existing = await db
+        .prepare('SELECT webhook_token,youtube_api_key FROM native_creator_plans WHERE id=?1')
+        .bind(planId)
+        .first<{ webhook_token: string; youtube_api_key: string }>();
+      if (!existing) return result('MISSING', 404);
+      const nextToken =
+        body.rotate_token || !existing.webhook_token
+          ? `ccrm_${crypto.randomUUID().replaceAll('-', '')}`
+          : existing.webhook_token;
+      const nextYtKey = youtubeApiKey || existing.youtube_api_key;
+      await db
+        .prepare(
+          `UPDATE native_creator_plans
+           SET autopilot_enabled=?1, daily_email_limit=?2, follow_up_days_1=?3, follow_up_days_2=?4,
+               youtube_keywords=?5, youtube_api_key=?6, feishu_webhook_url=?7, webhook_token=?8,
+               email_template=?9, wechat_template=?10
+           WHERE id=?11`,
+        )
+        .bind(
+          enabled,
+          dailyLimit,
+          follow1,
+          follow2,
+          youtubeKeywords,
+          nextYtKey,
+          feishuWebhook,
+          nextToken,
+          emailTemplate,
+          wechatTemplate,
+          planId,
+        )
+        .run();
+      return result({ plan: planId, webhook_token: nextToken });
+    }
     if (op === 'plan' || op === 'target') {
       const target = body.target;
       if (typeof target !== 'number' || !Number.isInteger(target) || target < 1 || target > 1000000)

@@ -29,7 +29,23 @@ type Member = {
 type Workspace = {
   actor: string;
   plan?: string;
-  plans: Array<{ id: string; name: string; target: number; verified: number; total: number }>;
+  plans: Array<{
+    id: string;
+    name: string;
+    target: number;
+    verified: number;
+    total: number;
+    autopilot_enabled?: number;
+    daily_email_limit?: number;
+    follow_up_days_1?: number;
+    follow_up_days_2?: number;
+    youtube_keywords?: string;
+    feishu_webhook_url?: string;
+    webhook_token?: string;
+    email_template?: string;
+    wechat_template?: string;
+    sent_today?: number;
+  }>;
   items: Member[];
 };
 const path = '/extensions/plugin/creator-crm/api/admin/workspace';
@@ -46,6 +62,7 @@ const titles: Record<string, string> = {
   verify: '关联已注册的推广者',
   stop: '停止该联系人在全部计划中的邀约',
   save: '保存草稿',
+  autopilot: '全自动拓展引擎（Auto-Pilot）',
 };
 const panel = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 const selectStyle = 'rounded-lg border border-slate-200 bg-white p-2 text-sm';
@@ -169,6 +186,9 @@ export function CreatorWorkspace() {
                 </option>
               ))}
             </select>
+            <Button variant="outline" onClick={() => setDialog('autopilot')}>
+              {c.autopilot_enabled ? `全自动运行中 (${c.sent_today ?? 0}/${c.daily_email_limit ?? 20})` : '开启全自动拓展'}
+            </Button>
             <Button variant="outline" onClick={() => query.refetch()}>
               刷新
             </Button>
@@ -391,6 +411,14 @@ export function CreatorWorkspace() {
                 ...fields,
                 op: dialog,
                 ...(fields.target ? { target: Number(fields.target) } : {}),
+                ...(dialog === 'autopilot'
+                  ? {
+                      autopilot_enabled: fields.autopilot_enabled === 'on',
+                      daily_email_limit: Number(fields.daily_email_limit || 20),
+                      follow_up_days_1: Number(fields.follow_up_days_1 || 3),
+                      follow_up_days_2: Number(fields.follow_up_days_2 || 7),
+                    }
+                  : {}),
               });
             }}
           >
@@ -417,6 +445,86 @@ export function CreatorWorkspace() {
               </>
             )}
             {dialog === 'follow' && field('date', '跟进日期', 'date')}
+            {dialog === 'autopilot' && c && (
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    name="autopilot_enabled"
+                    defaultChecked={Boolean(c.autopilot_enabled)}
+                  />
+                  启用全自动拓展（自动发信、3/7天自动跟进、YouTube发现、飞书推送）
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="block text-xs">
+                    每日邮件上限
+                    <Input
+                      className="mt-1"
+                      name="daily_email_limit"
+                      type="number"
+                      min={1}
+                      max={200}
+                      defaultValue={c.daily_email_limit ?? 20}
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    首次跟进(天)
+                    <Input
+                      className="mt-1"
+                      name="follow_up_days_1"
+                      type="number"
+                      min={1}
+                      max={30}
+                      defaultValue={c.follow_up_days_1 ?? 3}
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    二次跟进(天)
+                    <Input
+                      className="mt-1"
+                      name="follow_up_days_2"
+                      type="number"
+                      min={1}
+                      max={60}
+                      defaultValue={c.follow_up_days_2 ?? 7}
+                    />
+                  </label>
+                </div>
+                <label className="block text-xs">
+                  YouTube 自动发现关键词（逗号分隔，每小时自动抓公开邮箱入库）
+                  <Input
+                    className="mt-1"
+                    name="youtube_keywords"
+                    defaultValue={c.youtube_keywords ?? ''}
+                    placeholder="eSIM travel, digital nomad, Japan travel vlog"
+                  />
+                </label>
+                <label className="block text-xs">
+                  YouTube Data API Key（选填，留空则保留已存密钥或全局密钥）
+                  <Input className="mt-1" name="youtube_api_key" type="password" placeholder="AIza..." />
+                </label>
+                <label className="block text-xs">
+                  飞书机器人 Webhook URL（国内微信达人自动生成话术并推送待加清单）
+                  <Input
+                    className="mt-1"
+                    name="feishu_webhook_url"
+                    defaultValue={c.feishu_webhook_url ?? ''}
+                    placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+                  />
+                </label>
+                {c.webhook_token && (
+                  <div className="rounded-lg bg-slate-50 p-3 text-xs">
+                    <p className="font-semibold text-slate-700">外部采集器自动入库 Webhook</p>
+                    <p className="mt-1 break-all font-mono text-slate-600">
+                      POST /api/v1/extensions/plugin/creator-crm/api/webhook/ingest
+                    </p>
+                    <p className="mt-1 break-all font-mono text-slate-600">
+                      Authorization: Bearer {c.webhook_token}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
             {['advance', 'verify', 'follow', 'note', 'stop'].includes(dialog) &&
               field('note', '沟通备注', 'text', dialog === 'note')}
             <Button disabled={save.isPending} type="submit">
