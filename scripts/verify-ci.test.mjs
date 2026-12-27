@@ -25,10 +25,10 @@ function reports() {
       fullApiFiles: group === 'api' ? ['tests/a.test.ts', 'tests/b.test.ts', 'tests/c.test.ts', 'tests/d.test.ts'] : [],
       apiFiles: group === 'api' ? ['tests/' + 'abcd'[Number(shard[0]) - 1] + '.test.ts'] : [],
       outputs: plan.filter(([name]) => name.startsWith('Run ')).map(([name]) => ({
-        name, kind: group.startsWith('update-') ? 'update' : group === 'backup' ? 'backup' : group === 'release-verify' ? 'release' : group === 'compose' ? 'compose' : name === 'Run browser E2E' ? 'e2e' : 'vitest',
+        name, kind: group.startsWith('update-') ? 'update' : group === 'backup' ? 'backup' : group === 'release-verify' ? 'release' : group === 'compose' ? 'compose' : name === 'Run browser E2E' ? 'e2e' : name === 'Run verification script tests' ? 'node' : 'vitest',
         output: ['compose', 'release-verify', 'backup', 'update-no-migration', 'update-migration'].includes(group) ? `${group.startsWith('update-') ? 'Update' : group === 'compose' ? 'Compose' : group === 'backup' ? 'Backup' : 'Release'} start time: 2026-10-11T00:00:00.000Z\n${group.startsWith('update-') ? 'Update' : group === 'compose' ? 'Compose' : group === 'backup' ? 'Backup' : 'Release'} results: 1 passed, 0 failed, 0 skipped\n${group.startsWith('update-') ? 'Update' : group === 'compose' ? 'Compose' : group === 'backup' ? 'Backup' : 'Release'} duration: 1.00s\n\n| Check | Result | Duration | Error or skipped reason |\n| --- | --- | --- | --- |\n| Fixture | PASS | 1.00s | |\n` : name === 'Run browser E2E'
           ? 'Playwright start time: 2026-10-08T00:00:00.000Z\nPlaywright results: 1 passed, 0 failed, 0 skipped\n'
-          : '   Start at  00:00:00\n Test Files  1 passed (1)\n      Tests  1 passed (1)\n',
+          : name === 'Run verification script tests' ? 'Node test start time: 2026-10-08T00:00:00.000Z\nℹ tests 1\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\n' : '   Start at  00:00:00\n Test Files  1 passed (1)\n      Tests  1 passed (1)\n',
       })),
     };
   }));

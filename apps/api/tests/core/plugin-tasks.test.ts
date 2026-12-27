@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { Client } from 'pg';
 import { sweepPluginRecovery } from '@/core/admin/extension-installer/plugin-recovery';
@@ -283,13 +284,35 @@ it('renews a real 45-second invocation and reports progress beyond the gateway t
 it('two OS workers race one live claim and a killed owned worker is reclaimed with a higher fence', async () => {
   const f = await fixture(); const task = await f.enqueue();
   const messages: any[] = [];
+  const started = performance.now();
+  const trace: object[] = [];
+  const record = (kind: string, details: object = {}) => {
+    if (trace.length >= 48) trace.shift();
+    trace.push({ ms: Math.round(performance.now() - started), kind, ...details });
+  };
+  let phase = 'start children';
   const children = [0, 1].map(() => {
     const child = fork(path.resolve('tests/fixtures/plugin-task-worker.ts'), [], { execArgv: ['--import', 'tsx'], env: { ...process.env, G1_TASK_INSTALLATION_ID: f.installationId }, silent: true, windowsHide: true });
-    child.on('message', message => messages.push({ child, ...(message as object) }));
+    child.on('message', (message: { kind: string; fence?: string; claimId?: string; code?: string }) => {
+      messages.push({ child, ...message });
+      record(message.kind, { pid: child.pid, fence: message.fence, claimId: message.claimId, code: message.code });
+    });
+    createInterface({ input: child.stdout! }).on('line', line => {
+      if (line.length > 4096 || !line.startsWith('{')) return;
+      try {
+        const { event, taskId, fence, leaseUntil, claimId, taskError } = JSON.parse(line);
+        if (taskId === task.id && ['plugin_task_started', 'plugin_task_lease_renewed', 'plugin_task_settle_failed'].includes(event)) {
+          record(event, { pid: child.pid, fence, leaseUntil, claimId, taskError });
+        }
+      } catch { /* Ignore output other than structured task events. */ }
+    });
+    child.stderr!.resume();
+    child.on('exit', (code, signal) => record('child-exit', { pid: child.pid, code, signal }));
     return child;
   });
   try {
     await eventually(async () => messages.filter(m => m.kind === 'ready').length === 2, SETTLE_DEADLINE_MS);
+    phase = 'race initial claim';
     for (const child of children) child.send({ kind: 'tick' });
     await eventually(async () => messages.filter(m => m.kind === 'tick-complete').length === 2);
     await eventually(async () => messages.some(m => m.kind === 'claimed'));
@@ -298,9 +321,13 @@ it('two OS workers race one live claim and a killed owned worker is reclaimed wi
     const staleTask = await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } });
     const slot = await prisma.pluginTaskExecutionSlot.findFirstOrThrow({ where: { taskId: task.id } });
     const stale: TaskClaim = { task: staleTask, hook: null, claimId: first.claimId, fence: BigInt(first.fence), generation: staleTask.generation!, zipHash: staleTask.zipHash!, bootNonce: first.bootNonce, deadlineAt: staleTask.deadlineAt!, slotId: slot.id };
+    phase = 'confirm exit and lease expiry';
     const exited = once(first.child, 'exit'); first.child.kill('SIGKILL'); await exited;
     await prisma.coreProcess.update({ where: { bootNonce: first.bootNonce }, data: { state: 'DEAD_CONFIRMED', deathConfirmedAt: new Date(), deathProof: { source: 'test-owned-child-exit', pid: first.child.pid } } });
+    record('owner-death-confirmed', { pid: first.child.pid });
     await eventually(async () => (await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } })).leaseUntil!.getTime() <= Date.now());
+    record('lease-expired');
+    phase = 'reclaim and reject stale fence';
     const survivor = children.find(child => child !== first.child)!;
     survivor.send({ kind: 'tick' });
     await eventually(async () => messages.filter(m => m.kind === 'claimed').length === 2);
@@ -308,14 +335,31 @@ it('two OS workers race one live claim and a killed owned worker is reclaimed wi
     expect(BigInt(next.fence)).toBeGreaterThan(BigInt(first.fence)); expect(next.claimId).not.toBe(first.claimId);
     await expect(prisma.$transaction(tx => assertTaskClaim(tx, stale))).rejects.toMatchObject({ code: 'PLUGIN_TASK_CLAIM_LOST' });
     await expect(withTaskScope({ installationId: f.installationId, generation:stale.generation, zipHash:stale.zipHash, request: false, principal: null, actorId: 'stale-test', claim: stale }, () => f.api.enqueue('render', 1, {}, { idempotencyKey: 'stale-enqueue' }))).rejects.toMatchObject({ code: 'PLUGIN_TASK_CLAIM_LOST' });
+    phase = 'release and observe terminal state';
+    record('release-sent', { pid: survivor.pid, claimId: next.claimId });
     survivor.send({ kind: 'release' });
-    await eventually(async () => (await f.run(() => f.api.get(task.id))).status === 'succeeded', LEASE_EXPIRY_DEADLINE_MS);
+    await eventually(async () => {
+      const row = await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id }, select: { status: true } });
+      if (row.status !== 'RUNNING' && row.status !== 'SUCCEEDED') throw new Error(`Reclaimed task left its claim with status ${row.status}`);
+      return row.status === 'SUCCEEDED'
+        && messages.some(m => m.child === survivor && m.kind === 'release-accepted')
+        && messages.some(m => m.child === survivor && m.kind === 'execution-returning' && m.claimId === next.claimId);
+    }, LEASE_EXPIRY_DEADLINE_MS);
+    expect(messages.filter(m => m.child === survivor && m.kind === 'release-accepted')).toHaveLength(1);
+    expect(messages.filter(m => m.child === survivor && m.kind === 'execution-returning' && m.claimId === next.claimId)).toHaveLength(1);
+    expect((await f.run(() => f.api.get(task.id))).status).toBe('succeeded');
+    record('succeeded');
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'task-reclaim-fixture', phase, trace }));
+    throw error;
   } finally {
     for (const child of children) if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, 'exit'); child.send({ kind: 'stop' });
       const stopped = await Promise.race([exited.then(() => true), delay(STOP_GRACE_MS).then(() => false)]);
       if (!stopped) { child.kill('SIGKILL'); await exited; }
     }
+    await releaseProcessFixtures(messages.filter(m => m.kind === 'ready').map(m => m.bootNonce));
+    if (process.env.VERIFY_WORKER_TRACE === '1') console.info(JSON.stringify({ event: 'task-reclaim-fixture', phase, trace }));
   }
 }, 540_000);
 

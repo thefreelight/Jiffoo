@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions } from './verify-selection.mjs';
-import { apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps } from './verify-steps.mjs';
+import { apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
 import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
 
 test('API prerequisites work on a fresh checkout for scoped quick, default, shard, and full plans', () => {
@@ -153,7 +153,7 @@ test('conservative selection excludes every CI-only wrapper and inventory reject
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'apps'], { encoding: 'utf8' }).split('\0').filter(file => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file));
   const wrappers = files.filter(file => {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-    return /\b(?:spawn|spawnSync|execFile|execFileSync|fork)\s*\(/.test(source) && [...ciOnlyScriptTests].some(script => source.includes(script));
+    return /\b(?:spawn|spawnSync|execFile|execFileSync|fork)\s*\(/.test(source) && [...ciOnlyScriptTests, 'scripts/verify-ci.test.mjs'].some(script => source.includes(script));
   });
   assert.deepEqual([...new Set(wrappers), 'apps/shop/tests/availability-http.test.ts'].sort(), [...ciOnlyVitestWrappers].sort());
   const selected = mandatorySuites(['packages/shared/src/index.ts'], ['api'], files).map(item => item.file);
@@ -256,7 +256,7 @@ test('existing invocation catalogues retain their behavior apart from explicit q
   const original = execFileSync('git', ['show', 'HEAD:scripts/verify-steps.mjs'], { encoding: 'utf8' });
   const executable = original.replace(/^import \{ localQuickVitestExclusions \} from '\.\/verify-selection\.mjs';\r?\n/m, '');
   const previous = await import(`data:text/javascript;base64,${Buffer.from('const localQuickVitestExclusions = () => [];\n' + executable).toString('base64')}`);
-  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', 'Lint Admin', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
+  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', 'Lint Admin', 'Run verification script tests', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
   assert.deepEqual(withoutExclusions(localSteps('url')), withoutExclusions(previous.localSteps('url')));
   assert.deepEqual(withoutExclusions(localSteps('url', true)), withoutExclusions(previous.localSteps('url', true)));
   for (const app of ['api', 'admin', 'shop']) {
@@ -264,6 +264,17 @@ test('existing invocation catalogues retain their behavior apart from explicit q
     files[app].push('tests/example.test.ts');
     assert.deepEqual(withoutExclusions(localSteps('url', true, ['selected'], files)), withoutExclusions(previous.localSteps('url', true, ['selected'], files)));
   }
+});
+
+test('implicit quick runs cover planner additions without reexecuting suites', () => {
+  const files = { api: ['tests/contract/contract.test.ts'], admin: ['tests/session.test.ts'], shop: ['tests/session.test.ts'], scripts: [] };
+  const plan = augmentImplicitQuickSteps(localSteps('url', true), localSteps('url', true, ['mandatory'], files));
+  const find = name => plan.filter(([step]) => step === name).map(([, commands]) => commands[0]);
+  assert.equal(find('Run Shop tests').length, 1);
+  assert.ok(!find('Run Shop tests')[0].includes(files.shop[0]));
+  assert.ok(find('Run Admin tests')[0].includes(files.admin[0]));
+  assert.ok(find('Run changed API tests')[0].includes(`--exclude=${files.api[0]}`));
+  assert.ok(find('Run API tests')[0].includes(files.api[0]));
 });
 
 test('Admin lint follows both explicit scope and Admin suites selected for a shared change', () => {

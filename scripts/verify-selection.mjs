@@ -15,8 +15,9 @@ export const localScriptTests = new Set([
   'scripts/verify-lane-shards.test.mjs',
   'scripts/backend-quality.test.mjs',
   'scripts/architecture-fitness-proposal.test.mjs',
+  'scripts/verify-ci.test.mjs',
 ]);
-export const ciOnlyScriptTests = new Set(['scripts/verify-ci.test.mjs', 'scripts/update.test.mjs', 'scripts/local-trial.test.mjs']);
+export const ciOnlyScriptTests = new Set(['scripts/update.test.mjs', 'scripts/local-trial.test.mjs']);
 export const ciOnlyVitestWrappers = new Set([
   'apps/shop/tests/availability-http.test.ts',
   'apps/api/tests/core/backup-delivery.test.ts',

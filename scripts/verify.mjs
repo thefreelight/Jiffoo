@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { startUploadTestStorage } from './upload-test-storage.mjs';
 import { resetTestPluginSchemas } from './reset-test-plugin-schemas.mjs';
-import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan, prepareVerificationSteps } from './verify-steps.mjs';
+import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
 import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
 import { parseShardArgs } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
@@ -44,6 +44,10 @@ if (ciArguments.length && (process.env.GITHUB_ACTIONS !== 'true' || quick || sel
   process.exit(1);
 }
 const plannedSteps = group ? ciSteps(databaseUrl, group, shard) : undefined;
+const ciInstallDuration = process.env.VERIFY_CI_INSTALL_DURATION;
+if (plannedSteps?.some(([name]) => name === 'Install dependencies') && !/^\d+\.\d{2}s$/.test(ciInstallDuration ?? '')) {
+  throw new Error('The CI runner must complete and time the frozen dependency installation before starting verification.');
+}
 if (selectedArgument.length > 1 || selectedArgument.length && !quick) {
   console.error('--test-files is supported exactly once and only with --quick; full verification always runs every step.');
   process.exit(1);
@@ -308,7 +312,7 @@ if (!shardMode && quick && !selection.explicit && added.length) {
     ? localSteps(databaseUrl, true, [], { api: [], admin: [], shop: [], scripts: [] }, stepOptions)
     : localSteps(databaseUrl, true);
   if (stepOptions.drift && !steps.some(([name]) => name === 'Check Prisma migration drift')) steps.splice(4, 0, ...localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions).filter(([name]) => name === 'Check Prisma migration drift'));
-  steps.push(...localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions).filter(([name]) => name.startsWith('Run ')));
+  steps = augmentImplicitQuickSteps(steps, localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions));
 }
 
 // Select package consumers even when the default or shard plan did not use scoped steps.
@@ -382,9 +386,24 @@ const ciDirectory = group ? process.env.RUNNER_TEMP : undefined;
 if (group && !ciDirectory) throw new Error('RUNNER_TEMP is required for CI artifacts.');
 for (const [name, commands] of steps) {
   console.log(`\n=== ${name} ===`);
+  if (group && name === 'Install dependencies') {
+    results.push([name, 'PASS', ciInstallDuration]);
+    continue;
+  }
   const startedAt = performance.now();
   let succeeded = true;
   let replayManifest;
+
+  if (!group && name === 'Run browser E2E') {
+    // The standalone runner acquires its own locks and validates its Redis DB
+    // before it performs any reset. The application suite is finished here.
+    cleanup();
+    if (process.exitCode) {
+      results.push([name, 'FAIL', '0.00s']);
+      printSummary(results, testOutputs);
+      process.exit(1);
+    }
+  }
 
   if (name === 'Reset test database') {
     try {
@@ -406,7 +425,7 @@ for (const [name, commands] of steps) {
   for (const args of commands) {
     if (args[0] === '__node_test__') {
       const started = new Date().toISOString();
-      const result = spawnSync(process.execPath, ['--test', ...args.slice(1)], { cwd: process.cwd(), env: childEnv, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
+      const result = spawnSync(process.execPath, ['--test', '--test-reporter=spec', ...args.slice(1)], { cwd: process.cwd(), env: childEnv, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
       process.stdout.write(output);
       testOutputs.push({ name, kind: 'node', output: `Node test start time: ${started}\n${output}` });

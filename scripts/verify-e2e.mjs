@@ -8,6 +8,7 @@ import { startUploadTestStorage } from './upload-test-storage.mjs';
 import { resetTestPluginSchemas } from './reset-test-plugin-schemas.mjs';
 import { apiBuildStep } from './verify-steps.mjs';
 import { laneConfig, assertIntegrationE2e, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
+import { assertIdleVerificationResources, assertMigrationFiles, assertPreResetLedger, assertReplayedMigrations, reserveVerificationPorts } from './verify-database-resources.mjs';
 
 // Escapes that keep their own meaning: character classes, anchors, quantifiers
 // and the numeric and control escapes are copied verbatim by the case expansion
@@ -84,7 +85,7 @@ const env = {
   EXTENSION_MARKETPLACE_URL: 'http://127.0.0.1:3010/catalog',
   EXTENSION_TEST_SIGNING_MODE: 'true',
   JIFFOO_TEST_PLUGIN_ROOT_PUBLIC_KEY: testRoot.publicKey,
-  REDIS_URL: `redis://localhost:6379/${config.e2eRedisDb}`,
+  REDIS_URL: process.env.E2E_REDIS_URL ?? `redis://localhost:6379/${config.e2eRedisDb}`,
   DISABLE_RATE_LIMITER: 'false',
   RATE_LIMITER_FAIL_CLOSED: 'true',
   JWT_SECRET: 'e2e-local-secret-at-least-32-characters',
@@ -111,6 +112,7 @@ if (visual) {
   mkdirSync(resolve(root, 'e2e/visual-results', env.VISUAL_SET), { recursive: true });
 }
 const results = [];
+let releasePorts;
 let playwrightStarted;
 let uploadStorage;
 const children = [];
@@ -561,6 +563,22 @@ if (filtered) {
 }
 
 try {
+  const migrationManifest = assertMigrationFiles();
+  validateRedisUrl(env.REDIS_URL, config, true);
+  if (process.env.GITHUB_ACTIONS !== 'true') {
+    releasePorts = reserveVerificationPorts(databaseUrl, env.REDIS_URL);
+    process.once('exit', () => releasePorts?.());
+    await step('Check isolated E2E services before reset', async () => {
+      await assertIdleVerificationResources(databaseUrl, env.REDIS_URL, config.databaseName, process.env.VERIFY_POSTGRES_SYSTEM_ID);
+      if (process.env.VERIFY_POSTGRES_SYSTEM_ID) {
+        await assertReplayedMigrations(databaseUrl, migrationManifest);
+        await command(['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl,
+          '--to-schema-datamodel', 'prisma/schema', '--exit-code']);
+      } else {
+        await assertPreResetLedger(databaseUrl, migrationManifest, false);
+      }
+    });
+  }
   await step('Preflight upload storage before database reset', async () => {
     uploadStorage = await startUploadTestStorage();
     Object.assign(env, uploadStorage.env, { UPLOAD_S3_BUCKET: `${uploadStorage.env.UPLOAD_S3_BUCKET}-e2e` });
@@ -575,6 +593,7 @@ try {
   await step('Reset test database', async () => {
     await resetTestPluginSchemas(databaseUrl);
     await command(['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']);
+    await assertReplayedMigrations(databaseUrl, migrationManifest);
   });
   await step('Build shared package', () => command(['--filter', 'shared', 'build']));
   await step('Build plugin SDK', () => command(['--filter', '@jiffoo-core/plugin-sdk', 'build']));
@@ -610,8 +629,16 @@ try {
     if (dump.status !== 0) console.error(`Notification evidence dump failed: ${dump.error?.message ?? dump.status}`);
   }
 } finally {
-  await step('Stop E2E child processes', stop);
-  uploadStorage?.stop();
+  try {
+    await step('Stop E2E child processes', stop);
+  } finally {
+    try { uploadStorage?.stop(); }
+    finally {
+      const release = releasePorts;
+      releasePorts = undefined;
+      release?.();
+    }
+  }
   if (filtered) console.log(filterSummaryLines().trimEnd());
   try {
     console.log(playwrightResultsLine());

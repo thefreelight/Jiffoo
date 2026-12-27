@@ -48,12 +48,19 @@ export function mergeResults(reports, needs) {
   for (const report of [...api.sort((a, b) => a.shard.localeCompare(b.shard)), ...reports.filter(report => report.group !== 'api')]) {
     for (const { name, kind, output } of report.outputs) {
       lines.push(`${name}${report.shard ? ` (shard ${report.shard})` : ''}:`);
-      const labels = kind === 'vitest' ? ['Start at', 'Test Files', 'Tests'] : kind === 'compose' ? ['Compose start time', 'Compose results', 'Compose duration'] : kind === 'release' ? ['Release start time', 'Release results', 'Release duration'] : kind === 'backup' ? ['Backup start time', 'Backup results', 'Backup duration'] : kind === 'update' ? ['Update start time', 'Update results', 'Update duration'] : ['Playwright start time', 'Playwright results'];
+      const labels = kind === 'vitest' ? ['Start at', 'Test Files', 'Tests'] : kind === 'node' ? ['Node test start time'] : kind === 'compose' ? ['Compose start time', 'Compose results', 'Compose duration'] : kind === 'release' ? ['Release start time', 'Release results', 'Release duration'] : kind === 'backup' ? ['Backup start time', 'Backup results', 'Backup duration'] : kind === 'update' ? ['Update start time', 'Update results', 'Update duration'] : ['Playwright start time', 'Playwright results'];
       const clean = output.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/);
       for (const label of labels) {
         const line = clean.findLast(value => value.trimStart().startsWith(label + ' ') || value.trimStart().startsWith(label + ':'));
         if (!line) errors.push(`Missing ${label} in ${name}`);
         else lines.push(line);
+      }
+      if (kind === 'node') {
+        for (const label of ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo']) {
+          const line = clean.findLast(value => value.match(new RegExp(`^ℹ ${label} \\d+$`)));
+          if (line) lines.push(line);
+          else errors.push(`Missing Node test count ${label} in ${name}`);
+        }
       }
       if (['compose', 'release', 'backup', 'update'].includes(kind)) {
         const prefix = kind === 'compose' ? 'Compose' : kind === 'release' ? 'Release' : kind === 'update' ? 'Update' : 'Backup';

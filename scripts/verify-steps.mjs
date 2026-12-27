@@ -5,6 +5,18 @@ export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
 const exportOpenApiStep = ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]];
+const scriptTestsStep = ['Run verification script tests', [['__node_test__',
+  'scripts/architecture-fitness-proposal.test.mjs',
+  'scripts/lane-config.test.mjs',
+  'scripts/lane-provision.test.mjs',
+  'scripts/maintenance-proof.test.mjs',
+  'scripts/module-reachability.test.mjs',
+  'scripts/plugin-ui-standalone.test.mjs',
+  'scripts/storage-secret.test.mjs',
+  'scripts/verify-lane-shards.test.mjs',
+  'scripts/verify-selection.test.mjs',
+  'scripts/visual-compare.test.mjs',
+]]];
 
 export function prepareVerificationSteps(steps) {
   const result = [...steps];
@@ -15,6 +27,22 @@ export function prepareVerificationSteps(steps) {
   const apiRun = result.findIndex(([name]) => /^Run (?:changed )?API tests\b/.test(name));
   if (apiRun >= 0 && !result.some(([name]) => name === exportOpenApiStep[0])) {
     result.splice(apiRun, 0, exportOpenApiStep);
+  }
+  return result;
+}
+
+export function augmentImplicitQuickSteps(defaults, required) {
+  const result = defaults.map(([name, commands]) => [name, commands.map(args => [...args])]);
+  for (const [name, commands] of required) {
+    if (!name.startsWith('Run ')) continue;
+    if (!name.includes('API') && result.some(([step]) => step === name)) continue;
+    if (name === 'Run API tests') {
+      const changed = result.find(([step]) => step === 'Run changed API tests' || step === 'Run API tests');
+      const isChanged = changed?.[1][0].includes('--changed');
+      if (changed && !isChanged) continue;
+      if (isChanged) changed[1][0].push(...commands[0].slice(5).filter(arg => !arg.startsWith('--')).map(file => `--exclude=${file}`));
+    }
+    result.push([name, commands]);
   }
   return result;
 }
@@ -86,6 +114,7 @@ return quick
   : [
       ['Install dependencies', [['install', '--frozen-lockfile']]],
       apiStaticStep,
+      scriptTestsStep,
       ['Check standalone extension packages', [['run', 'test:extension-packages']]],
       ['Validate and generate Prisma client', [['--filter', 'api', 'exec', 'prisma', 'validate'], ['--filter', 'api', 'exec', 'prisma', 'generate']]],
       ['Build shared package', [['--filter', 'shared', 'build']]],
