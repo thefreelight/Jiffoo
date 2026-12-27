@@ -68,13 +68,13 @@ describe('Builtin plugins', () => {
     await fs.cp(path.join(builtinRoot, 'manual-payment'), source, { recursive: true });
     const manifestPath = path.join(source, 'manifest.json');
     const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Record<string, unknown>;
-    manifest.version = '2.0.1';
+    manifest.version = '2.0.2';
     manifest.lifecycle = { onUpgrade: true };
     await fs.writeFile(manifestPath, JSON.stringify(manifest));
     await fs.writeFile(path.join(source, 'index.js'), `const fs = require('fs'); module.exports = { register(ctx) { ctx.contracts.implement('payment', 2, { describe: (input) => ({ displayName: 'Manual payment', requiresManualConfirmation: true, unpaidTimeoutMinutes: 4320, supportedCurrencies: [input.storeCurrency], account: { namespace: 'fixture', merchantAccount: 'fixture', environment: 'test' }, instructions: 'Pay manually.' }), createSession: () => ({ sessionId: 'manual', action: { type: 'instructions', text: 'Pay manually.' } }), queryByRequestKey: () => ({ status: 'pending' }) }); }, __lifecycle_onUpgrade() { fs.writeFileSync(${JSON.stringify(marker)}, 'upgraded'); } };`);
     try {
       await syncBuiltinPlugins(root);
-      expect((await prisma.pluginInstall.findUnique({ where: { slug: 'manual-payment' } }))?.version).toBe('2.0.1');
+      expect((await prisma.pluginInstall.findUnique({ where: { slug: 'manual-payment' } }))?.version).toBe('2.0.2');
       expect(await fs.readFile(marker, 'utf8')).toBe('upgraded');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
@@ -90,12 +90,12 @@ describe('Builtin plugins', () => {
     await fs.cp(path.join(builtinRoot, 'manual-payment'), source, { recursive: true });
     const manifestPath = path.join(source, 'manifest.json');
     const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Record<string, unknown>;
-    manifest.version = '2.0.2';
+    manifest.version = '2.0.3';
     await fs.writeFile(manifestPath, JSON.stringify(manifest));
     try {
       await PluginManagementService.updateInstance(instance.id, { config: { instructions: 'Merchant bank details' } });
       await syncBuiltinPlugins(root);
-      expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug: 'manual-payment' } })).version).toBe('2.0.2');
+      expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug: 'manual-payment' } })).version).toBe('2.0.3');
       expect((await prisma.pluginInstallation.findUniqueOrThrow({ where: { id: instance.id } })).configJson)
         .toMatchObject({ instructions: 'Merchant bank details' });
     } finally {

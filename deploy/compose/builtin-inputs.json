@@ -1,15 +1,15 @@
 {
-  "apps/api/builtin-plugins/console-email/index.js": "22712fd3dfc40a7978cc38d184f4eb16d9b96289aed26131931747f21978a9a0",
-  "apps/api/builtin-plugins/console-email/manifest.json": "40e8d68a98bad9d2a6cf6b98b0f839f48cc7dcbb6c7a7ccd1950c0801685861d",
+  "apps/api/builtin-plugins/console-email/index.js": "3d79859889181810bf73260ed5c4c7e9e3fcad2cef57fe76229e52766522ccef",
+  "apps/api/builtin-plugins/console-email/manifest.json": "53cb1811308d80e477a515a3802c9448e9450f212e30dea41c9de1f9d58069af",
   "apps/api/builtin-plugins/free-shipping/index.js": "87cf238dc48aacc63064faa9b298902d342233c93741fecf32c25d6eb575ea9a",
-  "apps/api/builtin-plugins/free-shipping/manifest.json": "404cb0f47b7bccf0978c8dd6fcb795f6e8cc95960b98d04af9edd2fe947670bb",
+  "apps/api/builtin-plugins/free-shipping/manifest.json": "9632ed1b236c0d2eb9e1ec4439f890c73d7322c045f70c39e0b7e065a2a7b78e",
   "apps/api/builtin-plugins/manual-fulfillment/index.js": "ea513b9c2d8fad04a4bf7fd628382e92d071ee6559ee4fa9f98ea32548e1f573",
-  "apps/api/builtin-plugins/manual-fulfillment/manifest.json": "35025891cf936f300a1c190e6795d21dba600f083f12d957f9dfced584c8e7a7",
+  "apps/api/builtin-plugins/manual-fulfillment/manifest.json": "2f9c4d991917b8ee2a7dd68f462a60bbd1c0fe01797299ddae8c536821fe5f3a",
   "apps/api/builtin-plugins/manual-payment/index.js": "700cfe3b49594fc064b992205660e09535d27ddceae42b5ea8d31569ed0283a7",
-  "apps/api/builtin-plugins/manual-payment/manifest.json": "f862ed28fc2bcdac13ab99645b7c55385687a19302bfa5d81c1c9024092da298",
+  "apps/api/builtin-plugins/manual-payment/manifest.json": "760115e0e5f5cafaaa0aa70e0ff1969545b124b3688db2451ea5862e34b61337",
   "apps/api/builtin-plugins/tsconfig.json": "eddd263711ce3f5713e7d1c3e6b44a616fd46a99d8077243eb17479cec5769fe",
   "apps/api/builtin-plugins/zero-tax/index.js": "3adce821a47e394565bbac195c05ccbee4a7594cb100914c08229a52da1e9256",
-  "apps/api/builtin-plugins/zero-tax/manifest.json": "dcdd4612d5971dc8225c9206a7c2cd9879f0c619334770e432abe683213ca43e",
-  "apps/api/builtin-themes/default-admin/theme.json": "39a4b52c998ab503c4e4b55565390f84c70387307a9fdbebd0becc59e2924c8e",
-  "apps/api/builtin-themes/default-shop/theme.json": "2f762278912b0e7cfedaadaf97ffb52b69864a930545d2d895ae6e67481036f1"
+  "apps/api/builtin-plugins/zero-tax/manifest.json": "413d740969d2410265dd76bb1b2172a14198024506e3631d7eb7bd5f7d02919a",
+  "apps/api/builtin-themes/default-admin/theme.json": "0ca2bd7eb9825ed8480c047db349634c35d90046e91bbee49b1e1dddda418ddb",
+  "apps/api/builtin-themes/default-shop/theme.json": "5f76250811b823171b57b2908a5d07f73133a2dab26918a5a0a02d3be017dd96"
 }

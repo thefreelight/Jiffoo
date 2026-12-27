@@ -74,6 +74,9 @@ export async function installTheme(archive: Buffer, options: { source: 'builtin'
             manifestJson: manifest as never, packageHash, source: options.source, trustLevel: options.source === 'builtin' ? 'builtin' : 'unsigned' },
         });
         await themePackageBlobStore.put(tx, manifest.slug, packageHash, archive);
+        if (existing?.source === 'builtin' && options.source === 'builtin' && !repairBuiltin
+            && compareVersions(manifest.version, existing.version) > 0)
+          await themePackageBlobStore.retainBuiltinUpgrade(tx, manifest.slug, existing.packageHash, packageHash);
         if (existing?.packageHash === packageHash) return saved;
         if (actor) await AuditService.writeStaffAudit(tx, {
           staffUserId: actor.id, staffEmail: actor.email, staffUsername: actor.username,

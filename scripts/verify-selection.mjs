@@ -7,6 +7,7 @@ export const localScriptTests = new Set([
   'scripts/release-identity.test.mjs', 'scripts/lane-config.test.mjs',
   'scripts/builtin-build-inputs.test.mjs',
   'scripts/notification-receipt-limit.test.mjs',
+  'scripts/console-email-privacy.test.mjs',
   'scripts/lane-provision.test.mjs', 'scripts/verify-selection.test.mjs',
   'scripts/storage-secret.test.mjs',
   'scripts/plugin-sdk-standalone.test.mjs',

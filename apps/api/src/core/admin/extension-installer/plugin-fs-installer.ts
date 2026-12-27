@@ -20,6 +20,7 @@ import path from 'path';
 import { prisma } from '@/config/database';
 import { assertTaskPolicy, lockTaskScheduler, transitionInstallationTasks } from '@/core/plugins/tasks';
 import { ExtensionInstallerError } from '@/core/extensions/shared/errors';
+import { compareVersions } from '@/core/extensions/shared/version-utils';
 import {
   IPluginInstaller,
   InstalledPlugin,
@@ -239,7 +240,7 @@ export class PluginFsInstaller implements IPluginInstaller {
           // at the end of this transaction reads and writes the same rows.
           await lockServiceGraph(tx);
           await pluginPackageBlobStore.put(tx, manifest.slug, zipHash, bytes);
-          await pluginPackageBlobStore.deleteExcept(tx, manifest.slug, zipHash);
+          if (options?.source !== 'builtin') await pluginPackageBlobStore.deleteExcept(tx, manifest.slug, zipHash);
           await tx.pluginInstall.update({ where: { slug: manifest.slug }, data: {
             signingRoot: publisher?.signingRoot ?? null,
             signingRootFingerprint: publisher?.signingRootFingerprint ?? null,
@@ -295,6 +296,12 @@ export class PluginFsInstaller implements IPluginInstaller {
       const existingBySlug = await prisma.pluginInstall.findUnique({
         where: { slug: manifest.slug },
       });
+      if (existingBySlug && options?.source === 'builtin') {
+        const comparison = compareVersions(manifest.version, existingBySlug.version);
+        if (comparison < 0) throw new ExtensionInstallerError('Restore managed package state before starting an older built-in plugin', { code: 'PLUGIN_DOWNGRADE_NOT_SUPPORTED' });
+        if (comparison === 0 && zipHash !== existingBySlug.zipHash)
+          throw new ExtensionInstallerError('Built-in package content changed; increase the version', { code: 'PLUGIN_VERSION_CONTENT_CHANGED' });
+      }
       if (existingBySlug?.trustLevel === 'signed' && !publisher) {
         throw new ExtensionInstallerError('Signed upgrade required', { code: 'SIGNED_UPGRADE_REQUIRED' });
       }
@@ -369,7 +376,8 @@ export class PluginFsInstaller implements IPluginInstaller {
             }
             {
               await pluginPackageBlobStore.put(tx, manifest.slug, zipHash, bytes);
-              await pluginPackageBlobStore.deleteExcept(tx, manifest.slug, zipHash);
+              if (options?.source === 'builtin') await pluginPackageBlobStore.retainBuiltinUpgrade(tx, manifest.slug, existingBySlug.zipHash, zipHash);
+              else await pluginPackageBlobStore.deleteExcept(tx, manifest.slug, zipHash);
             }
             const updatedInstall = await tx.pluginInstall.update({
               where: { slug: manifest.slug },

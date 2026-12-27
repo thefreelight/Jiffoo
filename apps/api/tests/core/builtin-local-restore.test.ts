@@ -80,28 +80,52 @@ describe('builtin deterministic packing and local restore', () => {
     expect([childA.hash, childB.hash]).toEqual([first.hash, first.hash]);
   });
 
-  it('C upgrades an older builtin DB version through the existing installer and increments the registry', async () => {
+  it.each(['lf', 'crlf'])('C upgrades an older %s builtin and restores its exact protected identity', async (checkout) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'builtin-version-'));
     roots.push(root);
     const source = path.join(root, 'free-shipping');
     await fs.cp(path.join(builtinRoot, 'free-shipping'), source, { recursive: true });
     const manifestPath = path.join(source, 'manifest.json');
+    const scriptPath = path.join(source, 'index.js');
     const original = await fs.readFile(manifestPath, 'utf8');
+    const script = (await fs.readFile(scriptPath, 'utf8')).replaceAll('\r\n', '\n');
+    const legacyScript = checkout === 'crlf' ? script.replaceAll('\n', '\r\n') : script;
+    const slugs = ['free-shipping'];
+    const baseline = await snapshotPluginRows(slugs);
     try {
+      await restoreBuiltinRows({ installs: [], blobs: [], installations: [] }, slugs);
       const manifest = JSON.parse(original);
       manifest.version = '0.0.1';
+      await fs.writeFile(scriptPath, legacyScript);
       await fs.writeFile(manifestPath, JSON.stringify(manifest));
       await syncBuiltinPlugins(root);
-      expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug: 'free-shipping' } })).version).toBe('0.0.1');
+      const old = await snapshotPluginRows(slugs);
+      expect(old.installs[0].version).toBe('0.0.1');
+      await fs.writeFile(scriptPath, legacyScript + '\n// Different content at the same version.\n');
+      await expect(syncBuiltinPlugins(root)).rejects.toMatchObject({ code: 'PLUGIN_VERSION_CONTENT_CHANGED' });
+      await assertPluginRowsUnchanged(old, slugs);
+      await fs.writeFile(scriptPath, script);
       const before = (await prisma.systemSettings.findUniqueOrThrow({ where: { id: 'system' } })).pluginRegistryVersion;
       await fs.writeFile(manifestPath, original);
       await syncBuiltinPlugins(root);
       expect((await prisma.pluginInstall.findUniqueOrThrow({ where: { slug: 'free-shipping' } })).version)
         .toBe(JSON.parse(original).version);
       expect((await prisma.systemSettings.findUniqueOrThrow({ where: { id: 'system' } })).pluginRegistryVersion).toBeGreaterThan(before);
-    } finally {
-      await fs.writeFile(manifestPath, original);
+      const upgraded = await snapshotPluginRows(slugs);
+      expect(upgraded.blobs).toHaveLength(2);
+      expect(upgraded.blobs).toContainEqual(old.blobs[0]);
+      expect(upgraded.installations[0]).toMatchObject({ enabled: old.installations[0].enabled, configJson: old.installations[0].configJson });
       await syncBuiltinPlugins(root);
+      await assertPluginRowsUnchanged(upgraded, slugs);
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+      await fs.writeFile(scriptPath, legacyScript);
+      await expect(syncBuiltinPlugins(root)).rejects.toMatchObject({ code: 'PLUGIN_DOWNGRADE_NOT_SUPPORTED' });
+      await assertPluginRowsUnchanged(upgraded, slugs);
+      await restoreBuiltinRows(old, slugs);
+      await syncBuiltinPlugins(root);
+      await assertPluginRowsUnchanged(old, slugs);
+    } finally {
+      await restoreBuiltinRows(baseline, slugs);
     }
   });
 });

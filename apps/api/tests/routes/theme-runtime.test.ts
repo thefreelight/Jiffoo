@@ -141,6 +141,9 @@ describe('T1b theme runtime', () => {
     expect((await admin('POST', '/api/v1/extensions/themes/shop/activate', { slug })).statusCode).toBe(200);
     await syncBuiltinThemes(root);
     expect((await prisma.themeActive.findUnique({ where: { target: 'shop' } }))?.slug).toBe(slug);
+    const previous = await prisma.theme.findUniqueOrThrow({ where: { slug: 'default-shop' } });
+    const key = { themeSlug_packageHash: { themeSlug: previous.slug, packageHash: previous.packageHash } };
+    const retainedBlob = await prisma.themePackageBlob.findUniqueOrThrow({ where: key });
     const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'theme-builtin-'));
     try {
       const directory = path.join(temp, 'default-shop');
@@ -153,6 +156,10 @@ describe('T1b theme runtime', () => {
       await syncBuiltinThemes(temp);
       expect((await prisma.theme.findUnique({ where: { slug: 'default-shop' } }))?.version).toBe(targetVersion);
       expect((await prisma.themeActive.findUnique({ where: { target: 'shop' } }))?.slug).toBe(slug);
+      expect(await prisma.themePackageBlob.findUnique({ where: key })).toEqual(retainedBlob);
+      await fs.writeFile(path.join(directory, 'theme.json'), JSON.stringify(manifest) + '\n');
+      await expect(syncBuiltinThemes(temp)).rejects.toMatchObject({ code: 'THEME_VERSION_CONFLICT' });
+      expect(await prisma.themePackageBlob.findUnique({ where: key })).toEqual(retainedBlob);
     } finally {
       await fs.rm(temp, { recursive: true, force: true });
     }

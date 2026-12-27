@@ -501,7 +501,7 @@ describe('immutable plugin package deployment', () => {
     for (const slug of ['manual-payment', 'free-shipping', 'zero-tax', 'manual-fulfillment', 'console-email']) {
       const installed = await prisma.pluginInstall.findUnique({ where: { slug } });
       const blobs = await prisma.pluginPackageBlob.findMany({ where: { pluginSlug: slug } });
-      for (const blob of blobs) expect(blob.zipHash).toBe(installed?.zipHash);
+      expect(blobs.some(blob => blob.zipHash === installed?.zipHash)).toBe(true);
       expect(new Set(blobs.map(blob => `${blob.pluginSlug}:${blob.zipHash}`)).size).toBe(blobs.length);
     }
   });
