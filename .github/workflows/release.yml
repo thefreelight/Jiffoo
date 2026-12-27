@@ -64,19 +64,27 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
           reviewed_update=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/update-full.yml?ref=$GITHUB_SHA" --jq '.sha')
           test "$(git rev-parse "$SOURCE_COMMIT:.github/workflows/update-full.yml")" = "$reviewed_update"
-          git archive "$SOURCE_COMMIT" > "$RUNNER_TEMP/release-source.tar"
+          context="$RUNNER_TEMP/release-context.json"
+          node deploy/release/build-context.mjs freeze "$SOURCE_COMMIT" "$RUNNER_TEMP/release-source.tar" > "$context"
+          context_sha=$(jq -er .sha256 "$context")
           version=$(git show "$SOURCE_COMMIT:package.json" | jq -er '.version | sub("-opensource$"; "")')
           printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'
           printf '%s\n' "$version" > "$RUNNER_TEMP/release-version"
           for role in backend admin shop; do
             tag="ghcr.io/thefreelight/jiffoo-core-$role:commit-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-            docker build --platform linux/amd64 -f deploy/compose/Dockerfile --target "$role" --build-arg "REVISION=$SOURCE_COMMIT" --build-arg "RELEASE_VERSION=$version" -t "$tag" - < "$RUNNER_TEMP/release-source.tar"
-            docker image inspect "$tag" | jq -e --arg role "$role" --arg source "$SOURCE_COMMIT" --arg version "$version" '
+            printf '%s  %s\n' "$context_sha" "$RUNNER_TEMP/release-source.tar" | sha256sum --check --status
+            docker build --platform linux/amd64 -f deploy/compose/Dockerfile --target "$role" --build-arg "REVISION=$SOURCE_COMMIT" --build-arg "RELEASE_VERSION=$version" --build-arg "SOURCE_CONTEXT_SHA256=$context_sha" -t "$tag" - < "$RUNNER_TEMP/release-source.tar"
+            docker image inspect "$tag" > "$RUNNER_TEMP/$role-build-image.json"
+            node deploy/release/build-context.mjs verify-image "$context" "$RUNNER_TEMP/$role-build-image.json"
+            jq -e --arg role "$role" --arg source "$SOURCE_COMMIT" --arg version "$version" '
               length == 1 and (.[0] | .Os == "linux" and .Architecture == "amd64" and
               .Config.Labels["org.opencontainers.image.revision"] == $source and
               .Config.Labels["org.opencontainers.image.version"] == $version and
-              .Config.Labels["io.jiffoo.role"] == $role)' >/dev/null
+              .Config.Labels["io.jiffoo.role"] == $role)' "$RUNNER_TEMP/$role-build-image.json" >/dev/null
           done
+          backend_id=$(jq -er '.[0].Id' "$RUNNER_TEMP/backend-build-image.json")
+          docker run --rm --network none --entrypoint node "$backend_id" /app/deploy/compose/builtin-inputs.mjs packages /app > "$RUNNER_TEMP/builtin-image-evidence.json"
+          node deploy/release/build-context.mjs verify-packages "$context" "$RUNNER_TEMP/builtin-image-evidence.json" > "$RUNNER_TEMP/builtin-package-identities.json"
       - name: Verify the complete test evidence before registry writes
         run: |
           set -euo pipefail
@@ -148,8 +156,12 @@ jobs:
             --arg manifestSha256 "$manifest_sha" --arg bundleSha256 "$bundle_sha" \
             --slurpfile ci "$RUNNER_TEMP/ci-inspection/run.json" \
             --slurpfile update "$RUNNER_TEMP/update-inspection/run.json" \
+            --slurpfile context "$RUNNER_TEMP/release-context.json" \
+            --slurpfile builtins "$RUNNER_TEMP/builtin-package-identities.json" \
+            --slurpfile manifest "$RUNNER_TEMP/release-output/release.json" \
             '{controlCommit:$controlCommit,sourceCommit:$sourceCommit,releaseRun:$releaseRun,releaseAttempt:$releaseAttempt,
               ci:($ci[0] | {id,run_attempt,head_sha}),update:($update[0] | {id,run_attempt,head_sha}),
+              buildContext:$context[0],builtinPackages:$builtins[0],images:$manifest[0].images,
               manifestSha256:$manifestSha256,bundleSha256:$bundleSha256}' > "$RUNNER_TEMP/release-evidence.json"
           gh release create "$tag" "$RUNNER_TEMP/release-output/release.json" "$RUNNER_TEMP/jiffoo-$tag.tar.gz" "$RUNNER_TEMP/release-evidence.json" --draft --target "$SOURCE_COMMIT" --title "$tag" --notes "Source commit: $SOURCE_COMMIT. Publication requires an independent artifact review."
       - name: Remove registry session

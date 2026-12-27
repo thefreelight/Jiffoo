@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { makeRelease } from '../release/prepare.mjs';
 import { serviceRoles } from '../release/backup.mjs';
 import { assertDeployment, assertImage, assertManifest, roles, sha256 } from '../release/identity.mjs';
+import { assertBuiltinPackageEvidence, assertStandardBuildImage, freezeBuildContext } from '../release/build-context.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
@@ -39,8 +40,9 @@ async function hashFile(path) {
 const work = mkdtempSync(join(tmpdir(), 'jiffoo-private-pack-'));
 try {
   const sourceTar = join(work, 'source.tar');
-  command('git', ['archive', '--format=tar', '-o', sourceTar, build.commit]);
-  assert.equal(await hashFile(sourceTar), build.sourceArchiveSha256, 'Frozen Git archive differs from build evidence');
+  const context = await freezeBuildContext(build.commit, sourceTar);
+  assert.deepEqual(build.context, context, 'Standard private package requires the exact frozen Git context; instance adaptations are separate artifacts');
+  assert.equal(context.sha256, build.sourceArchiveSha256, 'Frozen Git archive differs from build evidence');
   const source = join(work, 'source'), root = join(work, stem), release = join(root, 'release'), inspection = join(work, 'inspection');
   for (const path of [source, root, inspection]) mkdirSync(path);
   command('tar', ['-xf', 'source.tar', '-C', 'source'], work);
@@ -54,7 +56,13 @@ try {
     const raw = command('docker', ['image', 'inspect', entry.tag]);
     const [actual] = JSON.parse(raw);
     assert.equal(actual.Id, entry.id, `Build image changed: ${role}`);
-    if (!['backend', 'admin', 'shop'].includes(role)) {
+    if (['backend', 'admin', 'shop'].includes(role)) {
+      assertStandardBuildImage(actual, context);
+      if (role === 'backend') {
+        const packages = command('docker', ['run', '--rm', '--network', 'none', '--entrypoint', 'node', actual.Id, '/app/deploy/compose/builtin-inputs.mjs', 'packages', '/app']);
+        assert.deepEqual(build.builtins, assertBuiltinPackageEvidence(JSON.parse(packages), context), 'Built-in ZIP identities differ from build evidence');
+      }
+    } else {
       const prefix = role === 'silo' ? 'pgsty/silo' : role;
       const pin = compose.match(new RegExp('image: (' + prefix + ':[^\\s]+@sha256:[a-f0-9]{64})'))?.[1];
       assert.equal(entry.upstreamReference, pin, `Frozen upstream reference differs: ${role}`);
@@ -75,8 +83,8 @@ try {
   assertDeployment(manifest, release);
   for (const role of roles) assertImage(manifest, role, JSON.parse(readFileSync(join(inspection, role + '.json'))));
 
-  for (const file of ['private-host.sh', 'check-compose.mjs']) cpSync(join(here, file), join(root, file));
-  cpSync(join(repo, 'docs/self-hosted-private-install.md'), join(root, 'INSTALL.md'));
+  for (const file of ['private-host.sh', 'check-compose.mjs']) cpSync(join(source, 'deploy/private', file), join(root, file));
+  cpSync(join(source, 'docs/self-hosted-private-install.md'), join(root, 'INSTALL.md'));
   const env = readFileSync(join(release, 'deploy/compose/.env.example'), 'utf8').replace(/^EXTENSION_MARKETPLACE_URL=.*/m, 'EXTENSION_MARKETPLACE_URL=')
     .replace(/^REVISION=.*/m, 'REVISION=' + build.commit);
   writeFileSync(join(root, 'private.env.example'), env);

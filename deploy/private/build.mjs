@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertBuiltinPackageEvidence, assertStandardBuildImage, contextSha256, freezeBuildContext } from '../release/build-context.mjs';
 
 const [commit, directory] = process.argv.slice(2);
 assert.ok(commit && directory && process.argv.length === 4, 'Usage: node deploy/private/build.mjs FULL_SOURCE_SHA NEW_EVIDENCE_DIRECTORY');
@@ -45,20 +45,23 @@ const version = JSON.parse(git('show', commit + ':package.json')).version.replac
 assert.match(version, /^\d+\.\d+\.\d+$/);
 const compose = git('show', commit + ':deploy/compose/compose.yml');
 mkdirSync(evidence);
-git('archive', '--format=tar', '-o', archive, commit);
-const hash = createHash('sha256');
-for await (const chunk of createReadStream(archive)) hash.update(chunk);
-const result = { commit, version, sourceArchiveSha256: hash.digest('hex'), images: {} };
+const context = await freezeBuildContext(commit, archive);
+const result = { commit, version, sourceArchiveSha256: context.sha256, context, images: {} };
 const tagFor = role => `jiffoo-private-${role}:${version}-${commit.slice(0, 8)}`;
 
 for (const role of ['backend', 'admin', 'shop']) {
   const tag = tagFor(role);
-  await docker(['build', '--platform', 'linux/amd64', '-f', 'deploy/compose/Dockerfile', '--target', role, '--build-arg', 'REVISION=' + commit, '--build-arg', 'RELEASE_VERSION=' + version, '-t', tag, '-'], archive);
+  assert.equal(await contextSha256(archive), context.sha256, 'Frozen build context changed');
+  await docker(['build', '--platform', 'linux/amd64', '-f', 'deploy/compose/Dockerfile', '--target', role, '--build-arg', 'REVISION=' + commit, '--build-arg', 'RELEASE_VERSION=' + version, '--build-arg', 'SOURCE_CONTEXT_SHA256=' + context.sha256, '-t', tag, '-'], archive);
   const image = await inspect(tag);
-  assert.equal(image.Config.Labels['org.opencontainers.image.revision'], commit);
+  assertStandardBuildImage(image, context);
   assert.equal(image.Config.Labels['org.opencontainers.image.version'], version);
   assert.equal(image.Config.Labels['io.jiffoo.role'], role);
   result.images[role] = { tag, id: image.Id };
+  if (role === 'backend') {
+    const raw = await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'node', image.Id, '/app/deploy/compose/builtin-inputs.mjs', 'packages', '/app']);
+    result.builtins = assertBuiltinPackageEvidence(JSON.parse(raw), context);
+  }
   console.log(role, image.Id);
 }
 for (const [role, prefix] of Object.entries({ postgres: 'postgres', redis: 'redis', silo: 'pgsty/silo', nginx: 'nginx' })) {

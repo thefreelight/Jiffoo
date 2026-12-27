@@ -5,6 +5,7 @@ export const localScriptTests = new Set([
   'scripts/visual-compare.test.mjs',
   'scripts/upload-test-storage.test.mjs', 'scripts/upload-test-image-identity.test.mjs',
   'scripts/release-identity.test.mjs', 'scripts/lane-config.test.mjs',
+  'scripts/builtin-build-inputs.test.mjs',
   'scripts/lane-provision.test.mjs', 'scripts/verify-selection.test.mjs',
   'scripts/storage-secret.test.mjs',
   'scripts/plugin-sdk-standalone.test.mjs',
