@@ -103,7 +103,7 @@ test('cold graph maps a configured built alias while leaving ordinary missing de
       baseUrl: '.', paths: { '@shared/security': ['../../packages/shared/dist/shared/src/security/index'] },
     } }));
     await writeFile(path.join(root, 'apps/api/tests/core/cold.test.ts'), "import '@shared/security';");
-    await writeFile(path.join(root, 'apps/admin/next-env.d.ts'), "import './.next/types/routes.d.ts';");
+    await writeFile(path.join(root, 'apps/admin/next-env.d.ts'), "import './.next/types/routes.d.ts';\nimport './.next/types/root-params.d.ts';");
     await writeFile(path.join(root, 'apps/admin/not-generated.ts'), "import './missing.d.ts';");
     const graph = buildImportGraph(root);
     assert.ok(graph.imports.get('apps/api/tests/core/cold.test.ts').has('packages/shared/src/security/index.ts'));

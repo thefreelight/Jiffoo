@@ -168,7 +168,7 @@ export function buildImportGraph(root) {
     for (const specifier of specifiersOf(source, file)) {
       // Next owns this generated route declaration, which is not part of the
       // source graph. Type checking still covers the declaration when built.
-      if (/^apps\/(admin|shop)\/next-env\.d\.ts$/.test(file) && specifier === './.next/types/routes.d.ts') continue;
+      if (/^apps\/(admin|shop)\/next-env\.d\.ts$/.test(file) && /^\.\/\.next\/types\/(routes|root-params)\.d\.ts$/.test(specifier)) continue;
       // Only a workspace specifier can name a file of this graph. A bare
       // package name is an external dependency and contributes no edge.
       if (!isWorkspaceSpecifier(specifier)) continue;
