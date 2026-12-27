@@ -43,7 +43,7 @@ function sessionDb() {
 // with the order included, on the web and in the apps alike (both open the
 // same hosted page).
 describe('the hosted page is given the shopper’s email', () => {
-  const formOf = async (accountEmail: string, orderEmail?: string) => {
+  const formOf = async (accountEmail: string, orderEmail?: string, labels = {}) => {
     authenticateNativeUser.mockResolvedValue({ id: 'user-1', email: accountEmail, username: 'u', role: 'USER' });
     getNativeStripeSecret.mockResolvedValue({ mode: 'test', value: 'sk_test_example' });
     const payload = JSON.stringify({ id: 'ord-test-1', userId: 'user-1', currency: 'USD', totalAmount: 39, ...(orderEmail === undefined ? {} : { customerEmail: orderEmail }), items: [{ productName: 'RemoteRadar Pro (Monthly)', unitPrice: 39, quantity: 1 }] });
@@ -72,7 +72,7 @@ describe('the hosted page is given the shopper’s email', () => {
           headers: { 'content-type': 'application/json', origin: 'https://remoteradar.cc' },
           body: JSON.stringify({ paymentMethod: 'stripe', orderId: 'ord-test-1', idempotencyKey: 'idem-email' }),
         }),
-        { DB: db, NATIVE_CHECKOUT_ENABLED: 'true' } as never,
+        { DB: db, NATIVE_CHECKOUT_ENABLED: 'true', ...labels } as never,
         () => Promise.resolve(null),
       );
       expect(response?.status).toBe(201);
@@ -82,6 +82,18 @@ describe('the hosted page is given the shopper’s email', () => {
       global.fetch = originalFetch;
     }
   };
+
+  it('adds configured labels to both hosted objects and omits invalid or absent labels', async () => {
+    const form = await formOf('', '', { STRIPE_METADATA_PROJECT: 'store-a', STRIPE_METADATA_PRODUCT: 'credits' });
+    for (const prefix of ['metadata', 'payment_intent_data[metadata]']) {
+      expect(form.get(prefix + '[project]')).toBe('store-a');
+      expect(form.get(prefix + '[product]')).toBe('credits');
+      expect(form.get(prefix + '[orderId]')).toBe('ord-test-1');
+    }
+    const plain = await formOf('', '', { STRIPE_METADATA_PROJECT: 'bad value' });
+    expect(plain.has('metadata[project]')).toBe(false);
+    expect(plain.has('metadata[product]')).toBe(false);
+  });
 
   it('hands over the account’s email, so the shopper is not asked for it again', async () => {
     expect((await formOf(' shopper@example.com ')).get('customer_email')).toBe('shopper@example.com');
