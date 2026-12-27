@@ -1,3 +1,4 @@
+import { isCoreAuthRejection } from 'shared/api/auth-rejection';
 import { common as english } from 'shared/src/i18n/messages/en/common';
 import { common as simplifiedChinese } from 'shared/src/i18n/messages/zh-Hans/common';
 import { common as traditionalChinese } from 'shared/src/i18n/messages/zh-Hant/common';
@@ -15,9 +16,7 @@ export async function coreErrorCode(response: Response): Promise<string | undefi
 }
 
 export async function coreAuthRejection(response: Response): Promise<boolean> {
-  const code = await coreErrorCode(response);
-  return response.status === 401 && ['UNAUTHORIZED', 'INVALID_TOKEN', 'SESSION_REVOKED', 'REFRESH_FAILED', 'LOGIN_FAILED'].includes(code ?? '')
-    || response.status === 403 && code === 'ACCOUNT_INACTIVE';
+  return isCoreAuthRejection(response.status, await coreErrorCode(response));
 }
 
 export async function coreNotFound(response: Response): Promise<boolean> {

@@ -1,5 +1,6 @@
 import 'server-only';
 import { cookies } from 'next/headers';
+import { createExchangeDeadline } from 'shared/src/proxy/exchange-deadline';
 import { shopApiHeaders } from './api-headers';
 import { ACCESS_COOKIE } from './auth-contract';
 import { classifyAvailability } from './availability';
@@ -61,79 +62,8 @@ function logEdgeDegraded(record: {
   console.error(JSON.stringify({ event: EDGE_DEGRADED_EVENT, ...record }));
 }
 
-/** The Core did not answer within the deadline of the edge. */
-class EdgeTimeoutError extends Error {
-  constructor(readonly reason: 'header_timeout' | 'body_timeout' | 'core_error', message: string) { super(message); }
-}
-
 /** The response body of the Core exceeded the limit of the edge. */
 class CoreResponseTooLargeError extends Error {}
-
-/**
- * Arm the deadlines of an exchange with the Core.
- *
- * The exchange has two phases with two deadlines: the headers of the answer
- * must arrive within the deadline of the headers, and the body of the answer
- * must arrive within the longer deadline of the body. A legitimate large
- * answer therefore survives the deadline of the headers, and a body that
- * stalls is cut at the deadline of the body instead of at the deadline of the
- * headers.
- */
-type EdgeDeadline = {
-  /** The signal that reaches the request of the Core and the body of its answer. */
-  signal: AbortSignal;
-  /** The failure of the deadline of the headers. */
-  headerFailure: Promise<never>;
-  /** Whether the deadline of the headers passed. */
-  headerExpired: () => boolean;
-  /** The failure of the deadline of the body. */
-  bodyFailure: Promise<never>;
-  /** Whether the deadline of the body passed. */
-  bodyExpired: () => boolean;
-  /** The end of the phase of the headers, which hands the exchange to the body. */
-  endHeader: () => void;
-  /** The end of the exchange, which disarms both deadlines. */
-  release: () => void;
-};
-
-function createEdgeDeadline(headerMs: number, bodyMs: number): EdgeDeadline {
-  const controller = new AbortController();
-  let headerExpired = false;
-  let bodyExpired = false;
-  let failHeader: (error: Error) => void = () => {};
-  let failBody: (error: Error) => void = () => {};
-  const headerFailure = new Promise<never>((_, reject) => { failHeader = reject; });
-  const bodyFailure = new Promise<never>((_, reject) => { failBody = reject; });
-  headerFailure.catch(() => { /* The caller of the deadline observes the failure. */ });
-  bodyFailure.catch(() => { /* The caller of the deadline observes the failure. */ });
-  const headerTimer = setTimeout(() => {
-    headerExpired = true;
-    const error = new EdgeTimeoutError('header_timeout', 'The Core API did not answer the headers within the edge deadline');
-    controller.abort(error);
-    failHeader(error);
-  }, headerMs);
-  let bodyTimer: ReturnType<typeof setTimeout> | undefined;
-  return {
-    signal: controller.signal,
-    headerFailure,
-    headerExpired: () => headerExpired,
-    bodyFailure,
-    bodyExpired: () => bodyExpired,
-    endHeader: () => {
-      clearTimeout(headerTimer);
-      bodyTimer = setTimeout(() => {
-        bodyExpired = true;
-        const error = new EdgeTimeoutError('body_timeout', 'The Core API did not send the body within the edge deadline');
-        controller.abort(error);
-        failBody(error);
-      }, bodyMs);
-    },
-    release: () => {
-      clearTimeout(headerTimer);
-      if (bodyTimer) clearTimeout(bodyTimer);
-    },
-  };
-}
 
 /**
  * Read the response body of the Core within a limit.
@@ -219,7 +149,7 @@ export async function shopApi(path: string, token?: string, init: RequestInit = 
   callerSignal?.throwIfAborted();
   const headerDeadlineMs = edgeTimeoutMs();
   const bodyDeadlineMs = edgeBodyTimeoutMs();
-  const deadline = createEdgeDeadline(headerDeadlineMs, bodyDeadlineMs);
+  const deadline = createExchangeDeadline({ headerMs: headerDeadlineMs, bodyMs: bodyDeadlineMs });
   const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
   const started = Date.now();
   try {
@@ -252,7 +182,7 @@ export async function shopApi(path: string, token?: string, init: RequestInit = 
       && Object.is(signal.reason, callerSignal.reason)) throw callerSignal.reason;
     const reason = error instanceof CoreResponseTooLargeError
       ? 'response_too_large'
-      : deadline.headerExpired() ? 'header_timeout' : deadline.bodyExpired() ? 'body_timeout' : 'core_error';
+      : deadline.timeoutReason ?? 'core_error';
     logEdgeDegraded({
       surface: 'shop_transport',
       reason,
@@ -263,7 +193,7 @@ export async function shopApi(path: string, token?: string, init: RequestInit = 
       elapsedMs: Date.now() - started,
     });
     if (error instanceof CoreResponseTooLargeError) return oversizedResponse();
-    if (deadline.headerExpired() || deadline.bodyExpired()) return unavailableResponse();
+    if (deadline.timeoutReason) return unavailableResponse();
     throw error;
   } finally {
     deadline.release();
