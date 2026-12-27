@@ -16,7 +16,7 @@ import { apiClient } from '@/lib/api';
 const mocks = vi.hoisted(() => ({
   status: vi.fn(), catalog: vi.fn(), install: vi.fn(), installed: vi.fn(), pathname: '/en/plugins',
 }));
-const translate = (key: string) => ({ 'common.actions.cancel': 'Cancel', 'common.actions.close': 'Close', 'common.actions.retry': 'Retry' }[key] ?? key.split('.').slice(1).reduce<any>((value, part) => value?.[part], en) ?? key);
+const translate = (key: string) => ({ 'common.actions.cancel': 'Cancel', 'common.actions.close': 'Close', 'common.actions.retry': 'Retry', 'common.actions.reset': 'Reset', 'common.empty.noResults': 'No results found' }[key] ?? key.split('.').slice(1).reduce<any>((value, part) => value?.[part], en) ?? key);
 vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => translate }));
 vi.mock('next/navigation', () => ({ usePathname: () => mocks.pathname }));
 vi.mock('next/link', () => ({ default: ({ children, ...props }: PropsWithChildren<{ href: string }>) => <a {...props}>{children}</a> }));
@@ -64,6 +64,37 @@ describe('Admin marketplace and protected test signing banner', () => {
     if (name === 'Install' || name === 'Update') await waitForUI(() => expect(button('Confirm installation')?.disabled).toBe(false));
   };
   const open = async () => { await render(); await click('Marketplace'); };
+
+  it('filters by localized capability and publisher, then resets both filters without starting an install', async () => {
+    mocks.catalog.mockReturnValue({ data: { items: [
+      fixture(),
+      { ...fixture(), id: 'other', name: 'Other', publisherId: 'Second Studio', declaredCapabilities: ['payment'] },
+      { ...fixture(), id: 'unknown', name: 'Unknown', declaredCapabilities: ['unknown'] },
+    ] } });
+    await open();
+    const articles = () => Array.from(container.querySelectorAll('article'), card => card.getAttribute('aria-label'));
+    expect(articles()).toEqual(['Market plugin', 'Other', 'Unknown']);
+    expect(container.querySelector('article[aria-label="Unknown"] header svg')).toBeTruthy();
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = async (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await search(' shipping ');
+    expect(articles()).toEqual(['Market plugin']);
+    await search('SECOND');
+    expect(articles()).toEqual(['Other']);
+    const select = container.querySelector('select')!;
+    await act(async () => {
+      select.value = 'shipping';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(articles()).toEqual([]);
+    expect(container.textContent).toContain('No results found');
+    await click('Reset');
+    expect(articles()).toEqual(['Market plugin', 'Other', 'Unknown']);
+    expect(marketplaceApi.preview).not.toHaveBeenCalled();
+  });
 
   it.each(['not configured', 'empty', 'load error'] as const)('B renders the %s marketplace state', async (state) => {
     if (state === 'not configured') mocks.status.mockReturnValue({ data: { configured: false, testSigningMode: false } });
