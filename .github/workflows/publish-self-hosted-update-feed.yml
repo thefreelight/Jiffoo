@@ -63,8 +63,8 @@ jobs:
           set -euo pipefail
 
           required_files=(
-            apps/api/Dockerfile
-            apps/api/Dockerfile.selfhost
+            deploy/compose/Dockerfile
+            deploy/compose/Dockerfile.dockerignore
             apps/admin/Dockerfile
             apps/shop/Dockerfile
             scripts/build-update-feed.mjs
@@ -88,6 +88,9 @@ jobs:
             printf ' - %s\n' "${missing[@]}" >&2
             exit 1
           fi
+
+          # The API and updater images share the backend target.
+          grep -Eiq '^FROM[[:space:]]+[^ ]+[[:space:]]+AS[[:space:]]+backend[[:space:]]*$' deploy/compose/Dockerfile
 
       - name: Verify release archive ref exists
         shell: bash
