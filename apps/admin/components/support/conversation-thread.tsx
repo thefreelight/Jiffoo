@@ -276,7 +276,7 @@ export function ConversationThread(props: {
             })}
           </p>
           {takenOver && info && <p className="text-xs text-blue-600" role="status">
-            {info.hasReply ? (info.readAt ? (zh ? '访客已读' : 'Read') : (zh ? '访客未读' : 'Unread')) : (zh ? '等待人工回复' : 'Waiting for support')}
+            {info.hasReply ? (info.readAt ? tf('readByVisitor', 'Read') : tf('notRead', 'Unread')) : tf('awaitingAgent', 'Waiting for support')}
             {' · '}{delivery}
           </p>}
         </div>

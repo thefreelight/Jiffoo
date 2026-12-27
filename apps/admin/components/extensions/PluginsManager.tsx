@@ -7,7 +7,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { pluginsApi, unwrapApiResponse } from '@/lib/api';
 import type { OfficialCatalogItem } from '@/lib/api';
 import { useInstalledPlugins, useInstallOfficialExtension, useOfficialCatalog, usePlatformConnectionStatus, useProvisionManagedPackage, usePurgePlugin, useTogglePlugin } from '@/lib/hooks/use-api';
-import { localizeExtensionName } from '@/lib/extension-catalog-zh';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -40,6 +39,7 @@ import { useRouter } from 'next/navigation';
 import { OfficialPluginsCatalog } from '@/components/extensions/OfficialPluginsCatalog';
 import { useManagedMode } from '@/lib/managed-mode';
 import { PluginUpload } from './PluginUpload';
+import { InstalledDirectory } from './InstalledDirectory';
 import { CorePluginMarketplace } from './CorePluginMarketplace';
 
 export function PluginsManager() {
@@ -128,7 +128,7 @@ export function PluginsManager() {
     }
   };
 
-  const pluginList = installedPlugins?.items || [];
+  const pluginList = useMemo(() => installedPlugins?.items || [], [installedPlugins]);
   const officialPluginItems = (officialCatalogData?.items || []).filter((item) => item.kind === 'plugin');
   // The sidebar splits Plugins into 插件市场 (marketplace) and 已安装插件
   // (installed) entries that differ only by this query param — honor it so
@@ -168,13 +168,10 @@ export function PluginsManager() {
 
   return (
     <div className="flex flex-col gap-6">
-        <div className="relative rounded-2xl border border-slate-200/80 bg-white px-6 py-6 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
+        <div className="relative rounded-2xl border border-slate-200/80 bg-white px-6 py-4 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
-            <div className="mb-2 flex items-center gap-2 text-sm text-slate-500">
-              <span>{getText('merchant.plugins.title', 'Plugins')}</span><span>/</span><span className="text-slate-900">{view === 'installed' ? getText('merchant.plugins.installedCollection', 'Installed plugins') : getText('merchant.plugins.marketplace', 'Official plugin marketplace')}</span>
-            </div>
-            <h2 className="text-[28px] font-bold tracking-tight text-slate-950">
+            <h2 className="text-[23px] font-bold tracking-tight text-slate-950">
               {view === 'installed'
                 ? getText('merchant.plugins.installedCollection', 'Installed plugins')
                 : record
@@ -276,33 +273,7 @@ export function PluginsManager() {
 
         {view === 'installed' ? (
           visiblePluginList.length > 0 ? (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {visiblePluginList.map((plugin: any) => (
-                <Link
-                  key={plugin.slug}
-                  href={`/${locale}/plugins/${plugin.slug}`}
-                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_30px_rgba(15,23,42,0.04)] transition-colors hover:border-blue-300"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                      <Settings className="h-5 w-5" />
-                    </div>
-                    <Badge
-                      variant="secondary"
-                      className={plugin.enabled
-                        ? 'rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700'
-                        : 'rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500'}
-                    >
-                      {plugin.enabled
-                        ? getText('merchant.plugins.statusEnabled', 'Enabled')
-                        : getText('merchant.plugins.statusDisabled', 'Disabled')}
-                    </Badge>
-                  </div>
-                  <h3 className="mt-3 truncate text-base font-bold text-slate-950">{localizeExtensionName(plugin.slug, plugin.name || plugin.slug, locale)}</h3>
-                  <p className="mt-0.5 truncate text-sm text-slate-500">{plugin.slug}</p>
-                </Link>
-              ))}
-            </div>
+            <InstalledDirectory plugins={visiblePluginList} locale={locale} />
           ) : (
             <div className="rounded-2xl border border-slate-200/80 bg-white px-6 py-10 text-center shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
               <p className="text-sm text-slate-500">{getText('merchant.plugins.noPluginsInstalled', 'No plugins installed')}</p>

@@ -147,7 +147,7 @@ export default function InstallPage() {
               <Field label={getText('merchant.install.loginName', 'Login name')} hint="Required">
                 <input className={inputClass} value={username} onChange={(event) => setUsername(event.target.value)} placeholder="admin" autoComplete="username" required />
               </Field>
-              <Field label={getText('merchant.install.email', 'Email')} hint={selfHosted ? 'Required' : 'Optional — add it later in Settings'}>
+              <Field label={getText('merchant.install.email', 'Email')} hint={selfHosted ? getText('merchant.install.requiredField','Required') : getText('merchant.install.optionalField','Optional — add it later in Settings')}>
                 <input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" required={selfHosted} />
               </Field>
               <div className="grid gap-5 sm:grid-cols-2">

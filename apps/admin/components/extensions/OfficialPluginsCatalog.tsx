@@ -11,7 +11,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { ExtensionAvatar, OfficialBadge } from '@/components/extensions/ExtensionVisuals';
 import type { ManagedPackageDefinition } from '@/lib/managed-mode';
-import { useLocale } from 'shared/src/i18n/react';
 import { localizeExtensionDescription, localizeExtensionName } from '@/lib/extension-catalog-zh';
 
 // Canonical display order; must stay in sync with the official manifest category
@@ -105,6 +104,7 @@ export function OfficialPluginsCatalog({
   getText,
   managedPackage,
 }: OfficialPluginsCatalogProps) {
+  const [sortByName, setSortByName] = useState(false);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const isThemeFirstSolution = managedPackage?.offerKind === 'theme_first_solution';
@@ -129,8 +129,8 @@ export function OfficialPluginsCatalog({
 
   const filteredItems = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
-    return visibleItems.filter((item) => {
-      if (category !== 'all' && item.category !== category) {
+    const matches = visibleItems.filter((item) => {
+      if (category !== 'all' && categories.includes(category) && item.category !== category) {
         return false;
       }
 
@@ -142,7 +142,8 @@ export function OfficialPluginsCatalog({
         .filter(Boolean)
         .some((value) => value.toLowerCase().includes(normalizedSearch));
     });
-  }, [category, visibleItems, search]);
+    return sortByName ? matches.sort((a,b)=>localizeExtensionName(a.slug,a.name,locale).localeCompare(localizeExtensionName(b.slug,b.name,locale),locale)) : matches;
+  }, [category, categories, visibleItems, search, sortByName, locale]);
 
   return (
     <section className="space-y-5">
@@ -205,12 +206,12 @@ export function OfficialPluginsCatalog({
                 key={entry}
                 type="button"
                 onClick={() => setCategory(entry)}
-                className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${category === entry ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:text-blue-700'}`}
+                className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${(categories.includes(category) ? category : 'all') === entry ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:text-blue-700'}`}
               >
                 {entry === 'all' ? getText('common.labels.all', 'All') : getText(`merchant.extensions.category.${entry}`, entry)}
               </button>
             ))}
-            <span className="ml-auto hidden rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 lg:inline-flex">{getText('merchant.extensions.featured', 'Featured')}<span className="ml-2 text-slate-400">⌄</span></span>
+            <button className="ml-auto rounded-xl border px-4 py-2 text-sm" onClick={()=>setSortByName(v=>!v)}>{sortByName ? getText('merchant.plugins.sortName','Name') : getText("merchant.extensions.featured","Featured")} ⌄</button>
           </div>
         </div>
       </div>
@@ -219,7 +220,7 @@ export function OfficialPluginsCatalog({
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 4 }).map((_, index) => (
             <Card key={`official-plugin-skeleton-${index}`} className="rounded-lg border-gray-100">
-              <CardContent className="p-6">
+              <CardContent className="flex h-full flex-col justify-between p-5">
                 <div className="flex items-start gap-4">
                   <div className="h-14 w-14 animate-pulse rounded-lg bg-slate-100" />
                   <div className="min-w-0 flex-1 space-y-3">
@@ -243,35 +244,8 @@ export function OfficialPluginsCatalog({
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredItems[0] ? (() => {
-            const item = filteredItems[0];
-            const isInstalling = installingSlug === item.slug;
-            const isInstalled = item.installState !== 'not_installed';
-            return (
-              <div className="flex flex-col gap-6 rounded-2xl border border-slate-200/80 bg-white p-7 shadow-[0_8px_30px_rgba(15,23,42,0.04)] md:flex-row md:items-center md:justify-between">
-                <div className="flex min-w-0 items-center gap-4">
-                  <ExtensionAvatar slug={item.slug} name={item.name} kind="plugin" thumbnailUrl={item.thumbnailUrl} className="h-20 w-20 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-xl font-bold text-slate-950">{zhName(item)}</h3>
-                      <OfficialBadge compact />
-                    </div>
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{zhDescription(item)}</p>
-                    <p className="mt-2 text-xs text-slate-500">v{item.version} <span className="mx-1">•</span> {item.category ? getText(`merchant.extensions.category.${item.category}`, item.category) : ''} <span className="mx-1">•</span> {item.downloads ?? 0} installs</p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button variant="outline" onClick={() => onManage(item)} className="rounded-lg">{getText('common.actions.viewDetails', 'View details')}</Button>
-                  <Button onClick={() => (isInstalled ? onManage(item) : onInstall(item))} disabled={isInstalling} className="rounded-lg min-w-24">
-                    {isInstalling ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {isInstalled ? getText('common.actions.manage', 'Manage') : getText('merchant.plugins.install', 'Install')}
-                  </Button>
-                </div>
-              </div>
-            );
-          })() : null}
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredItems.slice(1).map((item) => {
+          {filteredItems.map((item) => {
             const solutionMeta = item.solutionPackage;
             const controlPlaneSolution = item.solutionOffer;
             const hasSolutionSemantics = solutionMeta?.offerKind === 'theme_first_solution' || controlPlaneSolution?.offerKind === 'theme_first_solution';
@@ -325,8 +299,8 @@ export function OfficialPluginsCatalog({
 
             return (
               <Card key={item.slug} className="overflow-hidden rounded-2xl border-slate-200/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_14px_36px_rgba(15,23,42,0.08)]">
-                <CardContent className="p-6">
-                  <div className="flex min-h-[250px] h-full flex-col gap-5">
+                <CardContent className="flex h-full flex-col justify-between p-5">
+                  <div className="flex min-h-[160px] flex-col gap-5">
                     <div className="flex items-start gap-3">
                       <ExtensionAvatar
                         slug={item.slug}
