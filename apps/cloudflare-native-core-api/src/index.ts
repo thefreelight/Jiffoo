@@ -20,8 +20,7 @@ import { processCheckoutOutbox } from './outbox';
 import { tryNativeShopperAccount } from './shopper-account';
 import { processNativeExternalOrderRetries, processNativeOdooShipmentPoll, tryNativeExternalOrderSync } from './external-orders';
 import { processNativeEmailOutbox } from './mail-outbox';
-import { tryNativeAffiliate } from './affiliate';
-import { tryCreatorCrm } from './creator-crm';
+import { partnerRoutes } from './partner-routes';
 import { tryNativeSupportHub } from './support-hub';
 import { tryNativePluginSettings } from './plugin-settings';
 import { tryNativePlatformOffers } from './platform-offers';
@@ -287,7 +286,7 @@ export async function serveOdooMedia(url: URL, env: WorkerEnv, ctx: ExecutionCon
   return new Response(responseBody, { headers: runtimeHeaders('cloudflare-native-origin-stream', { 'content-type': contentType, 'cache-control': 'public, max-age=86400, s-maxage=604800, immutable' }) });
 }
 
-interface NativeRouteContext {
+export interface NativeRouteContext {
   request: Request;
   nativeRequest: Request;
   url: URL;
@@ -397,8 +396,7 @@ export const NATIVE_ROUTE_HANDLERS: readonly NativeRouteHandler<NativeRouteConte
   { name: 'remoteradar-smtp', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarSmtp(nativeRequest, env) },
   { name: 'remoteradar-external-apply', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeRemoteRadarExternalApply(nativeRequest, env) },
   { name: 'shopper-account', domain: 'storefront', handle: ({ nativeRequest, env }) => tryNativeShopperAccount(nativeRequest, env) },
-  { name: 'creator-crm', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryCreatorCrm(nativeRequest, env) },
-  { name: 'affiliate', domain: 'embedded-plugin', handle: ({ nativeRequest, env }) => tryNativeAffiliate(nativeRequest, env) },
+  ...partnerRoutes,
   { name: 'esim-assets', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimAssets(nativeRequest, env) },
   { name: 'esim-install-session', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimInstallSession(nativeRequest, env) },
   { name: 'esim-packages', domain: 'embedded-product', handle: ({ nativeRequest, env }) => tryNativeEsimPackages(nativeRequest, env) },
