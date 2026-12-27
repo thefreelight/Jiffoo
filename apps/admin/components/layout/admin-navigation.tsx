@@ -49,7 +49,7 @@ const groups = [
   ] },
   { name: 'management', items: [
     ['administrators', 'merchant.shell.administrators', 'Administrators', '/staff', navigationIcons.staff],
-    ['audit', 'merchant.auditEvents.title', 'Audit records', '/audit-events', navigationIcons.audit],
+    ['audit', 'merchant.auditView.title', 'Audit log', '/audit-events', navigationIcons.audit],
     ['settings', 'merchant.nav.settings', 'Settings', '/settings', navigationIcons.settings],
     ['health', 'merchant.health.title', 'System Health', '/system/health', navigationIcons.health],
   ] },

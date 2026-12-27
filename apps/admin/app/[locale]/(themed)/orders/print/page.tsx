@@ -35,13 +35,15 @@ export default function OrderPrintPage() {
   const c = (key: string, values?: Record<string, string | number>) => t('merchant.bulkActions.print.' + key, values);
   const params = useSearchParams();
   const search = params.toString();
-  const [result, setResult] = useState<OrderPrintResult | null>(null);
-  const [loading, setLoading] = useState(true), [failure, setFailure] = useState<unknown>(null), [reloadToken, setReloadToken] = useState(0);
+  const [answer, setAnswer] = useState<{ key: string; result?: OrderPrintResult; failure?: unknown }>();
+  const [reloadToken, setReloadToken] = useState(0);
+  const hasSelection = params.get('match') === '1' || list(params.get('ids')).length > 0;
+  const requestKey = JSON.stringify([search, timezone, reloadToken]);
 
   useEffect(() => {
+    if (!hasSelection) return;
     let cancelled = false;
     const run = async () => {
-      setLoading(true); setFailure(null);
       try {
         const query = orderListQuery('/orders/print?' + search, timezone);
         const filter = {
@@ -53,18 +55,19 @@ export default function OrderPrintPage() {
           ? { mode: 'filter' as const, filter, excludeIds: list(new URLSearchParams(search).get('exclude')) }
           : { mode: 'ids' as const, ids: list(new URLSearchParams(search).get('ids')) };
         const data = await ordersApi.print({ selection, sort: { sortBy: query.sortBy, sortOrder: query.sortOrder } });
-        if (!cancelled) setResult(data);
+        if (!cancelled) setAnswer({ key: requestKey, result: data });
       } catch (error) {
         // The message is resolved while rendering: the payload does not depend on the language.
-        if (!cancelled) { setFailure(error); setResult(null); }
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setAnswer({ key: requestKey, failure: error });
       }
     };
     void run();
     return () => { cancelled = true; };
-  }, [search, timezone, reloadToken]);
+  }, [search, timezone, requestKey, hasSelection]);
 
+  const active = hasSelection && answer?.key === requestKey ? answer : undefined;
+  const { result, failure } = active ?? {};
+  const loading = hasSelection && !active;
   const failureMessage = failure ? resolveApiErrorMessage(failure, t) : '';
 
   const orders = result?.orders ?? [];
@@ -78,7 +81,7 @@ export default function OrderPrintPage() {
     <style>{printStyles}</style>
     <div data-print-hide className="flex flex-wrap items-center justify-between gap-3">
       <Link href={'/' + locale + '/orders'} className="text-muted-foreground hover:text-foreground hover:underline">{c('back')}</Link>
-      <Button type="button" onClick={() => window.print()}><Printer aria-hidden="true" className="mr-1.5 size-3.5" />{c('print')}</Button>
+      <Button type="button" disabled={!orders.length} onClick={() => { if (orders.length) window.print(); }}><Printer aria-hidden="true" className="mr-1.5 size-3.5" />{c('print')}</Button>
     </div>
     <header data-print-hide className="space-y-1">
       <h1 className="text-[26px] font-semibold">{c('title')}</h1>
@@ -90,7 +93,7 @@ export default function OrderPrintPage() {
       <Button type="button" variant="outline" onClick={() => setReloadToken(token => token + 1)}>{c('retry')}</Button>
     </div>}
     {result?.truncated && <p role="status" className="rounded-md border border-attention-line bg-attention-soft px-3 py-2 text-[13px] text-attention">{c('truncated')}</p>}
-    {!loading && !failureMessage && !!result && !result.orders.length && <p role="status" className="text-muted-foreground">{c('empty')}</p>}
+    {!loading && !failureMessage && !orders.length && <p role="status" className="text-muted-foreground">{c('empty')}</p>}
     {orders.map(order => <article key={order.orderNumber} data-print-document className="space-y-3 rounded-lg border border-border p-4 text-[13px]">
       <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
         <h2 className="font-mono text-[15px] font-semibold">{order.orderNumber}</h2>

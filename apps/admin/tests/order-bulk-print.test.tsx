@@ -117,6 +117,7 @@ it('renders the printed orders of the payload and reports the truncation', async
   expect(container.textContent).toContain('TRACK-1');
   expect(container.textContent).toContain('Only the first 200 orders are shown.');
   expect(container.querySelector('[data-print-document]')).toBeTruthy();
+  expect(button('Print').disabled).toBe(false);
 });
 
 it('rebuilds the filter selection from the print URL', async () => {
@@ -135,4 +136,24 @@ it('reports a failed print request instead of swallowing it', async () => {
   const container = await mount(<OrderPrintPage />);
   await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Access forbidden');
+  expect(button('Print').disabled).toBe(true);
+});
+
+it('lets users return to selection without generating or printing an empty document', async () => {
+  const container = await mount(<OrderPrintPage />);
+  expect(state.calls).toEqual([]);
+  expect(button('Print').disabled).toBe(true);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain('No orders match this selection');
+  expect(container.querySelector('a')?.getAttribute('href')).toBe('/en/orders');
+});
+
+it('does not reuse a printable document when the selection changes', async () => {
+  state.url = 'ids=order-1';
+  const container = await mount(<OrderPrintPage />);
+  expect(button('Print').disabled).toBe(false);
+  state.url = 'ids=no-match';
+  state.result = { matched: 0, truncated: false, orders: [] };
+  await act(async () => root!.render(<OrderPrintPage />));
+  expect(button('Print').disabled).toBe(true);
+  expect(container.querySelector('[data-print-document]')).toBeNull();
 });

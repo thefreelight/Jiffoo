@@ -24,5 +24,11 @@ it('pages the remote category query and resets to page one when the page size ch
     await act(async () => { size.value = '50'; size.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(state.query).toHaveBeenLastCalledWith(1, 50, 'books');
     const url = state.replace.mock.lastCall?.[2]; expect(url).toContain('pageSize=50'); expect(url).toContain('search=books'); expect(url).toContain('source=products'); expect(url).not.toContain('page=2');
+    expect(container.textContent).toContain('common.empty.noResults');
+    expect(container.textContent).not.toContain('merchant.catalog.emptyCategories');
+    const clear = Array.from(container.querySelectorAll('button')).find(item => item.textContent === 'merchant.orders.list.clearFilters')!;
+    await act(async () => clear.click());
+    expect(state.query).toHaveBeenLastCalledWith(1, 50, '');
+    expect(container.textContent).toContain('merchant.catalog.emptyCategories');
   } finally { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
 });

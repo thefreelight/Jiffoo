@@ -90,13 +90,18 @@ it('tracks real dirty state, store-local saved time and discard, including trans
 it.each(['keep', 'leave', 'save', 'fail'])('guards sidebar navigation and handles %s without losing inputs', async decision => {
   await mount(); await fill('product-name', 'Edited');
   if (decision === 'fail') state.update.mockRejectedValue({ code: 'SKU_CODE_TAKEN', details: { field: 'skuCode', variantIndex: 1, name: 'Other' } });
-  await act(async () => document.querySelector<HTMLAnchorElement>('a[aria-label="Orders"]')!.click());
+  const orders = document.querySelector<HTMLAnchorElement>('a[aria-label="Orders"]')!;
+  await act(async () => { orders.focus(); orders.click(); });
   expect(document.querySelector('[role="alertdialog"]')).toBeTruthy(); expect(state.push).not.toHaveBeenCalled();
   await act(async () => button(decision === 'keep' ? 'Keep editing' : decision === 'leave' ? 'Leave without saving' : 'Save and leave').click());
   if (decision === 'leave' || decision === 'save') expect(state.push).toHaveBeenCalledWith('/en/orders');
   else { expect(state.push).not.toHaveBeenCalled(); expect((document.getElementById('product-name') as HTMLInputElement).value).toBe('Edited'); }
   expect(state.update).toHaveBeenCalledTimes(decision === 'save' || decision === 'fail' ? 1 : 0);
   if (decision === 'fail') expect(document.body.textContent).toContain('Your entries are still here.');
+  if (decision === 'keep') {
+    await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(document.activeElement).toBe(orders);
+  }
 });
 it('duplicates values and attributes without ids, order flags, SPU/SKU or active status', async () => {
   const draft = duplicateDraft(product, 'Default'); expect(draft).toMatchObject({ name: 'Shirt', images: ['/a.png', '/b.png'], categoryId: 'category', spuCode: '', isActive: false });

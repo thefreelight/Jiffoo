@@ -40,6 +40,7 @@ export function ProductForm({ product, source, categoryId, storefrontUrl = '' }:
   const { url: listUrl, ready: listReady } = useSavedListUrl(locale, 'products');
   const busy = useRef(false), bypass = useRef(false), dirtyRef = useRef(false);
   const form = useRef<HTMLFormElement>(null);
+  const navigationFocus = useRef<HTMLElement | null>(null);
   const savedDraft = useMemo(() => JSON.stringify(baseline), [baseline]);
   const dirty = useMemo(() => JSON.stringify(data) !== savedDraft, [data, savedDraft]);
   dirtyRef.current = dirty || uploading;
@@ -50,10 +51,15 @@ export function ProductForm({ product, source, categoryId, storefrontUrl = '' }:
     if ('resume' in target) target.resume();
     else router.push('href' in target ? target.href : '/' + locale + '/products/create?duplicate=' + encodeURIComponent(product!.id));
   };
-  const requestNavigation = (target: Destination) => { if (dirtyRef.current) setDestination(target); else proceed(target); };
+  const requestNavigation = (target: Destination) => {
+    if (!dirtyRef.current) { proceed(target); return; }
+    navigationFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDestination(target);
+  };
   useEffect(() => {
     const unregister = registerNavigationGuard(resume => {
       if (!dirtyRef.current || bypass.current) return false;
+      navigationFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setDestination({ resume }); return true;
     });
     const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current && !bypass.current) { event.preventDefault(); event.returnValue = ''; } };
@@ -63,7 +69,8 @@ export function ProductForm({ product, source, categoryId, storefrontUrl = '' }:
       if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
       const url = new URL(link.href, window.location.href);
       if (url.origin !== window.location.origin || (url.pathname === window.location.pathname && url.search === window.location.search)) return;
-      event.preventDefault(); event.stopPropagation(); setDestination({ href: url.pathname + url.search + url.hash });
+      event.preventDefault(); event.stopPropagation(); navigationFocus.current = link;
+      setDestination({ href: url.pathname + url.search + url.hash });
     };
     document.addEventListener('click', click, true); window.addEventListener('beforeunload', unload);
     return () => { unregister(); document.removeEventListener('click', click, true); window.removeEventListener('beforeunload', unload); };
@@ -163,7 +170,15 @@ export function ProductForm({ product, source, categoryId, storefrontUrl = '' }:
         </section>
       </fieldset>
     </div>
-    <AlertDialog open={destination !== null} onOpenChange={open => { if (!open && !saving) setDestination(null); }}><AlertDialogContent overlayClassName="bg-overlay/45" className="w-[calc(100%_-_32px)] max-w-[420px] rounded-lg p-5 sm:top-[160px] sm:translate-y-0"><AlertDialogHeader><AlertDialogTitle className="text-base">{c('leaveTitle')}</AlertDialogTitle><AlertDialogDescription>{c('leaveDescription')}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter className="gap-2">
+    <AlertDialog open={destination !== null} onOpenChange={open => { if (!open && !saving) setDestination(null); }}><AlertDialogContent onCloseAutoFocus={event => {
+      event.preventDefault();
+      const trigger = navigationFocus.current;
+      navigationFocus.current = null;
+      if (bypass.current) return;
+      const fallback = form.current?.querySelector<HTMLElement>('#product-name');
+      if (trigger?.isConnected && trigger !== document.body) trigger.focus();
+      if (!trigger || document.activeElement !== trigger || trigger === document.body) fallback?.focus();
+    }} overlayClassName="bg-overlay/45" className="w-[calc(100%_-_32px)] max-w-[420px] rounded-lg p-5 sm:top-[160px] sm:translate-y-0"><AlertDialogHeader><AlertDialogTitle className="text-base">{c('leaveTitle')}</AlertDialogTitle><AlertDialogDescription>{c('leaveDescription')}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter className="gap-2">
       <Button type="button" variant="outline" className="text-destructive" disabled={pending} onClick={() => { const target = destination!; setDestination(null); proceed(target); }}>{c('leaveWithoutSaving')}</Button>
       <AlertDialogCancel disabled={pending}>{c('keepEditing')}</AlertDialogCancel>
       <Button type="button" disabled={pending} onClick={async () => { const target = destination!; if (await save('stay', true)) { setDestination(null); proceed(target); } else setDestination(null); }}>{c('saveAndLeave')}</Button>

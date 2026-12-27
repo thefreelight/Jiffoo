@@ -85,7 +85,7 @@ it('restores the plugin expansion and selection across pathname changes', async 
 afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 it.each([false, true])('keeps accessible navigation names and focus in rail state %s', async collapsed => {
   const container = await mount(<AdminNavigation storeName="Local Store" storeUrl="http://localhost:3003/en" collapsed={collapsed} />, collapsed);
-  for (const name of ['Overview', 'Products', 'Orders', 'Notifications', 'Customers', 'Administrators', 'Plugins', 'Themes', 'Settings', 'System Health', 'Audit records', 'Tracking & custom code']) {
+  for (const name of ['Overview', 'Products', 'Orders', 'Notifications', 'Customers', 'Administrators', 'Plugins', 'Themes', 'Settings', 'System Health', 'Audit log', 'Tracking & custom code']) {
     const link = Array.from(container.querySelectorAll('a')).find(link => link.getAttribute('aria-label') === name)!;
     expect(link, name).toBeTruthy(); await act(async () => link.focus()); expect(document.activeElement).toBe(link);
   }
@@ -146,7 +146,7 @@ it.each(['en', 'zh-Hans', 'zh-Hant'] as const)('uses board navigation order in %
   const copy = messages[locale];
   expect(Array.from(container.querySelectorAll('nav a')).map(link => link.textContent)).toEqual([
     copy.nav.dashboard, copy.orders.title, copy.products.title, copy.customers.title, copy.notifications.title,
-    copy.nav.themes, copy.nav.plugins, copy.storefrontCode.title, copy.shell.administrators, copy.auditEvents.title, copy.nav.settings, copy.health.title,
+    copy.nav.themes, copy.nav.plugins, copy.storefrontCode.title, copy.shell.administrators, copy.auditView.title, copy.nav.settings, copy.health.title,
   ]);
 });
 it.each(['/en/dashboard', '/en/products', '/en/products/categories', '/en/products/example/edit'])('expands product children from route %s and permits independent toggling', async pathname => {
