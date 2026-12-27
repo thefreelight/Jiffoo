@@ -116,3 +116,24 @@ describe('licensed growth work', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+it('claims a handoff once and separates browser reports from server-confirmed posts', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const p = provider(async () => ({ state: 'manual', summary: 'manual' }));
+  const paid = new Map([['test', p]]);
+  await queueGrowthJob(env.DB, 'test', p, input, now, false, now);
+  await runGrowthQueue(env, paid, now);
+  const id = sql.prepare('SELECT id FROM test_growth_jobs_v1').get()!.id;
+  const post = (action: string, claim?: string) => growthWorkspace(env, paid, new Request(endpoint, {
+    method: 'POST', body: JSON.stringify({ id, slug: 'test', action, claim, receipt: 'video-1' }),
+  }));
+  const { claim } = await post('claim') as { claim: string };
+  await expect(post('claim')).rejects.toThrow();
+  await expect(post('report', 'wrong')).rejects.toThrow();
+  expect(JSON.stringify(await growthWorkspace(env, paid, new Request(endpoint)))).not.toContain(claim);
+  await post('report', claim);
+  await expect(post('report', claim)).rejects.toThrow();
+  expect(await growthWorkspace(env, paid, new Request(endpoint))).toMatchObject([
+    { counts: { completed: 0, reported: 1 }, jobs: [{ state: 'reported', receipt: 'video-1' }] },
+  ]);
+});

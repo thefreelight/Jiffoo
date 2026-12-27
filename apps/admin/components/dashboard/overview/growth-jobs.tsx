@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useLocale, useT } from 'shared/src/i18n/react'
 import { apiClient, unwrapApiResponse } from '@/lib/api'
 import { useAuthStore } from '@/lib/store'
+import { GROWTH_ACTIONS } from '@/lib/native-plugin-pages/growth-actions'
 import { Goal } from './growth-panel'
 import { SectionCard } from './section-card'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,7 @@ interface Group {
   fields: { key: string; label: string; options?: string[]; multiple?: boolean; max?: number; optional?: boolean }[]
   daily: boolean
   channels?: { platform: string; total: number }[]
-  counts: { assets?: number; completed: number; mentions: number | null; citations: number | null }
+  counts: { reported?: number; assets?: number; completed: number; mentions: number | null; citations: number | null }
   jobs: {
     id: string; due: number; state: string; summary: string; receipt?: string; input: Record<string, string>
   }[]
@@ -40,8 +41,20 @@ export function GrowthJobs() {
     retry: false,
     onSuccess: async () => { await report.refetch() },
   })
+  const browser = useMutation({
+    retry: false,
+    mutationFn: async ({ slug, id }: { slug: string; id: string }) => {
+      const action = GROWTH_ACTIONS[slug]
+      const { claim, input } = unwrapApiResponse<{ claim: string; input: Record<string, string> }>(
+        await apiClient.post(path, { slug, id, action: 'claim' }))
+      const receipt = await action.publish(input)
+      unwrapApiResponse(await apiClient.post(path, { slug, id, action: 'report', claim, receipt }))
+    },
+    onSettled: async () => { await report.refetch() },
+  })
   if (!user || report.isError || !Array.isArray(report.data) || !report.data.length) return null
   const group = report.data.find(item => item.slug === selected) ?? report.data[0]
+  const adapter = GROWTH_ACTIONS[group.slug]
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -64,6 +77,7 @@ export function GrowthJobs() {
       <div className="mt-3 rounded-xl bg-slate-50 px-4 pb-3 pt-1" key={'progress-' + group.slug}>
         <Goal storageKey={'growth:' + user + ':jobs:' + group.slug} value={group.counts.completed} name={group.label} />
         {group.channels && <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-600">
+          <span>{copy('reported')} {group.counts.reported ?? 0}</span>
           <span>{copy('assets')} {group.counts.assets}</span>
           {group.channels.map(row => <span key={row.platform}>{row.platform} · {row.total}</span>)}
         </div>}
@@ -107,6 +121,7 @@ export function GrowthJobs() {
           {group.counts.mentions != null && <p className="my-2 text-sm">
             {copy('mentions')} {group.counts.mentions}/{group.counts.completed} · {copy('citations')} {group.counts.citations}/{group.counts.completed}
           </p>}
+          {browser.isError && <p role="alert" className="text-amber-700">{copy('review')}</p>}
           <div className="mt-2 max-h-96 divide-y overflow-auto">
             {!group.jobs.length && <p className="text-sm text-slate-500">{copy('noJobs')}</p>}
             {group.jobs.map(job => (
@@ -120,6 +135,11 @@ export function GrowthJobs() {
                 <p className="break-words font-medium">{Object.values(job.input).slice(0, 2).join(' · ')}</p>
                 <p className="break-words text-slate-600">{job.summary}</p>
                 {job.receipt && <p className="break-all text-xs text-slate-500">{copy('receipt')} {job.receipt}</p>}
+                {job.state === 'manual' && adapter?.available(job.input) &&
+                  <Button type="button" disabled={browser.isPending} className="mr-3" onClick={() => {
+                    if (window.confirm(copy('confirmBrowser') + ' ' + job.input.platform + ' · ' + job.input.title))
+                      browser.mutate({ slug: group.slug, id: job.id })
+                  }}>{copy('publishBrowser')}</Button>}
                 {job.state === 'manual' && job.input.video?.startsWith('https://') &&
                   <Link className="text-blue-600" target="_blank" rel="noreferrer" href={job.input.video}>{copy('asset')}</Link>}
               </div>

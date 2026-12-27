@@ -77,11 +77,27 @@ export async function queueGrowthJob(db: D1Database, slug: string, provider: Gro
 
 export async function growthWorkspace(env: PluginSettingsEnv, paid: Map<string, GrowthProvider>, request: Request) {
   if (request.method === 'POST') {
-    const body = await request.json() as { slug: string; id?: string; input?: unknown; due?: number; daily?: boolean };
+    const body = await request.json() as { slug: string; id?: string; action?: string; claim?: string; receipt?: string; input?: unknown; due?: number; daily?: boolean };
     const provider = paid.get(body.slug);
     if (!provider) throw Error('unavailable');
     if (body.id) {
       const table = await storage(env.DB, body.slug);
+      if (body.action === 'claim') {
+        const claim = crypto.randomUUID();
+        const row = await env.DB.prepare(`UPDATE ${table} SET state='browser',receipt=?,updated=?
+          WHERE id=? AND state='manual' RETURNING payload`).bind(claim, Date.now(), body.id).first<{payload: string}>();
+        if (!row) throw Error('already claimed');
+        return { claim, input: JSON.parse(row.payload) };
+      }
+      if (body.action === 'report') {
+        if (typeof body.claim !== 'string' || typeof body.receipt !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,200}$/.test(body.receipt)) throw Error('invalid receipt');
+        // A browser-reported identifier is not an independently verified server receipt.
+        const result = await env.DB.prepare(`UPDATE ${table} SET state='reported',receipt=?,summary='',updated=?
+          WHERE id=? AND state='browser' AND receipt=?`).bind(body.receipt, Date.now(), body.id, body.claim).run();
+        if (!result.meta.changes) throw Error('claim mismatch');
+        return { saved: true };
+      }
       const result = await env.DB.prepare(`UPDATE ${table} SET state='cancelled',updated=?
         WHERE id=? AND state='queued'`).bind(Date.now(), body.id).run();
       if (!result.meta.changes) throw Error('not queued');
@@ -97,12 +113,12 @@ export async function growthWorkspace(env: PluginSettingsEnv, paid: Map<string, 
   const start = Math.floor((now + offset * 60000) / 86400000) * 86400000 - offset * 60000;
   const groups = await Promise.allSettled([...paid].map(async ([slug, provider]) => {
     const table = await storage(env.DB, slug);
-    const rows = await env.DB.prepare(`SELECT id,payload,due,repeat,state,receipt,summary,updated FROM ${table}
+    const rows = await env.DB.prepare(`SELECT id,payload,due,repeat,state,CASE WHEN state='browser' THEN NULL ELSE receipt END AS receipt,summary,updated FROM ${table}
       ORDER BY updated DESC,rowid DESC LIMIT 40`).all<Job>();
-    const counts = await env.DB.prepare(`SELECT COUNT(*) AS completed,
-      COUNT(DISTINCT json_extract(payload,'$.video')) AS assets,
+    const counts = await env.DB.prepare(`SELECT SUM(CASE WHEN state='reported' THEN 1 ELSE 0 END) AS reported, COUNT(*) FILTER (WHERE state='done') AS completed,
+      COUNT(DISTINCT json_extract(payload,'$.video')) FILTER (WHERE state='done') AS assets,
       SUM(json_extract(figures,'$.mentions')) AS mentions, SUM(json_extract(figures,'$.citations')) AS citations
-      FROM ${table} WHERE updated>=? AND state='done'`).bind(start).first();
+      FROM ${table} WHERE updated>=? AND state IN ('done','reported')`).bind(start).first();
     const channels = slug === 'social-publisher' ? (await env.DB.prepare(
       `SELECT json_extract(payload,'$.platform') AS platform, COUNT(*) AS total FROM ${table}
        WHERE updated>=? AND state='done' GROUP BY platform ORDER BY total DESC`).bind(start).all()).results : undefined;
@@ -127,7 +143,7 @@ export async function runGrowthQueue(env: PluginSettingsEnv, paid: Map<string, G
   for (const [slug, provider] of paid) {
     const table = tables.get(slug)!;
     // Never replay an interrupted submission: the supplier may already have accepted it.
-    await db.prepare(`UPDATE ${table} SET state='review' WHERE state='running' AND updated<?`).bind(now - 600000).run();
+    await db.prepare(`UPDATE ${table} SET state='review',receipt=CASE WHEN state='browser' THEN NULL ELSE receipt END WHERE state IN ('running','browser') AND updated<?`).bind(now - 600000).run();
     const jobs = await db.prepare(`SELECT * FROM ${table} WHERE (state='queued' AND due<=?) OR
       (state='pending' AND updated<=?) ORDER BY due,rowid LIMIT 4`).bind(now, now - 60000).all<Job>();
     if (!jobs.results.length) continue;

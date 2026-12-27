@@ -333,6 +333,10 @@ export const merchant = {
   dashboard: {
     title: 'Dashboard',
     growth: {
+      browser: 'Publishing in browser',
+      reported: 'Browser receipts (unverified)',
+      publishBrowser: 'Publish with extension',
+      confirmBrowser: 'Publish publicly using the current account?',
       assets: 'Distinct published videos',
       completedJob: 'Completed',
       work: 'Growth tasks · Completed today',

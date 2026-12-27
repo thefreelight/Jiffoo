@@ -333,6 +333,10 @@ export const merchant = {
   dashboard: {
     title: '儀表板',
     growth: {
+      browser: '瀏覽器發佈中',
+      reported: '擴充套件回報（未獨立核驗）',
+      publishBrowser: '透過擴充套件發佈',
+      confirmBrowser: '確認使用目前帳號公開發佈？',
       assets: '已發佈影片（按素材網址去重）',
       completedJob: '已完成',
       work: '成長任務 · 今日完成量',

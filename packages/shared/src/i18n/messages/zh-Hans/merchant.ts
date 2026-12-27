@@ -333,6 +333,10 @@ export const merchant = {
   dashboard: {
     title: '仪表盘',
     growth: {
+      browser: '浏览器发布中',
+      reported: '扩展回报（未独立核验）',
+      publishBrowser: '通过扩展发布',
+      confirmBrowser: '确认使用当前账号公开发布？',
       assets: '已发布视频（按素材地址去重）',
       completedJob: '已完成',
       work: '增长任务 · 今日完成量',
