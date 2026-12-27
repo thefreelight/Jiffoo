@@ -85,8 +85,9 @@ export function stripeBindingMethod(secretKey: string, webhookSecret: string): S
   const trimmedSecret = secretKey.trim();
   const trimmedWebhook = webhookSecret.trim();
   if (!trimmedSecret || !trimmedWebhook) return null;
-  const isLive = /^sk_live_/.test(trimmedSecret);
-  if (!new RegExp(`^sk_${isLive ? 'live' : 'test'}_`).test(trimmedSecret)) return null;
+  const match = /^(?:sk|rk)_(live|test)_.+$/.exec(trimmedSecret);
+  if (!match) return null;
+  const isLive = match[1] === 'live';
   return {
     pluginSlug: 'stripe',
     name: 'stripe',

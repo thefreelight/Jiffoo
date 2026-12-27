@@ -97,7 +97,7 @@ describe('native PaymentSheet payment intents', () => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ orderId: 'ord-test-1' }),
         }),
-        { DB: db, NATIVE_CHECKOUT_ENABLED: 'true' } as never,
+        { DB: db, NATIVE_CHECKOUT_ENABLED: 'true', STRIPE_METADATA_PROJECT: 'store-a', STRIPE_METADATA_PRODUCT: 'credits' } as never,
         () => Promise.resolve(null),
       );
       expect(response?.status).toBe(201);
@@ -111,6 +111,8 @@ describe('native PaymentSheet payment intents', () => {
       expect(form.get('amount')).toBe('3900');
       expect(form.get('currency')).toBe('usd');
       expect(form.get('automatic_payment_methods[enabled]')).toBe('true');
+      expect(form.get('metadata[project]')).toBe('store-a');
+      expect(form.get('metadata[product]')).toBe('credits');
       expect(form.get('metadata[orderId]')).toBe('ord-test-1');
       expect(calls[0].init.headers && new Headers(calls[0].init.headers as HeadersInit).get('idempotency-key'))
         .toBe('order:ord-test-1:stripe-intent');

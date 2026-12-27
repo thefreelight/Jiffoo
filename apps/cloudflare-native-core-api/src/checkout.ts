@@ -13,6 +13,8 @@ import { NativePaymentError, nativePaymentModule, type NativePaymentModule, type
 
 type CheckoutEnv = Pick<Cloudflare.Env,
   'DB' | 'JWT_SECRET' | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET' | 'NATIVE_CHECKOUT_ENABLED'> & OrderNumberEnv & {
+  STRIPE_METADATA_PROJECT?: string;
+  STRIPE_METADATA_PRODUCT?: string;
   // chfastpay easy-pay channel (owner-provided aggregate Alipay/WeChat gateway).
   // Configured as plain vars/secret on the deployed instance, not present in
   // the generated worker types.
@@ -542,7 +544,17 @@ export function stripeChargeLines(order: Record<string, unknown>): StripeChargeL
   return lines.reduce((sum, line) => sum + line.unitAmount * line.quantity, 0) > 0 ? lines : null;
 }
 
-function encodeStripeForm(order: Record<string, unknown>, successUrl: string, cancelUrl: string, customerEmail: unknown, channel?: string): URLSearchParams {
+// Attribution comes only from deployment settings, never shopper input.
+function stripeAttribution(env: CheckoutEnv, form: URLSearchParams, hosted = false) {
+  const labels = { project: env.STRIPE_METADATA_PROJECT, product: env.STRIPE_METADATA_PRODUCT };
+  for (const [name, value] of Object.entries(labels)) {
+    if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(value)) continue;
+    form.set(`metadata[${name}]`, value);
+    if (hosted) form.set(`payment_intent_data[metadata][${name}]`, value);
+  }
+}
+
+function encodeStripeForm(env: CheckoutEnv, order: Record<string, unknown>, successUrl: string, cancelUrl: string, customerEmail: unknown, channel?: string): URLSearchParams {
   const form = new URLSearchParams({ mode: 'payment', success_url: successUrl, cancel_url: cancelUrl });
   // Asked for by name, the hosted page offers that one way to pay and nothing else.
   if (channel) form.set('payment_method_types[0]', channel);
@@ -553,6 +565,7 @@ function encodeStripeForm(order: Record<string, unknown>, successUrl: string, ca
     form.set(`line_items[${index}][price_data][unit_amount]`, String(line.unitAmount));
     form.set(`line_items[${index}][quantity]`, String(line.quantity));
   });
+  stripeAttribution(env, form, true);
   form.set('metadata[orderId]', String(order.id));
   form.set('payment_intent_data[metadata][orderId]', String(order.id));
   // The shopper gave their email with the order and is signed in: hand it to the
@@ -683,7 +696,7 @@ async function createPaymentSession(request: Request, env: CheckoutEnv, user: Na
       'idempotency-key': idempotencyKey,
     },
     // the account's address as it is now, else the one the order was placed with
-    body: encodeStripeForm(order, successUrl, cancelUrl, user.email?.trim() ? user.email : order.customerEmail, channel ?? undefined),
+    body: encodeStripeForm(env, order, successUrl, cancelUrl, user.email?.trim() ? user.email : order.customerEmail, channel ?? undefined),
   });
   const payload = await stripe.json<{ id?: string; url?: string; expires_at?: number; payment_intent?: string; error?: { message?: string } }>();
   if (!stripe.ok || !payload.id || !payload.url) {
@@ -753,6 +766,7 @@ async function createPaymentIntent(request: Request, env: CheckoutEnv, user: Nat
     'automatic_payment_methods[enabled]': 'true',
     'metadata[orderId]': String(order.id),
   });
+  stripeAttribution(env, form);
   if (shippingAddress) {
     form.set('shipping[name]', shippingAddress.name);
     form.set('shipping[phone]', shippingAddress.phone);

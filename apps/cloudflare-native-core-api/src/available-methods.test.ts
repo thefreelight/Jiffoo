@@ -152,3 +152,11 @@ describe('native available methods', () => {
     });
   });
 });
+
+it('recognizes restricted hosted checkout secrets and rejects incomplete bindings', () => {
+  expect(stripeBindingMethod('rk_test_example', 'whsec_example')).toMatchObject({ isLive: false });
+  expect(stripeBindingMethod('rk_live_example', 'whsec_example')).toMatchObject({ isLive: true });
+  expect(stripeBindingMethod('rk_test_example', '')).toBeNull();
+  expect(stripeBindingMethod('rk_test_', 'whsec_example')).toBeNull();
+  expect(stripeBindingMethod('pk_live_example', 'whsec_example')).toBeNull();
+});
