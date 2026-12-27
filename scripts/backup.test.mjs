@@ -7,7 +7,7 @@ import { guardState, sealBackup, verifyBackup, fileHash, space } from '../deploy
 import { deploymentFiles, roles, sha256 } from '../deploy/release/identity.mjs';
 import { guardBackupDatabase } from './verify-backup.mjs';
 import { businessRowsHash, paymentRuntimeFields } from '../deploy/compose/backup-snapshot.mjs';
-import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isLogRetentionAdoption, isRestartPolicyAdoption, normalizeShopNetworkAdoption, planDigest } from '../deploy/release/update.mjs';
+import { assertAdoptionIsReadOnly, assertEnvironmentUpgrade, assertInstalledImage, assertRecoveryState, confirmedPlan, isLogRetentionAdoption, isRestartPolicyAdoption, normalizeShopNetworkAdoption, planDigest } from '../deploy/release/update.mjs';
 import { auditDatabase } from '../deploy/release/audit-policy.mjs';
 
 test('restored image references must resolve to the same verified immutable running image', () => {
@@ -189,6 +189,55 @@ test('confirmation anchors required inventory, release identity and all streamed
   writeFileSync(join(directory, '.env'), 'changed-secret-value');
   assert.throws(() => verifyBackup(directory, hash, 'acceptance'), /checksum/);
 }));
+
+test('adopted backup seals the reviewed receipt and its retained volume identities', () => fixture(directory => {
+  const timestamp = '2026-12-27T10:00:00Z';
+  const volumeNames = { 'postgres-data': 'old-postgres', 'silo-data': 'old-silo', 'redis-data': 'old-redis' };
+  const historical = { imageId: 'sha256:' + 'b'.repeat(64), imageRevision: 'a'.repeat(40), sourceCommit: 'a'.repeat(40),
+    archiveSha256: 'c'.repeat(64), startedAt: timestamp, finishedAt: timestamp, contractSha256: 'd'.repeat(64), shapeSha256: 'e'.repeat(64) };
+  const receipt = { version: 1, project: 'test-project', databaseIdentity: 'jiffoo_core:1111', networkId: 'f'.repeat(64),
+    volumes: Object.fromEntries(Object.entries(volumeNames).map(([key, name]) => [key, { name, createdAt: timestamp }])),
+    initializers: { 'db-init': { ...historical, containerId: '1'.repeat(64) },
+      'silo-volume-init': { ...historical, containerId: '2'.repeat(64) },
+      'silo-init': { ...historical, containerId: '3'.repeat(64), bindSource: '/old/silo-init.sh' } } };
+  const path = join(directory, 'adoption.json');
+  writeFileSync(path, JSON.stringify(receipt));
+  const receiptHash = fileHash(path);
+  assert.throws(() => sealBackup(directory, 'test-project', volumeNames, 'acceptance', '0'.repeat(64)), /reviewed digest/);
+  const adopted = sealBackup(directory, 'test-project', volumeNames, 'acceptance', receiptHash);
+  assert.equal(verifyBackup(directory, adopted.hash, 'acceptance').adoptionSha256, receiptHash);
+  assert.throws(() => verifyBackup(directory, adopted.hash, 'ghcr'), /manifest/);
+  const mismatched = sealBackup(directory, 'test-project', { ...volumeNames, 'silo-data': 'another-silo' }, 'acceptance', receiptHash);
+  assert.throws(() => verifyBackup(directory, mismatched.hash, 'acceptance'), /retained|accepted adoption receipt/);
+  const resealed = sealBackup(directory, 'test-project', volumeNames, 'acceptance', receiptHash);
+  writeFileSync(path, JSON.stringify({ ...receipt, networkId: '0'.repeat(64) }));
+  assert.throws(() => verifyBackup(directory, resealed.hash, 'acceptance'), /checksum/);
+  rmSync(path);
+  assert.throws(() => verifyBackup(directory, resealed.hash, 'acceptance'));
+}));
+
+test('adopted apply and interrupted recovery bind the receipt, tooling, exact plan and executable configurations', () => {
+  const paths = { current: '/test/prior', target: '/test/next', state: '/test/state', backup: '/test/backup' };
+  const plan = { adoption: { receiptSha256: 'c'.repeat(64), toolingSha256: 'd'.repeat(64) }, paths,
+    migrations: [], packages: [], environmentAdditions: [], restartPolicyChanges: [], loggingChanges: [], shopNetworkAdoption: false };
+  plan.digest = planDigest(plan);
+  assert.throws(() => confirmedPlan(plan), /Adopted update confirmation/);
+  plan.paths.confirmation = plan.digest;
+  confirmedPlan(plan);
+  for (const extra of [{ migrations: [{ name: 'pending' }] }, { packages: [{ changed: false }] }, { loggingChanges: ['edge'] }]) {
+    assert.throws(() => assertAdoptionIsReadOnly({ ...plan, ...extra }), /must not migrate|must preserve/);
+  }
+  const priorConfig = { services: { api: { image: 'old' } } }, nextConfig = { services: { api: { image: 'new' } } };
+  const configHash = config => sha256(Buffer.from(JSON.stringify(config)));
+  const journal = { version: 2, project: 'test-project', phase: 'start-intent', planHash: plan.digest, paths,
+    priorConfigHash: configHash(priorConfig), nextConfigHash: configHash(nextConfig) };
+  const state = { project: 'test-project', journal, plan, paths, priorConfig, nextConfig };
+  assertRecoveryState(state);
+  assertRecoveryState(state);
+  assert.throws(() => assertRecoveryState({ ...state, nextConfig: priorConfig }), /configuration checksum/);
+  assert.throws(() => assertRecoveryState({ ...state, paths: { ...paths, state: '/foreign/state' } }), /Resume paths/);
+  assert.throws(() => assertRecoveryState({ ...state, plan: { ...plan, adoption: { ...plan.adoption, receiptSha256: '0'.repeat(64) } } }), /journal or plan/);
+});
 
 test('update verifies a different source inventory without weakening default backup checks', () => fixture(directory => {
   const path = 'deploy/release/source-only.json', bytes = Buffer.from('source version');

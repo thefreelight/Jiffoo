@@ -3,7 +3,7 @@ set -eu
 umask 077
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-[ "$#" -ge 4 ] || fail 'Usage: jiffoo-host backup RELEASE_DIRECTORY PROJECT BACKUP_DIRECTORY [--acceptance] | restore BACKUP_DIRECTORY PROJECT RESTORE_DIRECTORY CONFIRMATION_HASH --actor ID [--acceptance]'
+[ "$#" -ge 4 ] || fail 'Usage: jiffoo-host backup RELEASE_DIRECTORY PROJECT BACKUP_DIRECTORY [--acceptance [--adoption FILE --adoption-sha256 DIGEST]] | restore BACKUP_DIRECTORY PROJECT RESTORE_DIRECTORY CONFIRMATION_HASH --actor ID [--acceptance]'
 operation=$1
 source=$(cd "$2" && pwd)
 project=$3
@@ -11,8 +11,16 @@ destination=$4
 mode=ghcr
 confirmation=
 actor=
+adoption= adoption_hash=
 case "$operation" in
-  backup) [ "$#" -eq 4 ] || { [ "$#" -eq 5 ] && [ "$5" = --acceptance ]; } || fail 'Invalid backup arguments'; [ "$#" -ne 5 ] || mode=acceptance; release=$source;;
+  backup)
+    case "$#" in
+      4) ;;
+      5) [ "$5" = --acceptance ] || fail 'Invalid backup arguments'; mode=acceptance;;
+      9) [ "$5" = --acceptance ] && [ "$6" = --adoption ] && [ "$8" = --adoption-sha256 ] && [ -n "$7" ] && [ -n "$9" ] || fail 'Invalid adoption backup arguments'; mode=acceptance; adoption=$7; adoption_hash=$9;;
+      *) fail 'Invalid backup arguments';;
+    esac
+    release=$source;;
   restore) [ "$#" -ge 7 ] || fail 'Restore requires confirmation hash and --actor ID'; confirmation=$5; [ "$6" = --actor ] && [ -n "$7" ] || fail 'Restore actor is required'; actor=$7; [ "$#" -eq 7 ] || { [ "$#" -eq 8 ] && [ "$8" = --acceptance ]; } || fail 'Invalid restore arguments'; [ "$#" -ne 8 ] || mode=acceptance; release=$source/release;;
   *) fail 'Unknown operation';;
 esac
@@ -33,6 +41,11 @@ else
   printf '%s\n' "$image" | grep -Eq '^ghcr.io/thefreelight/jiffoo-core-backend@sha256:[a-f0-9]{64}$' || fail 'Invalid release backend image'
 fi
 . "$(dirname "$0")/host-lock.sh"
+tooling=$(cd "$(dirname "$0")" && pwd -P)
+if [ -n "$adoption" ]; then
+  . "$tooling/adoption-host.sh"
+  current=$release target=$release
+fi
 host_lock_acquire
 work=$(mktemp -d)
 phase=preflight
@@ -62,11 +75,17 @@ trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 helper() {
   directory=$1; shift
-  docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.host-helper=true --network none --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp --entrypoint node \
+  helper_command=$1 helper_extra=${2:-} helper_target=${3:-}
+  set -- docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.host-helper=true --network none --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp --entrypoint node \
     --mount "type=bind,source=$directory,target=/backup" \
     --mount "type=bind,source=$release,target=/release,readonly" \
-    --mount "type=bind,source=$work,target=/work" \
-    "$image" /app/deploy/release/backup.mjs "$1" /backup "$project" "$mode" "${2:-}" "${3:-}"
+    --mount "type=bind,source=$work,target=/work"
+  if [ -n "$adoption" ]; then
+    for file in backup.mjs adoption.mjs adoption-context.mjs; do
+      set -- "$@" --mount "type=bind,source=$tooling/$file,target=/app/deploy/release/$file,readonly"
+    done
+  fi
+  "$@" "$image" /app/deploy/release/backup.mjs "$helper_command" /backup "$project" "$mode" "$helper_extra" "$helper_target"
 }
 state() {
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
@@ -79,7 +98,11 @@ verify_release() {
 }
 compose_source() {
   set -- docker compose --project-name "$project" --env-file "$release/deploy/compose/.env"
-  while IFS= read -r file; do set -- "$@" -f "$file"; done < "$work/config-files.txt"
+  if [ -n "$adoption" ]; then
+    set -- "$@" -f "$release/deploy/compose/compose.yml" -f "$release/deploy/compose/compose.release.yml"
+  else
+    while IFS= read -r file; do set -- "$@" -f "$file"; done < "$work/config-files.txt"
+  fi
   "$@" config --format json
 }
 compose_restore() { docker compose --project-name "$project" -f "$destination/compose.restore.json" "$@"; }
@@ -87,18 +110,20 @@ compose_restore() { docker compose --project-name "$project" -f "$destination/co
 if [ "$operation" = backup ]; then
   phase=maintenance-proof
   state
+  [ -z "$adoption" ] || adoption_stage
   helper "$parent" guard backup
   phase=release-verification
   verify_release
   phase=configuration-proof
   # Resolved config contains secrets and must never be printed.
   compose_source > "$work/config.json" 2>/dev/null || fail 'Cannot resolve deployment configuration'
+  postgres=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=postgres --filter label=com.docker.compose.oneoff=False)
+  [ -z "$adoption" ] || adoption_collect "$image" "$image" "$postgres"
   for role in backend admin shop postgres redis silo nginx; do
     reference=$(docker inspect --format '{{.Config.Image}}' $(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$(case "$role" in backend) printf api-1;; nginx) printf api-lb;; *) printf '%s' "$role";; esac)" --filter label=com.docker.compose.oneoff=False))
     docker image inspect "$reference" > "$work/$role.json"
   done
   helper "$parent" plan > "$work/assets.tsv"
-  postgres=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=postgres --filter label=com.docker.compose.oneoff=False)
   silo_volume=$(docker inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}' $(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=silo --filter label=com.docker.compose.oneoff=False))
   phase=disk-space-proof
   # Database relation size plus generous SQL expansion, globals and archive overhead.
@@ -118,16 +143,17 @@ if [ "$operation" = backup ]; then
       --mount "type=bind,source=$asset,target=/asset,readonly" "$image" /asset > "$destination/$path" || fail 'Cannot copy TLS asset'
   done < "$work/assets.tsv"
   phase=database-dump
-  state; helper "$destination" guard backup
+  state; [ -z "$adoption" ] || adoption_refresh "$postgres"; helper "$destination" guard backup
   docker exec "$postgres" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dumpall -U postgres --quote-all-identifiers' > "$destination/database.sql" 2>/dev/null || fail 'PostgreSQL logical backup failed'
   phase=silo-archive
-  state; helper "$destination" guard backup
+  state; [ -z "$adoption" ] || adoption_refresh "$postgres"; helper "$destination" guard backup
   docker run --rm --label "com.docker.compose.project=$project" --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --entrypoint tar \
     --mount "type=volume,source=$silo_volume,target=/data,readonly" "$image" -C /data -cf - . > "$destination/silo.tar" 2>/dev/null || fail 'Silo archive failed'
   phase=final-maintenance-proof
-  state; helper "$destination" guard backup
+  state; [ -z "$adoption" ] || adoption_refresh "$postgres"; helper "$destination" guard backup
   phase=manifest
   helper "$destination" seal
+  if [ -n "$adoption" ]; then helper "$destination" verify "$(cat "$destination/backup.sha256")"; fi
   success=1
   printf '%s\n' 'Backup completed. Contains secrets and customer data; protect it off-host. Redis is not backed up.'
 else

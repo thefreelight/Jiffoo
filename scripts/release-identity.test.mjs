@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, assertFullUpdateEvidence, sourceDeploymentPolicy, deploymentFiles, roles, requiredJobs, sha256 } from '../deploy/release/identity.mjs';
+import { assertAdoptedInitializers, initializerShapeSha256, readAdoption } from '../deploy/release/adoption.mjs';
 import { checkPrivateBundleInventory } from './check-private-bundle-inventory.mjs';
 
 const commit = 'a'.repeat(40), digest = 'sha256:' + 'b'.repeat(64);
@@ -12,6 +13,126 @@ function fixture() {
     images: Object.fromEntries(roles.map(role => [role, { reference: digest, digest, platformDigest: digest }])),
     deployment: deploymentFiles.map(path => ({ path, size: 1, sha256: sha256(Buffer.from('x')) })) };
 }
+
+function adoptionFixture() {
+  const project = 'legacy-test', databaseIdentity = 'jiffoo_core:7420', networkId = 'a'.repeat(64);
+  const networkName = `${project}_core`, startedAt = '2026-12-26T12:00:00.000000000Z', finishedAt = '2026-12-26T12:00:03.000000000Z';
+  const historicalCommit = '2'.repeat(40), archiveSha256 = '3'.repeat(64);
+  const old = `sha256:${'4'.repeat(64)}`, current = `sha256:${'5'.repeat(64)}`, silo = `sha256:${'6'.repeat(64)}`;
+  const script = '/history/site/silo-init.sh';
+  const sites = [['postgres', 'postgres-data', '/var/lib/postgresql'], ['redis', 'redis-data', '/data'], ['silo', 'silo-data', '/data']];
+  const labels = service => ({ 'com.docker.compose.project': project, 'com.docker.compose.service': service, 'com.docker.compose.oneoff': 'False' });
+  const image = (id, workdir, entrypoint, revision, role) => ({ Id: id, Os: 'linux', Architecture: 'amd64', Config: { WorkingDir: workdir,
+    Entrypoint: entrypoint, User: '1000:1000', Env: ['PATH=/usr/bin'], Labels: {
+      ...(revision ? { 'org.opencontainers.image.revision': revision } : {}), ...(role ? { 'io.jiffoo.role': role } : {}),
+    } } });
+  const images = { backend: [image(current, '/app', ['/init-node'], commit, 'backend')], silo: [image(silo, '/', ['/silo'], null)] };
+  const historicalImages = { [old]: [image(old, '/app', ['/init-node'], historicalCommit, 'backend')], [silo]: images.silo };
+  const config = { name: project, networks: { core: { name: networkName } }, volumes: {}, services: {} };
+  const volumes = [], containers = [];
+  const networks = [{ Name: networkName, Id: networkId, Driver: 'bridge', Labels: { 'com.docker.compose.project': project, 'com.docker.compose.network': 'core' } }];
+  const record = { version: 1, project, databaseIdentity, networkId, volumes: {}, initializers: {} };
+  for (const [service, logical, destination] of sites) {
+    const volume = `${project}_${logical}`;
+    config.volumes[logical] = { name: volume };
+    config.services[service] = { volumes: [{ type: 'volume', source: logical, target: destination }] };
+    record.volumes[logical] = { name: volume, createdAt: startedAt };
+    volumes.push({ Name: volume, CreatedAt: startedAt, Driver: 'local', Options: null,
+      Labels: { 'com.docker.compose.project': project, 'com.docker.compose.volume': logical } });
+    containers.push({ Config: { Labels: labels(service) }, Mounts: [{ Type: 'volume', Name: volume, Destination: destination, RW: true }] });
+  }
+  const list = [
+    ['db-init', old, ['node', '/app/db-init.mjs'], [], undefined],
+    ['silo-volume-init', old, ['node', '-e', 'volume check'], [{ type: 'volume', source: 'silo-data', target: '/data' }], undefined],
+    ['silo-init', silo, ['/bootstrap/silo-init.sh'], [{ type: 'bind', source: '/release/silo-init.sh', target: '/bootstrap/silo-init.sh', read_only: true }], ['/bin/sh']],
+  ];
+  const contractHashes = {};
+  config.services.silo.depends_on = { 'silo-volume-init': { condition: 'service_completed_successfully' } };
+  config.services['api-1'] = { depends_on: { 'db-init': { condition: 'service_completed_successfully' }, 'silo-init': { condition: 'service_completed_successfully' } } };
+  for (const [index, [service, historicalId, command, binds, entrypoint]] of list.entries()) {
+    const history = historicalImages[historicalId][0].Config;
+    const serviceConfig = { image: historicalId === old ? current : 'example/silo:v1@' + silo, user: '1000:1000', command, read_only: true,
+      volumes: binds, tmpfs: ['/tmp'], networks: { core: null }, environment: { MODE: 'test' }, ...(entrypoint ? { entrypoint } : {}) };
+    config.services[service] = serviceConfig;
+    const containerId = String(index + 7).repeat(64);
+    const mounts = service === 'silo-volume-init' ? [{ Type: 'volume', Name: record.volumes['silo-data'].name, Destination: '/data', RW: true }]
+      : service === 'silo-init' ? [{ Type: 'bind', Source: script, Destination: '/bootstrap/silo-init.sh', RW: false }] : [];
+    const state = { Status: 'exited', Running: false, Paused: false, Restarting: false, OOMKilled: false, Dead: false, ExitCode: 0, Error: '', StartedAt: startedAt, FinishedAt: finishedAt };
+    containers.push({ Id: containerId, Image: historicalId, RestartCount: 0, State: state,
+      Config: { Labels: labels(service), WorkingDir: history.WorkingDir, Entrypoint: entrypoint ?? history.Entrypoint, Cmd: command, User: history.User, Env: [...history.Env, 'MODE=test'] },
+      HostConfig: { RestartPolicy: { Name: 'no', MaximumRetryCount: 0 }, NetworkMode: networkName, Privileged: false, ReadonlyRootfs: true, Tmpfs: { '/tmp': '' } },
+      Mounts: mounts, NetworkSettings: { Networks: { [networkName]: { NetworkID: networkId } } } });
+    contractHashes[service] = sha256(Buffer.from(`behavior:${service}`));
+    record.initializers[service] = { containerId, imageId: historicalId, imageRevision: history.Labels['org.opencontainers.image.revision'] ?? null,
+      sourceCommit: historicalCommit, archiveSha256, startedAt, finishedAt, contractSha256: contractHashes[service],
+      shapeSha256: initializerShapeSha256(config, service), ...(service === 'silo-init' ? { bindSource: script } : {}) };
+  }
+  images.silo[0].RepoDigests = ['example/silo@' + silo];
+  const bytes = JSON.stringify(record), reviewed = sha256(Buffer.from(bytes));
+  const receipt = readAdoption(bytes, reviewed, project);
+  return { record, bytes, reviewed, args: { receipt, project, databaseIdentity, config, containers, volumes, networks, images,
+    historicalImages, contractHashes, archivedSources: { [historicalCommit]: archiveSha256 } } };
+}
+
+test('reviewed historical initializers are verified separately from current and next executable images', () => {
+  const { args, record } = adoptionFixture();
+  const roles = new Set(['db-init', 'silo-volume-init', 'silo-init']);
+  assert.notEqual(record.initializers['db-init'].imageId, args.images.backend[0].Id);
+  assert.deepEqual(assertAdoptedInitializers(args), roles);
+  const next = structuredClone(args);
+  const releaseImage = `sha256:${'b'.repeat(64)}`;
+  next.receipt = args.receipt;
+  next.images.backend[0].Id = releaseImage;
+  next.config.services['db-init'].image = releaseImage;
+  next.config.services['silo-volume-init'].image = releaseImage;
+  next.config.services['silo-init'].volumes[0].source = '/new-release/silo-init.sh';
+  assert.deepEqual(assertAdoptedInitializers(next), roles);
+  assert.deepEqual(assertAdoptedInitializers(args), roles);
+  next.config.services['db-init'].image = args.images.backend[0].Id;
+  assert.throws(() => assertAdoptedInitializers(next), /reference differs/);
+});
+
+test('adoption rejects tampering, unreviewed copies and roles outside the documented inventory', () => {
+  const { args, bytes, reviewed, record } = adoptionFixture();
+  assert.throws(() => readAdoption(bytes + '\n', reviewed, args.project), /reviewed digest/);
+  assert.throws(() => readAdoption(bytes, reviewed, 'foreign-project'), /receipt identity/);
+  assert.throws(() => assertAdoptedInitializers({ ...args, receipt: structuredClone(args.receipt) }), /does not match/);
+  record.initializers['api-1'] = record.initializers['db-init'];
+  const extra = JSON.stringify(record);
+  assert.throws(() => readAdoption(extra, sha256(Buffer.from(extra)), args.project), /receipt inventory/);
+});
+
+test('adoption rejects unsafe completion, changed contracts, foreign resources and missing image provenance', () => {
+  const unsafe = [
+    [a => { a.containers[3].State.Running = true; }, /successful completion/],
+    [a => { a.containers[3].State.Paused = true; }, /successful completion/],
+    [a => { a.containers[3].State.Restarting = true; }, /successful completion/],
+    [a => { a.containers[3].State.ExitCode = 1; }, /successful completion/],
+    [a => { a.containers[3].State.OOMKilled = true; }, /successful completion/],
+    [a => { a.containers[3].State.FinishedAt = '2026-12-27T12:00:03Z'; }, /successful completion/],
+    [a => { a.containers[3].HostConfig.RestartPolicy.Name = 'always'; }, /host policy/],
+    [a => { a.containers.push(structuredClone(a.containers[3])); }, /repeated/],
+    [a => { a.volumes[0].Driver = 'foreign'; }, /volume identity/],
+    [a => { a.volumes[0].Labels['com.docker.compose.project'] = 'foreign'; }, /volume identity/],
+    [a => { a.volumes[0].CreatedAt = '2026-12-27T12:00:03Z'; }, /volume identity/],
+    [a => { a.containers[4].Mounts[0].RW = false; }, /volume binding/],
+    [a => { a.containers[5].Mounts[0].Source = '/foreign/silo-init.sh'; }, /script binding/],
+    [a => { a.networks[0].Id = 'b'.repeat(64); }, /core network identity/],
+    [a => { a.databaseIdentity = 'jiffoo_core:7421'; }, /does not match/],
+    [a => { a.config.services['db-init'].command = ['node', 'different-init.mjs']; }, /Initialization contract changed/],
+    [a => { a.config.services['api-1'].depends_on['db-init'].condition = 'service_started'; }, /Initialization contract changed/],
+    [a => { a.contractHashes['db-init'] = 'b'.repeat(64); }, /Initialization contract changed/],
+    [a => { a.images.backend[0].Config.Entrypoint = ['/different']; }, /Executable initializer command/],
+    [a => { a.archivedSources = {}; }, /image provenance/],
+    [a => { delete a.historicalImages[a.containers[3].Image]; }, /image provenance/],
+    [a => { a.historicalImages[a.containers[3].Image][0].Config.Labels['org.opencontainers.image.revision'] = 'b'.repeat(40); }, /image provenance/],
+  ];
+  for (const [mutate, verdict] of unsafe) {
+    const { args } = adoptionFixture();
+    mutate(args);
+    assert.throws(() => assertAdoptedInitializers(args), verdict);
+  }
+});
 
 function offlineBundle(t) {
   const directory = mkdtempSync(join(tmpdir(), 'private-bundle-inventory-'));

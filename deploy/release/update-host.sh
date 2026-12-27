@@ -2,23 +2,24 @@
 set -eu
 umask 077
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-usage() { fail 'Usage: jiffoo-host update --project NAME --current-release DIR --target-release DIR --target-commit SHA --state-dir DIR --backup-dir DIR --actor ID [--plugin-packages DIR] [--confirm PLAN_SHA256] [--plan | --resume | --restore-prior] [--acceptance]'; }
+usage() { fail 'Usage: jiffoo-host update --project NAME --current-release DIR --target-release DIR --target-commit SHA --state-dir DIR --backup-dir DIR --actor ID [--plugin-packages DIR] [--confirm PLAN_SHA256] [--plan | --resume | --restore-prior] [--acceptance [--adoption FILE --adoption-sha256 HASH]]'; }
 [ "${1:-}" = update ] || usage
 shift
-project= current= target= commit= state_dir= backup_dir= packages= actor= mode=ghcr action=update confirmation=
+project= current= target= commit= state_dir= backup_dir= packages= actor= mode=ghcr action=update confirmation= adoption= adoption_hash=
 seen=' '
 while [ "$#" -gt 0 ]; do
   option=$1; shift
   case "$seen" in *" $option "*) usage;; esac
   seen="$seen$option "
   case "$option" in
-    --project|--current-release|--target-release|--target-commit|--state-dir|--backup-dir|--plugin-packages|--actor|--confirm)
+    --project|--current-release|--target-release|--target-commit|--state-dir|--backup-dir|--plugin-packages|--actor|--confirm|--adoption|--adoption-sha256)
       [ "$#" -gt 0 ] && [ -n "$1" ] || usage
       case "$1" in --*) usage;; esac
       value=$1; shift
       case "$option" in
         --project) project=$value;; --current-release) current=$value;; --target-release) target=$value;; --target-commit) commit=$value;;
         --state-dir) state_dir=$value;; --backup-dir) backup_dir=$value;; --plugin-packages) packages=$value;; --actor) actor=$value;; --confirm) confirmation=$value;;
+        --adoption) adoption=$value;; --adoption-sha256) adoption_hash=$value;;
       esac;;
     --plan|--resume|--restore-prior) [ "$action" = update ] || usage; action=${option#--};;
     --acceptance) mode=acceptance;;
@@ -26,6 +27,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 [ -n "$project" ] && [ -n "$current" ] && [ -n "$target" ] && [ -n "$commit" ] && [ -n "$state_dir" ] && [ -n "$backup_dir" ] && [ -n "$actor" ] || usage
+if [ -n "$adoption$adoption_hash" ]; then
+  [ "$mode" = acceptance ] && [ -n "$adoption" ] && [ -n "$adoption_hash" ] && [ -z "$packages" ] || usage
+  [ ! -L "$adoption" ] && [ -f "$adoption" ] || fail 'Adoption receipt must be a regular file'
+  printf '%s\n' "$adoption_hash" | grep -Eq '^[a-f0-9]{64}$' || fail 'Adoption receipt requires an independently reviewed SHA-256'
+  adoption=$(cd "$(dirname "$adoption")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$adoption")")
+fi
 case "$project" in ''|*[!a-z0-9_-]*|[-_]*) usage;; esac
 [ "${#project}" -le 80 ] || usage
 case "$commit" in *[!a-f0-9]*|'') usage;; esac
@@ -56,7 +63,8 @@ verify() {
   if [ "$mode" = acceptance ]; then JIFFOO_VERIFY_PROJECT=$project sh "$current/bin/jiffoo-host" verify "$1" "$2" --acceptance;
   else JIFFOO_VERIFY_PROJECT=$project sh "$current/bin/jiffoo-host" verify "$1" "$2"; fi
 }
-. "$(dirname "$0")/host-lock.sh"
+tooling=$(cd "$(dirname "$0")" && pwd -P)
+. "$tooling/host-lock.sh"
 if [ "$action" = resume ]; then
   stale=/tmp/.jiffoo-host-$project.lock
   if [ -d "$stale" ]; then
@@ -78,6 +86,9 @@ changed=0
 success=0
 snapshot_ready=0
 state_ready=0
+state_mount=$state_dir
+prepared_state=
+adoption_collected=0
 postgres=
 state() {
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
@@ -88,6 +99,7 @@ state() {
   else printf '%s\n' '[]' > "$work/volumes.json"; fi
   postgres=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=postgres --filter label=com.docker.compose.oneoff=False)
   [ -n "$postgres" ] || fail 'Installed PostgreSQL is missing'
+  if [ "$adoption_collected" -eq 1 ]; then adoption_refresh "$postgres"; fi
 }
 helper() {
   command=$1; shift
@@ -95,24 +107,74 @@ helper() {
     --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp --entrypoint node \
     --mount "type=bind,source=$current,target=/current,readonly" --mount "type=bind,source=$target,target=/target,readonly" \
     --mount "type=bind,source=$work,target=/work" "$@"
-  [ "$state_ready" -eq 0 ] || set -- "$@" --mount "type=bind,source=$state_dir,target=/state"
+  [ "$state_ready" -eq 0 ] || set -- "$@" --mount "type=bind,source=$state_mount,target=/state"
   [ ! -f "$backup_dir/backup.sha256" ] || set -- "$@" --mount "type=bind,source=$backup_dir,target=/backup,readonly"
   [ -z "$packages" ] || set -- "$@" --mount "type=bind,source=$packages,target=/plugins,readonly"
+  if [ -n "$adoption" ]; then
+    for module in update.mjs backup.mjs adoption.mjs adoption-context.mjs; do
+      set -- "$@" --mount "type=bind,source=$work/tooling/$module,target=/app/deploy/release/$module,readonly"
+    done
+  fi
   "$@" "$target_image" /app/deploy/release/update.mjs "$command" "$project" "$mode" "${helper_phase:-}"
 }
 journal() { helper_phase=$1; helper journal; helper_phase=; }
 compose_prior() { docker compose --project-name "$project" -f "$state_dir/prior-config.json" "$@"; }
 compose_target() { docker compose --project-name "$project" -f "$state_dir/next-config.json" "$@"; }
 stop_apps() {
+  if [ -n "$adoption" ]; then
+    # Stop externally reachable services first. Do not touch any initializer.
+    for service in edge shop admin api-lb api-1 api-2 worker-1 worker-2 redis silo; do
+      id=$(adopted_instance "$service") || return 1
+      docker stop -t 45 "$id" >/dev/null || return 1
+    done
+    return 0
+  fi
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
   for id in $ids; do
     service=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$id")
     [ "$service" = postgres ] || docker stop -t 45 "$id" >/dev/null
   done
 }
+adopted_instance() {
+  instance=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False) || return 1
+  printf '%s\n' "$instance" | grep -Eq '^[a-f0-9]{12,64}$' && [ "$(printf '%s\n' "$instance" | wc -l)" -eq 1 ] || return 1
+  printf '%s\n' "$instance"
+}
+wait_adopted_storage() {
+  count=0
+  while [ "$count" -lt 180 ]; do
+    all=1
+    for role in postgres redis silo; do
+      id=$(adopted_instance "$role") || return 1
+      status=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$id") || return 1
+      [ "$status" = 'running healthy' ] || all=0
+    done
+    [ "$all" -eq 0 ] || return 0
+    count=$((count + 1)); sleep 1
+  done
+  return 1
+}
+start_adopted_apps() {
+  # Existing durable services are started by exact container identity. Only
+  # active application roles may be recreated. Compose cannot start dependencies
+  # or create the explicitly external adopted storage and network.
+  for service in redis silo; do
+    id=$(adopted_instance "$service") || return 1
+    docker start "$id" >/dev/null || return 1
+  done
+  wait_adopted_storage || return 1
+  for roles in 'api-1 api-2 worker-1 worker-2' 'api-lb' 'admin shop' 'edge'; do
+    docker compose --project-name "$project" -f "$1" up -d --force-recreate --no-build --no-deps --wait --wait-timeout 600 $roles >> "$work/startup.log" 2>&1 || return 1
+  done
+}
 health() {
   # Every service must be healthy, not only the proxy's static health endpoint.
   config=$1
+  if [ -n "$adoption" ]; then
+    : > "$work/startup.log"
+    start_adopted_apps "$config" || { printf '%s\n' 'Adopted application startup failed; inspect private host evidence' >&2; return 1; }
+    return 0
+  fi
   docker compose --project-name "$project" -f "$config" up -d --force-recreate --no-build --wait --wait-timeout 600 postgres redis silo silo-init silo-volume-init db-init api-1 api-2 worker-1 worker-2 api-lb admin shop edge > "$work/startup.log" 2>&1 || { cat "$work/startup.log" >&2; return 1; }
 }
 rollback() {
@@ -129,6 +191,7 @@ rollback() {
   printf 'Update rollback started after: %s\n' "$phase" >&2
   journal rollback-intent || return 1
   if [ "$snapshot_ready" -eq 1 ]; then helper restore || return 1; fi
+  if [ -n "$adoption" ]; then helper_phase=prior; helper adoption-start-proof || return 1; helper_phase=; fi
   health "$state_dir/prior-config.json" || return 1
   state || return 1
   helper_phase=prior; helper health || return 1; helper_phase=
@@ -164,6 +227,7 @@ cleanup() {
   [ "$action" != restore-prior ] && [ "$action" != resume ] || { [ "$success" -ne 1 ] || audit_result=rolled_back_before_migration; }
   audit_end || { printf '%s\n' 'Core host audit recording failed; preserve the host journal' >&2; code=1; }
   [ "$code" -eq 0 ] || printf 'Update failed during: %s\n' "$phase" >&2
+  [ -z "$prepared_state" ] || rm -rf "$prepared_state"
   rm -rf "$work"
   host_lock_release || code=1
   exit "$code"
@@ -178,6 +242,19 @@ docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.
     console.log(JSON.stringify({ sourceCommit: process.env.BUILD_SHA, verifierImage: process.argv[1], deploymentFiles }));
   ' "$image" > "$work/current-release-policy.json"
 state
+if [ -n "$adoption" ]; then
+  mkdir -m 700 "$work/tooling"
+  for file in update-host.sh host-lock.sh backup-host.sh adoption-host.sh update.mjs backup.mjs adoption.mjs adoption-context.mjs; do
+    [ -f "$tooling/$file" ] && [ ! -L "$tooling/$file" ] || fail 'Detached adoption tooling inventory is incomplete'
+    cp "$tooling/$file" "$work/tooling/$file"
+  done
+  (cd "$work/tooling" && sha256sum update-host.sh host-lock.sh backup-host.sh adoption-host.sh update.mjs backup.mjs adoption.mjs adoption-context.mjs | sha256sum | cut -d ' ' -f 1) > "$work/adoption-tooling.sha256"
+  tooling=$work/tooling
+  . "$tooling/adoption-host.sh"
+  adoption_stage
+  adoption_collect "$image" "$target_image" "$postgres"
+  adoption_collected=1
+fi
 paths() {
   docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.host-helper=true --network none --read-only \
     --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --entrypoint node \
@@ -210,7 +287,7 @@ docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.
   console.log(JSON.stringify(f.readdirSync(root,{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({name:x.name,checksum:c.createHash("sha256").update(f.readFileSync(root+"/"+x.name+"/migration.sql")).digest("hex")})).sort((a,b)=>a.name.localeCompare(b.name))));
 ' > "$work/current-inventory.json"
 if [ "$action" = resume ] || [ "$action" = restore-prior ]; then
-  [ -d "$state_dir" ] || fail 'Recorded update directory is missing'
+  [ -d "$state_dir" ] || fail 'No recorded update directory; an interrupted plan before publication must be planned again'
   state_ready=1
   recorded=$(helper resume-proof)
   if ! helper rollback-proof; then helper restore-command || true; fail 'Committed, unknown or live migration evidence forbids resume and application rollback'; fi
@@ -228,30 +305,52 @@ while IFS="$(printf '\t')" read -r name reference; do
   docker image inspect "$reference" > "$work/config-$name.json"
 done < "$work/config-images.tsv"
 docker compose --project-name "$project" --env-file "$target/deploy/compose/.env" -f "$target/deploy/compose/compose.yml" -f "$target/deploy/compose/compose.release.yml" config --format json > "$work/target-config.json" 2>/dev/null
+if [ -n "$adoption" ]; then
+  schema_diff "$image"
+  schema_diff "$target_image"
+fi
 helper plan
 [ "$action" != plan ] || { success=1; exit 0; }
 helper confirm
-mkdir -m 700 "$state_dir"; state_ready=1
-helper initialize
-printf '%s\n' "$state_dir" > "$lock/update-state"
+if [ -n "$adoption" ]; then
+  # Publish the complete recovery state before the first service mutation.
+  printf '%s\n' "$state_dir" > "$lock/update-state"
+  prepared_state=$(mktemp -d "$state_dir.prepare.XXXXXXXX")
+  state_mount=$prepared_state; state_ready=1
+  helper initialize
+  mv -nT "$prepared_state" "$state_dir"
+  [ ! -e "$prepared_state" ] || fail 'Adoption state already exists'
+  prepared_state=; state_mount=$state_dir
+else
+  mkdir -m 700 "$state_dir"; state_ready=1
+  helper initialize
+  printf '%s\n' "$state_dir" > "$lock/update-state"
+fi
 phase=maintenance; journal maintenance-intent; changed=1
 stop_apps; state
 helper maintenance
 schema_diff "$image"
 helper audit
 phase=backup; journal backup-intent
-if [ "$mode" = acceptance ]; then sh "$current/bin/jiffoo-host" backup "$current" "$project" "$backup_dir" --acceptance;
+if [ -n "$adoption" ]; then
+  sh "$tooling/backup-host.sh" backup "$current" "$project" "$backup_dir" --acceptance --adoption "$adoption" --adoption-sha256 "$adoption_hash"
+elif [ "$mode" = acceptance ]; then sh "$current/bin/jiffoo-host" backup "$current" "$project" "$backup_dir" --acceptance;
 else sh "$current/bin/jiffoo-host" backup "$current" "$project" "$backup_dir"; fi
 phase=pre-write-audit; journal audit-intent; state
 verify "$current" "$current_commit"; verify "$target" "$commit"
 schema_diff "$image"; helper audit
-helper snapshot; snapshot_ready=1
-phase=core-migrations; journal core-migrations-intent; helper core-migrations
-schema_diff "$target_image"
-phase=plugins; journal plugins-intent
-compose_prior up -d --force-recreate --no-deps --wait --wait-timeout 180 redis >/dev/null 2>&1
-state
-helper plugins
+if [ -n "$adoption" ]; then
+  schema_diff "$target_image"
+  phase=adoption-start-proof; helper adoption-start-proof
+else
+  helper snapshot; snapshot_ready=1
+  phase=core-migrations; journal core-migrations-intent; helper core-migrations
+  schema_diff "$target_image"
+  phase=plugins; journal plugins-intent
+  compose_prior up -d --force-recreate --no-deps --wait --wait-timeout 180 redis >/dev/null 2>&1
+  state
+  helper plugins
+fi
 phase=start; journal start-intent
 health "$state_dir/next-config.json" || fail 'Target stack failed health checks'
 phase=health; state
