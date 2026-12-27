@@ -10,7 +10,6 @@ import { useInstalledPlugins, useInstallOfficialExtension, useOfficialCatalog, u
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
@@ -160,10 +159,10 @@ export function PluginsManager() {
 
   return (
     <div className="flex flex-col gap-6">
-        <div className="relative rounded-2xl border border-slate-200/80 bg-white px-6 py-4 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
+        <div className="space-y-3">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
-            <h2 className="text-[23px] font-bold tracking-tight text-slate-950">
+            <h2 className="text-[28px] font-bold tracking-tight text-slate-950">
               {view === 'installed'
                 ? getText('merchant.plugins.installedCollection', 'Installed plugins')
                 : record
@@ -173,21 +172,21 @@ export function PluginsManager() {
                 <span className="ml-2 inline-flex rounded-full bg-blue-50 px-3 py-1 align-middle text-sm font-semibold tabular-nums text-blue-700">{installedCount}</span>
               )}
             </h2>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
+            {(record || view === 'installed') && <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
               {view === 'installed'
                 ? getText('merchant.plugins.installedCollectionDescription', 'Manage and update your installed plugins.')
-                : record
-                  ? getText(
-                      'merchant.plugins.pluginCenterManagedIntro',
-                      'This managed workspace only surfaces the plugins included in your commercial package.'
-                    )
-                  : getText(
-                      'merchant.plugins.pluginCenterIntro',
-                      'Installed plugins live in a dedicated control rail, while the official marketplace stays ready for the next capability you want to add.'
-                    )}
-            </p>
+                : getText('merchant.plugins.pluginCenterManagedIntro', 'Plugins included in your package.')}
+            </p>}
             </div>
             {view === 'marketplace' ? (
+              <div className="flex flex-wrap items-center gap-3">
+              <Button asChild variant="outline" className="rounded-lg bg-white">
+                <Link href={`/${locale}/plugins?view=installed`}>
+                  <Settings className="mr-2 h-4 w-4" />
+                  {getText('merchant.plugins.installedCollection', 'Installed plugins')}
+                  {installedCount !== undefined && <span className="ml-2 tabular-nums text-slate-500">{installedCount}</span>}
+                </Link>
+              </Button>
               <div className={platformConnectionStatus?.marketplaceReady
                 ? 'inline-flex w-fit items-center gap-2 rounded-full bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700'
                 : 'inline-flex w-fit items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-sm font-medium text-slate-600'}>
@@ -195,7 +194,7 @@ export function PluginsManager() {
                 {platformConnectionStatus?.marketplaceReady
                   ? getText('merchant.extensions.marketplaceReadyChip', 'Marketplace ready')
                   : getText('merchant.extensions.platformUnboundShort', 'Not connected')}
-              </div>
+              </div></div>
             ) : null}
           </div>
 
@@ -283,28 +282,7 @@ export function PluginsManager() {
 
         {view === 'marketplace' ? (
           <>
-        <div style={{ order: 2 }} className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white px-6 py-5 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-              <Settings className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="truncate text-base font-bold text-slate-950">{getText('merchant.plugins.installedCollection', 'Installed plugins')}</h3>
-                <Badge variant="secondary" className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{installedCount ?? '…'}</Badge>
-              </div>
-              <p className="mt-0.5 truncate text-sm text-slate-500">{getText('merchant.plugins.installedCollectionDescription', 'Manage and update your installed plugins.')}</p>
-            </div>
-          </div>
-          <Button asChild variant="outline" className="shrink-0 rounded-lg">
-            <Link href={`/${locale}/plugins?view=installed`}>
-              {getText('merchant.plugins.viewInstalled', 'View installed plugins')}
-              <Settings className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
-        </div>
-
-        <div style={{ order: 1 }}>
+        <div>
         {process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' ? <CorePluginMarketplace /> : <OfficialPluginsCatalog
           locale={locale}
           items={officialPluginItems}

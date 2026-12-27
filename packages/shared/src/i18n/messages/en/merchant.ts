@@ -317,6 +317,8 @@ export const merchant = {
     releasePublished: 'Published',
     releaseOffline: 'Offline',
     releaseCatalogOnly: 'Catalog only',
+    packageDelivery: 'Plugin package',
+    serviceDelivery: 'Hosted service',
     deliveryMode: 'Delivery',
     downloads: 'Downloads',
     installRetryRequired: 'The previous partial download was invalid. Please retry the install.',

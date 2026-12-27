@@ -317,6 +317,8 @@ export const merchant = {
     releasePublished: '已发布',
     releaseOffline: '已下线',
     releaseCatalogOnly: '仅目录显示',
+    packageDelivery: '插件包',
+    serviceDelivery: '托管服务',
     deliveryMode: '交付方式',
     downloads: '下载量',
     installRetryRequired: '上次的下载不完整，请重新安装。',
