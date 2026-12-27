@@ -51,6 +51,7 @@ import {
 } from '../ui/dropdown-menu'
 import { useUpdateCheck } from '@/hooks/use-update-check'
 import { useJobsAdminCapability } from '@/hooks/use-jobs-admin-capability'
+import { installedSummary } from '@/lib/plugins/installed-count'
 import { useInstalledPluginNav, useInstalledPlugins } from '@/lib/hooks/use-api'
 import { useNewOrders } from '@/hooks/use-new-orders'
 import { newOrdersLabel } from '@/lib/new-orders'
@@ -130,7 +131,7 @@ export function BlueMinimalSidebar({ isOpen = true, onClose }: BlueMinimalSideba
     onOrdersPage,
   })
 
-  const installedCount = (installedPlugins as { items?: unknown[] } | undefined)?.items?.length
+  const { total: installedCount } = installedSummary(installedPlugins, record ? record.includedPlugins ?? [] : undefined)
   // The game stats report only exists where the game-stats plugin is installed and enabled.
   const gameStatsEnabled = installedPluginNav?.some((plugin) => plugin.slug === 'game-stats' && plugin.enabled) ?? false
   // The traffic report only exists where the traffic-analytics plugin is installed and enabled.
@@ -427,7 +428,7 @@ export function BlueMinimalSidebar({ isOpen = true, onClose }: BlueMinimalSideba
             >
               <SubIcon className="h-4 w-4 shrink-0" />
               <span className="truncate">{getText(sub.nameKey, sub.fallback)}</span>
-              {sub.id === 'plugins-installed' && installedCount ? (
+              {sub.id === 'plugins-installed' && installedCount !== undefined ? (
                 <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-500">
                   {installedCount}
                 </span>
