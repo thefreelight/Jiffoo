@@ -123,6 +123,12 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
     const [pickupWeightKg, setPickupWeightKg] = useState('1')
     const [pickupPlatform, setPickupPlatform] = useState<'kuaidi100' | 'yunyang'>('kuaidi100')
     const [pickupChannelId, setPickupChannelId] = useState('')
+    const [warehouses, setWarehouses] = useState<Array<{ id: string; label: string; name: string; mobile: string; address: string }>>([])
+    const [selectedWarehouseId, setSelectedWarehouseId] = useState('default')
+    const selectedWarehouse = useMemo(
+        () => warehouses.find((w) => w.id === selectedWarehouseId) ?? null,
+        [warehouses, selectedWarehouseId],
+    )
     const [pickupQuotes, setPickupQuotes] = useState<Array<{
         carrierCode: string
         carrierName: string
@@ -178,6 +184,16 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
         setCloudCargo(defaultCargoFromOrder(order))
         setCloudCount('1')
         setPickupWeightKg('1')
+        setSelectedWarehouseId('default')
+        try {
+            const rawWh = window.localStorage.getItem('jiffoo_shipping_warehouses_v1')
+            if (rawWh) {
+                const parsedWh = JSON.parse(rawWh)
+                if (Array.isArray(parsedWh)) setWarehouses(parsedWh)
+            }
+        } catch {
+            // ignore storage errors
+        }
         let active = true
         shipFormApi.getShipForm()
             .then((response) => {
@@ -326,6 +342,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     mobile: cloudRecMobile.trim(),
                     printAddr: cloudRecAddr.trim(),
                 },
+                ...(selectedWarehouse ? {
+                    sendMan: {
+                        name: selectedWarehouse.name,
+                        mobile: selectedWarehouse.mobile,
+                        printAddr: selectedWarehouse.address,
+                    },
+                } : {}),
             })
             const data = unwrapApiResponse(response) as any
             const tracking = data?.trackingNumber || data?.taskId || 'OK'
@@ -425,6 +448,13 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                     mobile: cloudRecMobile.trim(),
                     printAddr: cloudRecAddr.trim(),
                 },
+                ...(selectedWarehouse ? {
+                    sendMan: {
+                        name: selectedWarehouse.name,
+                        mobile: selectedWarehouse.mobile,
+                        printAddr: selectedWarehouse.address,
+                    },
+                } : {}),
             })
             const data = unwrapApiResponse(response) as any
             const tracking = data?.trackingNumber || data?.taskId || 'OK'
@@ -638,6 +668,31 @@ export function ShipOrderDialog({ order, open, onOpenChange, onSuccess }: ShipOr
                                         ))}
                                     </select>
                                 </div>
+                            </div>
+                            <div className="grid min-w-0 gap-1.5">
+                                <Label htmlFor="pickupWarehouse">发货仓库 / 寄件地址</Label>
+                                <select
+                                    id="pickupWarehouse"
+                                    value={selectedWarehouseId}
+                                    onChange={(e) => {
+                                        setSelectedWarehouseId(e.target.value)
+                                        setPickupQuotes([])
+                                        setPickupChannelId('')
+                                    }}
+                                    className="h-9 w-full min-w-0 truncate rounded-md border border-input bg-background px-2.5 text-sm"
+                                >
+                                    <option value="default">默认仓库（使用物流设置中的默认发件人）</option>
+                                    {warehouses.map((w) => (
+                                        <option key={w.id} value={w.id}>
+                                            {w.label}（{w.name} · {w.mobile.slice(-4)}）
+                                        </option>
+                                    ))}
+                                </select>
+                                {selectedWarehouse ? (
+                                    <p className="text-[11px] text-slate-500">
+                                        {selectedWarehouse.name} {selectedWarehouse.mobile} · {selectedWarehouse.address}
+                                    </p>
+                                ) : null}
                             </div>
                             <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5 space-y-2">
                                 <div className="flex items-center justify-between gap-2">
