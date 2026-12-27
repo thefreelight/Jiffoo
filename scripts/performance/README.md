@@ -61,3 +61,77 @@ python scripts/performance/active-worker-b.py --batch worker-pair-restored --sec
 Replay is B-only and switches only the application containers. Both preflight and switch check the recorded database and volume identities, matching Core migration checksums and schema, unchanged effective topology, exact QA package and namespace, healthy application images, Worker boot identities and a drained queue. There is no build, pull, fixture reinstall, schema change or data rollback. On a protected asset mismatch, stop and inspect the report without attempting recovery by reset. The replay log and prior provenance are retained; if the application switch fails and the protected data checks still pass, the tool attempts to restore the previous application images. Verify the final images, provenance, health and Worker heartbeats before resuming measurement or declaring the original release restored.
 
 For the one-time move from the legacy shared Shop namespace, add `--adopt-shop-network` for the reviewed candidate. The tool preserves the prior site files, leaves the private services and volumes in place, and persists the deployed proxy commit separately from the application commit. The mixed runner alternates six fixed 16-second windows (eight storefront requests per second, adding four Admin requests per second in three windows) and records the before/after database and resource counters per window.
+
+### SRE-14 deployment and recovery record
+
+Environment B accepted `ecefc39541ca5cc0a40a727b0c573333cc7ee7fd` with the
+existing limits and three original volumes. B used both certification
+sentinels. Startup proceeded from storage to the Core replicas, API LB,
+frontends and Edge. The three existing successful initializers were retained
+without rerunning them. All 14 services render the new log policy; 11
+running containers were inspected with Docker's `json-file` at 20 MiB and
+five files. The stopped initializers acquire it when recreated in a future
+approved deployment. The default supported Compose path still uses dependency
+conditions for a start; those conditions do not supervise a running stack.
+Keep B's CPU and memory overlay unchanged unless a measured constraint warrants
+an adjustment.
+
+The single-host B observations below start at the lifecycle command or
+maintenance action and end when the stated checks pass. They include local
+process and Docker health polling time. They are not production objectives or
+availability guarantees.
+
+| Scenario | Observed | Acceptance |
+| --- | ---: | --- |
+| Planned maintenance to all public checks | 50.657 s | 11 healthy services, both Worker heartbeats and all HTTPS checks |
+| Admin recreation to a different address and back | 12.500 s / 12.438 s | Edge unchanged; three consecutive expected HTTP sample sets and healthy Admin; brief connection failures and one plugin-page 502 during recreation |
+| One API replica restart | 6.266 s | Restarted replica healthy; all nine public readiness, liveness and Shop sample sets returned 200 |
+| One Worker restart | 6.672 s | New heartbeat; peer boot unchanged; 9 QA tasks nonterminal before restart and all 12 accepted tasks completed exactly once |
+| B Redis stop and resume | 8.000 s to issue resume; 1.797 s from resume to ready | Edge liveness 200; Edge, API and Worker readiness 503 while Redis was down; readiness returned to 200 |
+
+Keep the protected local directory
+`%LOCALAPPDATA%/JiffooPerformance/evidence/sre14-20261227T100505Z`. Its report,
+Docker lifecycle events, migration fingerprints and verification summary record
+the exact evidence. B's source archive and three image IDs are in
+`release-ecefc39541ca/candidate.json`. The retained prior source,
+`63674ccfa5ac0664c92039fb219d70ab55000846`, has its archive, immutable image
+IDs, image overlay, and prior B Compose and Edge bytes. The postdeployment
+rollback check verified these bytes and both sources against the same 52
+migrations. It did not perform a second switch. The older Golden v1 dump
+remains a fixture backup, not a current full release backup.
+
+This B change includes deployment configuration, so the ordinary
+`rollout-b.py --replay` application-only guard correctly refuses a replay
+across it. If B must return to the prior deployment, reserve both certification
+sentinels and check the previous hashes and the live migration history before
+stopping anything. Stop Edge, frontends and API LB, then drain and stop the Core
+replicas. Restore the saved prior Compose and Edge files and select the prior
+image overlay, keeping the site environment, certificate, resource limits,
+network and volumes. Resume in dependency order with pinned local images,
+without rebuilding, pulling, reinitializing stores or running migrations.
+Verify the schema and migration inventory, original volumes, Golden v1
+fingerprints, QA plugin, both Worker heartbeats and both HTTPS hosts before
+recording the rollback. A schema or history mismatch stops this procedure.
+The [native release procedure](../../docs/operator-guide.md#update) has its
+own manifest, journal and restore rules.
+
+### Proposed sustained stability and capacity exercise
+
+Run on B only, after OBS-13 releases the shared certification resources. Fix
+the source, fixture, Docker resource overlay and sender on each run. Start
+with a 30-minute quiet control, then six hours at the previously exercised
+12 Shop, 3 authenticated quote and 1 Admin requests per second with up to 6
+QA tasks per second. Extend to 24 hours only if the six-hour window passes
+without adverse trends. Use the built-in test providers and create no orders
+or payments. Take protected-state fingerprints before and after the window.
+
+Track offered and admitted rates, sender lag, per-route P95/P99, readiness
+transitions, fresh Worker heartbeats, queue age and drain time, duplicate
+execution, PostgreSQL waits, Redis errors, CPU, memory, disk and Docker log
+rotation. Predeclare the error, queue age and host headroom limits before
+running. Stop on a correctness or persistence anomaly, sustained degradation
+or rate-limit responses. Assess capacity separately, with one offered load
+step at a time and a fully drained control between steps. Treat rate limiting
+and sender saturation as measurement boundaries, and report the highest
+sustained passing workload as a local lower bound. Keep deliberate restart
+tests in separate windows so their recovery timing is attributable.

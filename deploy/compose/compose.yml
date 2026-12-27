@@ -1,4 +1,11 @@
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: '20m'
+    max-file: '5'
+
 x-backend: &backend
+  logging: *bounded-logging
   image: ${COMPOSE_PROJECT_NAME:?Set a unique project name}-backend
   build:
     context: ../..
@@ -48,6 +55,7 @@ x-backend: &backend
     start_period: 30s
 
 x-nginx: &nginx
+  logging: *bounded-logging
   image: nginx:1.28.2-alpine@sha256:5b4900b042ccfa8b0a73df622c3a60f2322faeb2be800cbee5aa7b44d241649e
   user: '1000:1000'
   read_only: true
@@ -63,6 +71,7 @@ x-nginx: &nginx
 
 services:
   postgres:
+    logging: *bounded-logging
     restart: unless-stopped
     image: postgres:18.2@sha256:a688ae5c99f86c1424e046ace0de890608cc0ddb5ec8ef72a6ff8305fdc8f4d2
     environment:
@@ -77,6 +86,7 @@ services:
       timeout: 5s
       retries: 30
   redis:
+    logging: *bounded-logging
     restart: unless-stopped
     image: redis:7.2@sha256:46f15cf64fdef63e483dcda99e74e3d51c017b1175547b6bb874152ee2391aad
     command: [redis-server, --appendonly, 'yes']
@@ -94,6 +104,7 @@ services:
     volumes: [silo-data:/data]
     command: [node, -e, "require('fs').accessSync('/data', require('fs').constants.W_OK)"]
   silo:
+    logging: *bounded-logging
     restart: unless-stopped
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
     user: '1000:1000'
@@ -111,6 +122,7 @@ services:
       timeout: 5s
       retries: 30
   silo-init:
+    logging: *bounded-logging
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
     user: '1000:1000'
     entrypoint: [/bin/sh]
@@ -158,6 +170,8 @@ services:
       api-1: { condition: service_healthy }
       api-2: { condition: service_healthy }
   admin:
+    logging: *bounded-logging
+    restart: unless-stopped
     image: ${COMPOSE_PROJECT_NAME}-admin
     build:
       context: ../..
@@ -188,6 +202,8 @@ services:
       timeout: 5s
       retries: 60
   shop:
+    logging: *bounded-logging
+    restart: unless-stopped
     image: ${COMPOSE_PROJECT_NAME}-shop
     build:
       context: ../..
