@@ -122,6 +122,7 @@ docs/
 scripts/
 !scripts/
 scripts/*
+!scripts/build-next-app.mjs
 !scripts/jiffoo-updater.mjs
 !scripts/jiffoo-updater-agent.mjs
 !scripts/jiffoo-k8s-updater-agent.mjs

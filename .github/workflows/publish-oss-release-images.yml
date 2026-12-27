@@ -109,13 +109,20 @@ jobs:
           version_tag="${image_base}:${CORE_VERSION}"
           release_tag="${image_base}:release-${CORE_VERSION}"
           dockerfile="apps/${{ matrix.service }}/Dockerfile"
-          if [ "${{ matrix.service }}" = "updater" ]; then
-            dockerfile="apps/api/Dockerfile.selfhost"
+          target_args=()
+          if [ "${{ matrix.service }}" = "api" ] || [ "${{ matrix.service }}" = "updater" ]; then
+            dockerfile="deploy/compose/Dockerfile"
+            target_args=(
+              --target backend
+              --build-arg "REVISION=${SHORT_SHA}"
+              --build-arg "RELEASE_VERSION=${CORE_VERSION}"
+            )
           fi
 
           args=(
             --platform linux/amd64
             --file "${dockerfile}"
+            "${target_args[@]}"
             --tag "${version_tag}"
             --tag "${release_tag}"
             --push

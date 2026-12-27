@@ -115,7 +115,6 @@ export function OrderTrackingDialog({ order, open, onOpenChange }: OrderTracking
     if (open && order?.id) {
       void loadTracking()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, order?.id])
 
   const orderNo = order?.orderNumber || order?.id || ''
