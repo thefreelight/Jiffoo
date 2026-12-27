@@ -5,6 +5,8 @@ export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
 const exportOpenApiStep = ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]];
+const sharedTestsStep = ['Run Shared tests', [['--filter', 'shared', 'exec', 'vitest', 'run', 'src/versioning/__tests__/']]];
+const testStepNames = { api: 'Run API tests', admin: 'Run Admin tests', shop: 'Run Shop tests', shared: sharedTestsStep[0] };
 const scriptTestsStep = ['Run verification script tests', [['__node_test__',
   'scripts/architecture-fitness-proposal.test.mjs',
   'scripts/lane-config.test.mjs',
@@ -84,16 +86,17 @@ if (quick && options) {
     ...(apps.includes('api') && !selectedFiles.scripts?.includes('scripts/backend-quality.test.mjs') ? [apiStaticStep] : []),
     // Shop type-check includes HTTP fixtures that import the API Prisma client.
     ...(database || apps.includes('shop') ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
-    ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...apps.map(app => `--filter=${app}`), '--filter=shared']]]] : []),
+    ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...[...new Set([...apps, 'shared'])].map(app => `--filter=${app}`)]]]] : []),
     ...(apps.includes('admin') ? [adminLintStep] : []),
     ...(apps.includes('shop') ? [['Lint Shop', [['--filter', 'shop', 'lint']]]] : []),
     ...(database ? [['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]]] : []),
     ...(database && options.drift ? [['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]]] : []),
     ...(options.shopBuild ? [['Build Shop application', [['--filter', 'shop', 'build']]]] : []),
-    ...apps.filter(app => selectedFiles[app].length || !selectedArgument.length).map(app => [
-      `Run ${app === 'api' ? 'API' : app === 'admin' ? 'Admin' : 'Shop'} tests`,
-      [['--filter', app, 'exec', 'vitest', 'run', ...localQuickVitestExclusions(app), ...selectedFiles[app], ...(!selectedArgument.length && app === 'api' ? ['--changed', '--passWithNoTests'] : [])]],
-    ]),
+    ...apps.filter(app => selectedFiles[app]?.length || !selectedArgument.length).map(app =>
+      app === 'shared' && !selectedFiles[app]?.length ? sharedTestsStep : [
+        testStepNames[app],
+        [['--filter', app, 'exec', 'vitest', 'run', ...localQuickVitestExclusions(app), ...(selectedFiles[app] ?? []), ...(!selectedArgument.length && app === 'api' ? ['--changed', '--passWithNoTests'] : [])]],
+      ]),
   ];
 }
 return quick
@@ -106,7 +109,7 @@ return quick
       ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
       ...(!selectedArgument.length || selectedFiles.shop.some(file => ['tests/error-semantics-http.test.ts', 'tests/payment-return-http.test.ts'].includes(file)) ? [['Build Shop application', [['--filter', 'shop', 'build']]]] : []),
       ...(selectedArgument.length
-        ? Object.entries(selectedFiles).filter(([, files]) => files.length).map(([app, files]) => [`Run ${app === 'api' ? 'API' : app === 'admin' ? 'Admin' : 'Shop'} tests`, [['--filter', app, 'exec', 'vitest', 'run', ...localQuickVitestExclusions(app), ...files]]])
+        ? Object.entries(selectedFiles).filter(([app, files]) => testStepNames[app] && files.length).map(([app, files]) => [testStepNames[app], [['--filter', app, 'exec', 'vitest', 'run', ...localQuickVitestExclusions(app), ...files]]])
         : [
             ['Run changed API tests', [['--filter', 'api', 'exec', 'vitest', 'run', ...localQuickVitestExclusions('api'), '--changed', '--passWithNoTests']]],
             ['Run Shop tests', [['--filter', 'shop', 'exec', 'vitest', 'run', ...localQuickVitestExclusions('shop')]]],
@@ -129,6 +132,7 @@ return quick
       exportOpenApiStep,
       ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
       ['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]],
+      sharedTestsStep,
       ['Run API tests', [['--filter', 'api', 'exec', 'vitest', 'run']]],
       ['Run Admin tests', [['--filter', 'admin', 'exec', 'vitest', 'run']]],
       ['Run Shop tests', [['--filter', 'shop', 'exec', 'vitest', 'run', ...localQuickVitestExclusions('shop')]]],
@@ -148,6 +152,7 @@ export function localShardSteps(databaseUrl, shardCount, options = {}) {
     ['Lint Shop', [['--filter', 'shop', 'lint']]],
     ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
     ...(options.drift ? [['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]]] : []),
+    sharedTestsStep,
     [`Run API tests in ${shardCount} shards`, [['__lane_shards__', `--shards=${shardCount}`]]],
     ['Run Admin tests', [['--filter', 'admin', 'exec', 'vitest', 'run']]],
     ['Build Shop application', [['--filter', 'shop', 'build']]],
@@ -165,8 +170,8 @@ export function ciSteps(databaseUrl, group, shard) {
   if (group === 'update-no-migration') return [['Run no-migration update acceptance', [['verify:update', '--profile=core', '--partition=no-migration']]]];
   if (group === 'update-migration') return [['Run migration update acceptance', [['verify:update', '--profile=core', '--partition=migration']]]];
   const common = new Set(['Install dependencies', 'Validate and generate Prisma client', 'Build shared package', 'Build plugin SDK', 'Build plugin UI', 'Reset test database', 'Check Prisma migration drift']);
-  const tests = new Set(['Run API tests', 'Run Admin tests', 'Run Shop tests', 'Run browser E2E']);
-  return localSteps(databaseUrl).filter(([name]) => common.has(name) || (group === 'api' ? ['Export OpenAPI', 'Run API tests'].includes(name) : group === 'e2e' ? name === 'Run browser E2E' : !tests.has(name) || ['Run Admin tests', 'Run Shop tests'].includes(name)))
+  const tests = new Set([...Object.values(testStepNames), 'Run browser E2E']);
+  return localSteps(databaseUrl).filter(([name]) => common.has(name) || (group === 'api' ? ['Export OpenAPI', 'Run API tests'].includes(name) : group === 'e2e' ? name === 'Run browser E2E' : !tests.has(name) || ['Run Admin tests', 'Run Shop tests', 'Run Shared tests'].includes(name)))
     .flatMap(step => group === 'quality' && step[0] === 'Build plugin SDK' ? [step, apiBuildStep] : [step])
     .map(([name, commands]) => [name, commands.map(args => name === 'Run API tests' ? [...args, `--shard=${shard}`] : name === 'Run Shop tests' ? args.filter(arg => !localQuickVitestExclusions('shop').includes(arg)) : [...args])]);
 }

@@ -40,14 +40,16 @@ const extensionScopeScripts = new Set([
 ]);
 
 const vitestSuites = [
-  ['api', /^tests\/(?!e2e\/)[A-Za-z0-9_./-]+\.(?:test|spec)\.ts$/],
-  ['admin', /^(?:tests|lib)\/[A-Za-z0-9_./-]+\.test\.tsx?$/],
-  ['shop', /^tests\/[A-Za-z0-9_./-]+\.test\.tsx?$/],
+  ['api', 'apps/api/', /^tests\/(?!e2e\/)[A-Za-z0-9_./-]+\.(?:test|spec)\.ts$/],
+  ['admin', 'apps/admin/', /^(?:tests|lib)\/[A-Za-z0-9_./-]+\.test\.tsx?$/],
+  ['shop', 'apps/shop/', /^tests\/[A-Za-z0-9_./-]+\.test\.tsx?$/],
+  ['shared', 'packages/shared/', /^src\/versioning\/__tests__\/[A-Za-z0-9_./-]+\.test\.ts$/],
 ];
+const applicationScopes = ['api', 'admin', 'shop'];
+const vitestScopes = [...applicationScopes, 'shared'];
 
 export function vitestSuitePath(path) {
-  for (const [app, pattern] of vitestSuites) {
-    const prefix = `apps/${app}/`;
+  for (const [app, prefix, pattern] of vitestSuites) {
     if (path.startsWith(prefix) && pattern.test(path.slice(prefix.length))) return [app, path.slice(prefix.length)];
   }
 }
@@ -62,12 +64,12 @@ export function parseSelection(args, exists) {
   if (diagnostic && args.some(arg => arg.startsWith('--shards='))) throw new Error('--diagnostic cannot be combined with --shards=N: the shard mode is the certifying full-suite run.');
   if (selections.length > 1 || (selections.length || scopeArgs.length) && !args.includes('--quick')) throw new Error('Local selection requires --quick and at most one --test-files.');
   const scopes = [...new Set(scopeArgs.flatMap(arg => arg.slice(8).split(',')))];
-  if (scopes.some(scope => !['api', 'admin', 'shop', 'extensions'].includes(scope))) throw new Error('Unknown verification scope.');
+  if (scopes.some(scope => ![...vitestScopes, 'extensions'].includes(scope))) throw new Error('Unknown verification scope.');
   const extensions = scopes.includes('extensions');
   if (extensions && (scopes.length !== 1 || diagnostic)) {
     throw new Error('The extension package scope cannot be combined with other scopes or diagnostic mode.');
   }
-  const files = { api: [], admin: [], shop: [], scripts: [] };
+  const files = { api: [], admin: [], shop: [], shared: [], scripts: [] };
   for (const file of selections.length ? selections[0].slice(13).split(',') : []) {
     if (file.split('/').some(part => part === '.' || part === '..') || !exists(file)) throw new Error(`Invalid explicit test file: ${file}`);
     if (extensions && !extensionScopeScripts.has(file)) throw new Error('The extension package scope only runs package verification scripts.');
@@ -85,7 +87,7 @@ export function parseSelection(args, exists) {
     }
   }
   if (extensions) files.scripts = [...new Set([sdkConsumer, bridgeConsumer, ...files.scripts])];
-  if (diagnostic && !scopes.length && !files.api.length && !files.admin.length && !files.shop.length && !files.scripts.length) {
+  if (diagnostic && !scopes.length && !Object.values(files).some(group => group.length)) {
     throw new Error('--diagnostic requires --scope= and/or --test-files=: a diagnostic run without a selection has no meaning.');
   }
   return { scopes, files, explicit: selections.length > 0, diagnostic };
@@ -144,6 +146,11 @@ export function mandatorySuites(changed, scopes, catalogue, options = {}) {
       for (const file of catalogue.filter(file => sharedConsumerApps.includes(file.split('/')[1]))) add(file, 'Shared package changed; conservative transitive-import coverage');
     }
   }
+  if (changed.some(file => file.startsWith('packages/shared/src/versioning/'))) {
+    for (const file of catalogue.filter(file => vitestSuitePath(file)?.[0] === 'shared')) {
+      add(file, 'Shared versioning changed');
+    }
+  }
   if (changed.some(file => /(?:auth|permission|session|account-recovery|admin-removal|user-management|password-reset|rbac)/i.test(file))) {
     for (const file of catalogue.filter(file => /(?:auth|session|account-recovery|admin-removal)/i.test(file))) add(file, 'Authentication or permissions changed');
   }
@@ -166,8 +173,9 @@ export function plannedSuiteLines(suites) {
 
 export function quickRequirements(selection) {
   if (selection.scopes.includes('extensions')) return { apps: [], database: false, scriptOnly: true };
-  const scriptOnly = selection.explicit && selection.files.scripts.length > 0 && !['api', 'admin', 'shop'].some(app => selection.files[app].length) && !selection.scopes.length;
-  const apps = scriptOnly ? [] : [...new Set([...(selection.scopes.length ? selection.scopes : ['api', 'admin', 'shop']), ...['api', 'admin', 'shop'].filter(app => selection.files[app].length)])];
+  const scriptOnly = selection.explicit && selection.files.scripts.length > 0 && !vitestScopes.some(app => selection.files[app].length) && !selection.scopes.length;
+  const fallbackScopes = selection.files.shared.length && !applicationScopes.some(app => selection.files[app].length) ? ['shared'] : applicationScopes;
+  const apps = scriptOnly ? [] : [...new Set([...(selection.scopes.length ? selection.scopes : fallbackScopes), ...vitestScopes.filter(app => selection.files[app].length)])];
   const shopFiles = selection.files.shop;
   const runsShop = apps.includes('shop') && (!selection.explicit || shopFiles.length > 0);
   const includesShopSuite = file => runsShop && (!selection.explicit || shopFiles.includes(file));

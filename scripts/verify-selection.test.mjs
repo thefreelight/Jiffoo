@@ -93,10 +93,22 @@ test('file selection matches the supported app test patterns and deduplicates UI
   const admin = 'apps/admin/lib/navigation.test.tsx';
   const shop = 'apps/shop/tests/plugin-navigation.test.tsx';
   const result = select([`--test-files=${admin},${shop},${shop},apps/api/tests/core/example.spec.ts`]);
-  assert.deepEqual(result.files, { api: ['tests/core/example.spec.ts'], admin: ['lib/navigation.test.tsx'], shop: ['tests/plugin-navigation.test.tsx'], scripts: [] });
+  assert.deepEqual(result.files, { api: ['tests/core/example.spec.ts'], admin: ['lib/navigation.test.tsx'], shop: ['tests/plugin-navigation.test.tsx'], shared: [], scripts: [] });
   for (const file of ['apps/api/tests/e2e/browser.test.ts', 'apps/admin/tests/browser.spec.ts', 'apps/shop/tests/invalid.test.js']) {
     assert.throws(() => select([`--test-files=${file}`]), /Invalid explicit test file/);
   }
+});
+
+test('Shared versioning tests run with the full catalogue and can be selected without a database', () => {
+  const file = 'packages/shared/src/versioning/__tests__/version-parser.test.ts';
+  const scope = select(['--scope=shared']);
+  const explicit = select([`--test-files=${file}`]);
+  assert.deepEqual(quickRequirements(scope), { apps: ['shared'], database: false, scriptOnly: false });
+  assert.deepEqual(quickRequirements(explicit), quickRequirements(scope));
+  const testStep = localSteps('unused', true, [], scope.files, quickRequirements(scope)).find(([name]) => name === 'Run Shared tests');
+  for (const plan of [localSteps('unused'), localShardSteps('unused', 4)]) assert.ok(plan.some(step => step === testStep));
+  assert.deepEqual(explicit.files.shared, ['src/versioning/__tests__/version-parser.test.ts']);
+  assert.deepEqual(mandatorySuites(['packages/shared/src/versioning/version-parser.ts'], ['api'], [file], { sharedSuites: new Map() }), [{ file, reason: 'Shared versioning changed' }]);
 });
 test('CI quality keeps the complete Shop catalogue including browser suites', () => {
   const previous = process.env.GITHUB_ACTIONS;
@@ -266,7 +278,7 @@ test('existing invocation catalogues retain their behavior apart from explicit q
   const original = execFileSync('git', ['show', 'HEAD:scripts/verify-steps.mjs'], { encoding: 'utf8' });
   const executable = original.replace(/^import \{ localQuickVitestExclusions \} from '\.\/verify-selection\.mjs';\r?\n/m, '');
   const previous = await import(`data:text/javascript;base64,${Buffer.from('const localQuickVitestExclusions = () => [];\n' + executable).toString('base64')}`);
-  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', 'Lint Admin', 'Run verification script tests', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
+  const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', 'Lint Admin', 'Run verification script tests', 'Run Shared tests', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
   assert.deepEqual(withoutExclusions(localSteps('url')), withoutExclusions(previous.localSteps('url')));
   assert.deepEqual(withoutExclusions(localSteps('url', true)), withoutExclusions(previous.localSteps('url', true)));
   for (const app of ['api', 'admin', 'shop']) {

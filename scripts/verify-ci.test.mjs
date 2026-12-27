@@ -82,7 +82,7 @@ test('complete successful reports reconcile exactly once and retain all suite su
   const result = mergeResults(reports(), needs);
   assert.equal(result.valid, true);
   assert.match(result.block, /API shard file coverage \(4\/4\) \| PASS/);
-  assert.equal((result.block.match(/Start at/g) ?? []).length, 7);
+  assert.equal((result.block.match(/Start at/g) ?? []).length, 8);
   assert.match(result.block, /Test Files  4 passed \(4\)/);
   assert.match(result.block, /Playwright results: 1 passed, 0 failed, 0 skipped/);
 }));

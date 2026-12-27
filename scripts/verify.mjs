@@ -108,7 +108,7 @@ function gitFiles(args) {
   return result.stdout.split('\0').filter(Boolean).map(file => file.replaceAll('\\', '/'));
 }
 const changed = quick ? [...new Set([...gitFiles(['diff', '--name-only', '-z', 'HEAD']), ...gitFiles(['ls-files', '--others', '--exclude-standard', '-z'])])] : [];
-const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/admin/lib', 'apps/shop/tests']))].filter(vitestSuitePath) : [];
+const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/admin/lib', 'apps/shop/tests', 'packages/shared/src/versioning/__tests__']))].filter(vitestSuitePath) : [];
 function sharedReachability() {
   // The application suites a shared contract or extension package change reaches. The workspace import graph decides it: a suite that
   // cannot reach the changed module cannot be affected by it. The graph is built only when a
@@ -150,13 +150,13 @@ if (!group && quick && !selection.diagnostic) {
   }
 }
 const requirements = quickRequirements(selection);
-const scoped = !shardMode && quick && (selection.scopes.length || selection.explicit && selectedFiles.scripts.length || added.length);
+const scoped = !shardMode && quick && (selection.scopes.length || selection.explicit && (selectedFiles.scripts.length || selectedFiles.shared.length) || added.length);
 const needsDatabase = !scoped || requirements.database;
 const pnpmExecPath = process.env.npm_execpath;
 const pnpm = process.platform === 'win32' && pnpmExecPath ? process.execPath : process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const pnpmPrefix = process.platform === 'win32' && pnpmExecPath ? [pnpmExecPath] : [];
 function resolveVitestEntry(app) {
-  const workspaceRequire = createRequire(resolve('apps', app, 'package.json'));
+  const workspaceRequire = createRequire(resolve(app === 'shared' ? 'packages' : 'apps', app, 'package.json'));
   const manifest = workspaceRequire.resolve('vitest/package.json');
   return resolve(dirname(manifest), workspaceRequire(manifest).bin.vitest);
 }
@@ -479,7 +479,7 @@ for (const [name, commands] of steps) {
       } else if (args.includes('vitest') && !quick) {
         const files = new Map();
         for (const line of output.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
-          const match = line.match(/\b(tests\/\S+?\.(?:test|spec)\.[cm]?[jt]sx?) \((\d+) tests?(?: \| \d+ skipped)?\)/);
+          const match = line.match(/\b((?:tests|lib|src)\/\S+?\.(?:test|spec)\.[cm]?[jt]sx?) \((\d+) tests?(?: \| \d+ skipped)?\)/);
           if (match) files.set(match[1], match[0]);
         }
         for (const file of files.values()) console.log(file);

@@ -10,6 +10,7 @@ clean up after either. The rules are in `AGENTS.md`; this file holds the steps a
 | `pnpm verify:quick` | the Prisma client, the type check, the lint, the database reset, the changed API tests and the shop suite | the default local check |
 | `pnpm verify:quick --scope=admin --diagnostic` | exactly the admin suite, marked as a diagnostic run | localising a failure, in seconds |
 | `pnpm verify:quick --test-files=<files>` | those files, plus the suites the planner adds for the change | a narrow local check |
+| `pnpm verify:quick --scope=shared` | the Shared versioning suites and the Shared type check | local package verification without PostgreSQL or Redis |
 | `pnpm verify:quick --shards=4` | the local quick API catalogue in four isolated databases, plus the local Admin and Shop suites | the certifying gate of a widened batch |
 | `pnpm verify` | the serial API, Admin, local Shop and script suites, and then standard browser E2E | authorised full local verification in the integration worktree |
 | `pnpm verify:e2e` | the whole browser E2E | optional, investigating a CI failure |
