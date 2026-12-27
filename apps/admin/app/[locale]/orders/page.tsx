@@ -30,6 +30,7 @@ import { useDemoInstance } from '@/hooks/use-demo-instance'
 import { listFigure, sampleChange } from '@/lib/list-figures'
 import { SampleDataNotice } from '@/components/list/sample-data-notice'
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog'
+import { OrderTrackingDialog } from '@/components/orders/OrderTrackingDialog'
 import { OrderRangePicker } from '@/components/orders/OrderRangePicker'
 import { OrderKindBadge } from '@/components/orders/OrderKindBadge'
 import { OrderKindDialog } from '@/components/orders/OrderKindDialog'
@@ -177,6 +178,7 @@ export default function OrdersPage() {
   const [selectedKind, setSelectedKind] = useState<OrderKindFilter>('all')
   // The order an administrator is about to mark, and what it is to be made; nothing while no dialog is open.
   const [kindTarget, setKindTarget] = useState<{ order: Order; kind: OrderKind } | null>(null)
+  const [trackTarget, setTrackTarget] = useState<Order | null>(null)
 
   const { data: ordersData, isLoading } = useOrders({
     page: currentPage,
@@ -476,19 +478,7 @@ export default function OrdersPage() {
                               <button
                                 type="button"
                                 className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-100"
-                                onClick={() => {
-                                  const anyOrder = order as any
-                                  const trackingNo =
-                                    anyOrder.trackingNumber ||
-                                    (Array.isArray(anyOrder.shipments)
-                                      ? [...anyOrder.shipments].reverse().find((s: any) => s?.trackingNumber)?.trackingNumber
-                                      : null)
-                                  if (trackingNo) {
-                                    window.open(`https://www.kuaidi100.com/chaxun?nu=${encodeURIComponent(String(trackingNo))}`, '_blank', 'noopener,noreferrer')
-                                  } else {
-                                    window.location.assign(`/${locale}/orders/${order.id}`)
-                                  }
-                                }}
+                                onClick={() => setTrackTarget(order)}
                               >
                                 <Truck className="h-3.5 w-3.5" />
                                 {getText('merchant.orders.track.action', '查看轨迹')}
@@ -586,6 +576,11 @@ export default function OrdersPage() {
         open={shipTarget != null}
         onOpenChange={(open) => { if (!open) setShipTarget(null) }}
         onSuccess={() => setShipTarget(null)}
+      />
+      <OrderTrackingDialog
+        order={trackTarget}
+        open={trackTarget != null}
+        onOpenChange={(open) => { if (!open) setTrackTarget(null) }}
       />
       <OrderKindDialog target={kindTarget} onOpenChange={(open) => { if (!open) setKindTarget(null) }} />
     </PageShell>
