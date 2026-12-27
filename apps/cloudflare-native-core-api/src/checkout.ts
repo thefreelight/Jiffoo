@@ -886,6 +886,14 @@ async function handleStripeWebhook(request: Request, env: CheckoutEnv): Promise<
   if (typeof event.livemode === 'boolean' && event.livemode !== (secretConfig.mode === 'live')) return failure(400, 'INVALID_WEBHOOK_MODE', 'Stripe webhook mode does not match active mode');
   const object = event.data?.object ?? {};
   const metadata = object.metadata && typeof object.metadata === 'object' ? object.metadata as Record<string, unknown> : {};
+  // Shared accounts deliver events for every storefront. Never acknowledge a
+  // missing local session as foreign merely because it has not been saved yet.
+  const project = env.STRIPE_METADATA_PROJECT;
+  if (typeof project === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(project)
+      && typeof metadata.project === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(metadata.project)
+      && metadata.project !== project) {
+    return success({ received: true, handled: false, applied: false, duplicate: false, normalizedStatus: 'ignored' });
+  }
   const orderId = typeof metadata.orderId === 'string' ? metadata.orderId : null;
   const sessionId = typeof object.id === 'string' ? object.id : null;
   const paid = (event.type === 'checkout.session.completed' && object.payment_status === 'paid')

@@ -268,6 +268,31 @@ describe('native PaymentSheet payment intents', () => {
     }
   });
 
+  it('acknowledges signed foreign events only after checking signature and mode', async () => {
+    getNativeStripeSecret.mockResolvedValue({ mode: 'test', value: 'whsec_example' });
+    const prepare = vi.fn();
+    const deliver = async (live: boolean, valid: boolean) => {
+      const raw = JSON.stringify({
+        id: 'evt_foreign', type: 'checkout.session.completed', livemode: live,
+        data: { object: { id: 'cs_other', payment_status: 'paid', metadata: { project: 'other', orderId: 'ord-1' } } },
+      });
+      const header = await stripeSignatureHeader(raw, valid ? 'whsec_example' : 'whsec_other');
+      return tryNativeCheckout(
+        new Request('https://api.example/api/v1/payments/webhook/stripe', {
+          method: 'POST', headers: { 'stripe-signature': header }, body: raw,
+        }),
+        { DB: { prepare }, STRIPE_METADATA_PROJECT: 'store-a' } as never,
+        () => Promise.resolve(null),
+      );
+    };
+    expect((await deliver(false, false))?.status).toBe(400);
+    expect((await deliver(true, true))?.status).toBe(400);
+    const ignored = await deliver(false, true);
+    expect(ignored?.status).toBe(200);
+    expect(await ignored?.json()).toMatchObject({ data: { applied: false, handled: false } });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it('settles the order from a payment_intent.succeeded webhook', async () => {
     getNativeStripeSecret.mockResolvedValue({ mode: 'test', value: 'whsec_example' });
     const batched: string[] = [];
