@@ -53,10 +53,12 @@ export function reserveVerificationPorts(databaseUrl, redisUrl) {
   ];
   const held = [];
   const release = () => {
+    const failures = [];
     for (const { path, fd } of held.splice(0).reverse()) {
-      closeSync(fd);
-      unlinkSync(path);
+      try { closeSync(fd); } catch (error) { failures.push(error); }
+      try { unlinkSync(path); } catch (error) { failures.push(error); }
     }
+    if (failures.length) throw new AggregateError(failures, 'Verification port reservation cleanup failed');
   };
   try {
     for (const [service, port] of targets) {
@@ -73,7 +75,8 @@ export function reserveVerificationPorts(databaseUrl, redisUrl) {
     }
     return release;
   } catch (error) {
-    release();
+    try { release(); }
+    catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Verification port reservation failed'); }
     throw error;
   }
 }

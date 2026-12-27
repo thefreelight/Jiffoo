@@ -5,7 +5,48 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions } from './verify-selection.mjs';
-import { apiStaticStep, localSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold } from './verify-steps.mjs';
+import { apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps } from './verify-steps.mjs';
+import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
+
+test('API prerequisites work on a fresh checkout for scoped quick, default, shard, and full plans', () => {
+  const api = select(['--scope=api', '--test-files=apps/api/tests/contract/api-standards.test.ts']);
+  for (const plan of [
+    localSteps('url', true, ['selected'], api.files, quickRequirements(api)),
+    localSteps('url', true), localShardSteps('url', 4), localSteps('url'),
+  ]) {
+    const names = prepareVerificationSteps(plan).map(([name]) => name);
+    const shared = names.findIndex(name => name === 'Build shared package' || name.startsWith('Type-check'));
+    assert.ok(shared >= 0 && names.indexOf(apiStaticStep[0]) > shared);
+    assert.equal(names.filter(name => name === 'Export OpenAPI').length, 1);
+    assert.ok(names.indexOf('Export OpenAPI') < names.findIndex(name => /^Run (?:changed )?API tests/.test(name)));
+  }
+  for (const scope of ['admin', 'shop']) {
+    const front = select([`--scope=${scope}`]);
+    const plan = localSteps('url', true, [], front.files, quickRequirements(front));
+    assert.deepEqual(prepareVerificationSteps(plan), plan);
+  }
+});
+
+test('only the API environment discards a relative frontend URL', () => {
+  const frontend = { NEXT_PUBLIC_API_URL: '/api/v1', REDIS_URL: 'redis://localhost:56379/15' };
+  assert.deepEqual(apiVerificationEnvironment(frontend), { REDIS_URL: frontend.REDIS_URL });
+  assert.equal(frontend.NEXT_PUBLIC_API_URL, '/api/v1');
+  const explicit = { NEXT_PUBLIC_API_URL: 'http://localhost:3001/api/v1' };
+  assert.deepEqual(apiVerificationEnvironment(explicit), explicit);
+});
+
+test('cleanup attempts storage before releasing the port locks and reports failure once', () => {
+  const events = [];
+  const failure = new Error('Fixture removal failed');
+  const close = verificationCleanup({
+    stopStorage: () => { events.push('stop'); throw failure; },
+    releasePorts: () => events.push('unlock'),
+    report: (name, error) => { assert.equal(error, failure); events.push(name); },
+  });
+  close();
+  close();
+  assert.deepEqual(events, ['stop', 'upload storage', 'unlock']);
+});
 
 test('Vitest execution uses the real Node executable and retains long selections verbatim', () => {
   const files = Array.from({ length: 169 }, (_, index) => `tests/core/long-command-selection-with-workspace-spaces-${index}.test.ts`);

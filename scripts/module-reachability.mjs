@@ -166,13 +166,21 @@ export function buildImportGraph(root) {
     const compilerOptions = optionCache.get(owner);
     const edges = new Set();
     for (const specifier of specifiersOf(source, file)) {
+      // Next owns this generated route declaration, which is not part of the
+      // source graph. Type checking still covers the declaration when built.
+      if (/^apps\/(admin|shop)\/next-env\.d\.ts$/.test(file) && specifier === './.next/types/routes.d.ts') continue;
       // Only a workspace specifier can name a file of this graph. A bare
       // package name is an external dependency and contributes no edge.
       if (!isWorkspaceSpecifier(specifier)) continue;
       const resolution = ts.resolveModuleName(specifier, absolute, compilerOptions, ts.sys).resolvedModule;
       if (!resolution || !resolution.resolvedFileName) {
         if (isNonSourceSpecifier(specifier)) continue;
-        const packageSource = workspacePackageSource(root, specifier);
+        const aliases = compilerOptions.paths?.[specifier] ?? [];
+        const aliasBase = compilerOptions.baseUrl ?? path.join(root, owner);
+        const configuredSource = aliases.map(alias => path.resolve(aliasBase, alias))
+          .filter(alias => Object.values(PACKAGE_ROOTS).some(prefix => alias.startsWith(path.resolve(root, prefix, 'dist') + path.sep)))
+          .map(alias => sourceBehind(alias, root)).find(Boolean);
+        const packageSource = configuredSource ?? workspacePackageSource(root, specifier);
         if (packageSource) { edges.add(packageSource); continue; }
         unresolved.add(`${file} -> ${specifier}`);
         continue;

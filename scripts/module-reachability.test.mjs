@@ -93,6 +93,27 @@ test('bundled package declarations map to source and missing source imports rema
   }
 });
 
+test('cold graph maps a configured built alias while leaving ordinary missing declarations unresolved', async () => {
+  const root = await fixture();
+  try {
+    await mkdir(path.join(root, 'packages/shared/src/security'), { recursive: true });
+    await mkdir(path.join(root, 'apps/admin'), { recursive: true });
+    await writeFile(path.join(root, 'packages/shared/src/security/index.ts'), 'export {};');
+    await writeFile(path.join(root, 'apps/api/tsconfig.json'), JSON.stringify({ compilerOptions: {
+      baseUrl: '.', paths: { '@shared/security': ['../../packages/shared/dist/shared/src/security/index'] },
+    } }));
+    await writeFile(path.join(root, 'apps/api/tests/core/cold.test.ts'), "import '@shared/security';");
+    await writeFile(path.join(root, 'apps/admin/next-env.d.ts'), "import './.next/types/routes.d.ts';");
+    await writeFile(path.join(root, 'apps/admin/not-generated.ts'), "import './missing.d.ts';");
+    const graph = buildImportGraph(root);
+    assert.ok(graph.imports.get('apps/api/tests/core/cold.test.ts').has('packages/shared/src/security/index.ts'));
+    assert.ok(!graph.unresolved.some(entry => entry.startsWith('apps/admin/next-env.d.ts -> ')));
+    assert.ok(graph.unresolved.includes('apps/admin/not-generated.ts -> ./missing.d.ts'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the workspace graph resolves every TypeScript import of the applications and the packages', { timeout: 600_000 }, () => {
   const graph = buildImportGraph(workspace);
   const unresolvedTypescript = graph.unresolved.filter(entry => /\.(?:ts|tsx|mts|cts)(?:\s|$)/.test(entry));

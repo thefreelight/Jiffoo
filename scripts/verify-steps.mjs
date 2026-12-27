@@ -4,6 +4,20 @@ export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node
 
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
+const exportOpenApiStep = ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]];
+
+export function prepareVerificationSteps(steps) {
+  const result = [...steps];
+  const quality = result.findIndex(([name]) => name === apiStaticStep[0]);
+  const shared = result.findIndex(([name]) => name === 'Build shared package' || name.startsWith('Type-check'));
+  if (quality >= 0 && shared > quality) result.splice(shared, 0, ...result.splice(quality, 1));
+
+  const apiRun = result.findIndex(([name]) => /^Run (?:changed )?API tests\b/.test(name));
+  if (apiRun >= 0 && !result.some(([name]) => name === exportOpenApiStep[0])) {
+    result.splice(apiRun, 0, exportOpenApiStep);
+  }
+  return result;
+}
 
 /**
  * The number of API suites above which a scoped selection runs in parallel shards.
@@ -82,7 +96,7 @@ return quick
       ['Type-check workspace', [['exec', 'turbo', 'run', 'type-check', '--continue=always', '--force']]],
       adminLintStep,
       ['Lint Shop', [['--filter', 'shop', 'lint']]],
-      ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]],
+      exportOpenApiStep,
       ['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]],
       ['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]],
       ['Run API tests', [['--filter', 'api', 'exec', 'vitest', 'run']]],

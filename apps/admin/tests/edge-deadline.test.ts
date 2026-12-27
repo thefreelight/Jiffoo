@@ -195,11 +195,12 @@ describe('the deadline of the Admin edge towards the Core', () => {
       const response = await routes.GET(new NextRequest('http://127.0.0.1:3002/api/v1/orders'));
       expect(response.status).toBe(200);
       const started = Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const outcome = await Promise.race([
         response.text().then(() => 'ended', () => 'truncated'),
-        new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 3000)),
-      ]);
-      expect(outcome).not.toBe('hung');
+        new Promise<string>((resolve) => { timer = setTimeout(() => resolve('hung'), 3000); }),
+      ]).finally(() => clearTimeout(timer));
+      expect(outcome).toBe('truncated');
       expect(Date.now() - started).toBeLessThan(3000);
       const records = degradationRecords(spy);
       expect(records.length).toBeGreaterThanOrEqual(1);

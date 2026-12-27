@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { startUploadTestStorage } from './upload-test-storage.mjs';
 import { resetTestPluginSchemas } from './reset-test-plugin-schemas.mjs';
-import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan } from './verify-steps.mjs';
+import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan, prepareVerificationSteps } from './verify-steps.mjs';
+import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
 import { parseShardArgs } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
 import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests } from './verify-selection.mjs';
@@ -195,16 +196,25 @@ const childEnv = { ...process.env, DATABASE_URL: databaseUrl, DATABASE_URL_TEST:
 for (const [name, value] of Object.entries(testDefaults)) {
   childEnv[name] ??= value;
 }
+let releasePorts;
+let uploadStorage;
+const cleanup = verificationCleanup({
+  stopStorage: () => uploadStorage?.stop(),
+  releasePorts: () => releasePorts?.(),
+  report: (resource, error) => {
+    console.error(`Verification cleanup failed for ${resource}:`, error);
+    process.exitCode = 1;
+  },
+});
+process.once('exit', cleanup);
 if (needsDatabase && !group) validateRedisUrl(childEnv.REDIS_URL, config);
 if (needsDatabase && !group) {
-  const release = reserveVerificationPorts(databaseUrl, childEnv.REDIS_URL);
-  process.once('exit', release);
+  releasePorts = reserveVerificationPorts(databaseUrl, childEnv.REDIS_URL);
   const manifest = assertMigrationFiles();
   await assertIdleVerificationResources(databaseUrl, childEnv.REDIS_URL, databaseName, pinnedPostgres);
   await assertPreResetLedger(databaseUrl, manifest, restoreLineEndings);
 }
 writeFileSync(summaryPath, '', 'utf8');
-let uploadStorage;
 try {
   if (needsDatabase) {
     uploadStorage = await startUploadTestStorage();
@@ -328,6 +338,8 @@ if (parallelPlan && !dockerAvailable()) {
 if (!group && steps.some(([, commands]) => commands.some(args => args.includes('--filter') && args.includes('shop') && args.includes('--exclude=tests/availability-http.test.ts')))) {
   console.log('Local Shop verification excludes tests/availability-http.test.ts: browser suites run in CI only.');
 }
+steps = prepareVerificationSteps(steps);
+const apiChildEnv = apiVerificationEnvironment(childEnv);
 
 /** Whether the container runtime of the parallel shards is reachable. */
 function dockerAvailable() {
@@ -386,7 +398,7 @@ for (const [name, commands] of steps) {
       console.error(error);
       results.push([name, 'FAIL', `${((performance.now() - startedAt) / 1000).toFixed(2)}s`]);
       printSummary(results, testOutputs);
-      uploadStorage?.stop();
+      cleanup();
       process.exit(1);
     }
   }
@@ -404,7 +416,7 @@ for (const [name, commands] of steps) {
     if (args[0] === '__lane_shards__') {
       const started = new Date().toISOString();
       const result = spawnSync(process.execPath, [resolve('scripts', 'verify-lane-shards.mjs'), ...args.slice(1)], {
-        cwd: process.cwd(), env: childEnv, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024,
+        cwd: process.cwd(), env: apiChildEnv, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024,
       });
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
       process.stdout.write(output);
@@ -415,7 +427,7 @@ for (const [name, commands] of steps) {
     if (group === 'api' && name === 'Run API tests') {
       const listPath = join(ciDirectory, 'api-files.json');
       const list = spawnSync(pnpm, [...pnpmPrefix, ...executableStepArgs(['--filter', 'api', 'exec', 'vitest', 'list', '--filesOnly', `--json=${listPath}`], resolveVitestEntry)], {
-        cwd: process.cwd(), env: childEnv, stdio: 'inherit',
+        cwd: process.cwd(), env: apiChildEnv, stdio: 'inherit',
       });
       if (list.status !== 0) { succeeded = false; break; }
       fullApiFiles = JSON.parse(readFileSync(listPath, 'utf8')).map(item => relative(apiDirectory, item.file).replaceAll('\\', '/')).sort();
@@ -431,7 +443,9 @@ for (const [name, commands] of steps) {
     const capture = args.includes('vitest') || name === 'Run browser E2E';
     const result = spawnSync(pnpm, [...pnpmPrefix, ...executableStepArgs(args, resolveVitestEntry)], {
       cwd: process.cwd(),
-      env: args[1] === 'api' && args[3] === 'vitest' ? { ...childEnv, VITEST_MAX_WORKERS: '1' } : childEnv,
+      env: args[0] === '--filter' && args[1] === 'api'
+        ? (args[3] === 'vitest' ? { ...apiChildEnv, VITEST_MAX_WORKERS: '1' } : apiChildEnv)
+        : childEnv,
       ...(capture ? { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 } : { stdio: 'inherit' }),
     });
     if (capture) {
@@ -474,13 +488,13 @@ for (const [name, commands] of steps) {
   results.push([name, succeeded ? 'PASS' : 'FAIL', `${((performance.now() - startedAt) / 1000).toFixed(2)}s`]);
   if (!succeeded) {
     printSummary(results, testOutputs);
-    uploadStorage?.stop();
+    cleanup();
     process.exit(1);
   }
 }
 
 if (!printSummary(results, testOutputs)) process.exitCode = 1;
-uploadStorage?.stop();
+cleanup();
 
 function printSummary(summary, outputs) {
   const lines = ['=== Final test summary ==='];
