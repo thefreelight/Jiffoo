@@ -197,6 +197,10 @@ if (group && databaseName !== 'jiffoo_core_test') {
 }
 
 const childEnv = { ...process.env, DATABASE_URL: databaseUrl, DATABASE_URL_TEST: databaseUrl };
+delete childEnv.JIFFOO_VERIFY_API_ORDER;
+if (selection.diagnostic && selectedFiles.api.length) {
+  childEnv.JIFFOO_VERIFY_API_ORDER = JSON.stringify(selectedFiles.api);
+}
 for (const [name, value] of Object.entries(testDefaults)) {
   childEnv[name] ??= value;
 }
@@ -326,7 +330,7 @@ if (quick && !scoped && selectedFiles.scripts.length) {
 // many suites costs the sum of their durations. The same selection in shards, each against its
 // own database, costs the slowest shard. The selection is the same in both runs, so the coverage
 // of the gate does not change; only the wall clock does.
-const parallelPlan = !shardMode && !pinnedPostgres && quick ? parallelApiPlan(selectedFiles.api) : null;
+const parallelPlan = !shardMode && !pinnedPostgres && quick && !selection.diagnostic ? parallelApiPlan(selectedFiles.api) : null;
 if (parallelPlan && !dockerAvailable()) {
   console.log('Docker is not available, so the API selection runs in one serial process.');
 } else if (parallelPlan) {

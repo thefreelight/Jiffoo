@@ -18,6 +18,10 @@ clean up after either. The rules are in `AGENTS.md`; this file holds the steps a
 | `pnpm --filter api export:openapi` | regenerate the OpenAPI document | after a route or schema change |
 | `prisma migrate diff --from-url $DATABASE_URL_TEST --to-schema-datamodel prisma/schema --script` | the SQL of a new migration | after a schema change |
 
+An explicit API file selection in `--diagnostic` mode runs serially in the listed order. Use
+this to replay predecessor tests while investigating fixture isolation. The runner builds the
+standalone SDK and exports OpenAPI before starting API tests, including on a cold source archive.
+
 The local full command excludes the Shop availability browser wrapper. The quick catalogue also
 excludes five API wrappers for delivery tooling. The CI quality job includes Shop availability; the
 four API jobs reconcile their executed files against a common API inventory. A CI result also

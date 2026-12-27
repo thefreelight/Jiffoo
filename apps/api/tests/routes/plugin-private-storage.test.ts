@@ -16,6 +16,7 @@ import { createUserWithToken } from '../helpers/auth';
 import { pageFiles, pageManifest, pageZip } from '../fixtures/plugin-pages';
 import { image, s3Store } from '../helpers/uploaded-storage-fixture';
 import { tcpRelay } from '../helpers/error-http-fixture';
+import { recordStorageCleanupQueue } from '../helpers/queue-evidence';
 import { startThemeChild, stopThemeChild, themeHttp } from '../helpers/theme-package-fixture';
 import { sanitizeData } from 'shared/logger';
 
@@ -275,38 +276,65 @@ for (const backend of ['local', 's3'] as const) it(`${backend}: partial writes, 
   await store.initialize();
   const otherKey = `private/another-installation/${randomUUID()}`;
   await store.put(otherKey, Buffer.from('preserve'), 'text/plain');
+  // Fill one cleanup batch with earlier fixture work. The fault stub must
+  // affect the injected partial object, not unrelated eligible cleanup rows.
+  const backlog = backend === 'local' ? Array.from({ length: 25 }, () => ({
+    installationId, objectKey: `private/${installationId}/cleanup-fixture/${randomUUID()}`, nextAttemptAt: new Date(1000),
+  })) : [];
+  if (backlog.length) await prisma.pluginFileCleanup.createMany({ data: backlog });
   let key = '', failedDelete = true;
   const failing: UploadedObjectStore = {
     initialize: () => store.initialize(), get: value => store.get(value), head: (value, signal) => store.head(value, signal), list: prefix => store.list(prefix), read: (value, max, signal) => store.read(value, max, signal),
     put: async (value, bytes, type, signal) => { key = value; await store.put(value, bytes.subarray(0, 3), type, signal); throw new Error('Connection lost after partial write'); },
-    delete: async (value, signal) => { if (failedDelete) throw new Error('Temporary deletion outage'); await store.delete(value, signal); },
+    delete: async (value, signal) => { if (value === key && failedDelete) throw new Error('Temporary deletion outage'); await store.delete(value, signal); },
   };
   const service = new PluginStorageService(failing);
-  await expect(service.put(authority(), Buffer.from('private text'), 'text/plain')).rejects.toThrow();
-  const file = await prisma.pluginFile.findUniqueOrThrow({ where: { objectKey: key } });
-  expect(file.state).toBe('DELETING');
-  let abandoned: string | undefined, neighbour: string | undefined;
-  if (backend === 'local') {
-    abandoned = path.join(directory, key + '.' + randomUUID() + '.tmp');
-    neighbour = path.join(path.dirname(abandoned), randomUUID() + '.' + randomUUID() + '.tmp');
-    await fs.writeFile(abandoned, 'crashed local write');
-    await fs.writeFile(neighbour, 'preserve staging');
+  const scheduleFixtureCleanup = async () => {
+    const [row] = await prisma.$queryRaw<Array<{ due: Date }>>`
+      SELECT LEAST(statement_timestamp(), COALESCE(min("nextAttemptAt"), statement_timestamp()))
+        - interval '1 second' AS due FROM public.plugin_file_cleanup WHERE status = 'PENDING'
+    `;
+    const scheduled = await prisma.pluginFileCleanup.updateMany({
+      where: { installationId, objectKey: key }, data: { nextAttemptAt: row.due },
+    });
+    expect(scheduled.count).toBe(1);
+  };
+  try {
+    await expect(service.put(authority(), Buffer.from('private text'), 'text/plain')).rejects.toThrow();
+    const file = await prisma.pluginFile.findUniqueOrThrow({ where: { objectKey: key } });
+    expect(file.state).toBe('DELETING');
+    let abandoned: string | undefined, neighbour: string | undefined;
+    if (backend === 'local') {
+      abandoned = path.join(directory, key + '.' + randomUUID() + '.tmp');
+      neighbour = path.join(path.dirname(abandoned), randomUUID() + '.' + randomUUID() + '.tmp');
+      await fs.writeFile(abandoned, 'crashed local write');
+      await fs.writeFile(neighbour, 'preserve staging');
+    }
+    // Advance only the owned fixture between the actual cleanup rounds.
+    await scheduleFixtureCleanup();
+    await service.cleanup();
+    const cleanup = await prisma.pluginFileCleanup.findUniqueOrThrow({ where: { objectKey: key } });
+    if (cleanup.lastError !== 'UPLOAD_STORAGE_UNAVAILABLE') await recordStorageCleanupQueue(`storage.${backend}.cleanup-not-attempted`, installationId, key);
+    expect(cleanup.lastError).toBe('UPLOAD_STORAGE_UNAVAILABLE');
+    expect(cleanup.attempts).toBe(1);
+    failedDelete = false;
+    await scheduleFixtureCleanup();
+    await service.cleanup(); expect(await store.head(key)).toBeNull();
+    expect(await prisma.pluginFile.findUnique({ where: { id: file.id } })).toBeNull();
+    await store.put(key, Buffer.from('late remote completion'), 'text/plain');
+    await scheduleFixtureCleanup();
+    await service.cleanup(); expect(await store.head(key)).toBeNull();
+    expect((await store.get(otherKey))?.toString()).toBe('preserve');
+    if (abandoned) {
+      await expect(fs.stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await fs.readFile(neighbour!, 'utf8')).toBe('preserve staging');
+    }
+  } finally {
+    if (backlog.length) await prisma.pluginFileCleanup.deleteMany({
+      where: { installationId, objectKey: { in: backlog.map(row => row.objectKey) } },
+    });
+    await store.delete(otherKey, AbortSignal.timeout(5000));
   }
-  await service.cleanup();
-  expect((await prisma.pluginFileCleanup.findUniqueOrThrow({ where: { objectKey: key } })).lastError).toBe('UPLOAD_STORAGE_UNAVAILABLE');
-  failedDelete = false;
-  await prisma.pluginFileCleanup.update({ where: { objectKey: key }, data: { nextAttemptAt: new Date(0) } });
-  await service.cleanup(); expect(await store.head(key)).toBeNull();
-  expect(await prisma.pluginFile.findUnique({ where: { id: file.id } })).toBeNull();
-  await store.put(key, Buffer.from('late remote completion'), 'text/plain');
-  await prisma.pluginFileCleanup.update({ where: { objectKey: key }, data: { nextAttemptAt: new Date(0) } });
-  await service.cleanup(); expect(await store.head(key)).toBeNull();
-  expect((await store.get(otherKey))?.toString()).toBe('preserve');
-  if (abandoned) {
-    await expect(fs.stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(await fs.readFile(neighbour!, 'utf8')).toBe('preserve staging');
-  }
-  await store.delete(otherKey, AbortSignal.timeout(5000));
 });
 
 it('S3 transport loss fails closed and recovers without reusing an object key', async () => {
@@ -316,6 +344,9 @@ it('S3 transport loss fails closed and recovers without reusing an object key', 
     relay.drop(); await expect(service.put(authority(), Buffer.from('transport failure'), 'text/plain')).rejects.toMatchObject({ code: 'UPLOAD_STORAGE_UNAVAILABLE' });
     relay.recover(); const file = await service.put(authority(), Buffer.from('transport recovered'), 'text/plain');
     expect((await service.get(authority(), file.reference)).toString()).toBe('transport recovered');
+  } catch (error) {
+    await recordStorageCleanupQueue('storage.s3.recovery-failed', installationId);
+    throw error;
   } finally { await relay.close(); }
 });
 
@@ -380,7 +411,12 @@ it('actual G1 claims bind storage, audit unbound repair owners and reject revoke
     completed = true;
     return {};
   } });
-  try { await worker.tick(); await worker.drain(); expect(completed).toBe(true); }
+  try {
+    await worker.tick();
+    await worker.drain();
+    if (!completed) await recordStorageCleanupQueue('storage.g1.incomplete', installationId);
+    expect(completed).toBe(true);
+  }
   finally {
     await worker.drain();
     await prisma.pluginTaskExecutionSlot.deleteMany({ where: { installationId } });

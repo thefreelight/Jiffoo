@@ -20,6 +20,7 @@ import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-syn
 import { prisma } from '@/config/database';
 import { checkoutPaymentFixtureSource, installFixturePlugin, removeFixturePlugin, verifiedPaymentFixtureFact } from '../helpers/fixture-plugin';
 import { deliverCoreEvents } from '../helpers/core-events';
+import { recordCoreDeliveryQueue } from '../helpers/queue-evidence';
 import { CORE_EVENT_TARGET } from '@/infra/events/core-subscriptions';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
 import { env } from '@/config/env';
@@ -472,6 +473,7 @@ describe('Payments Endpoints', () => {
           await deliverOutboxOnce();
           delivery = await prisma.eventDelivery.findFirst({ where: deliveryWhere });
         }
+        if (!delivery?.lastError) await recordCoreDeliveryQueue('payment.confirmation.no-error', orderId);
         expect(delivery).not.toBeNull();
         expect(delivery?.lastError).toBeTruthy();
         expect(delivery?.status).toBe('PENDING');
@@ -500,12 +502,38 @@ describe('Payments Endpoints', () => {
         const settled = await prisma.eventDelivery.findUniqueOrThrow({ where: { id: delivery.id } });
         // There is nobody to notify: the recipient is resolved through the
         // order projection, so the delivery is consumed instead of failed.
+        if (settled.status !== 'SUCCEEDED') await recordCoreDeliveryQueue('payment.gone-order.not-consumed', orderId);
         expect(settled.status).toBe('SUCCEEDED');
         expect(settled.lastError).toBeNull();
         expect(await prisma.notification.count({ where: { relatedType: 'order', relatedId: orderId } })).toBe(0);
       } finally {
         await prisma.eventDelivery.delete({ where: { id: delivery.id } });
         await prisma.eventRecord.delete({ where: { id: event.id } });
+      }
+    });
+
+    it('settles a due confirmation without waiting for another delivery in backoff', async () => {
+      const createConfirmation = async (nextAttemptAt?: Date) => {
+        const orderId = `gone-order-${uuidv4()}`;
+        return prisma.eventRecord.create({ data: {
+          type: 'order.confirmed', version: 1, aggregateId: orderId,
+          data: { id: orderId, orderId, instructions: 'Pay manually.' },
+          deliveries: { create: { installationId: CORE_EVENT_TARGET, ...(nextAttemptAt ? { nextAttemptAt, attempts: 1 } : {}) } },
+        }, include: { deliveries: true } });
+      };
+      const [clock] = await prisma.$queryRaw<Array<{ future: Date }>>`SELECT statement_timestamp() + interval '1 hour' AS future`;
+      const backedOff = await createConfirmation(clock.future);
+      const due = await createConfirmation();
+      try {
+        await deliverCoreEvents();
+        expect(await prisma.eventDelivery.findUniqueOrThrow({ where: { id: due.deliveries[0].id } }))
+          .toMatchObject({ status: 'SUCCEEDED', attempts: 1, lastError: null });
+        expect(await prisma.eventDelivery.findUniqueOrThrow({ where: { id: backedOff.deliveries[0].id } }))
+          .toMatchObject({ status: 'PENDING', attempts: 1, nextAttemptAt: backedOff.deliveries[0].nextAttemptAt });
+      } finally {
+        const eventIds = [due.id, backedOff.id];
+        await prisma.eventDelivery.deleteMany({ where: { eventId: { in: eventIds } } });
+        await prisma.eventRecord.deleteMany({ where: { id: { in: eventIds } } });
       }
     });
   });

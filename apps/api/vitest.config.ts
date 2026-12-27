@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'path';
+import VerificationSequencer from './tests/fixtures/verification-sequencer';
 
 export default defineConfig({
   test: {
@@ -78,6 +79,7 @@ export default defineConfig({
     
     // Run test files sequentially
     fileParallelism: false,
+    ...(process.env.JIFFOO_VERIFY_API_ORDER ? { sequence: { sequencer: VerificationSequencer } } : {}),
     
     // Surface failures without retries
     retry: 0,

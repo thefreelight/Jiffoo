@@ -71,6 +71,14 @@ export async function cleanupDatabase(): Promise<void> {
   const client = getTestPrisma();
   assertCurrentDatabase((await client.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`)[0]?.name);
   
+  // The serial API suites own this test outbox for the duration of one file.
+  // Events have no FK to their commerce aggregates, so deleting orders and
+  // payments does not keep an earlier file's deliveries out of the next poll.
+  await client.$transaction([
+    client.eventDelivery.deleteMany(),
+    client.eventRecord.deleteMany(),
+  ]);
+
   try {
     // Delete in correct order to avoid foreign key constraints
     await client.pluginPageSession.deleteMany({});

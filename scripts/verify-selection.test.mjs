@@ -17,8 +17,10 @@ test('API prerequisites work on a fresh checkout for scoped quick, default, shar
     const names = prepareVerificationSteps(plan).map(([name]) => name);
     const shared = names.findIndex(name => name === 'Build shared package' || name.startsWith('Type-check'));
     assert.ok(shared >= 0 && names.indexOf(apiStaticStep[0]) > shared);
-    assert.equal(names.filter(name => name === 'Export OpenAPI').length, 1);
-    assert.ok(names.indexOf('Export OpenAPI') < names.findIndex(name => /^Run (?:changed )?API tests/.test(name)));
+    for (const prerequisite of ['Build plugin SDK', 'Export OpenAPI']) {
+      assert.equal(names.filter(name => name === prerequisite).length, 1);
+      assert.ok(names.indexOf(prerequisite) < names.findIndex(name => /^Run (?:changed )?API tests/.test(name)));
+    }
   }
   for (const scope of ['admin', 'shop']) {
     const front = select([`--scope=${scope}`]);

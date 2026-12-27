@@ -5,6 +5,7 @@ export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
 const exportOpenApiStep = ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]];
+const pluginSdkBuildStep = ['Build plugin SDK', [['--filter', '@jiffoo-core/plugin-sdk', 'build']]];
 const sharedTestsStep = ['Run Shared tests', [['--filter', 'shared', 'exec', 'vitest', 'run', 'src/versioning/__tests__/']]];
 const testStepNames = { api: 'Run API tests', admin: 'Run Admin tests', shop: 'Run Shop tests', shared: sharedTestsStep[0] };
 const scriptTestsStep = ['Run verification script tests', [['__node_test__',
@@ -27,8 +28,10 @@ export function prepareVerificationSteps(steps) {
   if (quality >= 0 && shared > quality) result.splice(shared, 0, ...result.splice(quality, 1));
 
   const apiRun = result.findIndex(([name]) => /^Run (?:changed )?API tests\b/.test(name));
-  if (apiRun >= 0 && !result.some(([name]) => name === exportOpenApiStep[0])) {
-    result.splice(apiRun, 0, exportOpenApiStep);
+  if (apiRun >= 0) {
+    const generated = [pluginSdkBuildStep, exportOpenApiStep]
+      .filter(([name]) => !result.some(([step]) => step === name));
+    result.splice(apiRun, 0, ...generated);
   }
   return result;
 }
@@ -124,7 +127,7 @@ return quick
       ['Build shared package', [['--filter', 'shared', 'build']]],
       ['Build admin application', [['--filter', 'admin', 'build']]],
       ['Build Shop application', [['--filter', 'shop', 'build']]],
-      ['Build plugin SDK', [['--filter', '@jiffoo-core/plugin-sdk', 'build']]],
+      pluginSdkBuildStep,
       ['Build plugin UI', [['--filter', '@jiffoo/plugin-ui', 'build']]],
       ['Type-check workspace', [['exec', 'turbo', 'run', 'type-check', '--continue=always', '--force']]],
       adminLintStep,
