@@ -12,13 +12,17 @@ import { ThemeSections } from '@/components/theme-sections';
 import { ProductGrid } from '@/components/product-grid';
 import { ProductGallery } from '@/components/product-gallery';
 
-export default async function ProductPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+export default async function ProductPage({ params, searchParams }: {
+  params: Promise<{ locale: string; slug: string }>;
+  searchParams: Promise<{ variant?: string | string[] }>;
+}) {
   const { locale: segment, slug } = await params;
   const { locale, context } = await requireLocale(segment);
   const product = await productBySlug(locale, slug);
   if (!product) notFound();
   const t = messages(locale);
-  const [profile, theme] = await Promise.all([accountProfile(), getShopTheme(locale)]);
+  const [profile, theme, { variant }] = await Promise.all([accountProfile(), getShopTheme(locale), searchParams]);
+  const requestedVariant = Array.isArray(variant) ? '' : variant;
   const loggedIn = !!profile;
   const galleryRight = theme?.layout.pages.product.gallery === 'right';
   const relatedCategoryId = theme?.layout.pages.product.showRelatedProducts && product.categorySlug
@@ -41,8 +45,8 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
         <h1 className="text-[26px] font-semibold tracking-tight md:text-[32px]">{product.name}</h1>
         <div className="mt-7">
           {product.variants?.length
-            ? <VariantPicker key={product.id} variants={product.variants} locale={locale} currency={context.currency} labels={t.product}
-                productId={product.id} slug={slug} loggedIn={loggedIn} />
+            ? <VariantPicker key={JSON.stringify([product.id, requestedVariant])} variants={product.variants} locale={locale} currency={context.currency} labels={t.product}
+                productId={product.id} slug={slug} loggedIn={loggedIn} requestedVariant={requestedVariant} />
             : <><p className="text-2xl font-semibold">{formatPrice(product.price, locale, context.currency)}</p><p>{product.stock > 5 ? t.product.stock : product.stock > 0 ? t.shop.lowStock.replace('{count}', String(product.stock)) : t.shop.soldOut}</p><button disabled className="mt-4 h-12 w-full rounded-md bg-action text-action-ink opacity-45">{t.shop.soldOut}</button></>}
         </div>
         {product.description && <details open className="mt-8 border-y border-line py-4">

@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, blocked: f
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
   useCallback: (callback: unknown) => callback,
+  useEffect: () => undefined,
+  useEffectEvent: (callback: unknown) => callback,
   useRef: (initial: unknown) => ({ current: initial }),
   useState: (initial: unknown) => {
     const index = state.cursor++;

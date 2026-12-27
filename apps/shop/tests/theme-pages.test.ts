@@ -113,7 +113,7 @@ describe('T2 themed catalog pages', () => {
   });
 
   it('G renders right-side gallery, same-category related products, and product slot', async () => {
-    const node = await ProductPage({ params: Promise.resolve({ locale: 'en', slug: 'novel' }) });
+    const node = await ProductPage({ params: Promise.resolve({ locale: 'en', slug: 'novel' }), searchParams: Promise.resolve({}) });
     const html = await render(node);
     expect(html).toContain('md:order-2');
     expect(html).toContain('Sequel');

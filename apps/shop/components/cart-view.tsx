@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useEffectEvent } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, LockKeyhole, ShoppingBag, Trash2 } from 'lucide-react';
 import type { Cart } from '@/lib/checkout-types';
@@ -12,8 +13,19 @@ import { QuantityStepper } from './quantity-stepper';
 import { ShopImage } from './shop-image';
 
 export function CartView({ initial, locale, currency, productLinks }: { initial: Cart; locale: ShopLocale; currency: string; productLinks: Record<string, string> }) {
-  const { cart, busy, error, quantities, availability, change, blocked } = useCart(initial, locale);
+  const { cart, busy, error, setError, quantities, availability, refresh, change, blocked, isOwnUpdate } = useCart(initial, locale);
   const t = storefrontMessages(locale);
+  const synchronize = useEffectEvent((event: Event) => {
+    if (isOwnUpdate(event)) return;
+    void refresh().then(() => setError('')).catch(error => {
+      if (!availability.capture(error)) setError(t.shop.error);
+    });
+  });
+  useEffect(() => {
+    const onUpdate = (event: Event) => synchronize(event);
+    window.addEventListener('cart-updated', onUpdate);
+    return () => window.removeEventListener('cart-updated', onUpdate);
+  }, []);
   const money = (amount: string | number) => formatPrice(amount, locale, currency);
   if (!cart?.items.length) return <main className="mx-auto flex min-h-[560px] max-w-7xl items-center justify-center px-4 md:px-8">
     <div className="flex flex-col items-center gap-3 py-20 text-center"><ShoppingBag size={24} aria-hidden="true" />

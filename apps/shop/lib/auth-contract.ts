@@ -35,9 +35,9 @@ export function stripTokens(value: unknown): unknown {
   return value;
 }
 
-export function safeNextPath(value: string | null | undefined, locale: ShopLocale): string {
+export function safeNextPath(value: string | string[] | null | undefined, locale: ShopLocale): string {
   const fallback = `/${locale}`;
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback;
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback;
   let decoded = value;
   try {
     for (let i = 0; i < 5 && decoded.includes('%'); i += 1) {
@@ -51,6 +51,17 @@ export function safeNextPath(value: string | null | undefined, locale: ShopLocal
     /(?:^|\/)(?:https?|javascript|data):/i.test(decoded) ||
     /%(?:2f|5c|3a|00)/i.test(decoded)) return fallback;
   return value;
+}
+
+export function recoveryNavigation(
+  locale: ShopLocale, next: string | string[] | null | undefined,
+) {
+  const safe = safeNextPath(next, locale);
+  const suffix = safe === `/${locale}` ? '' : `?next=${encodeURIComponent(safe)}`;
+  return {
+    login: `/${locale}/login${suffix}`,
+    forgotPassword: `/${locale}/forgot-password${suffix}`,
+  };
 }
 
 export function allowedBffRoute(method: string, path: string): boolean {

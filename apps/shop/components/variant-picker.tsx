@@ -8,9 +8,10 @@ import type { ShopLocale } from '@/lib/locale';
 import { availabilityFetch, useShopAvailability } from '@/lib/client-availability';
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { useCartUI } from '@/lib/cart-ui';
+import { productSelectionPath, selectProductVariant } from '@/lib/product-selection';
 import { QuantityStepper } from './quantity-stepper';
 
-export function VariantPicker({ variants, locale, currency, labels, productId, slug, loggedIn }: {
+export function VariantPicker({ variants, locale, currency, labels, productId, slug, loggedIn, requestedVariant }: {
   variants: NonNullable<Product['variants']>;
   locale: ShopLocale;
   currency: string;
@@ -18,22 +19,32 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
   productId: string;
   slug: string;
   loggedIn: boolean;
+  requestedVariant?: string;
 }) {
   const router = useRouter();
-  const [selected, setSelected] = useState(variants.find((variant) => variant.stock > 0)?.id ?? variants[0]?.id);
+  const [selected, setSelected] = useState(requestedVariant);
   const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const availability = useShopAvailability(locale);
   const t = storefrontMessages(locale);
   const added = useCartUI((state) => state.added);
-  const current = variants.find((variant) => variant.id === selected) ?? variants[0];
-  if (!current) return null;
+  const current = selectProductVariant(variants, selected);
+  const stock = current?.stock ?? 0;
+  if (!variants.length) return null;
+  function choose(variantId: string) {
+    setSelected(variantId);
+    setQuantity(1);
+    setError('');
+    const url = new URL(window.location.href);
+    url.searchParams.set('variant', variantId);
+    window.history.replaceState(null, '', url);
+  }
   async function add() {
-    if (availability.blocked) return;
+    if (!current || current.stock < quantity || busy || availability.blocked) return;
     availability.clear();
     if (!loggedIn) {
-      router.push(`/${locale}/login?next=${encodeURIComponent(`/${locale}/products/${slug}`)}`);
+      router.push(`/${locale}/login?next=${encodeURIComponent(productSelectionPath(locale, slug, current.id))}`);
       return;
     }
     setBusy(true);
@@ -62,8 +73,8 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
   }
   return (
     <section className="space-y-4">
-      <p className="text-2xl font-semibold">{formatPrice(current.salePrice, locale, currency)}</p>
-      {current.skuCode && <p className="text-xs text-subtle">{labels.sku}: <code className="font-mono">{current.skuCode}</code></p>}
+      {current && <p className="text-2xl font-semibold">{formatPrice(current.salePrice, locale, currency)}</p>}
+      {current?.skuCode && <p className="text-xs text-subtle">{labels.sku}: <code className="font-mono">{current.skuCode}</code></p>}
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">{labels.variants}</legend>
         <div className="flex flex-wrap gap-2">
@@ -73,9 +84,9 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
                 type="radio"
                 name="variant"
                 value={variant.id}
-                checked={current.id === variant.id}
+                checked={current?.id === variant.id}
                 disabled={variant.stock < 1 || busy}
-                onChange={() => { setSelected(variant.id); setQuantity(1); setError(''); }}
+                onChange={() => choose(variant.id)}
                 className="peer sr-only"
               />
               <span className="inline-block rounded-md border border-line px-3 py-2 text-sm peer-checked:border-action peer-checked:ring-1 peer-checked:ring-action peer-disabled:cursor-not-allowed peer-disabled:text-subtle peer-disabled:line-through">
@@ -87,12 +98,12 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
           ))}
         </div>
       </fieldset>
-      <p className={`text-sm ${current.stock > 5 ? 'text-[var(--shop-extras-success)]' : current.stock > 0 ? 'text-[var(--shop-core-attention)]' : 'text-subtle'}`}>{current.stock > 5 ? labels.stock : current.stock > 0 ? t.shop.lowStock.replace('{count}', String(current.stock)) : t.shop.soldOut}</p>
-      {current.stock < 1 && variants.some((variant) => variant.stock > 0) && <p role="alert" className="rounded-md border border-[var(--shop-core-destructive-line)] bg-[var(--shop-core-destructive-soft)] p-3 text-sm">{t.shop.variantSoldOut}</p>}
+      {current && <p className={`text-sm ${stock > 5 ? 'text-[var(--shop-extras-success)]' : stock > 0 ? 'text-[var(--shop-core-attention)]' : 'text-subtle'}`}>{stock > 5 ? labels.stock : stock > 0 ? t.shop.lowStock.replace('{count}', String(stock)) : t.shop.soldOut}</p>}
+      {!current && <p role="alert" className="rounded-md border border-[var(--shop-core-destructive-line)] bg-[var(--shop-core-destructive-soft)] p-3 text-sm">{t.shop.variantSoldOut}</p>}
       <div className="flex items-center gap-2.5">
-      <QuantityStepper value={quantity} max={current.stock} disabled={busy || availability.blocked} locale={locale} onChange={setQuantity} />
-      <button type="button" onClick={() => void add()} aria-busy={busy} disabled={busy || availability.blocked || current.stock < 1}
-        className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-md bg-action px-5 text-action-ink disabled:opacity-45">{current.stock < 1 ? t.shop.soldOut : labels.addToCart}</button>
+      <QuantityStepper value={quantity} max={stock} disabled={busy || availability.blocked} locale={locale} onChange={setQuantity} />
+      <button type="button" onClick={() => void add()} aria-busy={busy} disabled={busy || availability.blocked || stock < quantity}
+        className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-md bg-action px-5 text-action-ink disabled:opacity-45">{current && stock < 1 ? t.shop.soldOut : labels.addToCart}</button>
       </div>
       {(availability.message || error) && <p role="alert" className="text-sm text-destructive">{availability.message || error}</p>}
     </section>

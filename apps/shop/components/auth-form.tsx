@@ -11,6 +11,8 @@ import { availabilityFetch, useShopAvailability } from '@/lib/client-availabilit
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { authSchema, serverFieldIssues, type AuthValues } from '@/lib/form-validation';
 import { SocialLogin } from './social-login';
+import { recoveryNavigation } from '@/lib/auth-contract';
+import { PasswordRecoveryLinks } from './password-recovery-links';
 
 type Mode = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'verify-email';
 type Labels = Record<string, string>;
@@ -27,6 +29,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
     startNavigation(() => router.push(href));
   };
   const t = storefrontMessages(locale).s4;
+  const recovery = recoveryNavigation(locale, next);
   const form = useForm<AuthValues>({ resolver: zodResolver(authSchema(mode, t)), shouldFocusError: true,
     defaultValues: { email: '', username: '', password: '', newPassword: '', confirmPassword: '', code: '' } });
   const availability = useShopAvailability(locale);
@@ -53,7 +56,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
         else if (mode === 'register' || mode === 'verify-email') window.location.assign(`/${locale}/account`);
         else {
           form.reset();
-          window.location.replace(`/${locale}/login`);
+          window.location.replace(recovery.login);
         }
       } else {
         const message = authErrorMessage(response.status, result.error?.code, labels, mode);
@@ -72,7 +75,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
   const title = mode === 'forgot-password' ? t.forgotTitle : mode === 'reset-password' ? t.resetTitle : labels[mode === 'verify-email' ? 'verify' : mode];
   const field = (name: keyof AuthValues, label: string, type = 'text') => <div>
     <div className="mb-1.5 flex items-center justify-between text-[13px]"><label htmlFor={`auth-${name}`} className="font-medium">{label}</label>
-      {name === 'password' && mode === 'login' && <Link href={`/${locale}/forgot-password`} onNavigate={navigate(`/${locale}/forgot-password`)} className="text-subtle">{t.forgotLink}</Link>}</div>
+      {name === 'password' && mode === 'login' && <Link href={recovery.forgotPassword} onNavigate={navigate(recovery.forgotPassword)} className="text-subtle">{t.forgotLink}</Link>}</div>
     <input id={`auth-${name}`} {...form.register(name)} type={type} aria-required="true" aria-invalid={!!form.formState.errors[name]}
       aria-describedby={form.formState.errors[name] ? `auth-error-${name}` : name === 'password' && mode === 'register' ? 'password-hint' : undefined}
       autoComplete={type === 'password' ? mode === 'login' ? 'current-password' : 'new-password' : name === 'username' || (name === 'email' && mode === 'login') ? 'username' : name === 'email' ? 'email' : 'one-time-code'}
@@ -80,7 +83,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
     {form.formState.errors[name] && <p id={`auth-error-${name}`} role="alert" className="mt-1.5 text-xs text-destructive">{form.formState.errors[name]?.message}</p>}
   </div>;
   return <main className="mx-auto max-w-[432px] px-4 pb-24 pt-[72px]">
-    {mode === 'forgot-password' && <Link href={`/${locale}/login`} onNavigate={navigate(`/${locale}/login`)} className="mb-5 inline-block text-subtle">{t.backLogin}</Link>}
+    {mode === 'forgot-password' && <Link href={recovery.login} onNavigate={navigate(recovery.login)} className="mb-5 inline-block text-subtle">{t.backLogin}</Link>}
     <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
     {(mode === 'login' || mode === 'register') && <p className="mt-3 text-subtle">{mode === 'login' ? t.noAccount : labels.alreadyAccount}{' '}
       <Link href={`/${locale}/${mode === 'login' ? 'register' : 'login'}?next=${encodeURIComponent(next)}`} onNavigate={navigate(`/${locale}/${mode === 'login' ? 'register' : 'login'}?next=${encodeURIComponent(next)}`)} className="text-ink underline">{mode === 'login' ? storefrontMessages(locale).navigation.register : labels.login}</Link></p>}
@@ -97,6 +100,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
       <button type="submit" disabled={busy || navigating || availability.blocked} className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{mode === 'forgot-password' ? labels.sendReset : mode === 'reset-password' ? t.savePassword : mode === 'register' ? t.registerAction : title}</button>
     </form>
     {(availability.message || message) && <p role="status" className="mt-5 rounded-lg bg-highlight p-3.5 text-[13px]">{availability.message || message}</p>}
+    {mode === 'reset-password' && <PasswordRecoveryLinks locale={locale} next={next} sendReset={labels.sendReset} />}
     {(mode === 'login' || mode === 'register') && <SocialLogin locale={locale} next={next} />}
     {mode === 'register' && <p className="mt-5 text-center text-xs text-subtle">{t.registerMail}</p>}
   </main>;
