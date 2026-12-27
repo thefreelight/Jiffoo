@@ -30,6 +30,7 @@ export interface NativeStoreEvent {
 }
 
 export interface NativePluginModule {
+  growth?: import('../growth-jobs').GrowthProvider;
   /** The plugin's slug. */
   id: string;
   /** Answers the module's own routes; null when the request is not one of them. */

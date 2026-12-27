@@ -174,3 +174,20 @@ cannot show an entitlement.
 The core's migrations live in this repository, so a module cannot add tables to them. A module
 creates its own tables when it first needs them (`CREATE TABLE IF NOT EXISTS`), under a prefix
 that names its plugin.
+
+## Optional paid growth tasks
+
+A compiled module may declare a `growth` provider (see `src/growth-jobs.ts` under the Native API).
+The standard installation settings describe credentials. A provider declares the form fields,
+optional validation/normalization, optional daily repetition and its asynchronous run handler.
+The Admin requests `/api/v1/admin/market/growth/jobs` with dashboard read and plugin read/write
+permissions. GET returns approved forms, counts and recent jobs. POST queues a validated action
+or cancels a queued ID. All inputs are administrative data. Avoid secrets in job fields.
+
+The host rechecks enabled default installations and licensed package access for the dashboard
+and scheduled execution. Free package access is insufficient. A multi-select field expands
+to individual jobs in one batch. The plugin-prefixed table is created on first use.
+Each provider claims up to four due jobs per tick. A pending result must have a receipt.
+Poll by that receipt without repeating the outgoing action. Interrupted or ambiguous submissions
+need operator review. Only done results count toward daily goals. Repeating observations request
+another sample after a measured or empty result. The unmodified open-source registry stays empty.

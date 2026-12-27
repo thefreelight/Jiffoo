@@ -33,7 +33,7 @@ export function hourlyPace(remaining: number, now = new Date()) {
   return Math.ceil(Math.max(0, remaining) / Math.max(1, (midnight.getTime() - now.getTime()) / 3600000))
 }
 
-function Goal({ storageKey, value, name }: { storageKey: string; value: number; name: string }) {
+export function Goal({ storageKey, value, name }: { storageKey: string; value: number; name: string }) {
   const t = useT()
   const [target, setTarget] = useState(() => {
     try { return Number(localStorage.getItem(storageKey)) || 0 } catch { return 0 }
