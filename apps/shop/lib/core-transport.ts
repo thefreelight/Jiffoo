@@ -211,24 +211,30 @@ export async function shopApi(path: string, token?: string, init: RequestInit = 
   const base = new URL(process.env.API_SERVICE_URL || 'http://127.0.0.1:3001');
   const url = new URL(`/api/v1${path}`, base);
   if (!path.startsWith('/') || path.startsWith('//') || url.origin !== base.origin || !url.pathname.startsWith('/api/v1/')) throw new Error('Invalid internal Core request path');
+  const callerSignal = init.signal;
+  callerSignal?.throwIfAborted();
   const outgoing = await shopApiHeaders(new Headers(init.headers));
   outgoing.delete('Authorization');
   if (token) outgoing.set('Authorization', `Bearer ${token}`);
+  callerSignal?.throwIfAborted();
   const headerDeadlineMs = edgeTimeoutMs();
   const bodyDeadlineMs = edgeBodyTimeoutMs();
   const deadline = createEdgeDeadline(headerDeadlineMs, bodyDeadlineMs);
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
   const started = Date.now();
   try {
     const upstream = await Promise.race([
-      fetch(url, { ...init, headers: outgoing, cache: 'no-store', redirect: 'error', signal: deadline.signal }),
+      fetch(url, { ...init, headers: outgoing, cache: 'no-store', redirect: 'error', signal }),
       deadline.headerFailure,
     ]);
+    signal.throwIfAborted();
     deadline.endHeader();
     // The body of the answer belongs to the exchange: it is read under the
     // deadline of the body and within the limit of the edge, so a Core that
     // answers the headers and then stalls the body cannot hold the request of
     // the Shop open forever.
     const body = await Promise.race([readBoundedBody(upstream, maxResponseBytes()), deadline.bodyFailure]);
+    signal.throwIfAborted();
     if (upstream.status < 200 || upstream.status > 599) return upstream;
     const headers = new Headers(upstream.headers);
     // The body was decoded, so the encoding and the length of the Core no
@@ -241,6 +247,9 @@ export async function shopApi(path: string, token?: string, init: RequestInit = 
       headers,
     });
   } catch (error) {
+    // The composed signal retains the first abort reason, including non-Error reasons.
+    if (!(error instanceof CoreResponseTooLargeError) && callerSignal?.aborted
+      && Object.is(signal.reason, callerSignal.reason)) throw callerSignal.reason;
     const reason = error instanceof CoreResponseTooLargeError
       ? 'response_too_large'
       : deadline.headerExpired() ? 'header_timeout' : deadline.bodyExpired() ? 'body_timeout' : 'core_error';
