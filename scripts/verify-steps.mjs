@@ -82,7 +82,8 @@ if (quick && options) {
   return [
     ...(selectedFiles.scripts?.length ? [['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]] : []),
     ...(apps.includes('api') && !selectedFiles.scripts?.includes('scripts/backend-quality.test.mjs') ? [apiStaticStep] : []),
-    ...(database ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
+    // Shop type-check includes HTTP fixtures that import the API Prisma client.
+    ...(database || apps.includes('shop') ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
     ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...apps.map(app => `--filter=${app}`), '--filter=shared']]]] : []),
     ...(apps.includes('admin') ? [adminLintStep] : []),
     ...(apps.includes('shop') ? [['Lint Shop', [['--filter', 'shop', 'lint']]]] : []),

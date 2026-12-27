@@ -89,6 +89,15 @@ test('non-Vitest verification commands remain unchanged', () => {
 });
 
 const select = args => parseSelection(['--quick', ...args], () => true);
+test('file selection matches the supported app test patterns and deduplicates UI files', () => {
+  const admin = 'apps/admin/lib/navigation.test.tsx';
+  const shop = 'apps/shop/tests/plugin-navigation.test.tsx';
+  const result = select([`--test-files=${admin},${shop},${shop},apps/api/tests/core/example.spec.ts`]);
+  assert.deepEqual(result.files, { api: ['tests/core/example.spec.ts'], admin: ['lib/navigation.test.tsx'], shop: ['tests/plugin-navigation.test.tsx'], scripts: [] });
+  for (const file of ['apps/api/tests/e2e/browser.test.ts', 'apps/admin/tests/browser.spec.ts', 'apps/shop/tests/invalid.test.js']) {
+    assert.throws(() => select([`--test-files=${file}`]), /Invalid explicit test file/);
+  }
+});
 test('CI quality keeps the complete Shop catalogue including browser suites', () => {
   const previous = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
@@ -127,13 +136,14 @@ test('local Shop catalogues exclude the browser suite and explicit browser selec
   }
 });
 
-test('admin and shop scopes skip all API service steps, API keeps them', () => {
+test('Shop generates Prisma types without starting API services; only API resets the database', () => {
   for (const app of ['admin', 'shop', 'api']) {
     const selection = select([`--scope=${app}`, `--test-files=apps/${app}/tests/example.test.ts`]);
     const requirements = quickRequirements(selection);
     assert.equal(requirements.database, app === 'api');
     const names = localSteps('url', true, ['selected'], selection.files, { ...requirements, drift: true }).map(([name]) => name);
-    for (const name of ['Prisma generate', 'Reset test database', 'Check Prisma migration drift']) assert.equal(names.includes(name), app === 'api');
+    assert.equal(names.includes('Prisma generate'), app !== 'admin');
+    for (const name of ['Reset test database', 'Check Prisma migration drift']) assert.equal(names.includes(name), app === 'api');
     assert.ok(names.includes('Type-check selected scope and shared'));
   }
 });

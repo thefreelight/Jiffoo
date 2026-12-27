@@ -9,7 +9,7 @@ import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPl
 import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
 import { parseShardArgs } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
-import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests } from './verify-selection.mjs';
+import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests, vitestSuitePath } from './verify-selection.mjs';
 import { buildImportGraph, affectedSuites } from './module-reachability.mjs';
 import { assertIdleVerificationResources, assertMigrationFiles, assertPreResetLedger, assertReplayedMigrations, reserveVerificationPorts } from './verify-database-resources.mjs';
 
@@ -108,7 +108,7 @@ function gitFiles(args) {
   return result.stdout.split('\0').filter(Boolean).map(file => file.replaceAll('\\', '/'));
 }
 const changed = quick ? [...new Set([...gitFiles(['diff', '--name-only', '-z', 'HEAD']), ...gitFiles(['ls-files', '--others', '--exclude-standard', '-z'])])] : [];
-const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/shop/tests']))].filter(file => /\.(test|spec)\.[cm]?[jt]sx?$/.test(file)) : [];
+const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/admin/lib', 'apps/shop/tests']))].filter(vitestSuitePath) : [];
 function sharedReachability() {
   // The application suites a shared contract or extension package change reaches. The workspace import graph decides it: a suite that
   // cannot reach the changed module cannot be affected by it. The graph is built only when a

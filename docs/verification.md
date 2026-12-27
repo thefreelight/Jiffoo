@@ -10,22 +10,28 @@ clean up after either. The rules are in `AGENTS.md`; this file holds the steps a
 | `pnpm verify:quick` | the Prisma client, the type check, the lint, the database reset, the changed API tests and the shop suite | the default local check |
 | `pnpm verify:quick --scope=admin --diagnostic` | exactly the admin suite, marked as a diagnostic run | localising a failure, in seconds |
 | `pnpm verify:quick --test-files=<files>` | those files, plus the suites the planner adds for the change | a narrow local check |
-| `pnpm verify:quick --shards=4` | the whole API catalogue in four isolated databases, plus the admin and shop suites | the certifying gate of a widened batch |
-| `pnpm verify` | the complete verification, the same steps CI runs, ending with the browser E2E | what CI runs; locally only when a CI failure needs the whole sequence |
+| `pnpm verify:quick --shards=4` | the local quick API catalogue in four isolated databases, plus the local Admin and Shop suites | the certifying gate of a widened batch |
+| `pnpm verify` | the serial API, Admin, local Shop and script suites, and then standard browser E2E | authorised full local verification in the integration worktree |
 | `pnpm verify:e2e` | the whole browser E2E | optional, investigating a CI failure |
 | `pnpm verify:e2e --area=<substring>` | the fixture chain of that area plus the area | investigating one E2E case |
 | `pnpm --filter api export:openapi` | regenerate the OpenAPI document | after a route or schema change |
 | `prisma migrate diff --from-url $DATABASE_URL_TEST --to-schema-datamodel prisma/schema --script` | the SQL of a new migration | after a schema change |
+
+The local full command excludes the Shop availability browser wrapper. The quick catalogue also
+excludes five API wrappers for delivery tooling. The CI quality job includes Shop availability; the
+four API jobs reconcile their executed files against a common API inventory. A CI result also
+requires Compose, release verification, backup, and both update jobs. Application suite success
+does not establish those operational checks, and the standard browser run does not include the
+visual or opt-in reload stress profiles. The configured API coverage thresholds apply only when
+coverage collection is enabled; the normal local and CI verification runs do not enable it.
 
 ## Cleaning up a leftover local process
 
 A lane never terminates processes, containers or databases that belong to another lane or to
 shared PostgreSQL/Redis.
 
-Before a local E2E run, list node processes with their command lines and check the listeners on
-ports 3001, 3002 and 3003. "Leftover node process" means **only** a node process whose command
-line contains this worktree's path (`C:\Personal Develop\jiffoo\worktrees\jiffoo-core-extension-boundary`),
-**or** a process listening on port 3001, 3002 or 3003.
+Before a local E2E run, list node processes with their command lines and check listeners on ports
+3001, 3002, 3003, 3004 and 3010. A port match alone does not establish process ownership.
 
 Codex's own runtime processes (`cua_node`, its `server.mjs`, and any process whose command line
 is under the Codex installation) are **not** leftovers: ignore them, never stop them because of
@@ -57,8 +63,11 @@ waited for.
 
 Run `pnpm verify:e2e` for a standalone browser run or `pnpm verify` for the complete verification
 sequence in the integration worktree with no `LANE_ID`. Set `DATABASE_URL_TEST` to
-`jiffoo_core_test`; the runner resets that dedicated database and Redis DB 14. Check node command
-lines and listeners on ports 3001-3003 before starting. Local browser E2E is integration-only;
+`jiffoo_core_test`. The runner resets that dedicated database and Redis DB 14. Its default Redis
+endpoint is `redis://localhost:6379/14`; set `E2E_REDIS_URL` when the existing test Redis service
+uses a different loopback port. When `VERIFY_POSTGRES_SYSTEM_ID` identifies a pinned local database,
+the runner checks the migration ledger and schema before it resets fixtures. Standalone E2E and the
+application gate use the same exclusive locks for the physical ports. Local browser E2E is integration-only;
 registered lanes use scoped quick verification with their own validated database and
 registry-assigned API Redis DB, and run E2E only in GitHub Actions. Do not run two integration E2E
 or visual runs concurrently. Never terminate another lane's processes or shared PostgreSQL/Redis.

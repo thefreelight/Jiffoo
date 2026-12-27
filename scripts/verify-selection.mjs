@@ -39,6 +39,19 @@ const extensionScopeScripts = new Set([
   'scripts/module-reachability.test.mjs', 'scripts/architecture-fitness-proposal.test.mjs',
 ]);
 
+const vitestSuites = [
+  ['api', /^tests\/(?!e2e\/)[A-Za-z0-9_./-]+\.(?:test|spec)\.ts$/],
+  ['admin', /^(?:tests|lib)\/[A-Za-z0-9_./-]+\.test\.tsx?$/],
+  ['shop', /^tests\/[A-Za-z0-9_./-]+\.test\.tsx?$/],
+];
+
+export function vitestSuitePath(path) {
+  for (const [app, pattern] of vitestSuites) {
+    const prefix = `apps/${app}/`;
+    if (path.startsWith(prefix) && pattern.test(path.slice(prefix.length))) return [app, path.slice(prefix.length)];
+  }
+}
+
 export function parseSelection(args, exists) {
   const selections = args.filter(arg => arg.startsWith('--test-files='));
   const scopeArgs = args.filter(arg => arg.startsWith('--scope='));
@@ -64,10 +77,11 @@ export function parseSelection(args, exists) {
       if (!localScriptTests.has(file)) throw new Error(`${file} has not been audited for database/container-free local execution.`);
       files.scripts.push(file);
     } else {
-      const match = file.match(/^apps\/(api|admin|shop)\/(tests\/[A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?[jt]sx?)$/);
-      if (!match) throw new Error(`Invalid explicit test file: ${file}`);
-      if (scopes.length && !scopes.includes(match[1])) throw new Error(`Selected file is outside the requested scope: ${file}`);
-      files[match[1]].push(match[2]);
+      const suite = vitestSuitePath(file);
+      if (!suite) throw new Error(`Invalid explicit test file: ${file}`);
+      const [app, relativeFile] = suite;
+      if (scopes.length && !scopes.includes(app)) throw new Error(`Selected file is outside the requested scope: ${file}`);
+      if (!files[app].includes(relativeFile)) files[app].push(relativeFile);
     }
   }
   if (extensions) files.scripts = [...new Set([sdkConsumer, bridgeConsumer, ...files.scripts])];
