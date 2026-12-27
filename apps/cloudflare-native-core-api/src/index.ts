@@ -486,12 +486,7 @@ async function routeNativeRequest(request: Request, env: WorkerEnv, ctx: Executi
   return proxy(nativeRequest, env);
 }
 
-/**
- * Named scheduled jobs executed on each Cloudflare Worker cron trigger.
- *
- * Each job carries its own structured log key so adding or reordering jobs can
- * never silently shift observability labels.
- */
+// Stable names keep cron logs independent of job order.
 export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'checkout', run: (env) => processCheckoutOutbox(env) },
   { name: 'email', run: async (env) => {
