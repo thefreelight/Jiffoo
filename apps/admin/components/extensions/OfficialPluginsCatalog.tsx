@@ -11,7 +11,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { ExtensionAvatar, OfficialBadge } from '@/components/extensions/ExtensionVisuals';
 import type { ManagedPackageDefinition } from '@/lib/managed-mode';
-import { useLocale } from 'shared/src/i18n/react';
 import { localizeExtensionDescription, localizeExtensionName } from '@/lib/extension-catalog-zh';
 
 // Canonical display order; must stay in sync with the official manifest category
@@ -143,7 +142,7 @@ export function OfficialPluginsCatalog({
         .filter(Boolean)
         .some((value) => value.toLowerCase().includes(normalizedSearch));
     });
-    return sortByName ? matches.sort((a,b)=>zhName(a).localeCompare(zhName(b),locale)) : matches;
+    return sortByName ? matches.sort((a,b)=>localizeExtensionName(a.slug,a.name,locale).localeCompare(localizeExtensionName(b.slug,b.name,locale),locale)) : matches;
   }, [category, categories, visibleItems, search, sortByName, locale]);
 
   return (

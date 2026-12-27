@@ -7,7 +7,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { pluginsApi, unwrapApiResponse } from '@/lib/api';
 import type { OfficialCatalogItem } from '@/lib/api';
 import { useInstalledPlugins, useInstallOfficialExtension, useOfficialCatalog, usePlatformConnectionStatus, useProvisionManagedPackage, usePurgePlugin, useTogglePlugin } from '@/lib/hooks/use-api';
-import { localizeExtensionName } from '@/lib/extension-catalog-zh';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -129,7 +128,7 @@ export function PluginsManager() {
     }
   };
 
-  const pluginList = installedPlugins?.items || [];
+  const pluginList = useMemo(() => installedPlugins?.items || [], [installedPlugins]);
   const officialPluginItems = (officialCatalogData?.items || []).filter((item) => item.kind === 'plugin');
   // The sidebar splits Plugins into 插件市场 (marketplace) and 已安装插件
   // (installed) entries that differ only by this query param — honor it so

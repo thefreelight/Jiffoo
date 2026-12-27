@@ -200,7 +200,7 @@ export function CreatorWorkspace() {
           </nav>
           <div className={panel + ' flex flex-wrap items-center gap-6'}>
             <div className="min-w-44 flex-1">
-              推广者注册目标　{c.verified} / {c.target} 人
+              推广者注册目标 {c.verified} / {c.target} 人
               <progress className="mt-2 block h-2 w-full accent-blue-600" value={c.verified} max={c.target} />
             </div>
             {['候选达人', '待首次联系', '待跟进', '已回复'].map((label, i) => (
@@ -348,8 +348,7 @@ export function CreatorWorkspace() {
                       <button className="text-blue-600" onClick={() => setDialog('note')}>
                         添加备注
                       </button>
-                      　
-                      <button className="text-red-700" onClick={() => setDialog('stop')}>
+                      <button className="ml-3 text-red-700" onClick={() => setDialog('stop')}>
                         停止联系
                       </button>
                     </>
