@@ -23,10 +23,9 @@ import { tryNativeCheckout } from './checkout';
 import {
   allocateOrderNumber,
   attachOrderNumbers,
-  formatOrderNumber,
+  formatNumericOrderNumber,
   orderDay,
-  reserveOrderSequence,
-  resolveOrderNumberPrefix,
+  randomDigits,
 } from './order-numbers';
 import { tryNativeOrderRead } from './orders';
 
@@ -67,6 +66,11 @@ function orderDb(seed: StoredOrder[] = []) {
   };
   const execute = (statement: string, values: unknown[]): { rows: unknown[]; changes: number } => {
     calls.push({ sql: statement, values });
+    if (statement.includes('WHERE order_number = ?1')) {
+      if (hooks.failReserve) throw new Error('D1_ERROR: uniqueness check unavailable');
+      const found = [...orders.values()].some((row) => row.order_number === values[0]);
+      return { rows: found ? [{ found: 1 }] : [], changes: 0 };
+    }
     if (statement.includes('native_order_number_sequences')) {
       if (hooks.failReserve) throw new Error('D1_ERROR: sequence unavailable');
       const day = String(values[0]);
@@ -203,31 +207,10 @@ beforeEach(() => {
 });
 
 describe('order number format', () => {
-  it('is PREFIX + UTC creation day + a 4-digit sequence', () => {
-    expect(formatOrderNumber('BM', '20261124', 1)).toBe('BM202611240001');
-    expect(formatOrderNumber('BM', '20261124', 42)).toBe('BM202611240042');
-    expect(formatOrderNumber('BM', '20261124', 9999)).toBe('BM202611249999');
-    // Past 9999 a day simply grows to more digits; it never wraps.
-    expect(formatOrderNumber('BM', '20261124', 10000)).toBe('BM2026112410000');
-  });
-
-  it('accepts a prefix of 2-6 uppercase letters/digits', () => {
-    expect(resolveOrderNumberPrefix('BM')).toBe('BM');
-    expect(resolveOrderNumberPrefix('A1')).toBe('A1');
-    expect(resolveOrderNumberPrefix('BOKMOO')).toBe('BOKMOO');
-  });
-
-  it('falls back to the default prefix when the configured one is invalid', () => {
-    const warn = silence('warn');
-    for (const invalid of [null, '', 'B', 'BOKMOOS', 'bm', 'B-M', 'B_1', ' BM ', 42]) {
-      expect(resolveOrderNumberPrefix(invalid)).toBe('JF');
-    }
-    // A typo is reported (issued numbers can never be renamed); an unset var is not.
-    expect(warn).toHaveBeenCalled();
-    warn.mockClear();
-    expect(resolveOrderNumberPrefix(undefined)).toBe('JF');
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
+  it('formats 18-digit pure numeric order numbers as YYYYMMDD + 10 random digits', () => {
+    expect(formatNumericOrderNumber('20261124', '0123456789')).toBe('202611240123456789');
+    expect(randomDigits()).toMatch(/^\d{10}$/);
+    expect(formatNumericOrderNumber('20261124')).toMatch(/^20261124\d{10}$/);
   });
 
   it('reads the creation day in UTC', () => {
@@ -245,51 +228,34 @@ describe('order number format', () => {
   });
 });
 
-describe('per-day order sequence', () => {
-  it('reserves 1 then 2 through a single atomic upsert per reservation', async () => {
-    const { db, seen } = orderDb();
-    expect(await reserveOrderSequence(db as never, '20261124')).toBe(1);
-    expect(await reserveOrderSequence(db as never, '20261124')).toBe(2);
-    expect(await reserveOrderSequence(db as never, '20261125')).toBe(1);
-    const reserves = seen('native_order_number_sequences');
-    expect(reserves).toHaveLength(3);
-    for (const { sql } of reserves) {
-      expect(sql).toContain('ON CONFLICT(day) DO UPDATE SET seq = seq + ?2');
-      expect(sql).toContain('RETURNING seq');
-    }
-  });
-
-  it('allocates BM202611240001 then BM202611240002, and restarts on the next day', async () => {
+describe('numeric order number allocation', () => {
+  it('allocates 18-digit pure numeric order numbers using the UTC creation day', async () => {
     const { db } = orderDb();
     const env = { DB: db, ORDER_NUMBER_PREFIX: 'BM' } as never;
-    expect(await allocateOrderNumber(env, '2026-11-24T13:45:12.000Z')).toBe('BM202611240001');
-    expect(await allocateOrderNumber(env, '2026-11-24T23:59:59.000Z')).toBe('BM202611240002');
-    expect(await allocateOrderNumber(env, '2026-11-25T00:00:00.000Z')).toBe('BM202611250001');
+    const n1 = await allocateOrderNumber(env, '2026-11-24T13:45:12.000Z');
+    const n2 = await allocateOrderNumber(env, '2026-11-24T23:59:59.000Z');
+    const n3 = await allocateOrderNumber(env, '2026-11-25T00:00:00.000Z');
+    expect(n1).toMatch(/^20261124\d{10}$/);
+    expect(n2).toMatch(/^20261124\d{10}$/);
+    expect(n3).toMatch(/^20261125\d{10}$/);
+    expect(n1).not.toBe(n2);
   });
 
-  it('numbers with the default prefix when ORDER_NUMBER_PREFIX is missing or invalid', async () => {
-    const warn = silence('warn');
-    const createdAt = '2026-11-24T13:45:12.000Z';
-    expect(await allocateOrderNumber({ DB: orderDb().db } as never, createdAt)).toBe('JF202611240001');
-    expect(await allocateOrderNumber({ DB: orderDb().db, ORDER_NUMBER_PREFIX: 'bokmoo!' } as never, createdAt)).toBe('JF202611240001');
-    warn.mockRestore();
-  });
-
-  it('never hands one number to concurrent allocations', async () => {
+  it('allocates distinct numbers across concurrent allocations', async () => {
     const { db } = orderDb();
     const env = { DB: db } as never;
     const numbers = await Promise.all(Array.from({ length: 25 }, () => allocateOrderNumber(env, '2026-11-24T13:45:12.000Z')));
-    expect(numbers).toEqual(Array.from({ length: 25 }, (_, index) => `JF20261124${String(index + 1).padStart(4, '0')}`));
+    expect(new Set(numbers).size).toBe(25);
+    for (const num of numbers) expect(num).toMatch(/^20261124\d{10}$/);
   });
 
-  it('returns null instead of throwing when no sequence can be reserved', async () => {
+  it('returns null instead of throwing when uniqueness check fails or exhausts retries', async () => {
     const error = silence('error');
     const { db, hooks } = orderDb();
     hooks.failReserve = true;
     expect(await allocateOrderNumber({ DB: db } as never, '2026-11-24T13:45:12.000Z')).toBeNull();
-    // A reservation that answers without a row is a failure too.
-    const noRows = { prepare: () => ({ bind: () => ({ first: async () => null }) }) };
-    expect(await allocateOrderNumber({ DB: noRows } as never, '2026-11-24T13:45:12.000Z')).toBeNull();
+    const alwaysCollides = { prepare: () => ({ bind: () => ({ first: async () => ({ found: 1 }) }) }) };
+    expect(await allocateOrderNumber({ DB: alwaysCollides } as never, '2026-11-24T13:45:12.000Z')).toBeNull();
     expect(error).toHaveBeenCalledTimes(2);
     error.mockRestore();
   });
@@ -302,20 +268,21 @@ describe('lazy numbering of orders without a number', () => {
     const row = fake.orders.get('ord_legacy')!;
     const first = parsed(row);
     await attachOrderNumbers(env, [row], [first]);
-    expect(first.orderNumber).toBe('JF202610010001');
+    expect(first.orderNumber).toMatch(/^20261001\d{10}$/);
+    const issued = first.orderNumber;
     // Persisted in the column and in the payload JSON.
-    expect(row.order_number).toBe('JF202610010001');
-    expect(parsed(row).orderNumber).toBe('JF202610010001');
+    expect(row.order_number).toBe(issued);
+    expect(parsed(row).orderNumber).toBe(issued);
 
     // A re-read of what is stored keeps the number and writes nothing.
     const second = parsed(row);
     await attachOrderNumbers(env, [row], [second]);
-    expect(second.orderNumber).toBe('JF202610010001');
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(1);
+    expect(second.orderNumber).toBe(issued);
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(1);
     expect(fake.seen('SET order_number = ?1')).toHaveLength(1);
   });
 
-  it('numbers each order for its own day with one block reservation per day', async () => {
+  it('numbers each order for its own day with distinct 18-digit numbers', async () => {
     const fake = orderDb([
       legacyOrder('ord_a', '2026-10-01T08:00:00.000Z'),
       legacyOrder('ord_b', '2026-10-01T09:00:00.000Z'),
@@ -324,26 +291,29 @@ describe('lazy numbering of orders without a number', () => {
     const rows = ['ord_a', 'ord_b', 'ord_c'].map((id) => fake.orders.get(id)!);
     const orders = rows.map(parsed);
     await attachOrderNumbers({ DB: fake.db } as never, rows, orders);
-    expect(orders.map((order) => order.orderNumber)).toEqual(['JF202610010001', 'JF202610010002', 'JF202610020001']);
-    expect(fake.seen('native_order_number_sequences').map((call) => call.values)).toEqual([['20261001', 2], ['20261002', 1]]);
+    expect(orders[0]!.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(orders[1]!.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(orders[2]!.orderNumber).toMatch(/^20261002\d{10}$/);
+    expect(new Set(orders.map((order) => order.orderNumber)).size).toBe(3);
     // One round trip persists the whole page.
     expect(fake.seen('SET order_number = ?1')).toHaveLength(3);
-    expect(fake.orders.get('ord_b')!.order_number).toBe('JF202610010002');
+    expect(fake.orders.get('ord_b')!.order_number).toBe(orders[1]!.orderNumber);
   });
 
-  it('continues the day sequence behind numbers issued at creation', async () => {
+  it('numbers legacy orders independently of numbers issued at creation', async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date('2026-11-24T12:00:00.000Z'));
       const now = new Date().toISOString();
       const fake = orderDb([legacyOrder('ord_earlier_today', '2026-11-24T01:00:00.000Z')]);
       const env = { DB: fake.db } as never;
-      // An order created after numbering existed took the day's first number.
-      expect(await allocateOrderNumber(env, now)).toBe('JF202611240001');
+      const createdNum = await allocateOrderNumber(env, now);
+      expect(createdNum).toMatch(/^20261124\d{10}$/);
       const row = fake.orders.get('ord_earlier_today')!;
       const order = parsed(row);
       await attachOrderNumbers(env, [row], [order]);
-      expect(order.orderNumber).toBe('JF202611240002');
+      expect(order.orderNumber).toMatch(/^20261124\d{10}$/);
+      expect(order.orderNumber).not.toBe(createdNum);
     } finally {
       vi.useRealTimers();
     }
@@ -369,7 +339,7 @@ describe('lazy numbering of orders without a number', () => {
     await attachOrderNumbers(env, rows, orders);
     expect(orders.map((order) => order.orderNumber)).toEqual(['BM202610010005', 'BM202610010006', 'LEGACY-7']);
     // Nothing was allocated, no column was rewritten; only the lost payload copy was restored.
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(0);
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(0);
     expect(fake.seen('SET order_number = ?1')).toHaveLength(0);
     expect(fake.seen("json_set(payload, '$.orderNumber', order_number)").map((call) => call.values)).toEqual([['ord_lost']]);
     expect(rows.map((row) => row.order_number)).toEqual(['BM202610010005', 'BM202610010006', null]);
@@ -438,8 +408,8 @@ describe('lazy numbering of orders without a number', () => {
     const row = fake.orders.get('ord_bad')!;
     const order: Order = {};
     await attachOrderNumbers({ DB: fake.db } as never, [row], [order]);
-    expect(order.orderNumber).toBe('JF202610010001');
-    expect(row.order_number).toBe('JF202610010001');
+    expect(order.orderNumber).toMatch(/^20261001\d{10}$/);
+    expect(row.order_number).toBe(order.orderNumber);
     expect(row.payload).toBe('{not json');
   });
 
@@ -453,7 +423,8 @@ describe('lazy numbering of orders without a number', () => {
       ]);
       const orders: Order[] = [{}, {}];
       await attachOrderNumbers({ DB: fake.db } as never, [fake.orders.get('ord_imported')!, fake.orders.get('ord_undated')!], orders);
-      expect(orders.map((order) => order.orderNumber)).toEqual(['JF202609150001', 'JF202611240001']);
+      expect(orders[0]!.orderNumber).toMatch(/^20260915\d{10}$/);
+      expect(orders[1]!.orderNumber).toMatch(/^20261124\d{10}$/);
     } finally {
       vi.useRealTimers();
     }
@@ -466,7 +437,7 @@ describe('order creation issues a number', () => {
     const response = await createOrder(fake.db, { ORDER_NUMBER_PREFIX: 'BM' });
     expect(response?.status).toBe(201);
     const body = await response!.json() as { data: Order };
-    expect(body.data.orderNumber).toMatch(/^BM\d{8}0001$/);
+    expect(body.data.orderNumber).toMatch(/^\d{18}$/);
     const row = fake.orders.get(String(body.data.id))!;
     expect(row.order_number).toBe(body.data.orderNumber);
     expect(parsed(row).orderNumber).toBe(body.data.orderNumber);
@@ -475,12 +446,13 @@ describe('order creation issues a number', () => {
     expect(insert.values[5]).toBe(body.data.orderNumber);
   });
 
-  it('uses the default prefix and increments across checkouts', async () => {
+  it('allocates distinct 18-digit numbers across checkouts', async () => {
     const fake = orderDb();
     const first = await (await createOrder(fake.db))!.json() as { data: Order };
     const second = await (await createOrder(fake.db))!.json() as { data: Order };
-    expect(first.data.orderNumber).toMatch(/^JF\d{8}0001$/);
-    expect(second.data.orderNumber).toMatch(/^JF\d{8}0002$/);
+    expect(first.data.orderNumber).toMatch(/^\d{18}$/);
+    expect(second.data.orderNumber).toMatch(/^\d{18}$/);
+    expect(first.data.orderNumber).not.toBe(second.data.orderNumber);
   });
 
   it('still creates the order when no number can be reserved', async () => {
@@ -504,7 +476,7 @@ describe('order creation issues a number', () => {
     expect(unknownProduct?.status).toBe(404);
     const noItems = await createOrder(fake.db, {}, []);
     expect(noItems?.status).toBe(400);
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(0);
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(0);
   });
 });
 
@@ -513,19 +485,21 @@ describe('order reads number legacy orders', () => {
     const fake = orderDb([legacyOrder('ord_legacy', '2026-10-01T08:00:00.000Z')]);
     const items = await listMyOrders(fake.db);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: 'ord_legacy', orderNumber: 'JF202610010001' });
+    expect(items[0]).toMatchObject({ id: 'ord_legacy', orderNumber: expect.stringMatching(/^20261001\d{10}$/) });
+    const issued = items[0]!.orderNumber;
 
-    expect(await readMyOrder(fake.db, 'ord_legacy')).toMatchObject({ id: 'ord_legacy', orderNumber: 'JF202610010001' });
-    expect((await listMyOrders(fake.db))[0]).toMatchObject({ orderNumber: 'JF202610010001' });
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(1);
+    expect(await readMyOrder(fake.db, 'ord_legacy')).toMatchObject({ id: 'ord_legacy', orderNumber: issued });
+    expect((await listMyOrders(fake.db))[0]).toMatchObject({ orderNumber: issued });
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(1);
     expect(fake.seen('SET order_number = ?1')).toHaveLength(1);
   });
 
   it('customer detail numbers a legacy order when it is the first read', async () => {
     const fake = orderDb([legacyOrder('ord_legacy', '2026-10-01T08:00:00.000Z')]);
-    expect(await readMyOrder(fake.db, 'ord_legacy')).toMatchObject({ id: 'ord_legacy', orderNumber: 'JF202610010001' });
-    expect(fake.orders.get('ord_legacy')!.order_number).toBe('JF202610010001');
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(1);
+    const detail = await readMyOrder(fake.db, 'ord_legacy');
+    expect(detail).toMatchObject({ id: 'ord_legacy', orderNumber: expect.stringMatching(/^20261001\d{10}$/) });
+    expect(fake.orders.get('ord_legacy')!.order_number).toBe(detail.orderNumber);
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(1);
   });
 
   it('serves the stored column number when the payload lost its copy', async () => {
@@ -538,7 +512,7 @@ describe('order reads number legacy orders', () => {
     const admin = orderDb([lost()]);
     expect((await adminRead(admin.db, '/api/v1/admin/orders')).data.items).toMatchObject([{ orderNumber: 'BM202610010005' }]);
     expect((await adminRead(orderDb([lost()]).db, '/api/v1/admin/orders/ord_lost')).data).toMatchObject({ orderNumber: 'BM202610010005' });
-    expect(list.seen('native_order_number_sequences')).toHaveLength(0);
+    expect(list.seen('WHERE order_number = ?1')).toHaveLength(0);
   });
 
   it('serves numbers issued at creation without allocating again', async () => {
@@ -547,7 +521,7 @@ describe('order reads number legacy orders', () => {
     const items = await listMyOrders(fake.db);
     expect(items[0]).toMatchObject({ id: created.data.id, orderNumber: created.data.orderNumber });
     expect(await readMyOrder(fake.db, String(created.data.id))).toMatchObject({ orderNumber: created.data.orderNumber });
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(1);
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(1);
   });
 
   it('serves the order as stored when numbering fails', async () => {
@@ -568,16 +542,18 @@ describe('order reads number legacy orders', () => {
   it('admin list and detail number legacy orders the same way', async () => {
     const fake = orderDb([legacyOrder('ord_legacy', '2026-10-01T08:00:00.000Z')]);
     const list = await adminRead(fake.db, '/api/v1/admin/orders');
-    expect(list.data.items).toMatchObject([{ id: 'ord_legacy', orderNumber: 'JF202610010001' }]);
+    expect(list.data.items).toMatchObject([{ id: 'ord_legacy', orderNumber: expect.stringMatching(/^20261001\d{10}$/) }]);
+    const issued = list.data.items[0]!.orderNumber;
     const detail = await adminRead(fake.db, '/api/v1/admin/orders/ord_legacy');
-    expect(detail.data).toMatchObject({ id: 'ord_legacy', orderNumber: 'JF202610010001' });
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(1);
+    expect(detail.data).toMatchObject({ id: 'ord_legacy', orderNumber: issued });
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(1);
   });
 
   it('admin detail numbers a legacy order when it is the first read', async () => {
     const fake = orderDb([legacyOrder('ord_legacy', '2026-10-01T08:00:00.000Z')]);
-    expect((await adminRead(fake.db, '/api/v1/admin/orders/ord_legacy')).data).toMatchObject({ id: 'ord_legacy', orderNumber: 'JF202610010001' });
-    expect(fake.orders.get('ord_legacy')!.order_number).toBe('JF202610010001');
-    expect(fake.seen('native_order_number_sequences')).toHaveLength(1);
+    const detail = await adminRead(fake.db, '/api/v1/admin/orders/ord_legacy');
+    expect(detail.data).toMatchObject({ id: 'ord_legacy', orderNumber: expect.stringMatching(/^20261001\d{10}$/) });
+    expect(fake.orders.get('ord_legacy')!.order_number).toBe(detail.data.orderNumber);
+    expect(fake.seen('WHERE order_number = ?1')).toHaveLength(1);
   });
 });
