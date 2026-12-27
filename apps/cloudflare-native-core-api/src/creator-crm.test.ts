@@ -17,6 +17,7 @@ function fixture() {
  INSERT INTO native_plugin_instances VALUES('creator-crm','default',1),('affiliate','default',1);
  INSERT INTO native_affiliate_partners VALUES('registered','active'),('inactive','disabled');`);
   sql.exec(readFileSync(new URL('../migrations/0098_native_creator_crm.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0099_native_creator_crm_autopilot.sql', import.meta.url), 'utf8'));
   const env = {
     DB: {
       prepare(query: string) {
