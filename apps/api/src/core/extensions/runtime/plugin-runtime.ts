@@ -63,6 +63,7 @@ import { sharedProtection, pluginProtectionScope, SharedProtectionUnavailable, s
 import { decryptPluginConfig, redactPluginText } from '@/core/extensions/shared/config-crypto';
 import { pluginSigningError } from './plugin-signing-policy';
 import { encodePaymentWebhook } from './payment-webhook-wire';
+import { notificationReceiptOutputLimitError } from './notification-receipt-output';
 import { pluginPageAdmission } from '@/core/plugin-pages/origin-policy';
 
 // ============================================================================
@@ -955,7 +956,10 @@ export async function callContract(
         // A body that is not JSON is a failure of the plugin, not a syntax error of the Core.
         try { responseBody = response.json(); } catch { throw new ContractCallError('CONTRACT_RESPONSE_INVALID', 'Contract response is not JSON'); }
       }
-      const parsed = (contractMethods[contractKey][method as keyof typeof contractMethods[typeof contractKey]] as { output: { safeParse(value: unknown): { success: boolean; data?: unknown; error?: { message: string } } } }).output.safeParse(responseBody);
+      const receiptLimitError = contractKey === 'notification' && method === 'verifyReceipt'
+        ? notificationReceiptOutputLimitError(responseBody) : undefined;
+      const parsed = receiptLimitError ? { success: false, error: receiptLimitError, data: undefined }
+        : (contractMethods[contractKey][method as keyof typeof contractMethods[typeof contractKey]] as { output: { safeParse(value: unknown): { success: boolean; data?: unknown; error?: { message: string } } } }).output.safeParse(responseBody);
       if (!parsed.success || (contractKey === 'tax' && !isValidTaxResult(input, parsed.data))) {
         const error = new ContractCallError(webhook ? 'PLUGIN_ERROR' : 'CONTRACT_RESPONSE_INVALID', `Invalid ${contractKey} v${contractVersion} ${method} response: ${parsed.success ? 'tax totals or lines are inconsistent' : parsed.error?.message}`);
         throw error;
