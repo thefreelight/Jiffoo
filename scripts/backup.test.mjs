@@ -7,7 +7,7 @@ import { guardState, sealBackup, verifyBackup, fileHash, space } from '../deploy
 import { deploymentFiles, roles, sha256 } from '../deploy/release/identity.mjs';
 import { guardBackupDatabase } from './verify-backup.mjs';
 import { businessRowsHash, paymentRuntimeFields } from '../deploy/compose/backup-snapshot.mjs';
-import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isRestartPolicyAdoption, normalizeShopNetworkAdoption, planDigest } from '../deploy/release/update.mjs';
+import { assertEnvironmentUpgrade, assertInstalledImage, confirmedPlan, isLogRetentionAdoption, isRestartPolicyAdoption, normalizeShopNetworkAdoption, planDigest } from '../deploy/release/update.mjs';
 import { auditDatabase } from '../deploy/release/audit-policy.mjs';
 
 test('restored image references must resolve to the same verified immutable running image', () => {
@@ -44,16 +44,32 @@ test('application environment upgrades allow only explicit additions and preserv
 });
 
 test('only the declared runtime roles can adopt the maintenance-preserving restart policy', () => {
-  for (const service of ['api-1', 'api-2', 'api-lb', 'edge', 'worker-1', 'worker-2', 'postgres', 'redis', 'silo']) {
+  for (const service of ['api-1', 'api-2', 'api-lb', 'edge', 'admin', 'shop', 'worker-1', 'worker-2', 'postgres', 'redis', 'silo']) {
     assert.equal(isRestartPolicyAdoption(service, undefined, 'unless-stopped'), true);
     assert.equal(isRestartPolicyAdoption(service, 'no', 'unless-stopped'), true);
     assert.equal(isRestartPolicyAdoption(service, 'always', 'unless-stopped'), false);
     assert.equal(isRestartPolicyAdoption(service, 'unless-stopped', 'no'), false);
     assert.equal(isRestartPolicyAdoption(service, 'no', 'always'), false);
   }
-  for (const service of ['db-init', 'silo-init', 'silo-volume-init', 'shop', 'admin']) {
+  for (const service of ['db-init', 'silo-init', 'silo-volume-init']) {
     assert.equal(isRestartPolicyAdoption(service, 'no', 'unless-stopped'), false);
   }
+});
+
+test('updates adopt only the canonical logging target and require its exact plan digest', () => {
+  const logging = { driver: 'json-file', options: { 'max-file': '5', 'max-size': '20m' } };
+  assert.equal(isLogRetentionAdoption(undefined, logging), true);
+  assert.equal(isLogRetentionAdoption({ driver: 'local' }, logging), false);
+  assert.equal(isLogRetentionAdoption(undefined, { ...logging, options: { 'max-size': '20m' } }), false);
+  assert.equal(isLogRetentionAdoption(undefined, { ...logging, options: { ...logging.options, mode: 'non-blocking' } }), false);
+  const plan = { paths: {}, migrations: [], packages: [], environmentAdditions: [],
+    loggingChanges: [{ service: 'postgres', logging }] };
+  plan.digest = planDigest(plan);
+  assert.throws(() => confirmedPlan(plan), /Log retention confirmation/);
+  plan.paths.confirmation = plan.digest;
+  confirmedPlan(plan);
+  plan.loggingChanges[0].logging.options['max-file'] = '1';
+  assert.throws(() => confirmedPlan(plan), /Plan digest mismatch/);
 });
 
 test('runtime restart adoption requires the exact plan confirmation even without migrations', () => {

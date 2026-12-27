@@ -156,8 +156,8 @@ After an update or restore, use its printed Compose configuration with `-f`
 instead of the original pair of files for subsequent stop/start commands.
 After any host or Docker restart, confirm that both workers are healthy as well
 as the API, Admin and Shop. A responsive HTTPS edge alone does not prove that
-worker jobs are running. The worker replicas and their PostgreSQL, Redis and
-Silo dependencies use Docker's `unless-stopped` policy. It lets Docker resume
+worker jobs are running. All long-running services use Docker's
+`unless-stopped` policy. It lets Docker resume
 previously running containers after the engine returns and retry unexpected
 process exits. An explicit `docker compose stop` holds those containers stopped
 across an engine restart. The one-shot initialization services do not restart
@@ -165,8 +165,7 @@ automatically.
 
 Engine restarts do not run Compose dependency checks, and an unhealthy
 healthcheck alone does not restart a container. Verify dependency health and
-both worker heartbeats after recovery. If Docker Desktop is not yet running,
-start it first. API, Admin, Shop and ingress retain their existing policies.
+both worker heartbeats after recovery.
 Before explicitly resuming maintenance-stopped workers, inspect pending or
 leased work and provider configuration. Use the active Compose configuration
 and start the complete stack when bringing the installation back into service.
@@ -203,6 +202,11 @@ require this confirmation. The helper stops applications, proves maintenance,
 creates and verifies a backup, audits Core and plugin histories before migration
 writes, applies transactional Core migrations and fenced plugin migrations,
 recreates the stack and waits for health.
+
+The plan also lists any restart policy and Docker log retention changes.
+Review these before confirming. A new log configuration takes effect on
+container recreation. Export the incident window to protected storage before
+recreation if you need to retain logs from the old containers.
 
 The supported input is an installed release whose verified source manifest
 matches its containers. Keep the existing project, data services, credentials,
@@ -257,6 +261,34 @@ availability and health output. On schema/history drift, stop: do not edit a
 migration or force a schema push. On update failure preserve the journal, backup
 and logs, then follow the printed recovery command. Do not delete retained old
 volumes while investigating. Host locks prevent concurrent backup/update/restore.
+
+Use the active Compose configuration, including all release or restore overlays.
+Capture recent diagnostics with `logs --since 15m --tail 200 SERVICE` and check
+the container's state, health, restart count and effective log driver with
+`docker inspect`. Each container's stdout/stderr uses `json-file` rotation at
+about 20 MiB per file with up to five files, including the current file. The
+window depends on the log rate. Keep the log files under Docker's control and
+treat exported diagnostics as sensitive. This limit does not cover volumes
+or application files.
+
+Probe `/health/live` and `/health` over HTTPS on the configured hosts, then open
+the Admin login and a Shop page. Edge liveness confirms nginx responds; Edge
+readiness checks Core API dependencies and can return 503 while they recover.
+Neither proves that the frontend's upstream or both Workers are serving. If
+Admin alone returns 502, check its container health and compare the address in
+the Edge error with `docker compose ... exec -T edge getent hosts admin`.
+Both Admin homepage and plugin-page routes follow Docker DNS when Admin is
+replaced; an Edge reload is not part of a normal application restart.
+
+For an isolated application fault, diagnose the dependency first. With the
+other replica healthy and its work accounted for, restart the affected API or
+Worker only: `docker compose ... restart -t 45 SERVICE`. For Admin or Shop,
+restart that service only and check its HTTPS route. Afterward, confirm health,
+fresh Worker heartbeats, and progress of already queued work. Do not replay
+orders or payments to check recovery. For a shared dependency outage, check
+disk and dependency health before resuming clients. On recovery, check both
+replicas, both HTTPS hosts, and the queue again. Preserve the installed project,
+named volumes and credentials throughout.
 
 V1 uses single-host PostgreSQL, Redis and S3-compatible data services. Multiple
 API and worker instances do not provide data-service HA. There is no automatic

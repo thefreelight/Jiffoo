@@ -95,7 +95,9 @@ test('upload application policy grants only the three store actions on its confi
 test('admin plugin shell requests pass through the cookie-stripping BFF without rerouting opaque plugin calls', () => {
   const template = readFileSync(new URL('../deploy/compose/edge.conf.template', import.meta.url), 'utf8');
   const admin = template.slice(template.indexOf('server_name ${EDGE_ADMIN_HOST}'));
-  assert.match(admin, /location ~ \^\/api\/v1\/\(admin\/plugin-pages\/\|plugin-pages\/\) \{ proxy_pass http:\/\/admin:3002; \}/);
+  assert.match(template, /upstream admin_frontend \{\s+zone admin_frontend 64k;\s+resolver 127\.0\.0\.11 valid=2s ipv6=off;\s+resolver_timeout 2s;\s+server admin:3002 resolve;/);
+  assert.match(admin, /location ~ \^\/api\/v1\/\(admin\/plugin-pages\/\|plugin-pages\/\) \{ proxy_pass http:\/\/admin_frontend; \}/);
+  assert.match(admin, /location \/ \{ proxy_pass http:\/\/admin_frontend; \}/);
   assert.match(admin, /location \/api\/ \{ proxy_pass http:\/\/api-lb:8080; \}/);
   const routed = /^\/api\/v1\/(admin\/plugin-pages\/|plugin-pages\/)/;
   for (const path of ['/api/v1/admin/plugin-pages/imagic', '/api/v1/admin/plugin-pages/wallet', '/api/v1/plugin-pages/imagic/session', '/api/v1/plugin-pages/imagic/sessions/id/refresh']) assert.ok(routed.test(path));
