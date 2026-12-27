@@ -1915,6 +1915,30 @@ export function ShippingNativeWorkspace(props: {
                             </Button>
                           </>
                         ) : null}
+                        {badge.stage === 'CANCELLED' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="border-blue-200 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
+                            onClick={() => {
+                              setQsBatchRows([]);
+                              setQsRecName(item.recipientName || item.pickupLabel?.recipientName || '');
+                              setQsRecMobile(item.recipientMobile || item.pickupLabel?.recipientMobile || '');
+                              const addr = item.pickupLabel?.recipientAddress || '';
+                              if (addr) {
+                                setQsRecAddr(addr);
+                                void fetchPickupQuotes(addr);
+                              }
+                              if (item.cargo) setQsCargo(item.cargo);
+                              if (item.remark) setQsRemark(item.remark);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                              toast.success('已回填该笔已撤销订单的收件信息，确认后即可重新下单');
+                            }}
+                          >
+                            重新下单
+                          </Button>
+                        ) : null}
                         {canCancelRow ? (
                           confirmCancelId === item.id ? (
                             <span className="inline-flex items-center gap-1">
