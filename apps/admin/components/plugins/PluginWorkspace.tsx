@@ -646,8 +646,14 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
             };
             return (
               <div className="space-y-6">
-                <PluginConfigSection {...commonProps} configSchema={maskSchema(senderKeys)} title="1. 默认发件人信息" />
                 <ShippingFrequentSendersCard
+                  defaultSender={{
+                    name: String(configDraft.kuaidi100SenderName ?? ''),
+                    mobile: String(configDraft.kuaidi100SenderMobile ?? ''),
+                    address: String(configDraft.kuaidi100SenderAddress ?? ''),
+                  }}
+                  defaultCargo={String(configDraft.kuaidi100DefaultCargo ?? '')}
+                  onUpdateDefaultCargo={(cargo) => updateConfigField('kuaidi100DefaultCargo', cargo)}
                   onApplyDefault={({ name, mobile, address }) => {
                     updateConfigField('kuaidi100SenderName', name);
                     updateConfigField('kuaidi100SenderMobile', mobile);

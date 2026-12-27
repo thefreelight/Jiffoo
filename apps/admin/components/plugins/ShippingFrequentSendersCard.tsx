@@ -17,10 +17,18 @@ export interface FrequentSenderItem {
 }
 
 interface ShippingFrequentSendersCardProps {
+  defaultSender: { name: string; mobile: string; address: string };
+  defaultCargo: string;
+  onUpdateDefaultCargo: (cargo: string) => void;
   onApplyDefault: (sender: { name: string; mobile: string; address: string }) => void;
 }
 
-export function ShippingFrequentSendersCard({ onApplyDefault }: ShippingFrequentSendersCardProps) {
+export function ShippingFrequentSendersCard({
+  defaultSender,
+  defaultCargo,
+  onUpdateDefaultCargo,
+  onApplyDefault,
+}: ShippingFrequentSendersCardProps) {
   const [senders, setSenders] = useState<FrequentSenderItem[]>([]);
   const [adding, setAdding] = useState(false);
   const [smartText, setSmartText] = useState('');
@@ -97,12 +105,20 @@ export function ShippingFrequentSendersCard({ onApplyDefault }: ShippingFrequent
     toast.success('已删除常用发件人');
   };
 
+  const isDefaultSender = (item: { name: string; mobile: string; address: string }) =>
+    Boolean(defaultSender.name && defaultSender.mobile && defaultSender.address) &&
+    item.name.trim() === defaultSender.name.trim() &&
+    item.mobile.trim() === defaultSender.mobile.trim() &&
+    item.address.trim() === defaultSender.address.trim();
+
+  const hasDefaultInList = senders.some((item) => isDefaultSender(item));
+
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 space-y-3.5">
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">常用发件人地址簿</h3>
-          <p className="text-xs text-slate-500">适合流动办公或有多处寄件地址；可一键设为默认发件人，或在快速寄件页直接切换。</p>
+          <h3 className="text-sm font-semibold text-slate-900">1. 发件人地址簿与默认托寄物</h3>
+          <p className="text-xs text-slate-500">管理所有常用发件地址，一键设为默认发件人（点击右上角「保存更改」生效），快速寄件页可直接切换。</p>
         </div>
         <Button
           type="button"
@@ -114,6 +130,19 @@ export function ShippingFrequentSendersCard({ onApplyDefault }: ShippingFrequent
           {adding ? '取消' : '+ 新增常用发件人'}
         </Button>
       </div>
+
+      {defaultSender.name && defaultSender.address && !hasDefaultInList ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-3.5 py-2.5 text-xs">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">当前默认</span>
+              <span className="font-semibold text-slate-900">{defaultSender.name}</span>
+              <span className="font-mono text-slate-500">{defaultSender.mobile}</span>
+            </div>
+            <p className="truncate text-slate-600">{defaultSender.address}</p>
+          </div>
+        </div>
+      ) : null}
 
       {adding ? (
         <div className="space-y-2.5 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3">
@@ -160,10 +189,15 @@ export function ShippingFrequentSendersCard({ onApplyDefault }: ShippingFrequent
         </p>
       ) : (
         <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
-          {senders.map((item) => (
+          {senders.map((item) => {
+            const isDef = isDefaultSender(item);
+            return (
             <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
+                  {isDef ? (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">默认</span>
+                  ) : null}
                   <span className="font-semibold text-slate-900">{item.label}</span>
                   <span className="text-slate-600">{item.name}</span>
                   <span className="font-mono text-slate-500">{item.mobile}</span>
@@ -171,18 +205,20 @@ export function ShippingFrequentSendersCard({ onApplyDefault }: ShippingFrequent
                 <p className="truncate text-slate-500">{item.address}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 px-2 text-xs"
-                  onClick={() => {
-                    onApplyDefault({ name: item.name, mobile: item.mobile, address: item.address });
-                    toast.success(`已填入默认发件人「${item.label}」，请点击保存配置生效`);
-                  }}
-                >
-                  设为默认
-                </Button>
+                {!isDef ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => {
+                      onApplyDefault({ name: item.name, mobile: item.mobile, address: item.address });
+                      toast.success(`已设为默认发件人「${item.label}」，请点击右上角「保存更改」生效`);
+                    }}
+                  >
+                    设为默认
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"
@@ -194,9 +230,23 @@ export function ShippingFrequentSendersCard({ onApplyDefault }: ShippingFrequent
                 </Button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        <div className="text-xs">
+          <span className="font-medium text-slate-700">默认托寄物名称</span>
+          <span className="ml-2 text-slate-400">订单无商品摘要时使用（如：芯片 / 蓝牙卡）</span>
+        </div>
+        <Input
+          value={defaultCargo}
+          onChange={(e) => onUpdateDefaultCargo(e.target.value)}
+          placeholder="例如：芯片"
+          className="h-8 w-52 bg-white text-xs"
+        />
+      </div>
     </div>
   );
 }
