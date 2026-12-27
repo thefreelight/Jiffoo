@@ -618,7 +618,7 @@ function byWeight(a: Figures, b: Figures): number {
   return b.visits - a.visits || b.views - a.views;
 }
 
-async function report(env: TrafficEnv, query: TrafficReportQuery): Promise<Response> {
+export async function readTrafficReport(env: TrafficEnv, query: TrafficReportQuery) {
   const where = sessionWhere(query);
   const stored = await loadRules(env);
   const zoneParameter = where.args.length + 1;
@@ -657,7 +657,7 @@ async function report(env: TrafficEnv, query: TrafficReportQuery): Promise<Respo
     });
   }
 
-  return success({
+  return {
     period: periodOf(query),
     host: query.host,
     collection: await collectionState(env),
@@ -666,7 +666,7 @@ async function report(env: TrafficEnv, query: TrafficReportQuery): Promise<Respo
     summary: figures(summary),
     daily,
     channels: TRAFFIC_CHANNELS.map((channel) => ({ channel, ...figures(channelTotals.get(channel) ?? emptyTotals()) })),
-  });
+  };
 }
 
 async function breakdown(env: TrafficEnv, query: TrafficReportQuery, dimension: Dimension): Promise<Response> {
@@ -753,7 +753,7 @@ async function adminTraffic(request: Request, env: TrafficEnv, route: string): P
   const url = new URL(request.url);
   const parsed = parseTrafficReportQuery(url.searchParams);
   if (parsed === null) return failure(400, 'VALIDATION_ERROR', 'The report query is not valid');
-  if (route === 'report') return report(env, parsed);
+  if (route === 'report') return success(await readTrafficReport(env, parsed));
   const dimension = url.searchParams.get('dim') ?? url.searchParams.get('dimension');
   if (!isTrafficDimension(dimension)) return failure(400, 'VALIDATION_ERROR', 'Unknown dimension');
   return breakdown(env, parsed, dimension);
