@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
-export function InstalledDirectory({ plugins, locale }: { plugins: PluginMetaWithState[]; locale: string }) {
+export function InstalledDirectory({ plugins, locale, total = plugins.length }: { plugins: PluginMetaWithState[]; locale: string; total?: number }) {
   const user = useAuthStore((s) => s.user);
   const storage = user?.id ? 'plugin-shortcuts:' + user.id : '';
   const [q, search] = useState(''),
@@ -64,7 +64,7 @@ export function InstalledDirectory({ plugins, locale }: { plugins: PluginMetaWit
           </Link>
         ))}
       </div>
-      <div className="flex gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Input
           type="search"
           value={q}
@@ -84,6 +84,9 @@ export function InstalledDirectory({ plugins, locale }: { plugins: PluginMetaWit
             </option>
           ))}
         </select>
+        <output aria-live="polite" className="ml-auto text-sm tabular-nums text-slate-500">
+          {q.trim() || filter !== 'all' || rows.length !== total ? rows.length + ' / ' : ''}{total}
+        </output>
       </div>
       <div className="divide-y overflow-hidden rounded-2xl border bg-white">
         {rows.map((p) => (

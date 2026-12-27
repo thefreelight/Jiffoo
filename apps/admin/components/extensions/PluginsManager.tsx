@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { pluginsApi, unwrapApiResponse } from '@/lib/api';
 import type { OfficialCatalogItem } from '@/lib/api';
@@ -39,6 +39,7 @@ import { useRouter } from 'next/navigation';
 import { OfficialPluginsCatalog } from '@/components/extensions/OfficialPluginsCatalog';
 import { useManagedMode } from '@/lib/managed-mode';
 import { PluginUpload } from './PluginUpload';
+import { installedSummary } from '@/lib/plugins/installed-count';
 import { InstalledDirectory } from './InstalledDirectory';
 import { CorePluginMarketplace } from './CorePluginMarketplace';
 
@@ -128,7 +129,7 @@ export function PluginsManager() {
     }
   };
 
-  const pluginList = useMemo(() => installedPlugins?.items || [], [installedPlugins]);
+
   const officialPluginItems = (officialCatalogData?.items || []).filter((item) => item.kind === 'plugin');
   // The sidebar splits Plugins into 插件市场 (marketplace) and 已安装插件
   // (installed) entries that differ only by this query param — honor it so
@@ -136,17 +137,8 @@ export function PluginsManager() {
   const searchParams = useSearchParams();
   const view: 'marketplace' | 'installed' = searchParams?.get('view') === 'installed' ? 'installed' : 'marketplace';
   const { record } = useManagedMode();
-  const managedPluginSlugs = useMemo(
-    () => new Set(record?.includedPlugins ?? []),
-    [record]
-  );
-  const visiblePluginList = useMemo(
-    () => (
-      record
-        ? pluginList.filter((plugin) => managedPluginSlugs.has(plugin.slug))
-        : pluginList
-    ),
-    [managedPluginSlugs, pluginList, record]
+  const { items: visiblePluginList, total: installedCount } = installedSummary(
+    installedPlugins, record ? record.includedPlugins ?? [] : undefined
   );
 
   const handleInstallOfficialPlugin = async (item: OfficialCatalogItem) => {
@@ -177,6 +169,9 @@ export function PluginsManager() {
                 : record
                   ? getText('merchant.plugins.licensedPluginCenter', 'Licensed plugins')
                   : getText('merchant.plugins.marketplace', 'Official plugin marketplace')}
+              {view === 'installed' && installedCount !== undefined && (
+                <span className="ml-2 inline-flex rounded-full bg-blue-50 px-3 py-1 align-middle text-sm font-semibold tabular-nums text-blue-700">{installedCount}</span>
+              )}
             </h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
               {view === 'installed'
@@ -272,8 +267,8 @@ export function PluginsManager() {
         </div>
 
         {view === 'installed' ? (
-          visiblePluginList.length > 0 ? (
-            <InstalledDirectory plugins={visiblePluginList} locale={locale} />
+          isLoading ? <Loader2 aria-label={getText('merchant.plugins.loading', 'Loading')} className="animate-spin" /> : visiblePluginList.length > 0 ? (
+            <InstalledDirectory total={installedCount} plugins={visiblePluginList} locale={locale} />
           ) : (
             <div className="rounded-2xl border border-slate-200/80 bg-white px-6 py-10 text-center shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
               <p className="text-sm text-slate-500">{getText('merchant.plugins.noPluginsInstalled', 'No plugins installed')}</p>
@@ -296,7 +291,7 @@ export function PluginsManager() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="truncate text-base font-bold text-slate-950">{getText('merchant.plugins.installedCollection', 'Installed plugins')}</h3>
-                <Badge variant="secondary" className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{isLoading ? '…' : visiblePluginList.length}</Badge>
+                <Badge variant="secondary" className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{installedCount ?? '…'}</Badge>
               </div>
               <p className="mt-0.5 truncate text-sm text-slate-500">{getText('merchant.plugins.installedCollectionDescription', 'Manage and update your installed plugins.')}</p>
             </div>
