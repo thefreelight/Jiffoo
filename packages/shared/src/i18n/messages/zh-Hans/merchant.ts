@@ -332,6 +332,23 @@ export const merchant = {
   // Dashboard
   dashboard: {
     title: '仪表盘',
+    growth: {
+      pace: '剩余时段每小时需完成约',
+      title: '今日增长指挥台',
+      visits: '网站访问',
+      search: 'SEO · 自然搜索访问',
+      ai: 'GEO · AI 推荐访问',
+      creator: '邮件触达达人',
+      affiliate: '联盟订单（未冲销）',
+      support: '新增咨询会话',
+      goal: '设置日目标',
+      save: '保存',
+      cancel: '取消',
+      done: '达标',
+      remaining: '还差',
+      temporary: '目标仅本次有效',
+      note: '按浏览器当地时间统计今日数据，独立于下方销售周期。目标保存在当前浏览器，清空后保存可移除。',
+    },
     overview: {
       welcomeBack: '欢迎回来，Jiffoo Admin 👋',
       headline: '让生意更简单、更高效',

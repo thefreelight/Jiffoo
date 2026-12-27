@@ -1,3 +1,6 @@
+import { adminHasPermission, requireAdminPermission } from './admin-access';
+import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
+import { growthSummary } from './growth-summary';
 import { authenticateNativeAdmin, type NativeAuthEnv } from './auth';
 import {
   buildNativeCatalogResponse,
@@ -105,6 +108,41 @@ function membershipRequiredResponse(details: unknown): Response {
 export async function tryNativeMarketplace(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
+  if (request.method === 'GET' && path === '/api/v1/admin/market/growth') {
+    const gate = await requireAdminPermission(request, env, ADMIN_PERMISSIONS.DASHBOARD_READ);
+    if (!gate.ok) return gate.response;
+    const respond = (data: unknown) => Response.json({ success: true, data }, {
+      headers: { 'cache-control': 'private, no-store' },
+    });
+    const can = (permission: Parameters<typeof adminHasPermission>[1]) => adminHasPermission(gate.access, permission);
+    if (!can(ADMIN_PERMISSIONS.PLUGINS_READ)) return respond([]);
+    try {
+      const installed = await installedPluginStates(env);
+      const candidates = ['affiliate', 'programmatic-seo', 'aeo-booster'];
+      if (can(ADMIN_PERMISSIONS.PLUGINS_WRITE)) candidates.push('creator-crm');
+      if (can(ADMIN_PERMISSIONS.SUPPORT_READ)) candidates.push('support-hub');
+      const enabled = candidates.filter(slug => installed.get(slug));
+      if (!enabled.length) return respond([]);
+      const credentials = await deliveryCredentials(env);
+      if (!credentials.licenseKey && !credentials.connection) return respond([]);
+      const catalog = await platformCatalog(env);
+      // Free-base package access is not proof of a paid feature grant.
+      const grants = await Promise.all(enabled.map(async slug => {
+        const item = catalog.find(entry => entry.kind === 'plugin' && entry.slug === slug);
+        const version = item?.sellableVersion || item?.currentVersion;
+        if (!item?.installable || !version || item.freeBase || item.packageAccess !== 'license' ||
+          !['member', 'subscription', 'one_time'].includes(item.pricingModel ?? '')) return null;
+        const result = await platformRequest(env, officialPackageRoute('plugin', slug, version), {
+          method: 'HEAD', redirect: 'error', headers: deliveryRequestHeaders(credentials),
+        }, 4000).catch(() => null);
+        return result?.status === 200 ? slug : null;
+      }));
+      const paid = new Set(grants.filter((slug): slug is string => slug !== null));
+      return respond(await growthSummary(env, paid, installed.get('traffic-analytics') === true, url.searchParams.get('tz')));
+    } catch {
+      return respond([]);
+    }
+  }
   const install = path.match(/^\/api\/v1\/admin\/market\/extensions\/([a-z0-9][a-z0-9-]{0,63})\/install$/);
   if (request.method !== 'GET' && !(request.method === 'POST' && install)) return null;
   if (!install && path !== '/api/v1/admin/market/official-catalog' && path !== '/api/v1/admin/market/health') return null;

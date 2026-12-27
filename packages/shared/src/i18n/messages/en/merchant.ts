@@ -332,6 +332,23 @@ export const merchant = {
   // Dashboard
   dashboard: {
     title: 'Dashboard',
+    growth: {
+      pace: 'Needed per remaining hour (approx.)',
+      title: 'Growth today',
+      visits: 'Site visits',
+      search: 'SEO · Organic search visits',
+      ai: 'GEO · AI referral visits',
+      creator: 'Creators emailed',
+      affiliate: 'Affiliate orders (not reversed)',
+      support: 'New support conversations',
+      goal: 'Set daily goal',
+      save: 'Save',
+      cancel: 'Cancel',
+      done: 'Reached',
+      remaining: 'Remaining',
+      temporary: 'Goal for this session only',
+      note: 'Today uses browser time independently of the sales period below. Goals are saved in this browser. Save a blank goal to remove it.',
+    },
     overview: {
       welcomeBack: 'Welcome back, Jiffoo Admin 👋',
       headline: 'Make business simpler and more efficient',
