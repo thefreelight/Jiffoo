@@ -1,0 +1,9 @@
+# Candidate initializer policy for coordinated delivery acceptance.
+# Do not add this overlay to existing releases without native adoption checks.
+# silo-init already declares only its Silo bootstrap credentials and scratch paths in compose.yml.
+services:
+  silo-volume-init:
+    environment: !override {}
+  db-init:
+    environment: !override
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set a URL-safe password}@postgres:5432/jiffoo_core
