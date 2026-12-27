@@ -463,7 +463,7 @@ export default function OrdersPage() {
                               )}
                             </>
                           ) : (order.fulfillmentKind ?? 'shipping') === 'shipping' ? (
-                            fulfillEligible(order) && (
+                            fulfillEligible(order) ? (
                               <button
                                 type="button"
                                 className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-100"
@@ -472,7 +472,28 @@ export default function OrdersPage() {
                                 <Truck className="h-3.5 w-3.5" />
                                 {getText('merchant.orders.ship.action', '发货')}
                               </button>
-                            )
+                            ) : ['SHIPPED', 'DELIVERED', 'COMPLETED'].includes(String(order.status || demo?.status || '').toUpperCase()) ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-100"
+                                onClick={() => {
+                                  const anyOrder = order as any
+                                  const trackingNo =
+                                    anyOrder.trackingNumber ||
+                                    (Array.isArray(anyOrder.shipments)
+                                      ? [...anyOrder.shipments].reverse().find((s: any) => s?.trackingNumber)?.trackingNumber
+                                      : null)
+                                  if (trackingNo) {
+                                    window.open(`https://www.kuaidi100.com/chaxun?nu=${encodeURIComponent(String(trackingNo))}`, '_blank', 'noopener,noreferrer')
+                                  } else {
+                                    window.location.assign(`/${locale}/orders/${order.id}`)
+                                  }
+                                }}
+                              >
+                                <Truck className="h-3.5 w-3.5" />
+                                {getText('merchant.orders.track.action', '查看轨迹')}
+                              </button>
+                            ) : null
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-500">
                               数字交付
@@ -489,6 +510,19 @@ export default function OrdersPage() {
                             </button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44 rounded-lg">
+                            {(order.fulfillmentKind ?? 'shipping') === 'shipping' &&
+                              ['SHIPPED', 'DELIVERED', 'COMPLETED'].includes(String(order.status || demo?.status || '').toUpperCase()) && (
+                                <>
+                                  <DropdownMenuItem
+                                    className="cursor-pointer text-sm"
+                                    onClick={() => setShipTarget(order)}
+                                  >
+                                    <Truck className="mr-2 h-3.5 w-3.5 text-blue-600" />
+                                    {getText('merchant.orders.reship.action', '补发货')}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                </>
+                              )}
                             {/* What the order is for the figures: the kinds it can still be made into. */}
                             {canMark && otherKinds(orderKindOf(order) ?? 'normal').map((to) => (
                               <DropdownMenuItem
