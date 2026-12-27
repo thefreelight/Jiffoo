@@ -1,5 +1,6 @@
 import { captureVisual } from './visual-capture';
 import { createNumberedOrder } from '../apps/api/tests/helpers/numbered-order';
+import { assertCurrentDatabase, assertIntegrationE2e, validateDatabaseUrl } from '../apps/api/src/config/test-lane';
 import { expect, test } from './local-requests';
 import { login, ownerEmail } from './helpers';
 import { PrismaClient } from '@prisma/client';
@@ -8,6 +9,26 @@ import { randomUUID } from 'node:crypto';
 import { captureOverview, chooseOverviewMode } from './overview-captures';
 import { captureOrderDetail } from './order-detail-captures';
 import Redis from 'ioredis';
+
+async function connectAdminFixtureDatabase() {
+  assertIntegrationE2e();
+  const databaseUrl = validateDatabaseUrl(process.env.DATABASE_URL_TEST!).toString();
+  const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+  try {
+    const [database] = await db.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+    assertCurrentDatabase(database.name);
+    const expectedSystem = process.env.VERIFY_POSTGRES_SYSTEM_ID;
+    if (expectedSystem) {
+      const [system] = await db.$queryRaw<Array<{ id: string }>>`SELECT system_identifier::text AS id FROM pg_control_system()`;
+      if (system.id !== expectedSystem) throw new Error('Admin E2E fixture database does not match the pinned PostgreSQL system');
+    }
+    return db;
+  } catch (error) {
+    await db.$disconnect();
+    throw error;
+  }
+}
+
 // The direct database write bypasses the API, so the order cache version is never bumped and the
 // admin would serve the cached order list and statistics of the state before the write; bumping the
 // version invalidates the cached admin order data exactly like an API write does.
@@ -93,7 +114,7 @@ test('U1b modes and rail persist through SSR reload while mobile navigation stay
   await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toHaveAttribute('aria-expanded', 'false');
   await page.reload();
   await expect(page.getByRole('complementary', { name: 'Store navigation', exact: true })).toHaveCSS('width', '56px');
-  for (const name of ['Overview', 'Products', 'Orders', 'Notifications', 'Customers', 'Administrators', 'Plugins', 'Themes', 'Settings', 'System Health', 'Audit records', 'Tracking & custom code'])
+  for (const name of ['Overview', 'Products', 'Orders', 'Notifications', 'Customers', 'Administrators', 'Plugins', 'Themes', 'Settings', 'System Health', 'Audit log', 'Tracking & custom code'])
     await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Store', exact: true })).toHaveCount(0);
   await expect(page.getByRole('separator')).toHaveCount(2);
@@ -111,8 +132,7 @@ test('U1b modes and rail persist through SSR reload while mobile navigation stay
 });
 
 test('U2 Overview shows real attention counts and opens the Orders review deep link', async ({ page }) => {
-  expect(process.env.DATABASE_URL_TEST).toBe('postgresql://postgres:postgres@localhost:5432/jiffoo_core_test');
-  const db = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL_TEST } } });
+  const db = await connectAdminFixtureDatabase();
   const ids = ['u2-review-' + randomUUID(), 'u2-to-ship-' + randomUUID()];
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -182,7 +202,7 @@ test('A4 every sidebar group navigates and the account menu opens profile and lo
   for (const [name, path] of [
     ['Orders', '/orders'], ['Products', '/products'], ['Categories', '/products/categories'], ['Customers', '/customers'], ['Notifications', '/notifications'],
     ['Themes', '/themes'], ['Plugins', '/plugins'], ['Tracking & custom code', '/storefront-code'],
-    ['Administrators', '/staff'], ['Audit records', '/audit-events'], ['Settings', '/settings'], ['System Health', '/system/health'], ['Overview', '/dashboard'],
+    ['Administrators', '/staff'], ['Audit log', '/audit-events'], ['Settings', '/settings'], ['System Health', '/system/health'], ['Overview', '/dashboard'],
   ]) {
     await navigation.getByRole('link', { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp('/en' + path + '(?:\\?.*)?$'));
@@ -203,9 +223,7 @@ test('A4 every sidebar group navigates and the account menu opens profile and lo
 });
 
 test('U1c Orders filters, compact cards and review banner use real data in both modes', async ({ page }) => {
-  const databaseUrl = process.env.DATABASE_URL_TEST;
-  expect(databaseUrl).toBe('postgresql://postgres:postgres@localhost:5432/jiffoo_core_test');
-  const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+  const db = await connectAdminFixtureDatabase();
   const id = 'u1c-review-' + randomUUID();
   const directory = 'e2e/visual-results/' + process.env.VISUAL_SET + '/admin-shell';
   const capture = Boolean(process.env.VISUAL_SET);
