@@ -2498,13 +2498,17 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
   const kuaidicom = string(body.kuaidicom) ?? kuaidi100CodeFor(carrierCode) ?? carrierCode;
 
   const derivedRec = formatShippingAddress(order.shippingAddress);
+  const normalizeMobile = (raw: string | null | undefined): string => {
+    const cleaned = (raw ?? '').trim().replace(/[\s\-()]/g, '');
+    return cleaned.replace(/^\+?86(?=1[3-9]\d{9}$)/, '');
+  };
   const recOverride = object(body.recMan);
   const recName = string(recOverride.name) ?? derivedRec.name;
-  const recMobile = string(recOverride.mobile) ?? string(recOverride.tel) ?? derivedRec.mobile;
+  const recMobile = normalizeMobile(string(recOverride.mobile) ?? string(recOverride.tel) ?? derivedRec.mobile);
   const recAddr = string(recOverride.printAddr) ?? derivedRec.printAddr;
   const sendOverride = object(body.sendMan);
   const sendName = string(sendOverride.name) ?? settings.senderName ?? '';
-  const sendMobile = string(sendOverride.mobile) ?? string(sendOverride.tel) ?? settings.senderMobile ?? '';
+  const sendMobile = normalizeMobile(string(sendOverride.mobile) ?? string(sendOverride.tel) ?? settings.senderMobile ?? '');
   const sendAddr = string(sendOverride.printAddr) ?? settings.senderAddress ?? '';
 
   const origin = new URL(request.url).origin;
@@ -2525,7 +2529,11 @@ async function adminOrderPickupPrint(request: Request, env: NativeShippingEnv, p
     ? printModeRaw
     : (settings.kuaimaiEnabled && settings.kuaimaiDeviceSn ? 'kuaimai' : 'browser');
   const kuaimaiSn = string(body.kuaimaiSn) ?? string(body.sn) ?? settings.kuaimaiDeviceSn;
-  const reference = (string(body.reference) ?? `bo_${orderId}`).slice(0, 32);
+  const isReshipOrder = ['SHIPPED', 'DELIVERED', 'COMPLETED'].includes(fromStatus.toUpperCase());
+  const defaultRef = isReshipOrder
+    ? `bo_${orderId.slice(-16)}_${Date.now().toString(36)}`
+    : `bo_${orderId}`;
+  const reference = (string(body.reference) ?? defaultRef).slice(0, 32);
   const requestedPlatform = string(body.platform);
   const channelId = string(body.channelId);
   const platform: 'yunyang' | 'kuaidi100' = requestedPlatform === 'kuaidi100'

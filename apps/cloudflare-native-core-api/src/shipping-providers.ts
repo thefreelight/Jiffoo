@@ -863,6 +863,16 @@ const CITY_TO_PROVINCE: Record<string, string> = {
  * Split a full Chinese address string into { province, city, county, location }
  * required by Yunyang Open Platform (CHECK_CHANNEL_INTELLECT / ADD_BILL_INTELLECT).
  */
+const PROVINCE_SHORT_TO_FULL: Array<[string, string]> = [
+  ['黑龙江', '黑龙江省'], ['内蒙古', '内蒙古自治区'],
+  ['新疆', '新疆维吾尔自治区'], ['广西', '广西壮族自治区'], ['宁夏', '宁夏回族自治区'], ['西藏', '西藏自治区'],
+  ['河北', '河北省'], ['山西', '山西省'], ['辽宁', '辽宁省'], ['吉林', '吉林省'], ['江苏', '江苏省'],
+  ['浙江', '浙江省'], ['安徽', '安徽省'], ['福建', '福建省'], ['江西', '江西省'], ['山东', '山东省'],
+  ['河南', '河南省'], ['湖北', '湖北省'], ['湖南', '湖南省'], ['广东', '广东省'], ['海南', '海南省'],
+  ['四川', '四川省'], ['贵州', '贵州省'], ['云南', '云南省'], ['陕西', '陕西省'], ['甘肃', '甘肃省'],
+  ['青海', '青海省'], ['台湾', '台湾省'],
+];
+
 export function parseChinaAddressParts(rawAddress: string): ChinaAddressParts {
   let rest = rawAddress.trim().replace(/\s+/g, '');
   let province = '';
@@ -885,6 +895,14 @@ export function parseChinaAddressParts(rawAddress: string): ChinaAddressParts {
     if (provMatch) {
       province = provMatch[1]!;
       rest = rest.slice(province.length);
+    } else {
+      for (const [shortName, fullName] of PROVINCE_SHORT_TO_FULL) {
+        if (rest.startsWith(shortName)) {
+          province = fullName;
+          rest = rest.slice(shortName.length);
+          break;
+        }
+      }
     }
   }
 
