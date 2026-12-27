@@ -73,6 +73,9 @@
   "pnpm": {
     "overrides": {
       "@fastify/multipart@9.4.0>@fastify/busboy": "3.2.7",
+      "@fastify/swagger@9.6.1>yaml": "2.9.1",
+      "@fastify/swagger-ui@6.1.5>yaml": "2.9.1",
+      "@fastify/swagger-ui@6.1.5>@fastify/static": "10.1.2",
       "dotenv-cli@10.0.0>cross-spawn": "7.1.2",
       "fast-uri@3.1.0": "3.1.9",
       "foreground-child@3.3.1>cross-spawn": "7.1.2"

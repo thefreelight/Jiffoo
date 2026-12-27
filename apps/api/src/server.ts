@@ -30,7 +30,6 @@ import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
-import swaggerUI from '@fastify/swagger-ui';
 import path from 'path';
 import { env } from '@/config/env';
 import { optionalAuthMiddleware } from '@/core/auth/middleware';
@@ -242,6 +241,7 @@ async function buildApp() {
     });
 
     if (env.NODE_ENV !== 'production') {
+      const { default: swaggerUI } = await import('@fastify/swagger-ui');
       let scalarApiReference;
       try {
         const scalarModule = await Function('return import("@scalar/fastify-api-reference")')();
@@ -252,7 +252,7 @@ async function buildApp() {
       if (scalarApiReference) {
         await fastify.register(scalarApiReference, {
           routePrefix: '/docs',
-          configuration: { title: 'Jiffoo Mall Core API', spec: { url: '/openapi.json' } },
+          configuration: { title: 'Jiffoo Mall Core API', url: '/openapi.json' },
         });
       }
       await fastify.register(swaggerUI, {
