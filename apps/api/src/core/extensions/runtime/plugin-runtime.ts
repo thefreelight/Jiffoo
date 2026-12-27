@@ -57,6 +57,7 @@ import { getPluginTimeoutMs, MAX_RESPONSE_SIZE_BYTES, PLUGIN_REGISTER_TIMEOUT_MS
 import { ContractCallError, PluginGatewayError, contractGatewayError, type PluginGatewayErrorCode } from '@/core/extensions/runtime/contract-errors';
 import { type ContractName, type PluginContractVersion } from '@/core/extensions/runtime/contract-versions';
 import { ApiError, sendMappedError, isDatabaseUnavailable } from '@/utils/api-errors';
+import { getTraceContext, LEGACY_TRACE_ID_HEADER, REQUEST_ID_HEADER_LOWERCASE } from '@/core/logger/trace-context';
 import { observeWorkerShutdownForTest } from '@/infra/worker-shutdown';
 import { sharedProtection, pluginProtectionScope, SharedProtectionUnavailable, sendProtectionUnavailable } from '@/infra/shared-protection';
 import { decryptPluginConfig, redactPluginText } from '@/core/extensions/shared/config-crypto';
@@ -161,19 +162,14 @@ interface GatewayResolutionOptions {
  * Fixed format per EXTENSIONS_BLUEPRINT.md Phase C requirements:
  * - Every plugin call must log: caller, installationId, latencyMs, statusCode
  * - Structured JSON format for easy parsing and analysis
- * - All fields are required except 'error' (only present on failures)
  */
 interface GatewayAuditLog {
   /** ISO 8601 timestamp */
   timestamp: string;
-  /** Plugin slug */
-  pluginSlug: string;
   /** Plugin installation ID (instance identifier) */
-  installationId: string;
-  /** Plugin instance key */
-  instanceKey: string;
-  /** Request path (relative to plugin API) */
-  path: string;
+  installationId?: string;
+  /** Core route template */
+  route?: string;
   /** HTTP method */
   method: string;
   /** HTTP status code */
@@ -184,10 +180,6 @@ interface GatewayAuditLog {
   caller: CallerType;
   /** Unique request ID (UUID v4) */
   requestId: string;
-  /** Plugin trust level (Task 2.6.1) */
-  trustLevel?: string;
-  /** Error message (only present if statusCode >= 400) */
-  error?: string;
 }
 
 const internalRuntimes = new Map<string, InternalRuntime>();
@@ -1622,7 +1614,7 @@ async function forwardToInternalFastify(
     }), databaseAbort.signal)));
   injected = true;
   const invocationKey = Symbol();
-  contractInvocations.set(invocationKey, { kind: 'gateway-request', id: request.id, installationId: installation.id, promise: invocation });
+  contractInvocations.set(invocationKey, { kind: 'gateway-request', id: requestId, installationId: installation.id, promise: invocation });
   void invocation.finally(() => contractInvocations.delete(invocationKey)).catch(() => undefined);
   void invocation.finally(() => releaseRuntime(activeRuntime)).catch((error) => console.error('Failed to close retired plugin runtime', redactPluginText(String(error), ctx.config, manifest)));
   const res = await Promise.race([
@@ -1642,7 +1634,10 @@ async function forwardToInternalFastify(
   if (replaceError) { sendMappedError(reply, new ApiError('PLUGIN_ERROR')); return; }
   reply.code(res.statusCode);
   for (const [k, v] of Object.entries(res.headers)) {
-    if (['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) continue;
+    const name = k.toLowerCase();
+    // The caller-visible IDs belong to Core, not to the injected plugin.
+    if (name === REQUEST_ID_HEADER_LOWERCASE || name === LEGACY_TRACE_ID_HEADER ||
+        ['connection', 'keep-alive', 'transfer-encoding'].includes(name)) continue;
     if (v !== undefined) reply.header(k, v as any);
   }
 
@@ -1758,59 +1753,51 @@ export async function handlePluginGateway(
 ): Promise<void> {
   const slug = (request.params as any).slug as string;
   const requestId = generateRequestId();
-  const startTime = Date.now();
+  const trace = getTraceContext();
+  const startTime = trace ? 0 : Date.now();
 
   let ctx: GatewayContext | null = null;
   let statusCode = 500;
-  let errorMessage: string | undefined;
-  let manifest: PluginManifest | null = null;
-  let trustLevel: string | undefined;
   const caller = request[pluginPageAdmission]?.surface ?? inferCaller(request);
+  // The gateway ID is issued by Core, even when the inbound correlation ID
+  // came from a caller. Join the two in the request record without forwarding
+  // caller-controlled correlation as the trusted plugin ID.
+  const gatewayTrace: { requestId: string; caller: CallerType; installationId?: string } = { requestId, caller };
+  if (trace) trace.pluginGateway = gatewayTrace;
 
   try {
     await assertPluginNotPaused(slug);
     await ensurePluginRegistryFresh(slug);
     // Resolve instance context (handles instance selection, validation, and enable check)
     ctx = await resolveGatewayContext(slug, request, options);
+    gatewayTrace.installationId = ctx.installationId;
 
     // Read manifest
     const plugin = await getPluginPackage(slug);
     if (!plugin) throw new PluginGatewayError(`Plugin "${slug}" not found`, 'PLUGIN_NOT_FOUND', 404);
     if (ctx.zipHash !== (plugin.zipHash || '')) ctx = await resolveGatewayContext(slug, request, options);
-    trustLevel = plugin.trustLevel;
-    manifest = await readPluginManifest(plugin);
+    gatewayTrace.installationId = ctx.installationId;
+    const manifest = await readPluginManifest(plugin);
 
     await forwardToInternalFastify(slug, manifest, request, reply, forwardPath, ctx, requestId, caller);
     statusCode = reply.statusCode;
     return;
-  } catch (error: any) {
-    if (error instanceof SharedProtectionUnavailable) { statusCode = 503; errorMessage = error.message; sendProtectionUnavailable(reply); return; }
-    if (error instanceof ApiError || error instanceof PluginPackageResolutionError) {
-      statusCode = error.statusCode;
-      errorMessage = error.message;
-    } else {
-      statusCode = 500;
-      errorMessage = error?.message || 'Unknown error';
-    }
-    if (ctx && manifest) errorMessage = redactPluginText(errorMessage!, ctx.config, manifest);
+  } catch (error) {
+    if (error instanceof SharedProtectionUnavailable) { statusCode = 503; sendProtectionUnavailable(reply); return; }
+    if (error instanceof ApiError) statusCode = error.statusCode;
     throw error;
   } finally {
-    // Audit logging with unified logger
-    const latencyMs = Date.now() - startTime;
-
-    logAudit({
+    // Hosted gateway requests are accounted for by their Core completion
+    // record. A standalone gateway can still emit its own safe audit entry.
+    if (!trace) logAudit({
       timestamp: new Date().toISOString(),
-      pluginSlug: slug,
-      installationId: ctx?.installationId || 'unknown',
-      instanceKey: ctx?.instanceKey || 'unknown',
-      path: forwardPath,
+      installationId: ctx?.installationId,
+      route: request.routeOptions.url,
       method: request.method,
       statusCode,
-      latencyMs,
+      latencyMs: Date.now() - startTime,
       caller,
       requestId,
-      trustLevel,
-      error: errorMessage,
     }, fastify);
   }
 }

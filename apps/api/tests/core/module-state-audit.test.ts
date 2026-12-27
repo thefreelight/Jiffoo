@@ -429,6 +429,7 @@ const pluginState: Record<string, Entry> = {
   'core/plugins/task-worker.ts:PluginTaskWorker.timer': { category: 2, reason: 'Worker polling timer is stopped before draining.' },
   'core/plugins/task-worker.ts:PluginTaskWorker.poll': { category: 2, reason: 'Single in-flight admission/recovery operation, awaited during drain.' },
   'core/plugins/task-worker.ts:PluginTaskWorker.progress': { category: 2, reason: 'Only aggregate process timings keyed by fixed task stages; PostgreSQL owns task state.' },
+  'core/plugins/task-worker.ts:PluginTaskWorker.taskOutcomes': { category: 2, reason: 'Fixed counters and timestamps for committed PostgreSQL outcomes, reset on Worker restart.' },
   'utils/health-check.ts:checkDatabase': { category: 2, reason: 'Coalesces concurrent connectivity probes and retains only the current operation until settlement.' },
   'utils/health-check.ts:checkRedis': { category: 2, reason: 'Coalesces current read-only Redis protection probes.' },
   'utils/health-check.ts:checkWorkerRedis': { category: 2, reason: 'Coalesces current Worker Redis probes; no persistent readiness cache.' },

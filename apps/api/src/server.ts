@@ -50,10 +50,9 @@ import { workerShutdownDeadlineMs } from '@/infra/worker-shutdown';
 import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { redisCache } from '@/core/cache/redis';
 import { LoggerService, logger, unifiedLogger } from '@/core/logger/unified-logger';
-import { accessLogMiddleware, errorLogMiddleware } from '@/core/logger/middleware';
 import { registerRoutes } from '@/routes';
 import { performHealthCheck, livenessCheck, readinessCheck } from '@/utils/health-check';
-import traceContextPlugin, { getRequestId } from '@/core/logger/trace-context';
+import traceContextPlugin from '@/core/logger/trace-context';
 import { readMediaFile } from '@/core/storage/uploaded-media-set';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { prewarmThemePackages } from '@/core/storage/prewarm-theme-packages';
@@ -273,15 +272,8 @@ async function buildApp() {
       });
     }
 
-    // Add middleware
-    fastify.addHook('onRequest', accessLogMiddleware);
-    fastify.addHook('onError', errorLogMiddleware);
-
     // The only exception-to-HTTP boundary; public messages come from the catalog.
-    fastify.setErrorHandler((error, request, reply) => {
-      LoggerService.logError(error instanceof Error ? error : new Error('Unhandled exception'), { context: 'Global error handler', method: request.method, requestId: getRequestId(request) });
-      return sendMappedError(reply, error);
-    });
+    fastify.setErrorHandler((error, _request, reply) => sendMappedError(reply, error));
 
     // Root endpoint
     fastify.get('/', {

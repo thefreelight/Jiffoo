@@ -175,6 +175,52 @@ An installed release adopts the new policies only when the approved deployment
 applies them; the release updater lists the changes in the plan and requires
 confirmation of that plan digest.
 
+### Diagnosing task progress
+
+Use the private Worker health port from the deployment host. `/health/live`
+checks whether the process responds. `/healthz` checks whether the Worker has
+started and can reach its PostgreSQL and Redis dependencies. The Admin health
+summary reports Redis heartbeats and queue details to authenticated operators.
+A successful poll, recent heartbeat, or HTTP 200 can coexist with a stalled
+queue.
+
+Read `/health/queues` for pending plugin tasks and pending final failure hooks.
+Future retries do not count as due. The sample is capped at 1,000 rows per queue
+and cached for ten seconds on each Worker. A `null` sample means the queue
+could not be measured; `due: 0` with `oldestDueAgeSeconds: null` means no due
+row was found. `due` counts scheduled demand before scheduler eligibility and
+slot checks. A due row can be legitimately waiting for capacity or recovery.
+
+Compare `pluginTaskOutcomes` on `/healthz` across both Workers. Counters are
+local to `instanceId` and reset at restart. Use these starting thresholds for
+manual triage and adjust them to the installation's workload:
+
+- **Pending queue stall:** Sample both Workers twice, at least two minutes
+  apart. Investigate a nonempty queue whose oldest due age grows past two
+  minutes while the relevant committed counters stay unchanged across both
+  samples. Check task eligibility, slot use, active lease renewals and recent
+  Worker replacements. Reestablish the baseline if an instance changes.
+- **Repeated failure:** Investigate a rise of five or more retries, terminal
+  failures, or expirations in a five minute window. Review the correlated task
+  records to distinguish a failing handler, dependency failure, and lease
+  recovery. An expiry may also schedule a retry or end the task; do not sum
+  these counters as distinct failures.
+- **Slow processing:** Separate time waiting to claim from handler execution
+  and terminal persistence. Compare handler duration with the task's declared
+  runtime and recent healthy runs. A handler completion record alone does not
+  prove its result was persisted. Start with repeated durations above 80% of
+  the declared runtime or a settlement with no committed outcome.
+
+Join Worker records by task ID, claim ID and fence. A new claim or fence for
+the same task indicates a separate execution. Inspect committed settlement or
+recovery records before deciding whether to intervene. Expiry of final failure
+hooks is reported as a committed batch; use the protected task detail for an
+individual hook. Global progress can mask an installation-specific stall, so
+check the oldest due work even if other tasks keep completing. The private diagnostic
+surfaces are for host operators; do not publish the Worker health port or
+expose detailed logs through the edge. No automatic alert delivery is wired
+to these signals.
+
 The backup includes the PostgreSQL logical dump (including roles), S3 object
 archive, resolved deployment configuration, `.env`, TLS files, release manifest
 and release deployment files. It does not contain Docker images: keep the

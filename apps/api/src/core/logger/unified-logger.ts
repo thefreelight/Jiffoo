@@ -57,22 +57,6 @@ export class UnifiedLoggerService {
     });
   }
 
-  // Record access log
-  static logAccess(req: any, res: any, responseTime: number): void {
-    unifiedLogger.info('Access Log', {
-      type: 'access',
-      method: req.method,
-      route: req.routeOptions.url,
-      requestId: req.requestId ?? req.id,
-      statusCode: res.statusCode,
-      responseTime: `${responseTime}ms`,
-      ip: req.ip || req.connection?.remoteAddress,
-      userAgent: req.headers['user-agent'],
-      userId: req.user?.id,
-      timestamp: new Date().toISOString()
-    });
-  }
-
   // Record error log
   static logError(error: Error, context?: any): void {
     unifiedLogger.error(error, {

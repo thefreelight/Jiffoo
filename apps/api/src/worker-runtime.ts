@@ -22,6 +22,7 @@ import { env } from './config/env';
 import { WORKER_HEARTBEAT_PREFIX, WORKER_HEARTBEAT_TTL_SECONDS, WORKER_HEARTBEAT_INTERVAL_MS, WORKER_LAST_BEAT_PREFIX, WORKER_LAST_BEAT_TTL_SECONDS } from './infra/worker-health';
 import { prewarmThemePackages } from './core/storage/prewarm-theme-packages';
 import { PluginTaskWorker } from '@/core/plugins/task-worker';
+import { pluginTaskBacklog, pluginTaskFinalFailureBacklog } from '@/core/plugins/task-health';
 import { cleanPluginFiles } from '@/jobs/plugin-file-cleanup';
 import { validateDatabaseUrl, validateRedisUrl } from '@/config/test-lane';
 import { systemSettingsService } from '@/core/settings/service';
@@ -57,10 +58,11 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
   let heartbeatTimer: NodeJS.Timeout | null = null;
   const progress = createWorkerProgress();
   const sampleQueues = async () => {
-    const [events, notifications, paymentReconciliation] = await Promise.all([
+    const [events, notifications, paymentReconciliation, pluginTasks, pluginTaskFinalFailures] = await Promise.all([
       eventDeliveryBacklog(), notificationBacklog(), paymentReconciliationBacklog(),
+      pluginTaskBacklog(), pluginTaskFinalFailureBacklog(),
     ]);
-    return { events, notifications, paymentReconciliation };
+    return { events, notifications, paymentReconciliation, pluginTasks, pluginTaskFinalFailures };
   };
   let queueSnapshot: { expiresAt: number; result: ReturnType<typeof sampleQueues> } | undefined;
   const healthServer = createServer(async (request, response) => {
@@ -86,7 +88,7 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
     const healthy = started && readiness.status === 'ok';
     response.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(JSON.stringify({ status: healthy ? 'ok' : 'unavailable', checks: readiness.checks,
-      instanceId, tasks: Object.keys(taskState()), progress: {
+      instanceId, tasks: Object.keys(taskState()), pluginTaskOutcomes: pluginTasks.taskOutcomeSnapshot(), progress: {
         ...progress.snapshot(), ...eventDelivery.progress.snapshot(), ...pluginTasks.progress.snapshot(),
         ...PaymentReconciliationJob.progress.snapshot(),
       },

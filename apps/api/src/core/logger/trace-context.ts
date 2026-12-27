@@ -30,6 +30,8 @@ export interface TraceContext {
   serviceName: string       // Service name
   startTime: number         // Request start time
   monotonicStart?: number
+  errorCode?: string
+  pluginGateway?: { requestId: string; caller: string; installationId?: string }
   attributes: Record<string, any>  // Custom attributes
 }
 
@@ -126,9 +128,9 @@ const traceContextPlugin: FastifyPluginAsync<{
     serviceName = 'jiffoo-backend',
     generateIfMissing = true
   } = options
+  const [{ logger }, { errorCatalog }] = await Promise.all([import('./logger'), import('@/utils/api-errors')])
   const recorder = options.routeLatency ?? (process.env.NODE_ENV === 'production' ? createRouteLatencyRecorder() : undefined)
   if (recorder && !options.routeLatency) {
-    const { logger } = await import('./logger')
     let windowStart = Date.now()
     const flush = () => {
       const windowEnd = Date.now()
@@ -195,60 +197,49 @@ const traceContextPlugin: FastifyPluginAsync<{
     withTraceContext(context, done)
   })
 
+  // Capture only a Core catalog code from structured error replies, including
+  // errors sent directly by handlers. Never serialize a response for logging.
+  fastify.addHook('preSerialization', async (request, reply, payload) => {
+    if (reply.statusCode < 400 || !payload || typeof payload !== 'object') return
+    const response = payload as { success?: unknown; error?: { code?: unknown } }
+    const code = response.success === false ? response.error?.code : undefined
+    const context = (request as any).traceContext as TraceContext | undefined
+    if (context && typeof code === 'string' && Object.hasOwn(errorCatalog, code)) context.errorCode = code
+  })
+
   // Response completion hook - Record request completion
   fastify.addHook('onResponse', async (request: FastifyRequest, reply: FastifyReply) => {
     const context = (request as any).traceContext as TraceContext
     if (!context) return
 
-    const duration = Date.now() - context.startTime
-    if (recorder && context.monotonicStart !== undefined) {
-      recorder.record(request.method, request.routeOptions.url, reply.statusCode, performance.now() - context.monotonicStart)
-    }
+    const duration = context.monotonicStart === undefined
+      ? Date.now() - context.startTime
+      : performance.now() - context.monotonicStart
+    const route = request.routeOptions.url
+    const statusCode = reply.statusCode
+    recorder?.record(request.method, route, statusCode, duration)
 
     // Add response attributes
     context.attributes['http.status_code'] = reply.statusCode
     context.attributes['http.duration_ms'] = duration
 
-    // Logging (if logging plugin is enabled)
-    if (fastify.log && fastify.log.info) {
-      fastify.log.info({
-        requestId: context.requestId,
-        trace_id: context.traceId, // Keep for legacy log parsers if needed
-        span_id: context.spanId,
-        parent_span_id: context.parentSpanId,
-        service: context.serviceName,
-        method: request.method,
-        route: request.routeOptions.url,
-        status: reply.statusCode,
-        duration_ms: duration,
-        user_id: (request as any).user?.id
-      }, 'Request completed')
-    }
-  })
-
-  // Error hook - Record error trace
-  fastify.addHook('onError', async (request: FastifyRequest, reply: FastifyReply, error: Error) => {
-    const context = (request as any).traceContext as TraceContext
-    if (!context) return
-
-    context.attributes['error'] = true
-    context.attributes['error.message'] = error.message
-    context.attributes['error.name'] = error.name
-    context.attributes['error.stack'] = error.stack
-
-    if (fastify.log && fastify.log.error) {
-      fastify.log.error({
-        requestId: context.requestId,
-        trace_id: context.traceId,
-        span_id: context.spanId,
-        service: context.serviceName,
-        error: error.message,
-        stack: error.stack,
-        method: request.method,
-        route: request.routeOptions.url,
-        user_id: (request as any).user?.id
-      }, 'Request failed')
-    }
+    logger.log(statusCode >= 500 ? 'error' : 'info', 'Access Log', {
+      event: 'api_request_completed',
+      type: 'access',
+      requestId: context.requestId,
+      trace_id: context.traceId,
+      span_id: context.spanId,
+      parent_span_id: context.parentSpanId,
+      service: context.serviceName,
+      method: request.method,
+      route: route ?? '<unmatched>',
+      statusCode,
+      durationMs: Math.round(duration),
+      errorCode: statusCode >= 400 ? context.errorCode : undefined,
+      pluginRequestId: context.pluginGateway?.requestId,
+      pluginCaller: context.pluginGateway?.caller,
+      pluginInstallationId: context.pluginGateway?.installationId,
+    })
   })
 
   // Decorator: Get the requestId of the current request
@@ -279,8 +270,7 @@ const traceContextPlugin: FastifyPluginAsync<{
       requestId: context?.requestId,
       trace_id: context?.traceId,
       span_id: context?.spanId,
-      service: context?.serviceName,
-      user_id: (request as any).user?.id
+      service: context?.serviceName
     }
 
     if (fastify.log && fastify.log[level]) {

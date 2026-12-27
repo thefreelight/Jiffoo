@@ -4,8 +4,10 @@ import { dependencyProbe } from '@/infra/dependency-probe';
 import { createWorkerProgress, currentOperationStage, withOperationStage } from '@/infra/operation-stage';
 import { createRouteLatencyRecorder } from '@/infra/route-latency';
 import traceContextPlugin, { getTraceId } from '@/core/logger/trace-context';
+import { logger } from '@/core/logger/logger';
 import { readinessCheck, livenessCheck } from '@/utils/health-check';
 import { declareErrorSchemas } from '@/utils/error-schemas';
+import { ApiError, sendMappedError } from '@/utils/api-errors';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -77,6 +79,39 @@ it('correlates concurrent requests through an async handler and measures route t
     expect(data.rows).toEqual([expect.objectContaining({ route: '/p/:id', method: 'GET', statusClass: '2xx', count: 2 })]);
     expect(data.rows[0].counts.reduce((a, b) => a + b, 0)).toBe(2);
     expect(JSON.stringify(data)).not.toMatch(/private|secret|first-request|second-request/);
+  } finally { await app.close(); }
+});
+
+it('records one safe completion for thrown and explicitly mapped server errors', async () => {
+  const app = Fastify({ logger: false });
+  const log = vi.spyOn(logger, 'log').mockReturnValue(logger);
+  await app.register(traceContextPlugin);
+  app.setErrorHandler((error, _request, reply) => sendMappedError(reply, error));
+  app.post('/failure/:id', async () => { throw new Error('private-error-sentinel'); });
+  app.get('/unavailable', async (_request, reply) =>
+    sendMappedError(reply, new ApiError('DATABASE_UNAVAILABLE')));
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/failure/private-path-sentinel?key=private-query-sentinel',
+      headers: { 'x-request-id': 'failure-fixture', authorization: 'Bearer private-header-sentinel',
+        'user-agent': 'private-agent-sentinel' },
+      payload: { secret: 'private-body-sentinel' },
+    });
+    const unavailable = await app.inject({ url: '/unavailable', headers: { 'x-request-id': 'dependency-fixture' } });
+    expect(response.statusCode).toBe(500);
+    expect(unavailable.statusCode).toBe(503);
+    expect(log.mock.calls).toEqual([
+      ['error', 'Access Log', expect.objectContaining({
+        event: 'api_request_completed', requestId: 'failure-fixture', route: '/failure/:id',
+        statusCode: 500, durationMs: expect.any(Number), errorCode: 'INTERNAL_SERVER_ERROR',
+      })],
+      ['error', 'Access Log', expect.objectContaining({
+        event: 'api_request_completed', requestId: 'dependency-fixture', route: '/unavailable',
+        statusCode: 503, durationMs: expect.any(Number), errorCode: 'DATABASE_UNAVAILABLE',
+      })],
+    ]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-\w+-sentinel/);
   } finally { await app.close(); }
 });
 

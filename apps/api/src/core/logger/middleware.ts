@@ -1,17 +1,5 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { LoggerService, OperationType } from './unified-logger';
-import { getRequestId } from './trace-context';
-
-// Access log middleware
-export async function accessLogMiddleware(request: FastifyRequest, reply: FastifyReply) {
-  const startTime = Date.now();
-
-  // Log after response is finished
-  reply.raw.on('finish', () => {
-    const responseTime = Date.now() - startTime;
-    LoggerService.logAccess(request, reply, responseTime);
-  });
-}
 
 // Operation log middleware factory
 export function operationLogMiddleware(operation: OperationType, resource: string) {
@@ -57,31 +45,6 @@ export function operationLogMiddleware(operation: OperationType, resource: strin
       });
     }
   };
-}
-
-// Error log middleware
-export async function errorLogMiddleware(request: FastifyRequest, reply: FastifyReply, error: Error) {
-  const user = (request as any).user;
-
-  // Log to unified logger
-  LoggerService.logError(error, {
-    method: request.method,
-    route: request.routeOptions.url,
-    requestId: getRequestId(request),
-    userId: user?.id,
-    ip: request.ip
-  });
-
-  // Log security-related errors
-  if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-    LoggerService.logSecurity('ACCESS_DENIED', {
-      route: request.routeOptions.url,
-      method: request.method,
-      ip: request.ip,
-      userAgent: request.headers['user-agent'],
-      userId: user?.id
-    });
-  }
 }
 
 // Rate limit log middleware

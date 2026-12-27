@@ -21,9 +21,15 @@ it('production logging preserves JSON stdout and stderr severity channels withou
   const stdout = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
   const stderr = result.stderr.trim().split(/\r?\n/).map(line => JSON.parse(line));
   expect(stdout).toHaveLength(6);
-  expect(stderr).toHaveLength(5);
-  expect(stdout).toContainEqual(expect.objectContaining({ type: 'access', route: '/fixture/:id', statusCode: 500 }));
-  expect(stderr).toContainEqual(expect.objectContaining({ type: 'error', context: expect.objectContaining({ route: '/fixture/:id', requestId: expect.any(String) }) }));
+  expect(stderr).toHaveLength(6);
+  expect(stdout.filter(entry => entry.event === 'api_request_completed')).toEqual([
+    expect.objectContaining({ route: '/fixture/ok', statusCode: 200, durationMs: expect.any(Number) }),
+  ]);
+  expect(stderr.filter(entry => entry.event === 'api_request_completed')).toEqual([
+    expect.objectContaining({ route: '/fixture/:id', statusCode: 500, durationMs: expect.any(Number),
+      requestId: 'request-fixture', errorCode: 'INTERNAL_SERVER_ERROR' }),
+    expect.objectContaining({ route: '/fixture/unavailable', statusCode: 503, errorCode: 'DATABASE_UNAVAILABLE' }),
+  ]);
   for (const entry of [...stdout, ...stderr]) expect(entry.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   expect(stdout.every(entry => ['info', 'debug'].includes(entry.level))).toBe(true);
   expect(stderr.every(entry => ['warn', 'error'].includes(entry.level))).toBe(true);

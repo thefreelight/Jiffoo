@@ -11,6 +11,7 @@ import { prisma } from '@/config/database';
 import { ensureCoreProcess } from '@/infra/core-process';
 import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { PluginTaskWorker, retryDelayMs, deathScanDue } from '@/core/plugins/task-worker';
+import { pluginTaskBacklog } from '@/core/plugins/task-health';
 import { assertTaskClaim, createTaskApi, DEFAULT_TASK_POLICY, lockTaskScheduler, recordTaskPrincipal, requireTaskPrincipal, setTaskDependencyAvailability, setTaskOperatorPolicy, transitionInstallationTasks, withTaskScope, type TaskClaim } from '@/core/plugins/tasks';
 import { assertCurrentDatabase } from '@/config/test-lane';
 import { createPluginDatabaseTestRuntime, withPluginDatabaseHandler, withPluginDatabaseInvocation } from '@/core/extensions/runtime/plugin-database';
@@ -75,6 +76,20 @@ const STOP_GRACE_MS = 20_000;
 async function eventually(predicate: () => Promise<boolean>, deadlineMs = SETTLE_DEADLINE_MS) {
   const end = performance.now() + deadlineMs;
   while (!await predicate()) { if (performance.now() >= end) throw new Error('Task state did not settle before its deadline'); await delay(10); }
+}
+
+function captureTaskRecords(taskId: string, includeHookExpiry = false) {
+  const records: Record<string, unknown>[] = [];
+  const capture = (line: unknown) => {
+    if (typeof line !== 'string' || !line.startsWith('{')) return;
+    try {
+      const record = JSON.parse(line);
+      if (record.taskId === taskId || includeHookExpiry && record.event === 'plugin_task_final_failure_leases_expired') records.push(record);
+    } catch { /* Ignore messages outside the structured task timeline. */ }
+  };
+  const info = vi.spyOn(console, 'info').mockImplementation(capture);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(capture);
+  return { records, restore: () => { info.mockRestore(); warn.mockRestore(); } };
 }
 /**
  * The cleanup of the core-process fixtures of the reclaim cases.
@@ -193,18 +208,51 @@ it('binds anonymous requests to null and forbids request identity overrides', as
 });
 it('honors runAt, retries ordinary failures, and preserves succeeded terminal state on cancel', async () => {
   const f = await fixture(); let attempts = 0;
+  const idle = await pluginTaskBacklog();
+  expect(idle).not.toBeNull();
   const future = await f.enqueue('future', {}, { delayMs: 86_400_000 });
   const task = await f.enqueue('due');
+  await prisma.pluginTask.update({ where: { id: task.id }, data: { nextAttemptAt: new Date(Date.now() - 120_000) } });
+  const capture = captureTaskRecords(task.id);
   let releaseFailure!:()=>void;
   const firstAttempt=new Promise<void>(resolve=>{releaseFailure=resolve;});
-  const worker = f.worker(async (_claim, input) => { attempts++; expect(input.attempt).toBe(attempts); if (attempts < 2) { await firstAttempt; throw new Error('Retryable'); } return { done: true }; });
+  const errorSentinel = 'worker-private-error-message';
+  let inspectionRefused = false;
+  const handlerError = new Proxy(new Error(errorSentinel), { getPrototypeOf(target) {
+    if (!inspectionRefused) { inspectionRefused = true; throw new Error(errorSentinel); }
+    return Object.getPrototypeOf(target);
+  } });
+  const worker = f.worker(async (_claim, input) => { attempts++; expect(input.attempt).toBe(attempts); if (attempts < 2) { await firstAttempt; throw handlerError; } return { done: true }; }, { retryMs: [300_000] });
   try {
-  await worker.tick();releaseFailure();await eventually(async () => (await f.run(() => f.api.get(task.id))).status === 'queued');
+  const waiting = await pluginTaskBacklog();
+  expect(waiting).toMatchObject({ due: idle!.due + 1 });
+  expect(waiting!.oldestDueAgeSeconds).toBeGreaterThanOrEqual(120);
+  expect(worker.taskOutcomeSnapshot()).toMatchObject({ succeeded: 0, retriesScheduled: 0, lastCommittedAt: null });
+  await worker.tick();
+  expect(worker.taskOutcomeSnapshot().lastCommittedAt).toBeNull();
+  releaseFailure();
+  await eventually(async () => worker.taskOutcomeSnapshot().retriesScheduled === 1);
+  expect(inspectionRefused).toBe(true);
+  expect(await pluginTaskBacklog()).toMatchObject({ due: idle!.due });
+  const retry = await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } });
+  expect(retry.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+  const first = capture.records.find(record => record.event === 'plugin_task_claimed');
+  expect(first).toMatchObject({ taskId: task.id, fence: '1', waitMs: expect.any(Number), bootNonce: expect.any(String) });
+  expect(capture.records).toContainEqual(expect.objectContaining({ event: 'plugin_task_handler_finished', claimId: first!.claimId, result: 'rejected', errorClass: 'unexpected_error' }));
+  expect(capture.records).toContainEqual(expect.objectContaining({ event: 'plugin_task_settled', claimId: first!.claimId, status: 'PENDING', retryAt: retry.nextAttemptAt.toISOString() }));
+  expect(JSON.stringify(capture.records)).not.toContain(errorSentinel);
+  await prisma.pluginTask.update({ where: { id: task.id }, data: { nextAttemptAt: new Date(Date.now() - 1_000) } });
   await worker.tick(); await worker.drain();
   expect(attempts).toBe(2);
+  expect(await pluginTaskBacklog()).toMatchObject({ due: idle!.due });
+  expect(worker.taskOutcomeSnapshot()).toMatchObject({ succeeded: 1, retriesScheduled: 1, failed: 0, lastCommittedAt: expect.any(String), lastSucceededAt: expect.any(String) });
+  const second = capture.records.find(record => record.event === 'plugin_task_claimed' && record.fence === '2');
+  expect(second?.claimId).toEqual(expect.any(String));
+  expect(second?.claimId).not.toBe(first!.claimId);
+  expect(capture.records.filter(record => record.claimId === second!.claimId).map(record => record.event)).toEqual(['plugin_task_claimed', 'plugin_task_started', 'plugin_task_handler_finished', 'plugin_task_settled']);
   expect((await f.run(() => f.api.cancel(task.id))).status).toBe('succeeded');
   expect((await f.run(() => f.api.get(future.id))).status).toBe('queued');
-  }finally{releaseFailure();await worker.drain();}
+  }finally{releaseFailure();await worker.drain();capture.restore();}
 }, 90_000);
 it('permanent errors fail immediately and admit one final hook after handler settlement', async () => {
   const f = await fixture({ hook: true, maxAttempts: 5 }); let calls = 0; let hooks = 0;
@@ -213,12 +261,18 @@ it('permanent errors fail immediately and admit one final hook after handler set
     if (claim.hook) { hooks++; return; }
     calls++; expect(input.isFinalAttempt).toBe(false); throw new TaskPermanentError('RENDER_REJECTED', 'Rendering rejected');
   });
-  await worker.tick(); await eventually(async () => (await f.run(() => f.api.get(task.id))).status === 'failed');
-  await eventually(async () => await prisma.pluginTaskExecutionSlot.count({ where: { taskId: task.id, state: { not: 'RELEASED' } } }) === 0);
-  await worker.tick(); await worker.drain();
-  expect(calls).toBe(1); expect(hooks).toBe(1);
-  expect((await f.run(() => f.api.get(task.id))).finalFailure?.status).toBe('succeeded');
-  expect((await prisma.pluginTaskAttempt.findFirstOrThrow({ where: { taskId: task.id } })).outcome).toBe('PERMANENT_ERROR');
+  const capture = captureTaskRecords(task.id);
+  try {
+    await worker.tick(); await eventually(async () => (await f.run(() => f.api.get(task.id))).status === 'failed');
+    await eventually(async () => await prisma.pluginTaskExecutionSlot.count({ where: { taskId: task.id, state: { not: 'RELEASED' } } }) === 0);
+    await worker.tick(); await worker.drain();
+    expect(calls).toBe(1); expect(hooks).toBe(1);
+    expect((await f.run(() => f.api.get(task.id))).finalFailure?.status).toBe('succeeded');
+    expect((await prisma.pluginTaskAttempt.findFirstOrThrow({ where: { taskId: task.id } })).outcome).toBe('PERMANENT_ERROR');
+    expect(capture.records).toContainEqual(expect.objectContaining({ event: 'plugin_task_settled', kind: 'TASK', status: 'FAILED', attemptOutcome: 'PERMANENT_ERROR', hookScheduled: true }));
+    expect(capture.records).toContainEqual(expect.objectContaining({ event: 'plugin_task_settled', kind: 'FINAL_FAILURE', status: 'SUCCEEDED' }));
+    expect(worker.taskOutcomeSnapshot()).toMatchObject({ failed: 1, hookSettled: 1, succeeded: 0, lastSucceededAt: null });
+  } finally { capture.restore(); }
 }, 90_000);
 it('cancelling a failed task suppresses only its pending hook and keeps FAILED truthful', async () => {
   const f = await fixture({ hook: true, maxAttempts: 1 }); const task = await f.enqueue();
@@ -260,6 +314,7 @@ it('dependency loss pauses and recovery resumes the same task; uninstall cancels
 }, 90_000);
 it('renews a real 45-second invocation and reports progress beyond the gateway timeout', async () => {
   const f = await fixture({ maxRuntimeSeconds: 300 }); const task = await f.enqueue();
+  const capture = captureTaskRecords(task.id);
   let renewals = 0;
   const worker = f.worker(async (claim, input) => {
     const started = performance.now();
@@ -269,10 +324,16 @@ it('renews a real 45-second invocation and reports progress beyond the gateway t
     }
     return { rendered: true };
   });
-  await worker.tick(); await worker.drain();
-  expect(renewals).toBeGreaterThanOrEqual(9);
-  const row = await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } });
-  expect(row.status).toBe('SUCCEEDED'); expect(row.finishedAt!.getTime() - row.startedAt!.getTime()).toBeGreaterThan(30_000);
+  try {
+    await worker.tick(); await worker.drain();
+    expect(renewals).toBeGreaterThanOrEqual(9);
+    const row = await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } });
+    expect(row.status).toBe('SUCCEEDED'); expect(row.finishedAt!.getTime() - row.startedAt!.getTime()).toBeGreaterThan(30_000);
+    const initial = capture.records.find(record => record.event === 'plugin_task_claimed')!;
+    const renewed = capture.records.filter(record => record.event === 'plugin_task_lease_renewed');
+    expect(renewed[0]).toMatchObject({ claimId: initial.claimId, fence: initial.fence });
+    expect(Date.parse(String(renewed[0].leaseUntil))).toBeGreaterThan(Date.parse(String(initial.leaseUntil)));
+  } finally { capture.restore(); }
 }, 120_000);
 
 // The waits of this case cover the readiness of the two forked workers, the
@@ -284,6 +345,7 @@ it('renews a real 45-second invocation and reports progress beyond the gateway t
 it('two OS workers race one live claim and a killed owned worker is reclaimed with a higher fence', async () => {
   const f = await fixture(); const task = await f.enqueue();
   const messages: any[] = [];
+  const runtimeRecords: Array<{ event: string; claimId: string; fence: string; bootNonce: string; recoveredByBootNonce?: string; status?: string }> = [];
   const started = performance.now();
   const trace: object[] = [];
   const record = (kind: string, details: object = {}) => {
@@ -297,16 +359,19 @@ it('two OS workers race one live claim and a killed owned worker is reclaimed wi
       messages.push({ child, ...message });
       record(message.kind, { pid: child.pid, fence: message.fence, claimId: message.claimId, code: message.code });
     });
-    createInterface({ input: child.stdout! }).on('line', line => {
+    const captureLine = (line: string) => {
       if (line.length > 4096 || !line.startsWith('{')) return;
       try {
-        const { event, taskId, fence, leaseUntil, claimId, taskError } = JSON.parse(line);
-        if (taskId === task.id && ['plugin_task_started', 'plugin_task_lease_renewed', 'plugin_task_settle_failed'].includes(event)) {
-          record(event, { pid: child.pid, fence, leaseUntil, claimId, taskError });
+        const entry = JSON.parse(line);
+        const { event, taskId, fence, leaseUntil, claimId, status, errorClass, recoveredByBootNonce } = entry;
+        if (taskId === task.id && ['plugin_task_claimed', 'plugin_task_started', 'plugin_task_lease_renewed', 'plugin_task_lease_expired', 'plugin_task_handler_finished', 'plugin_task_settled', 'plugin_task_settle_failed'].includes(event)) {
+          if (runtimeRecords.length < 48) runtimeRecords.push(entry);
+          record(event, { pid: child.pid, fence, leaseUntil, claimId, status, errorClass, recoveredByBootNonce });
         }
       } catch { /* Ignore output other than structured task events. */ }
-    });
-    child.stderr!.resume();
+    };
+    createInterface({ input: child.stdout! }).on('line', captureLine);
+    createInterface({ input: child.stderr! }).on('line', captureLine);
     child.on('exit', (code, signal) => record('child-exit', { pid: child.pid, code, signal }));
     return child;
   });
@@ -343,11 +408,16 @@ it('two OS workers race one live claim and a killed owned worker is reclaimed wi
       if (row.status !== 'RUNNING' && row.status !== 'SUCCEEDED') throw new Error(`Reclaimed task left its claim with status ${row.status}`);
       return row.status === 'SUCCEEDED'
         && messages.some(m => m.child === survivor && m.kind === 'release-accepted')
-        && messages.some(m => m.child === survivor && m.kind === 'execution-returning' && m.claimId === next.claimId);
+        && messages.some(m => m.child === survivor && m.kind === 'execution-returning' && m.claimId === next.claimId)
+        && runtimeRecords.some(entry => entry.event === 'plugin_task_lease_expired' && entry.claimId === first.claimId)
+        && runtimeRecords.some(entry => entry.event === 'plugin_task_settled' && entry.claimId === next.claimId && entry.status === 'SUCCEEDED');
     }, LEASE_EXPIRY_DEADLINE_MS);
     expect(messages.filter(m => m.child === survivor && m.kind === 'release-accepted')).toHaveLength(1);
     expect(messages.filter(m => m.child === survivor && m.kind === 'execution-returning' && m.claimId === next.claimId)).toHaveLength(1);
     expect((await f.run(() => f.api.get(task.id))).status).toBe('succeeded');
+    expect(runtimeRecords).toContainEqual(expect.objectContaining({ event: 'plugin_task_lease_expired', claimId: first.claimId, fence: first.fence, bootNonce: first.bootNonce, recoveredByBootNonce: next.bootNonce, status: 'PENDING' }));
+    expect(runtimeRecords.filter(entry => entry.claimId === next.claimId).filter(entry => entry.event !== 'plugin_task_lease_renewed').map(entry => entry.event))
+      .toEqual(['plugin_task_claimed', 'plugin_task_started', 'plugin_task_handler_finished', 'plugin_task_settled']);
     record('succeeded');
   } catch (error) {
     console.error(JSON.stringify({ event: 'task-reclaim-fixture', phase, trace }));
@@ -421,6 +491,7 @@ it('installation-level execution cannot acquire customer authority from payload 
 
 it('a delayed old invocation cannot write through the SDK or overwrite a newer plugin-owned result', async () => {
   const f = await fixture(); const task = await f.enqueue();
+  const capture = captureTaskRecords(task.id);
   const schema = pluginSchemaName(f.slug);
   const previousSwitch = process.env.JIFFOO_TEST_PLUGIN_DATABASE_CONTROL; process.env.JIFFOO_TEST_PLUGIN_DATABASE_CONTROL = '1';
   const runtime = createPluginDatabaseTestRuntime(process.env.DATABASE_URL_TEST!, 2);
@@ -451,9 +522,13 @@ it('a delayed old invocation cannot write through the SDK or overwrite a newer p
     expect(staleCode).toBe('PLUGIN_TASK_CLAIM_LOST');
     expect((await prisma.$queryRawUnsafe<Array<{value:string}>>(`SELECT value FROM "${schema}".results WHERE id=$1`,task.id))[0].value).toBe('fresh');
     expect((await f.run(() => f.api.get(task.id))).result).toEqual({fresh:true});
+    expect(capture.records).toContainEqual(expect.objectContaining({ event: 'plugin_task_settlement_skipped', claimId: oldInput.claimId, outcome: 'refused', reason: 'claim_replaced' }));
+    expect(capture.records.filter(record => record.event === 'plugin_task_settled' && record.claimId === oldInput.claimId)).toEqual([]);
+    expect(first.taskOutcomeSnapshot().lastCommittedAt).toBeNull();
   } finally {
     release();
     for (const worker of workers) await worker.drain();
+    capture.restore();
     await runtime.close();
     assertCurrentDatabase((await prisma.$queryRaw<Array<{name:string}>>`SELECT current_database() AS name`)[0].name);
     await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -639,9 +714,15 @@ it('an expired admitted hook from a confirmed-dead worker becomes UNKNOWN and ne
     await prisma.pluginTask.update({where:{id:task.id},data:{status:'FAILED',attemptsCharged:1,finishedAt:new Date(now-4_000),lastError:{code:'PLUGIN_ERROR',message:'Rendering failed.'}}});
     await prisma.pluginTaskFinalFailure.create({data:{taskId:task.id,name:'render',version:1,status:'RUNNING',maxRuntimeSeconds:2,claimToken,fence:1n,bootNonce,startedAt:new Date(now-3_000),leaseUntil:new Date(now-1_000),deadlineAt:new Date(now-1_000),zipHash:'a'.repeat(64),generation:0n}});
     await prisma.pluginTaskExecutionSlot.create({data:{installationId:f.installationId,taskId:task.id,kind:'FINAL_FAILURE',name:'render',version:1,claimToken,fence:1n,bootNonce,state:'ACTIVE'}});
-    for(let i=0;i<2;i++){
-      const worker=f.worker(async()=>{calls++;throw new Error('An admitted hook cannot replay');});await worker.tick();await worker.drain();
-    }
+    const capture = captureTaskRecords(task.id, true);
+    try {
+      for(let i=0;i<2;i++){
+        const worker=f.worker(async()=>{calls++;throw new Error('An admitted hook cannot replay');});await worker.tick();await worker.drain();
+        expect(worker.taskOutcomeSnapshot()).toMatchObject({ expired: i === 0 ? 1 : 0, hookSettled: i === 0 ? 1 : 0, succeeded: 0 });
+      }
+      const expired = capture.records.filter(record => record.event === 'plugin_task_final_failure_leases_expired');
+      expect(expired).toEqual([expect.objectContaining({ status: 'UNKNOWN', count: 1, recoveredByBootNonce: coreProcessIdentity.bootNonce })]);
+    } finally { capture.restore(); }
     expect(calls).toBe(0);
     expect((await f.run(()=>f.api.get(task.id))).finalFailure?.status).toBe('unknown');
     expect(await prisma.pluginTaskFinalFailure.count({where:{taskId:task.id}})).toBe(1);
@@ -776,11 +857,13 @@ it('the lease-expiry recovery ends a task whose last failure was deterministic a
     expect(row.status).toBe('FAILED');
     expect(row.attemptsCharged).toBe(1);
     // The structured record names the claim that expired.
-    const record=warnings.map(line=>{try{return JSON.parse(line) as {event?:string;taskId?:string;claimId?:string;fence?:string};}catch{return {};}}).find(entry=>entry.event==='plugin_task_lease_expired');
+    const record=warnings.map(line=>{try{return JSON.parse(line) as {event?:string;taskId?:string;claimId?:string;fence?:string;status?:string};}catch{return {};}}).find(entry=>entry.event==='plugin_task_lease_expired');
     expect(record).toBeDefined();
     expect(record!.taskId).toBe(task.id);
     expect(record!.claimId).toBe(claimToken);
     expect(record!.fence).toBe('7');
+    expect(record!.status).toBe('FAILED');
+    expect(worker.taskOutcomeSnapshot()).toMatchObject({ expired: 1, failed: 1, retriesScheduled: 0, succeeded: 0, lastCommittedAt: expect.any(String) });
   }finally{
     spy.mockRestore();
     await releaseProcessFixtures([owner]);
@@ -799,13 +882,14 @@ it('a failing slot observation records one throttled structured record',async()=
     const worker=f.worker(async()=>{await blocked;return {done:true};},{occupancyMs:20,recordWindowMs:300,beforeOccupancyWrite:async()=>{throw new Error('Simulated observation outage');}});
     await worker.tick();
     await eventually(async()=>observations()===1,30_000);
-    const record=warnings.map(line=>{try{return JSON.parse(line) as {event?:string;taskId?:string;slotId?:string;installationId?:string;error?:string;errorMessage?:string};}catch{return {};}}).find(entry=>entry.event==='plugin_task_slot_observation_failed');
+    const record=warnings.map(line=>{try{return JSON.parse(line) as {event?:string;taskId?:string;slotId?:string;installationId?:string;errorClass?:string;errorMessage?:string};}catch{return {};}}).find(entry=>entry.event==='plugin_task_slot_observation_failed');
     expect(record).toBeDefined();
     expect(record!.taskId).toBe(task.id);
     expect(record!.slotId).toBeTruthy();
     expect(record!.installationId).toBe(f.installationId);
-    expect(record!.error).toBe('Error');
-    expect(record!.errorMessage).toBe('Simulated observation outage');
+    expect(record!.errorClass).toBe('unexpected_error');
+    expect(record!.errorMessage).toBeUndefined();
+    expect(warnings.join('\n')).not.toContain('Simulated observation outage');
     // The window throttles the record: the repeated failures inside the
     // window write one line.
     await delay(150);
@@ -827,13 +911,14 @@ it('a failing settled-slot release records the slot and the installation',async(
     // The release of the settled slot fails, so the slot stays occupied.
     const worker=f.worker(async()=>({done:true}),{beforeSlotRelease:async()=>{throw new Error('Simulated release outage');}});
     await worker.tick();await worker.drain();
-    const record=warnings.map(line=>{try{return JSON.parse(line) as {event?:string;taskId?:string;slotId?:string;installationId?:string;errorMessage?:string};}catch{return {};}}).find(entry=>entry.event==='plugin_task_slot_release_failed');
+    const record=warnings.map(line=>{try{return JSON.parse(line) as {event?:string;taskId?:string;slotId?:string;installationId?:string;errorClass?:string};}catch{return {};}}).find(entry=>entry.event==='plugin_task_slot_release_failed');
     expect(record).toBeDefined();
     expect(record!.taskId).toBe(task.id);
     expect(record!.slotId).toBeTruthy();
     // The record names the installation whose queue is blocked by the slot.
     expect(record!.installationId).toBe(f.installationId);
-    expect(record!.errorMessage).toBe('Simulated release outage');
+    expect(record!.errorClass).toBe('unexpected_error');
+    expect(warnings.join('\n')).not.toContain('Simulated release outage');
   }finally{
     spy.mockRestore();
   }

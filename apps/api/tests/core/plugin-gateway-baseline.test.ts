@@ -11,8 +11,8 @@
  * signature verification, timeout, circuit breaker, etc. will be added alongside.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import type { FastifyInstance } from 'fastify';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import Fastify, { type FastifyInstance } from 'fastify';
 import path from 'path';
 import os from 'os';
 import { promises as fs } from 'fs';
@@ -21,6 +21,9 @@ import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '.
 import { getTestPrisma } from '../helpers/db';
 import { pluginPackageStore } from '@/core/storage/plugin-package-store';
 import { publishTestPlugin, clearTestPluginCache } from '../helpers/plugin-cache';
+import { handlePluginGateway } from '@/core/extensions/runtime/plugin-runtime';
+import { logger } from '@/core/logger/logger';
+import traceContextPlugin from '@/core/logger/trace-context';
 
 describe('Plugin Gateway — Baseline (Task 2.1.2)', () => {
   let app: FastifyInstance;
@@ -69,20 +72,25 @@ describe('Plugin Gateway — Baseline (Task 2.1.2)', () => {
 module.exports = { register(ctx) {
   ctx.http.route({ method: 'GET', path: '/health', handler: async () => ({ status: 'ok', slug: '${slug}' }) });
   ctx.http.route({ method: 'POST', path: '/echo', handler: async (request) => ({ received: request.body }) });
-  ctx.http.route({ method: 'GET', path: '/headers', handler: async (request) => ({
-    caller: request.headers['x-caller'] || null,
-    userId: request.headers['x-user-id'] || null,
-    userRole: request.headers['x-user-role'] || null,
-    platformId: request.headers['x-platform-id'] || null,
-    platformVersion: request.headers['x-platform-version'] || null,
-    apiBaseUrl: request.headers['x-platform-api-base-url'] || null,
-    installationId: request.headers['x-installation-id'] || null,
-    installationKey: request.headers['x-installation-key'] || null,
-    pluginSlug: request.headers['x-plugin-slug'] || null,
-    pluginConfig: request.headers['x-plugin-config'] || null,
-    requestId: request.headers['x-request-id'] || null,
-    locale: request.headers['x-locale'] || null
-  }) });
+  ctx.http.route({ method: 'GET', path: '/headers', handler: async (request, reply) => {
+    reply.header('X-Request-Id', 'plugin-response-request');
+    reply.header('X-Trace-Id', 'plugin-response-trace');
+    reply.header('X-Plugin-Probe', 'forwarded');
+    return {
+      caller: request.headers['x-caller'] || null,
+      userId: request.headers['x-user-id'] || null,
+      userRole: request.headers['x-user-role'] || null,
+      platformId: request.headers['x-platform-id'] || null,
+      platformVersion: request.headers['x-platform-version'] || null,
+      apiBaseUrl: request.headers['x-platform-api-base-url'] || null,
+      installationId: request.headers['x-installation-id'] || null,
+      installationKey: request.headers['x-installation-key'] || null,
+      pluginSlug: request.headers['x-plugin-slug'] || null,
+      pluginConfig: request.headers['x-plugin-config'] || null,
+      requestId: request.headers['x-request-id'] || null,
+      locale: request.headers['x-locale'] || null
+    };
+  } });
 } };
       `.trim(),
       'utf-8',
@@ -207,6 +215,40 @@ module.exports = { register(ctx) {
       for (const value of Object.values(response.json())) expect(String(value)).not.toMatch(/^spoofed-/);
     },
   );
+
+  it('links the Core request ID to the trusted plugin request ID in one completion record', async () => {
+    const traced = Fastify({ logger: false });
+    await traced.register(traceContextPlugin);
+    traced.get<{ Params: { slug: string } }>('/plugin/:slug/headers', (request, reply) =>
+      handlePluginGateway(request, reply, '/headers', traced));
+    const spy = vi.spyOn(logger, 'log');
+    try {
+      const response = await traced.inject({
+        url: `/plugin/${slug}/headers?private-query-sentinel=true`,
+        headers: { 'x-request-id': 'edge-request-fixture' },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['x-request-id']).toBe('edge-request-fixture');
+      expect(response.headers['x-trace-id']).toBe('edge-request-fixture');
+      expect(response.headers['x-plugin-probe']).toBe('forwarded');
+      const { requestId: pluginRequestId, installationId } = response.json();
+      expect(pluginRequestId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(pluginRequestId).not.toBe('edge-request-fixture');
+      const events = spy.mock.calls.filter(([, message]) => message === 'Access Log');
+      expect(events).toEqual([['info', 'Access Log', expect.objectContaining({
+        event: 'api_request_completed',
+        requestId: 'edge-request-fixture',
+        pluginRequestId,
+        pluginInstallationId: installationId,
+        route: '/plugin/:slug/headers',
+        statusCode: 200,
+      })]]);
+      expect(JSON.stringify(events)).not.toContain('private-query-sentinel');
+    } finally {
+      spy.mockRestore();
+      await traced.close();
+    }
+  });
 
   it.each(['customer', 'anonymous'] as const)(
     'K gateway uses server API base URL despite a %s caller spoofing it',

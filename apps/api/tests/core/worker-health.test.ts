@@ -154,10 +154,13 @@ describe('worker heartbeat and health', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: 'ok', instanceId: runtime.instanceId,
       tasks: ['eventDelivery', 'eventCleanup', 'notifications', 'unpaidOrders', 'paymentReconciliation', 'pluginRecovery', 'pluginTasks', 'privateFiles'],
-      checks: { database: true, redis: true }, progress: { 'event.poll': { completed: expect.any(Number) }, 'worker.heartbeat': { lastSuccessAt: expect.any(String) } } });
+      checks: { database: true, redis: true }, progress: { 'event.poll': { completed: expect.any(Number) }, 'worker.heartbeat': { lastSuccessAt: expect.any(String) } },
+      pluginTaskOutcomes: { succeeded: expect.any(Number), retriesScheduled: expect.any(Number), failed: expect.any(Number),
+        hookSettled: expect.any(Number), expired: expect.any(Number) } });
     const queues = await (await fetch(`${url}/health/queues`)).json();
-    for (const queue of ['events', 'notifications', 'paymentReconciliation']) {
+    for (const queue of ['events', 'notifications', 'paymentReconciliation', 'pluginTasks', 'pluginTaskFinalFailures']) {
       expect(queues[queue]).toMatchObject({ due: expect.any(Number), capped: false });
+      expect(queues[queue]).toHaveProperty('oldestDueAgeSeconds');
     }
     expect((await fetch(`${url}/other`)).status).toBe(404);
     expect((await fetch(`${url}/healthz`, { method: 'POST' })).status).toBe(404);
