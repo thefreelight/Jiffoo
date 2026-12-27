@@ -27,6 +27,7 @@ import { InstalledPluginsRail } from '@/components/extensions/InstalledPluginsRa
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { CreatorWorkspace } from './CreatorWorkspace';
 import { AffiliateNativeWorkspace } from '@/components/plugins/AffiliateNativeWorkspace';
 import { ShippingFrequentSendersCard } from '@/components/plugins/ShippingFrequentSendersCard';
 import {
@@ -503,6 +504,7 @@ function PluginWorkspaceContent({ slug }: { slug: string }) {
   // the affiliate workspace renders that data view instead of the generic
   // config-driven workspace (the generic detail endpoint is still used on
   // platform deployments where the overview route does not exist).
+  if (slug === 'creator-crm' && isNative) return renderShell(<CreatorWorkspace key={user?.id} />);
   if (slug === 'affiliate' && affiliateOverviewQuery.isSuccess) {
     return renderShell(<AffiliateNativeWorkspace data={affiliateOverviewQuery.data} />);
   }

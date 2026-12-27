@@ -1,5 +1,6 @@
 'use client';
 
+import { ExtensionAvatar } from './ExtensionVisuals';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { localizeExtensionName } from '@/lib/extension-catalog-zh';
 import type { PluginMetaWithState } from '@/lib/types';
 import type { ManagedPackageDefinition } from '@/lib/managed-mode';
-import { ChevronRight, Puzzle, Settings2, ShieldCheck } from 'lucide-react';
+import { ChevronRight, Settings2, ShieldCheck } from 'lucide-react';
 
 interface InstalledPluginsRailProps {
   locale: string;
@@ -116,16 +117,7 @@ export function InstalledPluginsRail({
                       : 'hover:bg-slate-50'
                   )}
                 >
-                  <span
-                    className={cn(
-                      'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors',
-                      isSelected
-                        ? 'bg-blue-100 text-blue-600'
-                        : 'bg-slate-100 text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600'
-                    )}
-                  >
-                    <Puzzle className="h-4.5 w-4.5" />
-                  </span>
+                  <ExtensionAvatar kind="plugin" slug={plugin.slug} name={displayName} className="h-9 w-9 shrink-0" />
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">

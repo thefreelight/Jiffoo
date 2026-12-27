@@ -112,7 +112,7 @@ export const merchant = {
     csvHeaders: adminRecordLabels['zh-Hans'].csv.catalog,
     spu: 'SPU', spuPlaceholder: '留空，保存时自动生成', skuPlaceholder: '留空自动生成',
     codeHint: '全店唯一，不区分大小写。只能用 1–64 个字母、数字、-、_ 或 .。',
-    spuCodeTaken: '这个 SPU 已被商品「{name}」使用。', skuCodeTaken: '这个 SKU 已被商品「{name}」使用。',
+    spuCodeTaken: '这个 SPU 已被商品“{name}”使用。', skuCodeTaken: '这个 SKU 已被商品“{name}”使用。',
     priceNotRepresentable: '这个价格无法用 {currency} 表示。',
     invalidProductCode: '只能用 1–64 个字母、数字、-、_ 或 .。',
     searchCodes: '搜索商品名称、SPU 或 SKU', restoreVariant: '恢复规格',
@@ -676,6 +676,10 @@ export const merchant = {
 
   // Orders
   orders: {
+    orderFailed: '无法保存此操作。',
+    orderActions: '自托管订单操作',
+    trackingField: '物流单号',
+    goBack: '返回',
     title: '订单',
     subtitle: '交易生命周期与履约追踪。',
     ship: {
@@ -1524,6 +1528,18 @@ export const merchant = {
 
   // Plugins
   plugins: {
+    shortcuts: '快捷入口',
+    editShortcuts: '管理快捷入口',
+    findPlugin: '搜索插件名称或标识',
+    manageEntry: '管理',
+    noPlugins: '没有匹配的插件',
+    pickThree: '选择最多三个插件',
+    savePins: '保存',
+    sortName: '名称排序',
+    allStates: '全部状态',
+    enabledState: '已启用',
+    needsSetup: '待配置',
+    disabledState: '已停用',
     lifecycle: pluginMessages('zh-Hans').lifecycle,
     title: '插件',
     subtitle: '已安装插件工作台与官方市场入口',
@@ -1738,6 +1754,7 @@ export const merchant = {
         webChat: '网页聊天',
       },
       ai: {
+        fallbackModel: '备用模型（同一服务商，选填）',
         title: 'AI 客服助手',
         description: '选择主流厂商（接口地址和模型会自动填好），填入 API Key，即可让 AI 自动回复店面咨询。',
         chatToggle: '店面聊天',
@@ -1789,6 +1806,9 @@ export const merchant = {
         actions: '可用操作：{actions}',
         roleVisitor: '访客',
         roleAi: 'AI 助手',
+        readByVisitor: '访客已读',
+        notRead: '访客未读',
+        awaitingAgent: '等待人工回复',
         roleAgent: '人工客服',
         // Two-pane inbox workspace
         searchPlaceholder: '搜索访客或消息…',
@@ -3126,6 +3146,8 @@ export const merchant = {
     variantSourceChangeAcknowledged: '规格来源变更已确认',
   },
   install: {
+    requiredField: '必填',
+    optionalField: '选填，可稍后在设置中添加',
     confirmPassword: '确认密码',
     createOwnerAccount: '创建所有者账号',
     createTheOwnerAccountAndOpen: '创建所有者账号并打开你的工作台。邮箱选填。',

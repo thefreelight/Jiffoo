@@ -676,6 +676,10 @@ export const merchant = {
 
   // Orders
   orders: {
+    orderFailed: 'Could not save this operation.',
+    orderActions: 'Self-hosted order actions',
+    trackingField: 'Tracking number',
+    goBack: 'Back',
     title: 'Orders',
     subtitle: 'Transaction lifecycle and fulfillment tracking.',
     ship: {
@@ -1524,6 +1528,18 @@ export const merchant = {
 
   // Plugins
   plugins: {
+    shortcuts: 'Shortcuts',
+    editShortcuts: 'Edit shortcuts',
+    findPlugin: 'Search plugins',
+    manageEntry: 'Manage',
+    noPlugins: 'No matching plugins',
+    pickThree: 'Choose up to three',
+    savePins: 'Save',
+    sortName: 'Name',
+    allStates: 'All statuses',
+    enabledState: 'Enabled',
+    needsSetup: 'Needs configuration',
+    disabledState: 'Disabled',
     lifecycle: pluginMessages('en').lifecycle,
     title: 'Plugins',
     subtitle: 'Installed plugin workspaces and official marketplace access',
@@ -1775,6 +1791,7 @@ export const merchant = {
         webChat: 'Web chat',
       },
       ai: {
+        fallbackModel: 'Fallback model (same provider, optional)',
         title: 'AI support assistant',
         description: 'Pick a provider (the endpoint and default model are filled in for you), add an API key, and AI answers storefront questions automatically.',
         chatToggle: 'Storefront chat',
@@ -1826,6 +1843,9 @@ export const merchant = {
         actions: 'Actions: {actions}',
         roleVisitor: 'Visitor',
         roleAi: 'AI assistant',
+        readByVisitor: 'Read',
+        notRead: 'Unread',
+        awaitingAgent: 'Waiting for support',
         roleAgent: 'Support agent',
         // Two-pane inbox workspace
         searchPlaceholder: 'Search visitors or messages…',
@@ -3129,6 +3149,8 @@ export const merchant = {
     variantSourceChangeAcknowledged: 'Variant source change acknowledged',
   },
   install: {
+    requiredField: 'Required',
+    optionalField: 'Optional — add it later in Settings',
     confirmPassword: 'Confirm password',
     createOwnerAccount: 'Create owner account',
     createTheOwnerAccountAndOpen: 'Create the owner account and open your workspace. Email is optional.',

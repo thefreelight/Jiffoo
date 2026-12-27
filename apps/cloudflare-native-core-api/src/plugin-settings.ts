@@ -588,8 +588,8 @@ export async function tryNativePluginSettings(request: Request, env: PluginSetti
       items.push({
         slug: row.plugin_slug,
         name,
-        version: '',
-        category: 'other',
+        version: row.plugin_slug === 'creator-crm' ? '0.0.1' : '',
+        category: row.plugin_slug === 'creator-crm' ? 'marketing' : 'other',
         description: '',
         configSchema: {},
         runtimeType: 'cloudflare-native',
@@ -613,7 +613,10 @@ export async function tryNativePluginSettings(request: Request, env: PluginSetti
   if (!adminHasPermission(pluginAccess, pluginPermission)) {
     return response({ code: 'FORBIDDEN', message: `Permission required: ${request.method === 'GET' ? 'plugins.read' : 'plugins.write'}` }, 403);
   }
-  const definition = definitionFor(slug);
+  // A catalog installation must exist before exposing the workspace or accepting configuration.
+  const definition = slug === 'creator-crm' && await findInstance(env, slug)
+    ? { slug, name: 'Creator CRM', version: '0.0.1', category: 'marketing', description: 'Creator recruitment and outreach', configSchema: {} }
+    : definitionFor(slug);
   if (!definition) {
     // Slugs outside the native registry (e.g. gateway-only plugins such as
     // remoteradar-jobs) must answer fast with structured envelopes. Falling

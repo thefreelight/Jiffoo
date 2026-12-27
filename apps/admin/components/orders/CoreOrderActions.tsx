@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from 'shared/src/i18n/react';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -19,6 +20,7 @@ const labels = {
 } as const;
 
 export function CoreOrderActions({ order, onSaved }: { order: CoreAdminOrder; onSaved: () => void }) {
+  const t = useT();
   const [action, setAction] = useState<CoreOrderAction>();
   const [reference, setReference] = useState('');
   const [tracking, setTracking] = useState('');
@@ -49,7 +51,7 @@ export function CoreOrderActions({ order, onSaved }: { order: CoreAdminOrder; on
       setAction(undefined);
       onSaved();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not save this operation.');
+      setError(failure instanceof Error ? failure.message : t('merchant.orders.orderFailed'));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -58,7 +60,7 @@ export function CoreOrderActions({ order, onSaved }: { order: CoreAdminOrder; on
 
   const inputLabel = action?.kind === 'ship' ? 'Carrier' : action?.kind === 'cancel' ? 'Cancellation reason' : 'Reference';
   return (
-    <section aria-label="Self-hosted order actions" className="flex flex-wrap gap-2">
+    <section aria-label={t('merchant.orders.orderActions')} className="flex flex-wrap gap-2">
       {actions.map(value => {
         const identity = 'paymentId' in value ? value.paymentId : '';
         const suffix = 'providerPaymentId' in value ? value.providerPaymentId : identity;
@@ -78,13 +80,13 @@ export function CoreOrderActions({ order, onSaved }: { order: CoreAdminOrder; on
               onChange={event => setReference(event.target.value)} />
           </div>}
           {action.kind === 'ship' && <div className="space-y-2">
-            <Label htmlFor="core-order-tracking">Tracking number</Label>
+            <Label htmlFor="core-order-tracking">{t('merchant.orders.trackingField')}</Label>
             <Input id="core-order-tracking" value={tracking} disabled={busy}
               onChange={event => setTracking(event.target.value)} />
           </div>}
           {error && <p role="alert">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>Back</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>{t('merchant.orders.goBack')}</Button>
             <Button type="button" disabled={busy || action.kind !== 'deliver' && !reference.trim() || action.kind === 'ship' && !tracking.trim()}
               onClick={() => void submit()}>{labels[action.kind][0]}</Button>
           </DialogFooter>

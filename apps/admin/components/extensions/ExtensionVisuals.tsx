@@ -5,7 +5,7 @@ import { useT } from 'shared/src/i18n/react';
 import Image from 'next/image';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { Blocks, Palette, ShieldCheck, Sparkles, Languages, Puzzle } from 'lucide-react';
+import { UserPlus, Handshake, Headphones, Send, Gift, Truck, Wallet, FileText, Globe, Users, Blocks, Palette, ShieldCheck, Sparkles, Languages, Puzzle } from 'lucide-react';
 
 type ExtensionKind = 'plugin' | 'theme';
 
@@ -39,31 +39,17 @@ function resolveExtensionPalette(slug: string, kind: ExtensionKind) {
     };
   }
 
-  if (slug === 'stripe') {
-    return {
-      icon: StripeMark,
-      shell: 'bg-gradient-to-br from-violet-600 via-indigo-600 to-blue-600 text-white shadow-violet-500/20',
-    };
-  }
-
-  if (slug === 'i18n') {
-    return {
-      icon: Languages,
-      shell: 'bg-gradient-to-br from-amber-400 via-orange-400 to-rose-500 text-white shadow-orange-500/20',
-    };
-  }
-
-  if (slug === 'odoo') {
-    return {
-      icon: OdooMark,
-      shell: 'bg-gradient-to-br from-emerald-500 via-green-500 to-lime-500 text-white shadow-emerald-500/20',
-    };
-  }
-
-  return {
-    icon: Blocks,
-    shell: 'bg-gradient-to-br from-blue-600 via-cyan-500 to-teal-400 text-white shadow-blue-500/20',
-  };
+  const pluginIcons = new Map<string, [React.ElementType,string]>([
+    ['creator-crm',[UserPlus,'bg-blue-50 text-blue-700']],['affiliate',[Handshake,'bg-emerald-50 text-emerald-700']],
+    ['support-hub',[Headphones,'bg-purple-50 text-purple-700']],['email-campaigns',[Send,'bg-orange-50 text-orange-700']],
+    ['stripe',[StripeMark,'bg-indigo-50 text-indigo-700']],['odoo',[OdooMark,'bg-emerald-50 text-emerald-700']],
+    ['ai-api-hub',[Sparkles,'bg-slate-100 text-slate-700']],['coupon',[Gift,'bg-rose-50 text-rose-700']],
+    ['shipping',[Truck,'bg-amber-50 text-amber-800']],['wallet',[Wallet,'bg-emerald-50 text-emerald-700']],
+    ['seo',[Globe,'bg-purple-50 text-purple-700']],['lead-capture',[Users,'bg-blue-50 text-blue-700']],
+    ['i18n',[Languages,'bg-amber-50 text-amber-800']],['pdf-invoice',[FileText,'bg-orange-50 text-orange-700']]
+  ]);
+  const [icon,shell]=pluginIcons.get(slug)??[Blocks,'bg-slate-100 text-slate-600'];
+  return {icon,shell};
 }
 
 function StripeMark({ className }: { className?: string }) {
@@ -109,7 +95,7 @@ export function ExtensionAvatar({
   return (
     <div
       className={cn(
-        'flex items-center justify-center rounded-2xl shadow-lg',
+        'flex items-center justify-center', kind==='plugin'?'rounded-xl':'rounded-2xl shadow-lg',
         palette.shell,
         className
       )}

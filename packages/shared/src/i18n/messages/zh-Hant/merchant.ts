@@ -676,6 +676,10 @@ export const merchant = {
 
   // Orders
   orders: {
+    orderFailed: '無法儲存此操作。',
+    orderActions: '自架訂單操作',
+    trackingField: '物流單號',
+    goBack: '返回',
     title: '訂單',
     subtitle: '交易生命週期與履約追蹤。',
     ship: {
@@ -1524,6 +1528,18 @@ export const merchant = {
 
   // Plugins
   plugins: {
+    shortcuts: '快捷入口',
+    editShortcuts: '管理快捷入口',
+    findPlugin: '搜尋外掛名稱或識別碼',
+    manageEntry: '管理',
+    noPlugins: '沒有符合的外掛',
+    pickThree: '最多選擇三個外掛',
+    savePins: '儲存',
+    sortName: '名稱排序',
+    allStates: '全部狀態',
+    enabledState: '已啟用',
+    needsSetup: '待設定',
+    disabledState: '已停用',
     lifecycle: pluginMessages('zh-Hant').lifecycle,
     title: '外掛',
     subtitle: '已安裝外掛工作台與官方市集入口',
@@ -1739,6 +1755,7 @@ export const merchant = {
         webChat: '網頁聊天',
       },
       ai: {
+        fallbackModel: '備用模型（同一供應商，選填）',
         title: 'AI 客服助手',
         description: '選擇主流廠商（介面網址和模型會自動填好），填入 API Key，即可讓 AI 自動回覆店面諮詢。',
         chatToggle: '店面聊天',
@@ -1790,6 +1807,9 @@ export const merchant = {
         actions: '可用操作：{actions}',
         roleVisitor: '訪客',
         roleAi: 'AI 助手',
+        readByVisitor: '訪客已讀',
+        notRead: '訪客未讀',
+        awaitingAgent: '等待人工回覆',
         roleAgent: '人工客服',
         // Two-pane inbox workspace
         searchPlaceholder: '搜尋訪客或訊息…',
@@ -3197,6 +3217,8 @@ export const merchant = {
     "variantSourceChangeAcknowledged": "規格來源變更已確認"
   },
   "install": {
+    requiredField: '必填',
+    optionalField: '選填，可稍後在設定中加入',
     "confirmPassword": "確認密碼",
     "createOwnerAccount": "建立所有者賬號",
     "createTheOwnerAccountAndOpen": "建立所有者賬號並開啟你的工作臺。郵箱選填。",
