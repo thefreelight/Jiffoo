@@ -1548,7 +1548,7 @@ export const merchant = {
     installed: '已安裝',
     management: '外掛管理',
     pluginCenter: '外掛中心',
-    pluginCenterIntro: '已安裝外掛集中在專屬控制欄中，官方市集則隨時可用，方便您新增下一個能力。',
+    pluginCenterIntro: '依需求安裝付款、物流、行銷等外掛，擴充商店功能。',
     pluginCenterDescription: '直接進入各外掛工作台，在同一處完成設定、切換與市集管理。',
     installedCollection: '已安裝外掛',
     viewInstalled: '檢視已安裝外掛',

@@ -1549,7 +1549,7 @@ export const merchant = {
     installed: 'Installed',
     management: 'Plugins',
     pluginCenter: 'Plugin center',
-    pluginCenterIntro: 'Installed plugins live in a dedicated control rail, while the official marketplace stays ready for the next capability you want to add.',
+    pluginCenterIntro: 'Find and install plugins for payments, shipping, marketing and more.',
     pluginCenterDescription: 'Jump straight into each plugin workspace, keep configuration close, and manage the official catalog from one place.',
     installedCollection: 'Installed plugins',
     viewInstalled: 'View installed plugins',

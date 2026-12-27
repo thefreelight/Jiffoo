@@ -31,7 +31,8 @@ import {
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Loader2, Settings, Upload } from 'lucide-react';
+import { PageHero } from '@/components/list/list-kit';
+import { Loader2, LayoutGrid, Upload } from 'lucide-react';
 import { useT, useLocale } from 'shared/src/i18n/react';
 import { resolveApiErrorMessage } from '@/lib/error-utils';
 import { useRouter } from 'next/navigation';
@@ -158,46 +159,46 @@ export function PluginsManager() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
-        <div className="space-y-3">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-            <h2 className="text-[28px] font-bold tracking-tight text-slate-950">
-              {view === 'installed'
-                ? getText('merchant.plugins.installedCollection', 'Installed plugins')
-                : record
-                  ? getText('merchant.plugins.licensedPluginCenter', 'Licensed plugins')
-                  : getText('merchant.plugins.marketplace', 'Official plugin marketplace')}
-              {view === 'installed' && installedCount !== undefined && (
-                <span className="ml-2 inline-flex rounded-full bg-blue-50 px-3 py-1 align-middle text-sm font-semibold tabular-nums text-blue-700">{installedCount}</span>
-              )}
-            </h2>
-            {(record || view === 'installed') && <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-              {view === 'installed'
-                ? getText('merchant.plugins.installedCollectionDescription', 'Manage and update your installed plugins.')
-                : getText('merchant.plugins.pluginCenterManagedIntro', 'Plugins included in your package.')}
-            </p>}
+    <div className="space-y-5">
+      {view === 'marketplace' ? (
+        <PageHero
+          art="plugins"
+          title={record
+            ? getText('merchant.plugins.licensedPluginCenter', 'Licensed plugins')
+            : getText('merchant.plugins.marketplace', 'Official plugin marketplace')}
+          description={record
+            ? getText('merchant.plugins.pluginCenterManagedIntro', 'Plugins included in your package.')
+            : getText('merchant.plugins.pluginCenterIntro', 'Find and install plugins for your store.')}
+        />
+      ) : (
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-950">
+            {getText('merchant.plugins.installedCollection', 'Installed plugins')}
+            {installedCount !== undefined && (
+              <span className="ml-2 inline-flex rounded-full bg-blue-50 px-3 py-1 align-middle text-sm font-semibold tabular-nums text-blue-700">{installedCount}</span>
+            )}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">{getText('merchant.plugins.installedCollectionDescription', 'Manage and update your installed plugins.')}</p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3 empty:hidden">
+        {view === 'marketplace' && (
+          <>
+            <div className="mr-auto inline-flex items-center gap-2 text-sm text-slate-600">
+              <span className={platformConnectionStatus?.marketplaceReady ? 'h-2 w-2 rounded-full bg-emerald-500' : 'h-2 w-2 rounded-full bg-slate-400'} />
+              {platformConnectionStatus?.marketplaceReady
+                ? getText('merchant.extensions.marketplaceReadyChip', 'Marketplace ready')
+                : getText('merchant.extensions.platformUnboundShort', 'Not connected')}
             </div>
-            {view === 'marketplace' ? (
-              <div className="flex flex-wrap items-center gap-3">
-              <Button asChild variant="outline" className="rounded-lg bg-white">
-                <Link href={`/${locale}/plugins?view=installed`}>
-                  <Settings className="mr-2 h-4 w-4" />
-                  {getText('merchant.plugins.installedCollection', 'Installed plugins')}
-                  {installedCount !== undefined && <span className="ml-2 tabular-nums text-slate-500">{installedCount}</span>}
-                </Link>
-              </Button>
-              <div className={platformConnectionStatus?.marketplaceReady
-                ? 'inline-flex w-fit items-center gap-2 rounded-full bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700'
-                : 'inline-flex w-fit items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-sm font-medium text-slate-600'}>
-                <span className={platformConnectionStatus?.marketplaceReady ? 'h-2 w-2 rounded-full bg-emerald-500' : 'h-2 w-2 rounded-full bg-slate-400'} />
-                {platformConnectionStatus?.marketplaceReady
-                  ? getText('merchant.extensions.marketplaceReadyChip', 'Marketplace ready')
-                  : getText('merchant.extensions.platformUnboundShort', 'Not connected')}
-              </div></div>
-            ) : null}
-          </div>
-
+            <Button asChild variant="outline" className="h-9 rounded-lg bg-white">
+              <Link href={`/${locale}/plugins?view=installed`}>
+                <LayoutGrid aria-hidden="true" className="mr-2 h-4 w-4 text-blue-600" />
+                {getText('merchant.plugins.installedCollection', 'Installed plugins')}
+                {installedCount !== undefined && <span className="ml-2 tabular-nums text-slate-500">{installedCount}</span>}
+              </Link>
+            </Button>
+          </>
+        )}
           {view === 'marketplace' && record?.offerKind === 'theme_first_solution' ? (
             <Button asChild variant="outline" className="rounded-lg">
               <Link href={`/${locale}/package`}>
@@ -209,7 +210,7 @@ export function PluginsManager() {
           {process.env.NEXT_PUBLIC_JIFFOO_DEPLOYMENT === 'self-hosted' ? <PluginUpload testSigningMode={false} /> : view === 'marketplace' && !(officialCatalogData?.officialMarketOnly || record) ? (
             <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
               <DialogTrigger asChild>
-                <Button className="rounded-lg shadow-lg shadow-blue-500/20">
+                <Button className="h-9 rounded-lg">
                   <Upload className="mr-2 h-4 w-4" />
                   {getText('merchant.plugins.uploadTitle', 'Upload Plugin')}
                 </Button>

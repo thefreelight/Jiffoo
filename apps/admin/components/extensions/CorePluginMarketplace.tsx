@@ -91,7 +91,7 @@ function MarketplaceRow({ entry, testSigningMode }: { entry: MarketplaceEntry; t
   return (
     <article
       aria-label={entry.name}
-      className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 [overflow-wrap:anywhere] transition hover:border-blue-200 hover:shadow-md"
+      className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_30px_rgba(15,23,42,0.04)] [overflow-wrap:anywhere] transition hover:border-blue-200 hover:shadow-md"
     >
       <header className="flex items-center gap-3">
         <ExtensionAvatar
@@ -99,7 +99,7 @@ function MarketplaceRow({ entry, testSigningMode }: { entry: MarketplaceEntry; t
           name={entry.name}
           slug={entry.slug}
           category={capabilities[0]}
-          className="h-12 w-12 shrink-0"
+          className="h-10 w-10 shrink-0"
         />
         <div className="min-w-0">
           <h3 className="text-base font-semibold tracking-tight text-slate-950">{entry.name}</h3>
@@ -232,7 +232,7 @@ export function CorePluginMarketplace() {
           type="search"
           aria-label={t('common.actions.search')}
           placeholder={t('common.actions.search')}
-          className="h-11 rounded-xl border-slate-200 bg-white pl-11"
+          className="h-11 rounded-lg border-slate-200 bg-white pl-11"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

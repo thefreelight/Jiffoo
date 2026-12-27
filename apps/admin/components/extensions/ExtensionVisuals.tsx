@@ -1,5 +1,6 @@
 'use client';
 
+import { LIST_ICON_TONES } from '@/components/list/list-kit';
 import { useState } from 'react';
 import { useT } from 'shared/src/i18n/react';
 
@@ -66,62 +67,62 @@ import {
 } from 'lucide-react';
 
 const pluginIcons = new Map<string, [LucideIcon, string]>([
-  ['seo', [Search, 'bg-blue-600 text-white']],
-  ['programmatic-seo', [Files, 'bg-blue-600 text-white']],
-  ['aeo-booster', [MessageSquareText, 'bg-blue-600 text-white']],
-  ['creator-crm', [Contact, 'bg-blue-600 text-white']],
-  ['lead-capture', [UserPlus, 'bg-blue-600 text-white']],
-  ['google-auth', [KeyRound, 'bg-blue-600 text-white']],
-  ['facebook-auth', [LockKeyhole, 'bg-blue-600 text-white']],
-  ['apple-auth', [Fingerprint, 'bg-blue-600 text-white']],
-  ['identity', [Fingerprint, 'bg-blue-600 text-white']],
-  ['security', [ShieldCheck, 'bg-blue-600 text-white']],
-  ['ai-api-hub', [Cpu, 'bg-violet-600 text-white']],
-  ['ai', [Cpu, 'bg-violet-600 text-white']],
-  ['imager-ai', [ImagePlus, 'bg-violet-600 text-white']],
-  ['media-storage', [Images, 'bg-violet-600 text-white']],
-  ['i18n', [Languages, 'bg-violet-600 text-white']],
-  ['stripe', [CreditCard, 'bg-violet-600 text-white']],
-  ['subscription', [CalendarClock, 'bg-violet-600 text-white']],
-  ['wallet', [Wallet, 'bg-emerald-600 text-white']],
-  ['payment', [CreditCard, 'bg-emerald-600 text-white']],
-  ['currency', [Coins, 'bg-emerald-600 text-white']],
-  ['yipay', [Banknote, 'bg-emerald-600 text-white']],
-  ['paypal', [WalletCards, 'bg-emerald-600 text-white']],
-  ['affiliate', [Handshake, 'bg-emerald-600 text-white']],
-  ['attribution', [Network, 'bg-emerald-600 text-white']],
-  ['analytics', [ChartColumn, 'bg-emerald-600 text-white']],
-  ['traffic-analytics', [ChartNoAxesCombined, 'bg-emerald-600 text-white']],
-  ['shipping', [Truck, 'bg-orange-600 text-white']],
-  ['fulfillment', [PackageCheck, 'bg-orange-600 text-white']],
-  ['tax', [ReceiptText, 'bg-orange-600 text-white']],
-  ['pdf-invoice', [FileText, 'bg-orange-600 text-white']],
-  ['coupon', [TicketPercent, 'bg-orange-600 text-white']],
-  ['marketing', [Megaphone, 'bg-orange-600 text-white']],
-  ['push', [BellRing, 'bg-orange-600 text-white']],
-  ['notification', [BellRing, 'bg-orange-600 text-white']],
-  ['reviews', [MessageSquareHeart, 'bg-rose-600 text-white']],
-  ['wishlist', [Heart, 'bg-rose-600 text-white']],
-  ['support-hub', [Headset, 'bg-rose-600 text-white']],
-  ['social', [MessagesSquare, 'bg-rose-600 text-white']],
-  ['email-campaigns', [Send, 'bg-rose-600 text-white']],
-  ['email', [Mail, 'bg-rose-600 text-white']],
-  ['smtp-email', [MailCheck, 'bg-rose-600 text-white']],
-  ['email-inbox', [Inbox, 'bg-rose-600 text-white']],
-  ['resend', [SendHorizontal, 'bg-rose-600 text-white']],
-  ['odoo', [Workflow, 'bg-teal-600 text-white']],
-  ['integration', [Cable, 'bg-teal-600 text-white']],
-  ['operations', [SlidersHorizontal, 'bg-teal-600 text-white']],
-  ['cms', [PanelsTopLeft, 'bg-teal-600 text-white']],
-  ['content', [BookOpen, 'bg-teal-600 text-white']],
-  ['content-archive', [Archive, 'bg-teal-600 text-white']],
-  ['game-stats', [Gamepad2, 'bg-teal-600 text-white']],
-  ['bokmoo-connect', [Bluetooth, 'bg-teal-600 text-white']],
-  ['hermes-bridge', [Waypoints, 'bg-teal-600 text-white']],
-  ['remoteradar-jobs', [BriefcaseBusiness, 'bg-teal-600 text-white']],
-  ['remoteradar-applications', [ClipboardList, 'bg-teal-600 text-white']],
-  ['girls-importer', [Import, 'bg-teal-600 text-white']],
-  ['firepath-core', [Route, 'bg-teal-600 text-white']],
+  ['seo', [Search, LIST_ICON_TONES.blue]],
+  ['programmatic-seo', [Files, LIST_ICON_TONES.blue]],
+  ['aeo-booster', [MessageSquareText, LIST_ICON_TONES.blue]],
+  ['creator-crm', [Contact, LIST_ICON_TONES.blue]],
+  ['lead-capture', [UserPlus, LIST_ICON_TONES.blue]],
+  ['google-auth', [KeyRound, LIST_ICON_TONES.blue]],
+  ['facebook-auth', [LockKeyhole, LIST_ICON_TONES.blue]],
+  ['apple-auth', [Fingerprint, LIST_ICON_TONES.blue]],
+  ['identity', [Fingerprint, LIST_ICON_TONES.blue]],
+  ['security', [ShieldCheck, LIST_ICON_TONES.blue]],
+  ['ai-api-hub', [Cpu, LIST_ICON_TONES.purple]],
+  ['ai', [Cpu, LIST_ICON_TONES.purple]],
+  ['imager-ai', [ImagePlus, LIST_ICON_TONES.purple]],
+  ['media-storage', [Images, LIST_ICON_TONES.purple]],
+  ['i18n', [Languages, LIST_ICON_TONES.purple]],
+  ['stripe', [CreditCard, LIST_ICON_TONES.purple]],
+  ['subscription', [CalendarClock, LIST_ICON_TONES.purple]],
+  ['wallet', [Wallet, LIST_ICON_TONES.green]],
+  ['payment', [CreditCard, LIST_ICON_TONES.green]],
+  ['currency', [Coins, LIST_ICON_TONES.green]],
+  ['yipay', [Banknote, LIST_ICON_TONES.green]],
+  ['paypal', [WalletCards, LIST_ICON_TONES.green]],
+  ['affiliate', [Handshake, LIST_ICON_TONES.green]],
+  ['attribution', [Network, LIST_ICON_TONES.green]],
+  ['analytics', [ChartColumn, LIST_ICON_TONES.green]],
+  ['traffic-analytics', [ChartNoAxesCombined, LIST_ICON_TONES.green]],
+  ['shipping', [Truck, LIST_ICON_TONES.orange]],
+  ['fulfillment', [PackageCheck, LIST_ICON_TONES.orange]],
+  ['tax', [ReceiptText, LIST_ICON_TONES.orange]],
+  ['pdf-invoice', [FileText, LIST_ICON_TONES.orange]],
+  ['coupon', [TicketPercent, LIST_ICON_TONES.orange]],
+  ['marketing', [Megaphone, LIST_ICON_TONES.orange]],
+  ['push', [BellRing, LIST_ICON_TONES.orange]],
+  ['notification', [BellRing, LIST_ICON_TONES.orange]],
+  ['reviews', [MessageSquareHeart, LIST_ICON_TONES.red]],
+  ['wishlist', [Heart, LIST_ICON_TONES.red]],
+  ['support-hub', [Headset, LIST_ICON_TONES.red]],
+  ['social', [MessagesSquare, LIST_ICON_TONES.red]],
+  ['email-campaigns', [Send, LIST_ICON_TONES.red]],
+  ['email', [Mail, LIST_ICON_TONES.red]],
+  ['smtp-email', [MailCheck, LIST_ICON_TONES.red]],
+  ['email-inbox', [Inbox, LIST_ICON_TONES.red]],
+  ['resend', [SendHorizontal, LIST_ICON_TONES.red]],
+  ['odoo', [Workflow, LIST_ICON_TONES.blue]],
+  ['integration', [Cable, LIST_ICON_TONES.blue]],
+  ['operations', [SlidersHorizontal, LIST_ICON_TONES.blue]],
+  ['cms', [PanelsTopLeft, LIST_ICON_TONES.blue]],
+  ['content', [BookOpen, LIST_ICON_TONES.blue]],
+  ['content-archive', [Archive, LIST_ICON_TONES.blue]],
+  ['game-stats', [Gamepad2, LIST_ICON_TONES.blue]],
+  ['bokmoo-connect', [Bluetooth, LIST_ICON_TONES.blue]],
+  ['hermes-bridge', [Waypoints, LIST_ICON_TONES.blue]],
+  ['remoteradar-jobs', [BriefcaseBusiness, LIST_ICON_TONES.blue]],
+  ['remoteradar-applications', [ClipboardList, LIST_ICON_TONES.blue]],
+  ['girls-importer', [Import, LIST_ICON_TONES.blue]],
+  ['firepath-core', [Route, LIST_ICON_TONES.blue]],
 ]);
 
 type ExtensionKind = 'plugin' | 'theme';
@@ -158,7 +159,7 @@ function resolveExtensionPalette(slug: string, kind: ExtensionKind, category?: s
   }
 
   const [icon, shell] = pluginIcons.get(slug) ??
-    pluginIcons.get(category ?? '') ?? [Puzzle, 'bg-slate-100 text-slate-600'];
+    pluginIcons.get(category ?? '') ?? [Puzzle, LIST_ICON_TONES.slate];
   return { icon, shell };
 }
 
@@ -188,7 +189,7 @@ export function ExtensionAvatar({ slug, name, kind, thumbnailUrl, category, clas
     <div
       className={cn(
         'flex items-center justify-center',
-        kind === 'plugin' ? 'rounded-xl' : 'rounded-2xl shadow-lg',
+        kind === 'plugin' ? 'rounded-lg' : 'rounded-2xl shadow-lg',
         palette.shell,
         className
       )}

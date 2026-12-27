@@ -183,7 +183,7 @@ export function OfficialPluginsCatalog({
 
   return (
     <section className="space-y-5">
-      <div className="space-y-4">
+      <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_30px_rgba(15,23,42,0.04)] sm:p-5">
         {managedPackage ? (
           <Alert className="mt-4 border-blue-200 bg-blue-50 text-blue-900">
             <AlertTitle>{getText('merchant.plugins.managedModeActive', 'Managed Mode active')}</AlertTitle>
@@ -242,7 +242,7 @@ export function OfficialPluginsCatalog({
         ) : null}
 
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-          <div className="relative flex-1">
+          <div className="relative col-span-2 min-[400px]:col-span-1">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
               type="search"
@@ -250,26 +250,26 @@ export function OfficialPluginsCatalog({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={getText('merchant.extensions.searchOfficialPlugins', 'Search official plugins')}
-              className="h-11 rounded-xl border-slate-200 bg-white pl-11 shadow-none"
+              className="h-11 rounded-lg border-slate-200 bg-white pl-11 shadow-none"
             />
           </div>
           <select
             aria-label={getText('common.actions.sort', 'Sort')}
             value={sortByName ? 'name' : 'featured'}
             onChange={(event) => setSortByName(event.target.value === 'name')}
-            className="h-11 max-w-[38vw] rounded-xl border border-slate-200 bg-white px-3 text-sm"
+            className="col-span-2 h-11 min-[400px]:col-span-1 rounded-lg border border-slate-200 bg-white px-3 text-sm"
           >
             <option value="featured">{getText('merchant.extensions.featured', 'Featured')}</option>
             <option value="name">{getText('merchant.plugins.sortName', 'Name')}</option>
           </select>
-          <div className="col-span-2 flex gap-1 overflow-x-auto pb-1 sm:flex-wrap">
+          <div className="col-span-2 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
             {['all', ...categories].map((entry) => (
               <button
                 key={entry}
                 type="button"
                 aria-pressed={(categories.includes(category) ? category : 'all') === entry}
                 onClick={() => setCategory(entry)}
-                className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white"
+                className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:border-blue-200 hover:text-blue-700 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
               >
                 {entry === 'all'
                   ? getText('common.labels.all', 'All')
@@ -404,7 +404,7 @@ export function OfficialPluginsCatalog({
               return (
                 <Card
                   key={item.slug}
-                  className="min-w-0 rounded-2xl border-slate-200 bg-white shadow-none transition hover:border-blue-200 hover:shadow-md focus-within:border-blue-300"
+                  className="min-w-0 rounded-2xl border-slate-200/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.04)] transition hover:border-blue-200 hover:shadow-md focus-within:border-blue-300"
                 >
                   <CardContent className="flex h-full flex-col gap-4 p-5 [overflow-wrap:anywhere]">
                     <div className="flex items-center gap-3">
@@ -414,7 +414,7 @@ export function OfficialPluginsCatalog({
                         name={zhName(item)}
                         kind="plugin"
                         thumbnailUrl={item.thumbnailUrl}
-                        className="h-12 w-12 shrink-0"
+                        className="h-10 w-10 shrink-0"
                       />
                       <div className="min-w-0">
                         <h3 className="text-base font-semibold tracking-tight text-slate-950">{zhName(item)}</h3>
