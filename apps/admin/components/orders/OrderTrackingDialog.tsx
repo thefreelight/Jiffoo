@@ -84,7 +84,7 @@ export function OrderTrackingDialog({ order, open, onOpenChange }: OrderTracking
 
       // 2. Also include any manual shipments recorded directly on the order
       try {
-        const detailRes = await ordersApi.getOrder(order.id)
+        const detailRes = await ordersApi.getById(order.id)
         const detail = unwrapApiResponse<any>(detailRes)
         const orderShipments = Array.isArray(detail?.shipments) ? detail.shipments : []
         for (const s of orderShipments) {
