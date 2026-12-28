@@ -390,11 +390,27 @@
     ["circle", { cx: "12", cy: "10", r: "3", key: "ilqhr7" }]
   ]);
 
+  // node_modules/lucide-react/dist/esm/icons/maximize-2.js
+  var Maximize2 = createLucideIcon("Maximize2", [
+    ["polyline", { points: "15 3 21 3 21 9", key: "mznyad" }],
+    ["polyline", { points: "9 21 3 21 3 15", key: "1avn1i" }],
+    ["line", { x1: "21", x2: "14", y1: "3", y2: "10", key: "ota7mn" }],
+    ["line", { x1: "3", x2: "10", y1: "21", y2: "14", key: "1atl0r" }]
+  ]);
+
   // node_modules/lucide-react/dist/esm/icons/menu.js
   var Menu = createLucideIcon("Menu", [
     ["line", { x1: "4", x2: "20", y1: "12", y2: "12", key: "1e0a9i" }],
     ["line", { x1: "4", x2: "20", y1: "6", y2: "6", key: "1owob3" }],
     ["line", { x1: "4", x2: "20", y1: "18", y2: "18", key: "yk5zj1" }]
+  ]);
+
+  // node_modules/lucide-react/dist/esm/icons/minimize-2.js
+  var Minimize2 = createLucideIcon("Minimize2", [
+    ["polyline", { points: "4 14 10 14 10 20", key: "11kfnr" }],
+    ["polyline", { points: "20 10 14 10 14 4", key: "rlmsce" }],
+    ["line", { x1: "14", x2: "21", y1: "10", y2: "3", key: "o5lafz" }],
+    ["line", { x1: "3", x2: "10", y1: "21", y2: "14", key: "1atl0r" }]
   ]);
 
   // node_modules/lucide-react/dist/esm/icons/minus.js
@@ -427,6 +443,12 @@
     ["path", { d: "M12 22V12", key: "d0xqtd" }],
     ["path", { d: "m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7", key: "yx3hmr" }],
     ["path", { d: "m7.5 4.27 9 5.15", key: "1c824w" }]
+  ]);
+
+  // node_modules/lucide-react/dist/esm/icons/pause.js
+  var Pause = createLucideIcon("Pause", [
+    ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", key: "zuxfzm" }],
+    ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", key: "1okwgv" }]
   ]);
 
   // node_modules/lucide-react/dist/esm/icons/pencil-line.js
@@ -462,6 +484,11 @@
         key: "1v9wt8"
       }
     ]
+  ]);
+
+  // node_modules/lucide-react/dist/esm/icons/play.js
+  var Play = createLucideIcon("Play", [
+    ["polygon", { points: "6 3 20 12 6 21 6 3", key: "1oa8hb" }]
   ]);
 
   // node_modules/lucide-react/dist/esm/icons/plus.js
@@ -702,6 +729,19 @@
     ],
     ["path", { d: "M16 9a5 5 0 0 1 0 6", key: "1q6k2b" }],
     ["path", { d: "M19.364 18.364a9 9 0 0 0 0-12.728", key: "ijwkga" }]
+  ]);
+
+  // node_modules/lucide-react/dist/esm/icons/volume-x.js
+  var VolumeX = createLucideIcon("VolumeX", [
+    [
+      "path",
+      {
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
+        key: "uqj9uw"
+      }
+    ],
+    ["line", { x1: "22", x2: "16", y1: "9", y2: "15", key: "1ewh16" }],
+    ["line", { x1: "16", x2: "22", y1: "9", y2: "15", key: "5ykzw1" }]
   ]);
 
   // node_modules/lucide-react/dist/esm/icons/wallet-cards.js
@@ -11598,7 +11638,7 @@
       poster: `${base}/bokmoo-promo-poster-1280.jpg`,
       posterLarge: `${base}/bokmoo-promo-poster-1920.jpg`,
       muted: `${base}/bokmoo-promo-1080p-muted.mp4`,
-      mutedSmall: `${base}/bokmoo-promo-720p-muted.mp4`,
+      mutedSmall: `${base}/bokmoo-promo-1080p-muted.mp4`,
       sound: `${base}/bokmoo-promo-1080p.mp4`
     };
   }
@@ -11646,7 +11686,7 @@
       poster,
       posterLarge,
       muted: !isUnmodifiedPromoDefault(mutedSetting, EN_PROMO_DEFAULTS.muted) && mutedSetting ? mutedSetting : localizedFilm.muted,
-      mutedSmall: !isUnmodifiedPromoDefault(mutedSmallSetting, EN_PROMO_DEFAULTS.mutedSmall) && mutedSmallSetting ? mutedSmallSetting : localizedFilm.mutedSmall,
+      mutedSmall: mutedSmallSetting && mutedSmallSetting !== PROMO_FILM_ROOT + "/en/bokmoo-promo-720p-muted.mp4" && !isUnmodifiedPromoDefault(mutedSmallSetting, EN_PROMO_DEFAULTS.mutedSmall) ? mutedSmallSetting : localizedFilm.mutedSmall,
       sound: !isUnmodifiedPromoDefault(soundSetting, EN_PROMO_DEFAULTS.sound) && soundSetting ? soundSetting : localizedFilm.sound
     };
     const catalogSetting = String(siteConfig.catalogProducts ?? "").trim().toLowerCase();
@@ -18795,207 +18835,155 @@
   }
 
   // packages/shop-themes/bokmoo/src/components/PromoFilm.tsx
-  function attempt(video, refused) {
-    let playing;
-    try {
-      playing = typeof video.play === "function" ? video.play() : void 0;
-    } catch {
-      refused();
-      return;
-    }
-    if (playing && typeof playing.catch === "function") playing.catch(refused);
-  }
   var PromoFilm = react_default.memo(function PromoFilm2({ locale, config }) {
-    const resolved = resolveBokmooSiteConfig(config, locale).promoFilm;
-    const filmKey = resolved ? [resolved.poster, resolved.posterLarge, resolved.muted, resolved.mutedSmall, resolved.sound].join(" ") : "";
-    const film = react_default.useMemo(() => resolved, [filmKey]);
-    const t = (copy) => pickCopy(locale, copy);
-    const frameRef = react_default.useRef(null);
-    const videoRef = react_default.useRef(null);
-    const armed = react_default.useRef(false);
-    const [state, setState] = react_default.useState("poster");
-    const [missing, setMissing] = react_default.useState(false);
-    react_default.useEffect(() => {
-      const frame2 = frameRef.current;
-      armed.current = false;
-      if (!film || !frame2) return;
-      let cancelled = false;
-      const arm = () => {
-        if (cancelled || armed.current) return;
-        armed.current = true;
-        setState("loading");
-      };
-      if (typeof IntersectionObserver === "undefined") {
-        arm();
-        return () => {
-          cancelled = true;
-        };
-      }
-      const observer = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return;
-          observer.disconnect();
-          arm();
-        },
-        { rootMargin: "0px 0px -120px 0px" }
-      );
-      observer.observe(frame2);
-      return () => {
-        cancelled = true;
-        observer.disconnect();
-      };
-    }, [film]);
-    react_default.useEffect(() => {
-      const video = videoRef.current;
-      if (!film || !video || state !== "loading") return;
-      const narrow = window.matchMedia?.("(max-width: 768px)").matches ?? false;
-      const reducedMotion2 = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-      const saveData = navigator.connection?.saveData === true;
-      if (reducedMotion2 || saveData) {
-        setState("poster");
-        return;
-      }
-      const source = narrow ? film.mutedSmall : film.muted;
-      if (video.getAttribute("src") === source) return;
-      video.src = source;
-      video.load();
-      attempt(video, () => setState("poster"));
-    }, [film, state]);
-    if (!film || missing) return null;
-    const watchWithSound = () => {
-      const video = videoRef.current;
-      if (!video) return;
-      video.src = film.sound;
-      setState("sound");
-      video.load();
-      attempt(video, () => setState("poster"));
-    };
-    return /* @__PURE__ */ jsxs("section", { className: "bokmoo-film", "data-purpose": "promo-film", "data-state": state, "aria-labelledby": "bokmoo-promo-film-heading", children: [
-      /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-head", children: [
-        /* @__PURE__ */ jsx("span", { className: "bokmoo-film-eyebrow", children: t({ en: "Brand Film", hans: "\u54C1\u724C\u5BA3\u4F20\u7247", hant: "\u54C1\u724C\u5BA3\u50B3\u7247", ja: "\u30D6\u30E9\u30F3\u30C9\u30E0\u30FC\u30D3\u30FC", ko: "\uBE0C\uB79C\uB4DC \uD544\uB984", fr: "Film de marque", de: "Markenfilm" }) }),
-        /* @__PURE__ */ jsx("h2", { className: "bokmoo-film-heading", id: "bokmoo-promo-film-heading", children: t({ en: "See BOKMOO in 50 Seconds", hans: "50 \u79D2\u770B\u61C2 BOKMOO", hant: "50 \u79D2\u770B\u61C2 BOKMOO", ja: "50 \u79D2\u3067\u308F\u304B\u308B BOKMOO", ko: "50\uCD08 \uB9CC\uC5D0 \uBCF4\uB294 BOKMOO", fr: "D\xE9couvrez BOKMOO en 50 secondes", de: "BOKMOO in 50 Sekunden erleben" }) }),
-        /* @__PURE__ */ jsx("p", { className: "bokmoo-film-lead", children: t({
-          en: "From inserting the card to switching travel eSIM profiles over Bluetooth in the app.",
-          hans: "\u4ECE\u53D6\u51FA\u5C0F\u5361\u63D2\u8FDB\u624B\u673A\uFF0C\u5230\u84DD\u7259\u76F4\u8FDE App \u5207\u6362\u5168\u7403 eSIM \u5957\u9910\uFF0C\u4E00\u955C\u770B\u61C2\u3002",
-          hant: "\u5F9E\u53D6\u51FA\u5C0F\u5361\u63D2\u9032\u624B\u6A5F\uFF0C\u5230\u85CD\u7259\u76F4\u9023 App \u5207\u63DB\u5168\u7403 eSIM \u65B9\u6848\uFF0C\u4E00\u93E1\u770B\u61C2\u3002",
-          ja: "\u30AB\u30FC\u30C9\u306E\u633F\u5165\u304B\u3089 Bluetooth \u3067\u306E eSIM \u5207\u308A\u66FF\u3048\u307E\u3067\u3001\u30A2\u30D7\u30EA\u64CD\u4F5C\u3092 1 \u672C\u3067\u7D39\u4ECB\u3002",
-          ko: "\uCE74\uB4DC \uC0BD\uC785\uBD80\uD130 \uBE14\uB8E8\uD22C\uC2A4 \uC571 \uC804\uD658\uAE4C\uC9C0, \uAE00\uB85C\uBC8C eSIM \uC0AC\uC6A9 \uACFC\uC815\uC744 \uD55C\uB208\uC5D0 \uD655\uC778\uD558\uC138\uC694.",
-          fr: "De l\u2019insertion de la carte au changement de profils eSIM en Bluetooth dans l\u2019application.",
-          de: "Vom Einlegen der Karte bis zum Bluetooth-Wechsel Ihrer Reise-eSIM-Profile in der App."
-        }) })
-      ] }),
-      /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-frame", ref: frameRef, children: [
-        /* @__PURE__ */ jsx(
-          "video",
-          {
-            ref: videoRef,
-            className: "bokmoo-film-video",
-            loop: state !== "sound",
-            muted: state !== "sound",
-            controls: state === "sound",
-            playsInline: true,
-            preload: "none",
-            "aria-label": t({
-              en: "BOKMOO \u2014 One Card, One World. A 50-second film with captions.",
-              hans: "BOKMOO\u2014\u2014\u4E00\u5F20\u5361\uFF0C\u8FDE\u4E16\u754C\u300250 \u79D2\u5BA3\u4F20\u7247\uFF0C\u5E26\u5B57\u5E55\u3002",
-              hant: "BOKMOO\u2014\u2014\u4E00\u5F35\u5361\uFF0C\u9023\u4E16\u754C\u300250 \u79D2\u5BA3\u50B3\u7247\uFF0C\u5E36\u5B57\u5E55\u3002",
-              ja: "BOKMOO \u2014 \u4E00\u679A\u306E\u30AB\u30FC\u30C9\u3067\u3001\u4E16\u754C\u3092\u3064\u306A\u3050\u3002\u5B57\u5E55\u4ED8\u304D\u306E 50 \u79D2\u306E\u7D39\u4ECB\u52D5\u753B\u3002",
-              ko: "BOKMOO \u2014 \uD558\uB098\uC758 \uCE74\uB4DC, \uD558\uB098\uC758 \uC138\uACC4. \uC790\uB9C9\uC774 \uC788\uB294 50\uCD08 \uC601\uC0C1.",
-              fr: "BOKMOO \u2014 Une carte, un monde. Un film de 50 secondes, sous-titr\xE9.",
-              de: "BOKMOO \u2014 Eine Karte, eine Welt. Ein 50-Sekunden-Film mit Untertiteln."
-            }),
-            onPlaying: () => setState((current) => current === "loading" ? "playing" : current),
-            onError: () => setState("poster")
-          }
-        ),
-        /* @__PURE__ */ jsx(
-          "img",
-          {
-            className: "bokmoo-film-poster",
-            src: film.poster,
-            srcSet: film.posterLarge ? `${film.poster} 1280w, ${film.posterLarge} 1920w` : void 0,
-            sizes: "(min-width: 1152px) 1104px, (min-width: 640px) calc(100vw - 3rem), calc(100vw - 2rem)",
-            alt: "",
-            loading: "lazy",
-            decoding: "async",
-            onError: () => setMissing(true)
-          }
-        ),
-        state === "sound" ? null : /* @__PURE__ */ jsxs("button", { className: "bokmoo-film-sound", type: "button", onClick: watchWithSound, children: [
-          /* @__PURE__ */ jsx(Volume2, { className: "h-4 w-4", "aria-hidden": "true" }),
-          /* @__PURE__ */ jsx("span", { children: t({ en: "Watch with sound", hans: "\u5E26\u58F0\u97F3\u89C2\u770B", hant: "\u5E36\u8072\u97F3\u89C0\u770B", ja: "\u97F3\u58F0\u3042\u308A\u3067\u898B\u308B", ko: "\uC18C\uB9AC \uCF1C\uC11C \uBCF4\uAE30", fr: "Voir avec le son", de: "Mit Ton ansehen" }) })
-        ] })
-      ] })
-    ] });
-  });
-  var PromoFilmModal = react_default.memo(function PromoFilmModal2({
-    open,
-    onClose,
-    locale,
-    config
-  }) {
     const film = resolveBokmooSiteConfig(config, locale).promoFilm;
-    const videoRef = react_default.useRef(null);
-    const t = (copy) => pickCopy(locale, copy);
-    react_default.useEffect(() => {
-      if (!open) return;
-      const onKeyDown = (event) => {
-        if (event.key === "Escape") onClose();
-      };
-      document.addEventListener("keydown", onKeyDown);
-      const video = videoRef.current;
-      if (video) {
-        attempt(video, () => void 0);
-      }
-      return () => {
-        document.removeEventListener("keydown", onKeyDown);
-        if (video && typeof video.pause === "function") video.pause();
-      };
-    }, [open, onClose]);
-    if (!open || !film) return null;
-    return /* @__PURE__ */ jsx(
-      "div",
-      {
-        "aria-label": t({ en: "BOKMOO product film", hans: "BOKMOO \u4EA7\u54C1\u77ED\u7247", hant: "BOKMOO \u7522\u54C1\u77ED\u7247", ja: "BOKMOO \u88FD\u54C1\u30E0\u30FC\u30D3\u30FC", ko: "BOKMOO \uC81C\uD488 \uC601\uC0C1", fr: "Film produit BOKMOO", de: "BOKMOO Produktfilm" }),
-        "aria-modal": "true",
-        className: "bokmoo-film-modal-backdrop",
-        "data-purpose": "promo-film-modal",
-        onClick: (event) => {
-          if (event.target === event.currentTarget) onClose();
-        },
-        role: "dialog",
-        children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-modal-box", children: [
-          /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-modal-bar", children: [
-            /* @__PURE__ */ jsx("span", { className: "bokmoo-film-modal-title", children: t({ en: "BOKMOO \xB7 Product Film (00:36)", hans: "BOKMOO \xB7 \u4EA7\u54C1\u77ED\u7247\uFF0800:36\uFF09", hant: "BOKMOO \xB7 \u7522\u54C1\u77ED\u7247\uFF0800:36\uFF09", ja: "BOKMOO \xB7 \u88FD\u54C1\u30E0\u30FC\u30D3\u30FC\uFF0800:36\uFF09", ko: "BOKMOO \xB7 \uC81C\uD488 \uC601\uC0C1 (00:36)", fr: "BOKMOO \xB7 Film produit (00:36)", de: "BOKMOO \xB7 Produktfilm (00:36)" }) }),
-            /* @__PURE__ */ jsxs(
-              "button",
-              {
-                "aria-label": t({ en: "Close film", hans: "\u5173\u95ED\u77ED\u7247", hant: "\u95DC\u9589\u77ED\u7247", ja: "\u52D5\u753B\u3092\u9589\u3058\u308B", ko: "\uC601\uC0C1 \uB2EB\uAE30", fr: "Fermer la vid\xE9o", de: "Video schlie\xDFen" }),
-                className: "bokmoo-film-modal-close",
-                onClick: onClose,
-                type: "button",
-                children: [
-                  /* @__PURE__ */ jsx(X, { className: "h-4 w-4", "aria-hidden": "true" }),
-                  /* @__PURE__ */ jsx("span", { children: t({ en: "Close", hans: "\u5173\u95ED", hant: "\u95DC\u9589", ja: "\u9589\u3058\u308B", ko: "\uB2EB\uAE30", fr: "Fermer", de: "Schlie\xDFen" }) })
-                ]
-              }
-            )
-          ] }),
-          /* @__PURE__ */ jsx(
-            "video",
-            {
-              className: "bokmoo-film-modal-video",
-              controls: true,
-              playsInline: true,
-              poster: film.posterLarge || film.poster,
-              ref: videoRef,
-              src: film.sound
-            }
-          )
-        ] })
-      }
-    );
+    if (!film) return null;
+    return /* @__PURE__ */ jsx(Player, { film, locale }, JSON.stringify(film));
   });
+  function Player({ film, locale }) {
+    const frame2 = react_default.useRef(null);
+    const ref = react_default.useRef(null);
+    const resumeAt = react_default.useRef(0);
+    const [playing, setPlaying] = react_default.useState(false);
+    const [muted, setMuted] = react_default.useState(true);
+    const [full, setFull] = react_default.useState(false);
+    const [failed, setFailed] = react_default.useState(false);
+    const [expanded, setExpanded] = react_default.useState(false);
+    const t = (en, hans, hant, ja, ko, fr, de) => pickCopy(locale, { en, hans, hant, ja, ko, fr, de });
+    const title = t(
+      "BOKMOO brand film",
+      "BOKMOO \u54C1\u724C\u5BA3\u4F20\u7247",
+      "BOKMOO \u54C1\u724C\u5BA3\u50B3\u7247",
+      "BOKMOO \u7D39\u4ECB\u52D5\u753B",
+      "BOKMOO \uBE0C\uB79C\uB4DC \uC601\uC0C1",
+      "Film de marque BOKMOO",
+      "BOKMOO Markenfilm"
+    );
+    function play(video) {
+      void video.play()?.catch(() => {
+        if (video.paused) setPlaying(false);
+      });
+    }
+    react_default.useEffect(() => {
+      const video = ref.current;
+      if (!video) return;
+      const onFull = () => setFull(document.fullscreenElement === frame2.current);
+      document.addEventListener("fullscreenchange", onFull);
+      const saveData = navigator.connection?.saveData;
+      if (!saveData && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches && !video.hasAttribute("src")) {
+        video.muted = true;
+        video.src = window.matchMedia?.("(max-width: 768px)").matches ? film.mutedSmall : film.muted;
+        video.load();
+        play(video);
+      }
+      return () => document.removeEventListener("fullscreenchange", onFull);
+    }, [film.muted, film.mutedSmall]);
+    react_default.useEffect(() => {
+      if (!expanded) return;
+      const escape = (event) => {
+        if (event.key === "Escape") setExpanded(false);
+      };
+      document.addEventListener("keydown", escape);
+      return () => document.removeEventListener("keydown", escape);
+    }, [expanded]);
+    function togglePlayback() {
+      const video = ref.current;
+      if (playing) return video.pause();
+      if (!video.hasAttribute("src") || failed) {
+        setFailed(false);
+        video.src = film.sound;
+        video.load();
+      }
+      play(video);
+    }
+    function toggleSound() {
+      const video = ref.current;
+      const resume = playing || !video.paused || !video.hasAttribute("src");
+      if (muted && video.getAttribute("src") !== film.sound) {
+        resumeAt.current = video.currentTime;
+        video.src = film.sound;
+        video.load();
+      }
+      video.muted = !muted;
+      setMuted(video.muted);
+      if (!video.muted && resume) play(video);
+    }
+    async function fullscreen() {
+      if (expanded) return setExpanded(false);
+      const video = ref.current;
+      try {
+        if (document.fullscreenElement === frame2.current) await document.exitFullscreen();
+        else if (frame2.current?.requestFullscreen) await frame2.current.requestFullscreen();
+        else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+        else setExpanded(true);
+      } catch {
+        setExpanded(true);
+      }
+    }
+    return /* @__PURE__ */ jsx("section", { className: "bokmoo-film", "data-purpose": "promo-film", "aria-label": title, children: /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-frame", "data-expanded": expanded || void 0, ref: frame2, children: [
+      /* @__PURE__ */ jsx(
+        "video",
+        {
+          className: "bokmoo-film-video",
+          ref,
+          "aria-label": title,
+          muted,
+          playsInline: true,
+          loop: true,
+          preload: "auto",
+          poster: film.poster,
+          onPlaying: () => setPlaying(true),
+          onPause: () => setPlaying(false),
+          onVolumeChange: (event) => setMuted(event.currentTarget.muted),
+          onError: () => {
+            setPlaying(false);
+            setFailed(true);
+          },
+          onLoadedMetadata: (event) => {
+            if (resumeAt.current > 0) event.currentTarget.currentTime = resumeAt.current;
+            resumeAt.current = 0;
+          }
+        }
+      ),
+      /* @__PURE__ */ jsxs("div", { className: "bokmoo-film-controls", children: [
+        /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            onClick: togglePlayback,
+            "aria-label": playing ? t("Pause", "\u6682\u505C", "\u66AB\u505C", "\u4E00\u6642\u505C\u6B62", "\uC77C\uC2DC \uC815\uC9C0", "Pause", "Pause") : t("Play", "\u64AD\u653E", "\u64AD\u653E", "\u518D\u751F", "\uC7AC\uC0DD", "Lecture", "Abspielen"),
+            children: playing ? /* @__PURE__ */ jsx(Pause, { fill: "currentColor" }) : /* @__PURE__ */ jsx(Play, { fill: "currentColor" })
+          }
+        ),
+        /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            onClick: toggleSound,
+            "aria-label": muted ? t("Unmute", "\u5F00\u542F\u58F0\u97F3", "\u958B\u555F\u8072\u97F3", "\u97F3\u58F0\u3092\u30AA\u30F3", "\uC74C\uC18C\uAC70 \uD574\uC81C", "Activer le son", "Ton ein") : t("Mute", "\u9759\u97F3", "\u975C\u97F3", "\u30DF\u30E5\u30FC\u30C8", "\uC74C\uC18C\uAC70", "Couper le son", "Ton aus"),
+            children: muted ? /* @__PURE__ */ jsx(VolumeX, {}) : /* @__PURE__ */ jsx(Volume2, {})
+          }
+        ),
+        /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            onClick: fullscreen,
+            "aria-label": full || expanded ? t(
+              "Exit fullscreen",
+              "\u9000\u51FA\u5168\u5C4F",
+              "\u9000\u51FA\u5168\u87A2\u5E55",
+              "\u5168\u753B\u9762\u3092\u7D42\u4E86",
+              "\uC804\uCCB4 \uD654\uBA74 \uC885\uB8CC",
+              "Quitter le plein \xE9cran",
+              "Vollbild verlassen"
+            ) : t("Fullscreen", "\u5168\u5C4F", "\u5168\u87A2\u5E55", "\u5168\u753B\u9762", "\uC804\uCCB4 \uD654\uBA74", "Plein \xE9cran", "Vollbild"),
+            children: full || expanded ? /* @__PURE__ */ jsx(Minimize2, {}) : /* @__PURE__ */ jsx(Maximize2, {})
+          }
+        )
+      ] })
+    ] }) });
+  }
 
   // packages/shop-themes/bokmoo/src/lib/card-art.ts
   var CARD_FACE = { width: 560, height: 796 };
@@ -20178,7 +20166,6 @@
     );
     const [searchValue, setSearchValue] = react_default.useState("");
     const [destPrices, setDestPrices] = react_default.useState({});
-    const [filmOpen, setFilmOpen] = react_default.useState(false);
     const mallLocale = locale === "zh-Hans" || locale === "zh-Hant" ? locale : "en";
     const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
     const submitSearch = (event) => {
@@ -20220,42 +20207,17 @@
           }) })
         ] }),
         /* @__PURE__ */ jsx(HeroFloatingCard, { label: heroCardAlt }),
-        /* @__PURE__ */ jsxs("div", { className: "bokmoo-hero-bottom", children: [
-          /* @__PURE__ */ jsxs(
-            "button",
-            {
-              className: "bokmoo-hero-watch",
-              "data-purpose": "watch-film-trigger",
-              onClick: () => setFilmOpen(true),
-              type: "button",
-              children: [
-                /* @__PURE__ */ jsx("span", { className: "bokmoo-hero-watch-ring", "aria-hidden": "true", children: /* @__PURE__ */ jsxs("svg", { viewBox: "0 0 80 80", "aria-hidden": "true", children: [
-                  /* @__PURE__ */ jsx("circle", { cx: "40", cy: "40", r: "38", fill: "#04050866", stroke: "currentColor", strokeWidth: "1.6" }),
-                  /* @__PURE__ */ jsx("path", { fill: "currentColor", d: "M33 26L55 40 33 54Z" })
-                ] }) }),
-                /* @__PURE__ */ jsx("span", { className: "bokmoo-hero-watch-label", children: t({
-                  en: "Watch Film  00:36",
-                  hans: "\u89C2\u770B\u77ED\u7247 00:36",
-                  hant: "\u89C0\u770B\u77ED\u7247 00:36",
-                  ja: "\u30E0\u30FC\u30D3\u30FC\u3092\u898B\u308B 00:36",
-                  ko: "\uC601\uC0C1 \uBCF4\uAE30 00:36",
-                  fr: "Voir le film 00:36",
-                  de: "Film ansehen 00:36"
-                }) })
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsx("p", { className: "bokmoo-hero-mobile-meta", "data-purpose": "hero-proof", children: t({
-            en: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ Destinations",
-            hans: "\u652F\u4ED8\u5B9D \xB7 \u5FAE\u4FE1\u652F\u4ED8 \xB7 Apple Pay \xB7 Stripe \xB7 \u8986\u76D6 190+ \u56FD\u5BB6",
-            hant: "\u652F\u4ED8\u5BF6 \xB7 \u5FAE\u4FE1\u652F\u4ED8 \xB7 Apple Pay \xB7 Stripe \xB7 \u8986\u84CB 190+ \u570B\u5BB6",
-            ja: "Alipay\u30FBWeChat Pay\u30FBApple Pay\u30FBStripe \xB7 190+ \u306E\u56FD\u3068\u5730\u57DF",
-            ko: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ \uAD6D\uAC00 \uC9C0\uC6D0",
-            fr: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ destinations",
-            de: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ Reiseziele"
-          }) })
-        ] })
+        /* @__PURE__ */ jsx("div", { className: "bokmoo-hero-bottom", children: /* @__PURE__ */ jsx("p", { className: "bokmoo-hero-mobile-meta", "data-purpose": "hero-proof", children: t({
+          en: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ Destinations",
+          hans: "\u652F\u4ED8\u5B9D \xB7 \u5FAE\u4FE1\u652F\u4ED8 \xB7 Apple Pay \xB7 Stripe \xB7 \u8986\u76D6 190+ \u56FD\u5BB6",
+          hant: "\u652F\u4ED8\u5BF6 \xB7 \u5FAE\u4FE1\u652F\u4ED8 \xB7 Apple Pay \xB7 Stripe \xB7 \u8986\u84CB 190+ \u570B\u5BB6",
+          ja: "Alipay\u30FBWeChat Pay\u30FBApple Pay\u30FBStripe \xB7 190+ \u306E\u56FD\u3068\u5730\u57DF",
+          ko: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ \uAD6D\uAC00 \uC9C0\uC6D0",
+          fr: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ destinations",
+          de: "Alipay \xB7 WeChat Pay \xB7 Apple Pay \xB7 Stripe \xB7 190+ Reiseziele"
+        }) }) })
       ] }),
+      /* @__PURE__ */ jsx(PromoFilm, { config, locale }),
       /* @__PURE__ */ jsx(
         HardwareSection,
         {
@@ -20601,8 +20563,7 @@
             }
           )
         ] })
-      ] }) }),
-      /* @__PURE__ */ jsx(PromoFilmModal, { config, locale, onClose: () => setFilmOpen(false), open: filmOpen })
+      ] }) })
     ] });
   });
 
@@ -21692,9 +21653,9 @@
     if (!value || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).catch(() => void 0);
   }
-  function getPollDelay(attempt2) {
-    if (attempt2 < 10) return 3e3;
-    if (attempt2 < 22) return 1e4;
+  function getPollDelay(attempt) {
+    if (attempt < 10) return 3e3;
+    if (attempt < 22) return 1e4;
     return 0;
   }
   var OrderSuccessPage = react_default.memo(function OrderSuccessPage2({
@@ -21712,7 +21673,7 @@
       isVerifying ? "processing" : "idle"
     );
     const [errorMessage, setErrorMessage] = react_default.useState("");
-    const [attempt2, setAttempt] = react_default.useState(0);
+    const [attempt, setAttempt] = react_default.useState(0);
     const [orderKind, setOrderKind] = react_default.useState(
       orderId2 ? "checking" : "esim"
     );
@@ -21759,7 +21720,7 @@
     react_default.useEffect(() => {
       if (!orderId2 || orderKind !== "esim") return;
       if (status !== "processing" && status !== "idle") return;
-      const delay2 = getPollDelay(attempt2);
+      const delay2 = getPollDelay(attempt);
       if (delay2 <= 0) {
         setErrorMessage("Fulfillment is taking longer than expected. Please refresh or contact support.");
         return;
@@ -21769,7 +21730,7 @@
         void loadInstallSession();
       }, delay2);
       return () => window.clearTimeout(timer);
-    }, [attempt2, loadInstallSession, orderId2, orderKind, status]);
+    }, [attempt, loadInstallSession, orderId2, orderKind, status]);
     const isReady = status === "ready" || status === "installed";
     const isPendingPayment = status === "pending_payment";
     const supportEmail = installSession?.support?.email || site.supportEmail;
@@ -22790,7 +22751,7 @@
         supportEmail: "support@bokmoo.com",
         promoPoster: "/extensions/media/promo/v6/en/bokmoo-promo-poster-1280.jpg",
         promoMutedVideo: "/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4",
-        promoMutedVideoSmall: "/extensions/media/promo/v6/en/bokmoo-promo-720p-muted.mp4",
+        promoMutedVideoSmall: "/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4",
         promoSoundVideo: "/extensions/media/promo/v6/en/bokmoo-promo-1080p.mp4",
         catalogProducts: "cards"
       }
@@ -23535,184 +23496,64 @@ body[data-theme='bokmoo'] ::selection {
 }
 /* <<< Sale display end */
 
-/* >>> Promo film (the brand film band on the home page). Keep this block byte-identical
-   in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+/* >>> Promo film */
 .bokmoo-film {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: 2.5rem 1rem 1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  width: min(1200px, calc(100% - 2rem));
+  margin: clamp(20px, 4vw, 56px) auto;
 }
-
-.bokmoo-film-head {
-  max-width: 40rem;
-  margin: 0 auto 1.5rem;
-  text-align: center;
-}
-
-.bokmoo-film-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid rgba(229, 195, 101, 0.35);
-  border-radius: 999px;
-  background: rgba(229, 195, 101, 0.08);
-  color: #e5c365;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.bokmoo-film-heading {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: normal;
-  margin: 0.75rem 0 0;
-  color: var(--bokmoo-ink);
-  font-size: 1.65rem;
-  font-weight: 500;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-}
-
-.bokmoo-film-lead {
-  margin: 0.5rem 0 0;
-  color: var(--bokmoo-copy);
-  font-size: 0.92rem;
-  line-height: 1.55;
-}
-
 .bokmoo-film-frame {
   position: relative;
-  overflow: hidden;
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(229, 195, 101, 0.32);
-  border-radius: 1.25rem;
-  background: #0a0a0a;
-  box-shadow: 0 32px 72px -28px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  border-radius: clamp(12px, 1.5vw, 20px);
+  overflow: hidden;
+  background: #000;
 }
-
+.bokmoo-film-frame:fullscreen { border-radius: 0; }
+.bokmoo-film-frame[data-expanded] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+html:has(.bokmoo-film-frame[data-expanded]) { overflow: hidden; }
 .bokmoo-film-video {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
-
-.bokmoo-film-poster {
+.bokmoo-film-controls {
   position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: opacity 0.45s ease;
-}
-
-.bokmoo-film[data-state="playing"] .bokmoo-film-poster,
-.bokmoo-film[data-state="sound"] .bokmoo-film-poster {
-  opacity: 0;
-}
-
-.bokmoo-film-sound {
-  position: absolute;
-  right: 1rem;
-  bottom: 1rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid rgba(229, 195, 101, 0.55);
-  border-radius: 999px;
-  background: rgba(13, 13, 13, 0.78);
-  color: #f4efe6;
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-}
-
-.bokmoo-film-sound:hover,
-.bokmoo-film-sound:focus-visible {
-  border-color: #e5c365;
-  color: #e5c365;
-}
-
-@media (min-width: 640px) {
-  .bokmoo-film {
-    padding: 3.25rem 1.5rem 1.5rem;
-  }
-
-  .bokmoo-film-heading {
-    font-size: 2.1rem;
-  }
-}
-.bokmoo-film-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
+  inset: auto 0 0;
+  padding: clamp(10px, 1.8vw, 22px);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background: rgba(4, 5, 8, 0.9);
-  backdrop-filter: blur(12px);
+  gap: 10px;
+  pointer-events: none;
 }
-
-.bokmoo-film-modal-box {
-  width: min(94vw, 68rem);
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 1rem;
-  background: #08090b;
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.85);
-}
-
-.bokmoo-film-modal-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1.1rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.bokmoo-film-modal-title {
-  color: #e5c365;
-  font-size: 0.82rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
-.bokmoo-film-modal-close {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #f3f4f6;
-  font-size: 0.8rem;
+.bokmoo-film-controls button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #ffffff45;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(15 15 20 / 44%);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 2px 10px #0002;
   cursor: pointer;
+  pointer-events: auto;
 }
-
-.bokmoo-film-modal-close:hover {
-  border-color: #e5c365;
-  color: #e5c365;
-}
-
-.bokmoo-film-modal-video {
-  display: block;
-  width: 100%;
-  max-height: 78vh;
-  background: #000000;
+.bokmoo-film-controls button:first-child { margin-inline-end: auto; }
+.bokmoo-film-controls button:hover { background: rgb(0 0 0 / 65%); }
+.bokmoo-film-controls button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.bokmoo-film-controls svg { width: 17px; height: 17px; }
+@media (pointer: coarse) {
+  .bokmoo-film-controls button { width: 44px; height: 44px; }
 }
 /* <<< Promo film end */
 
@@ -25625,45 +25466,10 @@ body[data-theme='bokmoo'] ::selection {
   padding: 0 1rem;
 }
 
-.bokmoo-hero-watch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  padding: 0.62rem 1.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(12, 15, 22, 0.72);
-  color: #f5f6f8;
-  font-size: 0.9rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
-  transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
-}
 
-.bokmoo-hero-watch:hover {
-  border-color: #e5c365;
-  color: #efca83;
-}
 
-.bokmoo-hero-watch-ring {
-  display: inline-flex;
-  width: 1.8rem;
-  height: 1.8rem;
-  color: #e5c365;
-  transition: transform 0.25s ease;
-}
 
-.bokmoo-hero-watch-ring svg {
-  width: 100%;
-  height: 100%;
-}
 
-.bokmoo-hero-watch:hover .bokmoo-hero-watch-ring {
-  transform: scale(1.08);
-}
 
 .bokmoo-hero-mobile-meta {
   margin: 0;
@@ -25701,50 +25507,15 @@ body[data-theme='bokmoo'] ::selection {
     bottom: 25.5%;
   }
 
-  .bokmoo-hero-bottom {
-    bottom: 5.2%;
-  }
+  .bokmoo-hero-bottom { display: none; }
 
-  .bokmoo-hero-watch {
-    flex-direction: column;
-    gap: 0.7rem;
-    padding: 0;
-    border: none;
-    background: transparent;
-    backdrop-filter: none;
-    font-size: clamp(0.95rem, 1.35vw, 1.3rem);
-    color: #fafafa;
-  }
 
-  .bokmoo-hero-watch-ring {
-    width: clamp(3.8rem, 5vw, 5rem);
-    height: clamp(3.8rem, 5vw, 5rem);
-    color: #ffffff;
-  }
 
   .bokmoo-hero-mobile-meta {
     display: none;
   }
 }
 
-/* Explicitly keep standalone PromoFilm heading visible if rendered elsewhere */
-.bokmoo-film-heading {
-  position: static;
-  width: auto;
-  height: auto;
-  padding: 0;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: normal;
-  border: 0;
-  color: #f4f4f6;
-  font-size: clamp(1.5rem, 3vw, 2.25rem);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
 
 /* 3. App Showcase (Desktop Left Copy + Right Real PhoneCardPage) */
 .bokmoo-app-section {
@@ -26429,7 +26200,7 @@ details[open] summary .faq-icon { transform: rotate(45deg); }
     meta: {
       ...existingMeta,
       slug: "bokmoo",
-      version: "1.1.103",
+      version: "1.1.104",
       target: "shop"
     }
   };

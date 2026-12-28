@@ -1,7 +1,7 @@
 import { Christmas } from './Christmas';
 import React from 'react';
 import type { HomePageProps } from 'shared/src/types/theme';
-import { PromoFilmModal } from './PromoFilm';
+import { PromoFilm } from './PromoFilm';
 import { HardwareSection } from './HardwareSection';
 import { goToHardware, useHardwareHash } from '../lib/hardware';
 import { HeroFloatingCard } from './CardArt';
@@ -53,7 +53,6 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
 
   const [searchValue, setSearchValue] = React.useState('');
   const [destPrices, setDestPrices] = React.useState<Record<string, number>>({});
-  const [filmOpen, setFilmOpen] = React.useState(false);
 
   const mallLocale = locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en';
   const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
@@ -108,32 +107,7 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         {/* Centered 3D floating Bluetooth card with golden edge & water reflection */}
         <HeroFloatingCard label={heroCardAlt} />
 
-        {/* Centered circular watch-film trigger (opens real narrated product film modal) */}
         <div className="bokmoo-hero-bottom">
-          <button
-            className="bokmoo-hero-watch"
-            data-purpose="watch-film-trigger"
-            onClick={() => setFilmOpen(true)}
-            type="button"
-          >
-            <span className="bokmoo-hero-watch-ring" aria-hidden="true">
-              <svg viewBox="0 0 80 80" aria-hidden="true">
-                <circle cx="40" cy="40" r="38" fill="#04050866" stroke="currentColor" strokeWidth="1.6" />
-                <path fill="currentColor" d="M33 26L55 40 33 54Z" />
-              </svg>
-            </span>
-            <span className="bokmoo-hero-watch-label">
-              {t({
-                en: 'Watch Film  00:36',
-                hans: '观看短片 00:36',
-                hant: '觀看短片 00:36',
-                ja: 'ムービーを見る 00:36',
-                ko: '영상 보기 00:36',
-                fr: 'Voir le film 00:36',
-                de: 'Film ansehen 00:36',
-              })}
-            </span>
-          </button>
           <p className="bokmoo-hero-mobile-meta" data-purpose="hero-proof">
             {t({
               en: 'Alipay · WeChat Pay · Apple Pay · Stripe · 190+ Destinations',
@@ -147,6 +121,8 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
           </p>
         </div>
       </section>
+
+      <PromoFilm config={config} locale={locale} />
 
       {/* 2. Dual Architectural Plinths + Centered Atelier Comparison Table */}
       <HardwareSection
@@ -541,8 +517,6 @@ export const HomePage = React.memo(function HomePage({ locale, config, onNavigat
         </div>
       </section>
 
-      {/* Cinema modal for the brand film */}
-      <PromoFilmModal config={config} locale={locale} onClose={() => setFilmOpen(false)} open={filmOpen} />
     </div>
   );
 });
