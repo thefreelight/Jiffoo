@@ -83,6 +83,8 @@ try {
   assertDeployment(manifest, release);
   for (const role of roles) assertImage(manifest, role, JSON.parse(readFileSync(join(inspection, role + '.json'))));
 
+  const hostScript = join(source, 'deploy/private/private-host.sh');
+  assert.ok(!readFileSync(hostScript).includes(0x0d), 'Frozen private host script must have LF line endings');
   for (const file of ['private-host.sh', 'check-compose.mjs']) cpSync(join(source, 'deploy/private', file), join(root, file));
   cpSync(join(source, 'docs/self-hosted-private-install.md'), join(root, 'INSTALL.md'));
   const env = readFileSync(join(release, 'deploy/compose/.env.example'), 'utf8').replace(/^EXTENSION_MARKETPLACE_URL=.*/m, 'EXTENSION_MARKETPLACE_URL=')

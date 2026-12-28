@@ -1,5 +1,6 @@
 deploy/compose/*.sh text eol=lf
 deploy/release/*.sh text eol=lf
+deploy/private/*.sh text eol=lf
 deploy/compose/*.envsh text eol=lf
 bin/jiffoo-host text eol=lf
 apps/admin/app/default-tokens.css text eol=lf
