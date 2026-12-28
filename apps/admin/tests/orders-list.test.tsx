@@ -82,6 +82,27 @@ it('shows global status counts, the quantity sum, an absolute store-time header 
   expect(container.textContent).toContain('1–20 of 25');
   expect(container.textContent).not.toMatch(/Transaction|Ledger|vs yesterday|Stable/);
 });
+it('combines actual order statuses, resets pagination, and exports the same filter', async () => {
+  const exportOrders = vi.spyOn(ordersApi, 'export').mockRejectedValue(new Error('Unavailable'));
+  state.url = 'status=SHIPPED&payment=paid&search=buyer&page=2&sortBy=totalAmount';
+  const container = await mount();
+  const control = container.querySelector('details')!;
+  await act(async () => control.querySelector('summary')!.click());
+  const option = Array.from(control.querySelectorAll('label')).find(label => label.textContent === 'Processing')!.querySelector('input')!;
+  await act(async () => option.click());
+  expect(state.params).toMatchObject({ statuses: 'PROCESSING,SHIPPED', status: undefined, paymentStatus: 'PAID', search: 'buyer', page: 1 });
+  const url = new URLSearchParams(state.url);
+  expect(url.get('statuses')).toBe('PROCESSING,SHIPPED');
+  expect(url.has('status')).toBe(false);
+  expect(url.has('page')).toBe(false);
+  await act(async () => button(en.orders.list.export).click());
+  expect(exportOrders).toHaveBeenCalledWith({ mode: 'filter', filter: expect.objectContaining({ statuses: 'PROCESSING,SHIPPED', status: undefined, paymentStatus: 'PAID', search: 'buyer' }) }, { sortBy: 'totalAmount', sortOrder: 'desc' }, 'en');
+  await act(async () => button('Next').click());
+  expect(state.params).toMatchObject({ statuses: 'PROCESSING,SHIPPED', page: 2 });
+  await act(async () => button('All').click());
+  expect(state.params).toMatchObject({ status: undefined, paymentStatus: 'PAID', search: 'buyer', page: 1 });
+  expect(state.params.statuses).toBeUndefined();
+});
 it('wires tabs, review banner, supported payment options, search and pagination to the list query', async () => {
   await mount();
   await act(async () => button('Next').click()); expect(state.params.page).toBe(2);

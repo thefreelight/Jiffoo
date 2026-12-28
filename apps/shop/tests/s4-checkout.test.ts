@@ -50,18 +50,20 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('requires an explicit new-amount confirmation and submits the new expectedTotal', async () => {
   state.fetch.mockResolvedValueOnce(json({ error: { code: 'QUOTE_CHANGED' } }, 409))
-    .mockResolvedValueOnce(json({ data: { ...quote, subtotal: '15.00', total: '15.00' } }))
-    .mockResolvedValueOnce(json({ data: { items: [{ id: 'line', productId: 'product', variantId: 'variant', productName: 'Product', productImage: '', price: 15, quantity: 1, maxQuantity: 2, subtotal: 15 }], itemCount: 1, subtotal: 15 } }));
+    .mockResolvedValueOnce(json({ data: { items: [{ id: 'line', requiresShipping: true, productId: 'product', variantId: 'updated-variant', productName: 'Product', productImage: '', price: 7.5, quantity: 2, maxQuantity: 2, subtotal: 15 }], itemCount: 2, subtotal: 15 } }))
+    .mockResolvedValueOnce(json({ data: { ...quote, subtotal: '15.00', total: '15.00' } }));
   await (pay(render()).props.onClick as () => Promise<void>)();
   const changed = render();
-  expect((changed.find((node) => node.type === CheckoutSummary)?.props.cart as { items: Array<{ price: number }> }).items[0].price).toBe(15);
+  expect((changed.find((node) => node.type === CheckoutSummary)?.props.cart as { items: Array<{ quantity: number }> }).items[0].quantity).toBe(2);
   expect(text(pay(changed).props.children as ReactNode)).toBe('Confirm new total and pay $15.00');
   expect(changed.some((node) => node.props.role === 'alert' && text(node.props.children as ReactNode).includes('The total is now $15.00'))).toBe(true);
   state.fetch.mockResolvedValueOnce(json({ data: { id: 'order' } }, 201)).mockResolvedValueOnce(json({ data: { action: { type: 'instructions' } } }));
   await (pay(changed).props.onClick as () => Promise<void>)();
   const create = state.fetch.mock.calls.filter(([url]) => url === '/bff/orders');
   expect(JSON.parse(create[0][1].body).expectedTotal).toBe('10.00');
-  expect(JSON.parse(create[1][1].body).expectedTotal).toBe('15.00');
+  expect(JSON.parse(create[1][1].body)).toMatchObject({
+    expectedTotal: '15.00', items: [{ productId: 'product', variantId: 'updated-variant', quantity: 2 }],
+  });
   expect(state.assign).toHaveBeenCalledWith('/en/checkout/complete?order=order');
 });
 it('clears an unavailable payment method, shows the alert and prevents payment until reselection', async () => {
@@ -104,9 +106,9 @@ it('pays a quote that offers no shipping option with the total of the quote', as
   // A quote of a cart that needs no shipment carries the tax and the total
   // it can rely on, and no shipping option at all.
   const digital: Quote = { currency: 'USD', subtotal: '10.00', tax: '1.00', taxInclusive: false, total: '11.00', shippingOptions: [], paymentMethods: [{ providerSlug: 'manual', displayName: 'Provider supplied name' }] };
-  state.values = [digital, '', 'manual', '', false, false, null];
+  state.values = [digital, 'previous-option', 'manual', '', false, false, null];
   state.fetch.mockResolvedValueOnce(json({ data: { id: 'order' } }, 201)).mockResolvedValueOnce(json({ data: { action: { type: 'instructions' } } }));
-  await (pay(render()).props.onClick as () => Promise<void>)();
+  await (pay(render(false)).props.onClick as () => Promise<void>)();
   const create = state.fetch.mock.calls.filter(([url]) => url === '/bff/orders');
   expect(create).toHaveLength(1);
   const body = JSON.parse(create[0][1].body);
@@ -160,11 +162,37 @@ it('keeps genuine checkout failures visible even after the tax location form has
 
 it('clears a payment provider removed by a changed-total quote before allowing confirmation', async () => {
   state.fetch.mockResolvedValueOnce(json({ error: { code: 'QUOTE_CHANGED' } }, 409))
-    .mockResolvedValueOnce(json({ data: { ...quote, total: '15.00', paymentMethods: [{ providerSlug: 'replacement', displayName: 'Replacement provider' }] } }))
-    .mockResolvedValueOnce(json({ data: { items: [], itemCount: 0, subtotal: 15 } }));
+    .mockResolvedValueOnce(json({ data: render().find(node => node.type === CheckoutSummary)?.props.cart }))
+    .mockResolvedValueOnce(json({ data: { ...quote, total: '15.00', paymentMethods: [{ providerSlug: 'replacement', displayName: 'Replacement provider' }] } }));
   await (pay(render()).props.onClick as () => Promise<void>)();
   const nodes = render();
   expect(pay(nodes).props.disabled).toBe(true);
   expect(nodes.some(node => node.type === 'input' && node.props.name === 'payment' && node.props.checked)).toBe(false);
   expect(state.fetch.mock.calls.filter(([url]) => url === '/bff/orders')).toHaveLength(1);
+});
+
+it.each(['', 'removed-option'])('requires a shipping option offered by the current quote (%s)', async option => {
+  state.values[1] = option;
+  const button = pay(render());
+  expect(button.props.disabled).toBe(true);
+  await (button.props.onClick as () => Promise<void>)();
+  expect(state.fetch).not.toHaveBeenCalled();
+});
+
+it('keeps checkout blocked if the changed cart cannot be refreshed', async () => {
+  state.fetch.mockResolvedValueOnce(json({ error: { code: 'QUOTE_CHANGED' } }, 409)).mockResolvedValueOnce(json({}, 503));
+  await (pay(render()).props.onClick as () => Promise<void>)();
+  expect(pay(render()).props.disabled).toBe(true);
+  expect(state.fetch.mock.calls.map(([url]) => url)).toEqual(['/bff/orders', '/bff/cart']);
+});
+
+it('keeps a second click from submitting while the order is being created', async () => {
+  let complete!: (response: Response) => void;
+  state.fetch.mockReturnValueOnce(new Promise<Response>(resolve => { complete = resolve; }));
+  const click = pay(render()).props.onClick as () => Promise<void>;
+  const first = click();
+  await click();
+  complete(json({}, 400));
+  await first;
+  expect(state.fetch).toHaveBeenCalledOnce();
 });

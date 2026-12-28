@@ -23,6 +23,16 @@ is a Git-conflict-avoidance measure only; it is not a seniority relation.
 
 ## 0. The state of the line
 
+### Phase 4A Self-Hosted order and checkout integration
+
+- Baseline: `1b9ae3f1a539f5496cbff1a60f50c4206746c157`; certified ancestor `98e398b042a5b3c1c746ba8e28b6c8bcbc27b6bf`; read-only reference `8a470a0f3b4fc57a14c535564c8e17b8de26a82f`.
+- API contract: Admin order list, neighbors, filtered CSV and filtered print accept `statuses`, a comma-separated set of persisted Self-Hosted order statuses. It is mutually exclusive with `status`. Unknown names and empty entries return `400 VALIDATION_ERROR`. Payment status and half-open UTC range filters keep their existing semantics.
+- Admin: the status control applies the same set to list, neighbors, CSV and print. Changing statuses resets pagination, while sorting, payment, customer, search and dates retain their own filters. Print returns to the originating list query. Resolved additional-charge refunds show the captured payment identifier, amount, currency and recorded reference.
+- Shop: changed quotes refresh the cart before requoting and require confirmation of the refreshed lines and total. Placement checks the current provider and shipping options and suppresses overlapping submissions. Default and Bokmoo retain the Phase 3 build-time composition.
+- Event delivery diagnosis: the original gate failed six notification cases across `admin-orders`, `order-state-machine`, and `orders`. A single-file replay showed one successfully claimed Core delivery in each failing round while the due count stayed at six or eight as another delivery became due. The test helper now checks the status and attempt count of the same eligible rows across the poll. The added regression uses the real dispatcher, checks that a truly idle poll still fails, then proves two distinct rows each complete once as eligibility changes. Immediate-poll plugin fixtures explicitly schedule only their own deliveries as due; production dispatch, lease fencing, retry scheduling and notification deduplication are unchanged.
+- Integrated follow-up: the first rerun eliminated the false no-progress error but exposed route fixtures whose intended first delivery was not yet eligible for an immediate poll. Notification tests now make exactly one fresh Core delivery for their event type and order due; existing retries and unrelated events remain untouched. The four affected route suites passed 129 tests, and the durable event delivery suite passed 25, including retries, competing workers, lease recovery and stale completion fencing. Independent source review found no blocking issues.
+- Acceptance: use the pinned integration database and Redis with the non-diagnostic quick gate; cover order filter parity and cache isolation, account and checkout contracts, order ownership and idempotency, payment results, and Admin refund presentation. Record the exact selection and planner additions in the gate summary. Browser E2E remains a separate CI job. No schema or migration changes.
+
 ### Affiliate attribution rewrite (2026-11-11, locally verified and uncommitted)
 
 The user authorized replacing both removed legacy affiliate implementations with a generic

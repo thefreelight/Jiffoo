@@ -230,6 +230,7 @@ const adminOrderStatsSchema = {
 export const orderFilterProperties = {
   customerId: { type: 'string', minLength: 1, description: 'Exact customer user ID' },
   status: { type: 'string', enum: orderStatusEnum, description: 'Filter by order status' },
+  statuses: { type: 'string', minLength: 1, maxLength: 256, description: 'Filter by a comma-separated list of order statuses; cannot be combined with status' },
   paymentStatus: { type: 'string', enum: ['PAID', 'UNPAID', 'REFUNDED'], description: 'Unpaid includes pending and failed payments' },
   paymentReview: { type: 'string', enum: ['required'], description: 'Filter orders with unresolved payment reviews' },
   search: { type: 'string', description: 'Search by order number, internal id, customer email, or username' },

@@ -176,6 +176,7 @@ export interface PaginationParams {
   limit?: number;
   search?: string;
   status?: string;
+  statuses?: string;
   role?: string;
   productType?: string;
   paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED';
@@ -382,7 +383,7 @@ export interface OrderPrintResult { matched: number; truncated: boolean; orders:
 export interface OrderPrintRequest { selection: OrderPrintSelection; sort?: { sortBy: 'createdAt' | 'totalAmount'; sortOrder: 'asc' | 'desc' } }
 export const ordersApi = {
   neighbors: (id: string, params: import('./order-list-state').OrderListQuery, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/orders/${id}/neighbors`, { params, signal }),
-  getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId'> = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
+  getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId' | 'statuses'> = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
     apiClient.get('/admin/orders', { params: { page, limit, status, search, paymentStatus, paymentReview, ...options } }),
 
   export: async (selection: { mode: 'ids'; ids: string[] } | { mode: 'filter'; filter: PaginationParams; excludeIds?: string[] }, sort: Pick<PaginationParams, 'sortBy' | 'sortOrder'>, locale: string) => {

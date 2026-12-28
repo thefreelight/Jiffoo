@@ -35,6 +35,9 @@ export default function OrderPrintPage() {
   const c = (key: string, values?: Record<string, string | number>) => t('merchant.bulkActions.print.' + key, values);
   const params = useSearchParams();
   const search = params.toString();
+  const listParams = new URLSearchParams(search);
+  for (const key of ['ids', 'match', 'exclude']) listParams.delete(key);
+  const listSearch = listParams.toString();
   const [answer, setAnswer] = useState<{ key: string; result?: OrderPrintResult; failure?: unknown }>();
   const [reloadToken, setReloadToken] = useState(0);
   const hasSelection = params.get('match') === '1' || list(params.get('ids')).length > 0;
@@ -46,15 +49,11 @@ export default function OrderPrintPage() {
     const run = async () => {
       try {
         const query = orderListQuery('/orders/print?' + search, timezone);
-        const filter = {
-          status: query.status, search: query.search, customerId: query.customerId,
-          paymentStatus: query.paymentStatus, paymentReview: query.paymentReview,
-          createdFrom: query.createdFrom, createdTo: query.createdTo,
-        };
+        const { sortBy, sortOrder, ...filter } = query;
         const selection = new URLSearchParams(search).get('match') === '1'
           ? { mode: 'filter' as const, filter, excludeIds: list(new URLSearchParams(search).get('exclude')) }
           : { mode: 'ids' as const, ids: list(new URLSearchParams(search).get('ids')) };
-        const data = await ordersApi.print({ selection, sort: { sortBy: query.sortBy, sortOrder: query.sortOrder } });
+        const data = await ordersApi.print({ selection, sort: { sortBy, sortOrder } });
         if (!cancelled) setAnswer({ key: requestKey, result: data });
       } catch (error) {
         // The message is resolved while rendering: the payload does not depend on the language.
@@ -80,7 +79,7 @@ export default function OrderPrintPage() {
   return <section className="mx-auto min-w-0 max-w-[900px] space-y-5">
     <style>{printStyles}</style>
     <div data-print-hide className="flex flex-wrap items-center justify-between gap-3">
-      <Link href={'/' + locale + '/orders'} className="text-muted-foreground hover:text-foreground hover:underline">{c('back')}</Link>
+      <Link href={'/' + locale + '/orders' + (listSearch ? '?' + listSearch : '')} className="text-muted-foreground hover:text-foreground hover:underline">{c('back')}</Link>
       <Button type="button" disabled={!orders.length} onClick={() => { if (orders.length) window.print(); }}><Printer aria-hidden="true" className="mr-1.5 size-3.5" />{c('print')}</Button>
     </div>
     <header data-print-hide className="space-y-1">

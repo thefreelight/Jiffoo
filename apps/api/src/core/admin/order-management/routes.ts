@@ -72,8 +72,8 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit, status, search, paymentStatus, paymentReview, sortBy, sortOrder, createdFrom, createdTo, customerId } = request.query as any;
-      const result = await AdminOrderService.getOrders(page, limit, status, search, paymentStatus, paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId });
+      const { page, limit, status, statuses, search, paymentStatus, paymentReview, sortBy, sortOrder, createdFrom, createdTo, customerId } = request.query as OrderFilter & OrderSort & { page?: number; limit?: number };
+      const result = await AdminOrderService.getOrders(page, limit, status, search, paymentStatus, paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses });
       return sendSuccess(reply, result);
     } catch (error) { return sendMappedError(reply, error); }
   });

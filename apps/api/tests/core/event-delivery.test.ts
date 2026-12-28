@@ -29,6 +29,8 @@ import { closePluginDatabase } from '@/core/extensions/runtime/plugin-database';
 import { drainPluginInstallOperations } from '@/core/admin/extension-installer/plugin-migration-operation';
 import { finishCoreProcess } from '@/infra/core-process';
 import { sharedProtection } from '@/infra/shared-protection';
+import { CORE_EVENT_TARGET } from '@/infra/events/core-subscriptions';
+import { deliverCoreEvents } from '../helpers/core-events';
 
 const subscriptions: EventSubscription[] = [{ type: 'order.created', version: 1 }];
 const payload = { id: 'snapshot-order', userId: 'snapshot-user', totalAmount: 10, currency: 'USD', items: [] };
@@ -124,7 +126,13 @@ describe('durable plugin event delivery', () => {
   }
 
   async function emit() {
-    const event = await prisma.$transaction((tx) => emitEvent(tx, 'order.created', 1, randomUUID(), payload));
+    const event = await prisma.$transaction(async tx => {
+      const created = await emitEvent(tx, 'order.created', 1, randomUUID(), payload);
+      // These fixtures drive one poll immediately. Make only this event's
+      // deliveries eligible without changing the production schedule.
+      await tx.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() - interval '1 second' WHERE "eventId" = ${created.id}`;
+      return created;
+    });
     eventIds.push(event.id);
     return event;
   }
@@ -134,7 +142,8 @@ describe('durable plugin event delivery', () => {
     const installation = await plugin();
     const event = await prisma.eventRecord.create({ data: { type: 'order.created', version: 1, aggregateId: payload.id, data: payload } });
     eventIds.push(event.id);
-    await prisma.eventDelivery.create({ data: { eventId: event.id, installationId: installation.id } });
+    const row = await prisma.eventDelivery.create({ data: { eventId: event.id, installationId: installation.id } });
+    await due(row.id);
     await run();
     expect((await delivery(event.id, installation.id)).status).toBe('SUCCEEDED');
     expect((await prisma.eventRecord.findUniqueOrThrow({ where: { id: event.id } })).data).toEqual(payload);
@@ -162,13 +171,45 @@ describe('durable plugin event delivery', () => {
     }
   }
   async function due(id: string) {
-    await prisma.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() WHERE id = ${id}`;
+    // These fixtures exercise an eligible delivery, not the boundary where a
+    // millisecond timestamp rounds past the current database clock.
+    await prisma.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() - interval '1 second' WHERE id = ${id}`;
   }
   async function run(engine = createWorkerEventDelivery(randomUUID())) {
     await engine.runOnce();
     await engine.drain();
     return engine;
   }
+
+  it('recognizes progress when another Core delivery becomes due during the poll', async () => {
+    async function cancelled() {
+      const orderId = randomUUID();
+      const event = await prisma.$transaction(tx => emitEvent(tx, 'order.cancelled', 1, orderId, {
+        id: orderId, orderId, userId: options.adminUserId, reason: 'fixture cancellation',
+      }));
+      eventIds.push(event.id);
+      return delivery(event.id, CORE_EVENT_TARGET);
+    }
+
+    const first = await cancelled();
+    const second = await cancelled();
+    await due(first.id);
+    await prisma.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() + interval '1 hour' WHERE id = ${second.id}`;
+    await expect(deliverCoreEvents(async () => {})).rejects.toThrow('Core event deliveries made no progress');
+
+    let polls = 0;
+    await deliverCoreEvents(async () => {
+      const engine = createWorkerEventDelivery(randomUUID());
+      try { expect(await engine.runOnce()).toBe(1); } finally { await engine.stop(); }
+      if (++polls === 1) {
+        await expectDelivery(await delivery(first.eventId, CORE_EVENT_TARGET), { status: 'SUCCEEDED', attempts: 1 });
+        await expectDelivery(await delivery(second.eventId, CORE_EVENT_TARGET), { status: 'PENDING', attempts: 0 });
+        await due(second.id);
+      }
+    });
+    expect(polls).toBe(2);
+    await expectDelivery(await delivery(second.eventId, CORE_EVENT_TARGET), { status: 'SUCCEEDED', attempts: 1 });
+  });
   function wait(child: ChildProcess, kind: string, requestId?: string, installationId?: string): Promise<Message> {
     return new Promise((resolve, reject) => {
       const listener = (message: Message) => {

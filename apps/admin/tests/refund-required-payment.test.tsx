@@ -47,6 +47,9 @@ it('shows pending and resolved extra refunds and offers an action only for the p
   const container = await render(<OrderDetailPage />);
   expect(container.textContent).toContain(merchant.orders.detailView.refundNotice); expect(container.textContent).toContain('Refund recorded');
   expect(container.textContent).toContain('offline-proof');
+  const resolution = Array.from(container.querySelectorAll('p')).find(row => row.textContent?.includes('Refund recorded'));
+  expect(resolution?.textContent).toContain('$20.00');
+  expect(resolution?.nextElementSibling?.textContent).toBe('capture-2 · offline-proof');
   const actions = Array.from(container.querySelectorAll('button')).filter(button => button.textContent === 'Record offline refund');
   expect(actions).toHaveLength(1);
   await act(async () => actions[0].click());

@@ -1,10 +1,11 @@
 import type { OrderStatus, Prisma } from '@prisma/client';
 import { ApiError } from '@/utils/api-errors';
-import { PaymentStatus } from '@/core/order/policy';
+import { orderStatusValues, PaymentStatus } from '@/core/order/policy';
 
 export interface OrderFilter {
   customerId?: string;
   status?: string;
+  statuses?: string;
   search?: string;
   paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED';
   paymentReview?: 'required';
@@ -18,14 +19,26 @@ export interface OrderSort {
 export type OrderExportSelection = { mode: 'ids'; ids: string[] }
   | { mode: 'filter'; filter: OrderFilter; excludeIds?: string[] };
 
+function orderStatusWhere({ status, statuses }: OrderFilter): Prisma.OrderWhereInput['status'] {
+  if (statuses === undefined) return status ? status as OrderStatus : undefined;
+
+  const allowed = orderStatusValues();
+  const names = statuses.split(',').map(name => name.trim().toUpperCase() as OrderStatus);
+  if (status !== undefined || names.length > allowed.length || names.some(name => !allowed.includes(name))) {
+    throw new ApiError('VALIDATION_ERROR');
+  }
+  return { in: [...new Set(names)].sort() };
+}
+
 export function orderWhere(filter: OrderFilter): Prisma.OrderWhereInput {
   if (filter.createdFrom && filter.createdTo && new Date(filter.createdFrom) > new Date(filter.createdTo)) {
     throw new ApiError('INVALID_TIME_RANGE');
   }
   const search = filter.search?.trim();
+  const status = orderStatusWhere(filter);
   return {
     ...(filter.customerId ? { userId: filter.customerId } : {}),
-    ...(filter.status ? { status: filter.status as OrderStatus } : {}),
+    ...(status ? { status } : {}),
     ...(filter.paymentStatus ? { paymentStatus: filter.paymentStatus === 'UNPAID' ? { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] } : filter.paymentStatus } : {}),
     ...(filter.paymentReview ? { payments: { some: { status: 'REQUIRES_REVIEW', reviewResolution: null } } } : {}),
     ...(filter.createdFrom || filter.createdTo ? { createdAt: {

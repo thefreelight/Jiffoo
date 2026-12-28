@@ -107,7 +107,10 @@ export default function OrderDetailPage() {
         {event.fromStatus === null ? <p>{text('orderPlaced')}</p> : <>{event.fromStatus !== event.toStatus && <p>{text('statusChanged', { status: statusLabel(event.toStatus) })}</p>}{event.toPaymentStatus && event.fromPaymentStatus !== event.toPaymentStatus && <p>{text('paymentChanged', { status: statusLabel(event.toPaymentStatus) })}</p>}</>}
         <p className="text-xs text-faint">{actorLabel(event.actorType)} · <time dateTime={event.at}>{timestamp(event.at)}</time></p>
       </div></li>)}{!hasCreationEvent && <li className="flex gap-3"><span aria-hidden="true" className="mt-[5px] ml-[1px] size-2 shrink-0 rounded-full bg-faint" /><div className="space-y-0.5"><p>{text('orderPlaced')}</p><p className="text-xs text-faint">{text('actorCustomer')} · <time dateTime={order.createdAt}>{timestamp(order.createdAt)}</time></p></div></li>}</ol>
-        {order.refundResolutions?.filter(payment => payment.status === 'resolved').map(payment => <p key={payment.paymentId + payment.providerPaymentId} className="border-t border-border p-4 text-muted-foreground">{t('merchant.orders.refundResolved')} · <span className="break-all font-mono">{payment.reference}</span></p>)}
+        {order.refundResolutions?.filter(payment => payment.status === 'resolved').map(payment => <div key={payment.paymentId + ':' + payment.providerPaymentId} className="space-y-1 border-t border-border p-4 text-muted-foreground">
+          <p>{t('merchant.orders.refundResolved')} · <span className="font-mono">{formatCurrency(payment.amount, payment.currency)}</span></p>
+          <p className="break-all font-mono">{payment.providerPaymentId}{payment.reference && <> · {payment.reference}</>}</p>
+        </div>)}
       </section>
     </div>
     {review && <PaymentReviewDialog orderId={order.id} paymentId={review.paymentId} outcome={review.outcome} onClose={() => setReview(null)} />}

@@ -90,14 +90,14 @@ it('puts the selected order ids into the print link', async () => {
 });
 
 it('puts the matching filter and the excluded ids into the print link', async () => {
-  state.url = 'status=SHIPPED';
+  state.url = 'statuses=PROCESSING%2CSHIPPED';
   const container = await mount(<OrdersPage />);
   await act(async () => container.querySelector<HTMLInputElement>('input[aria-label="Select all orders on this page"]')!.click());
   await act(async () => button('Select all 25 matching orders').click());
   await act(async () => container.querySelector<HTMLInputElement>('input[aria-label="Select order JF-20261012-0001"]')!.click());
   const link = container.querySelector<HTMLAnchorElement>('a[href*="/orders/print"]');
   expect(link?.getAttribute('href')).toContain('match=1');
-  expect(link?.getAttribute('href')).toContain('status=SHIPPED');
+  expect(link?.getAttribute('href')).toContain('statuses=PROCESSING%2CSHIPPED');
   expect(link?.getAttribute('href')).toContain('exclude=order-1');
 });
 
@@ -121,11 +121,11 @@ it('renders the printed orders of the payload and reports the truncation', async
 });
 
 it('rebuilds the filter selection from the print URL', async () => {
-  state.url = 'match=1&status=SHIPPED&payment=paid&search=buyer&exclude=order-1';
+  state.url = 'match=1&statuses=SHIPPED%2CPROCESSING&payment=paid&search=buyer&exclude=order-1';
   await mount(<OrderPrintPage />);
   await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
   expect(state.calls[0]).toEqual({
-    selection: { mode: 'filter', filter: { status: 'SHIPPED', search: 'buyer', customerId: undefined, paymentStatus: 'PAID', paymentReview: undefined, createdFrom: undefined, createdTo: undefined }, excludeIds: ['order-1'] },
+    selection: { mode: 'filter', filter: { status: undefined, statuses: 'PROCESSING,SHIPPED', search: 'buyer', customerId: undefined, paymentStatus: 'PAID', paymentReview: undefined }, excludeIds: ['order-1'] },
     sort: { sortBy: 'createdAt', sortOrder: 'desc' },
   });
 });

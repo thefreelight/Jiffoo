@@ -35,7 +35,7 @@ it('documents CSV success and typed errors along with list filter and sort input
   expect(exported.responses['200'].content['text/csv'].schema).toMatchObject({ type: 'string' });
   for (const status of ['400', '401', '403']) expect(exported.responses[status].content['application/json'].schema).toHaveProperty('properties');
   const inputs = spec.paths['/api/v1/admin/orders/'].get.parameters.map((input: any) => input.name);
-  expect(inputs).toEqual(expect.arrayContaining(['sortBy', 'sortOrder', 'createdFrom', 'createdTo']));
+  expect(inputs).toEqual(expect.arrayContaining(['sortBy', 'sortOrder', 'createdFrom', 'createdTo', 'statuses']));
 });
 
 it.each(['createdAt', 'totalAmount'])('sorts %s both ways with deterministic id tie breaks', async sortBy => {

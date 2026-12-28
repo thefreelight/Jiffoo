@@ -223,8 +223,8 @@ export function useOrders(params: PaginationParams = {}, resolveDates?: () => Pi
   return useQuery({
     queryKey: [...queryKeys.orders, params],
     queryFn: async () => {
-      const { sortBy, sortOrder, createdFrom, createdTo, customerId } = { ...params, ...resolveDates?.() };
-      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, params.paymentStatus, params.paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId });
+      const { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses } = { ...params, ...resolveDates?.() };
+      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, params.paymentStatus, params.paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses });
       const data = unwrapApiResponse(response);
       return {
         data: data.items || [],

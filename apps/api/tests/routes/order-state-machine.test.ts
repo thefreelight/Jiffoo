@@ -7,7 +7,7 @@ import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, deleteAllTestOrders, deleteAllTestProducts } from '../helpers/fixtures';
 import { checkoutTotal } from '../helpers/checkout-total';
-import { deliverCoreEvents } from '../helpers/core-events';
+import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { loadOpenApiSpec } from '../helpers/openapi';
 import { OrderService } from '@/core/order/service';
@@ -445,6 +445,7 @@ describe('ORD-1 order state machine routes', () => {
     const id = await createOrder();
     await pay(id);
     expect((await adminAction(id, 'refund', { idempotencyKey: `refund:${id}` })).statusCode).toBe(200);
+    await makeCoreDeliveryDue('order.refunded', id);
     await deliverCoreEvents();
     const notifications = await prisma.notification.findMany({ where: { relatedId: id, type: 'refunded' } });
     expect(notifications).toHaveLength(1);

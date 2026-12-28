@@ -41,6 +41,7 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   const feedback = getNamespaceMessages(locale, 'common') as typeof common;
   const paymentRequestKey = useRef('');
   const orderRequestKey = useRef('');
+  const placingOrder = useRef(false);
   const purchaseOrigin = useRef(pluginPurchaseOriginId);
   const form = useForm<Address>({ resolver: zodResolver(addressSchema(copy, requiredCountries)), shouldFocusError: true, defaultValues: addressFormValues(initialAddress) });
   const taxForm = useForm<TaxAddress>({ resolver: zodResolver(taxAddressSchema(copy)), shouldFocusError: true, defaultValues: { country: '', state: '', city: '', postalCode: '', addressLine1: '', addressLine2: '' } });
@@ -57,6 +58,9 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   const [taxAddressRequired, setTaxAddressRequired] = useState<false | 'tax' | 'shipping'>(false);
   const [checkPaymentStatus, setCheckPaymentStatus] = useState(false);
   const requiresAddress = taxAddressRequired === 'shipping' || !cartSnapshot.items.length || cartSnapshot.items.some(item => item.requiresShipping);
+  const canPlaceOrder = Boolean(cartSnapshot.items.length && quote?.total && !quote.taxUnavailable
+    && quote.paymentMethods.some(method => method.providerSlug === paymentMethod)
+    && (!quote.shippingOptions.length || quote.shippingOptions.some(option => option.id === shippingOptionId)));
   const availability = useShopAvailability(locale);
   useEffect(() => {
     if (taxAddressRequired === 'tax') taxForm.setFocus('country');
@@ -129,9 +133,9 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   }
 
   async function placeOrder() {
-    if (availability.blocked || checkPaymentStatus) return;
+    if (placingOrder.current || availability.blocked || checkPaymentStatus || !canPlaceOrder || !quote?.total) return;
+    placingOrder.current = true;
     availability.clear();
-    if (!quote?.total || !paymentMethod) return;
     setBusy(true); setError('');
     let orderId = paymentOrderId;
     try {
@@ -143,8 +147,8 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
       const response = await availabilityFetch('/bff/orders', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: cart.items.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })),
-          ...requestAddresses(), shippingOptionId: shippingOptionId || NO_SHIPPING_OPTION, paymentMethod, expectedTotal: quote.total,
+          items: cartSnapshot.items.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })),
+          ...requestAddresses(), shippingOptionId: quote.shippingOptions.length ? shippingOptionId : NO_SHIPPING_OPTION, paymentMethod, expectedTotal: quote.total,
           idempotencyKey: orderRequestKey.current,
           ...(purchaseOrigin.current ? { pluginPurchaseOriginId: purchaseOrigin.current } : {}),
         }),
@@ -154,12 +158,18 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
         showFieldErrors(body);
         if (body.error?.code === 'QUOTE_CHANGED') {
           orderRequestKey.current = '';
-          const next = await requestQuote(shippingOptionId);
-          if (next) {
-            setPriceChanged(true);
-            const cartResponse = await availabilityFetch('/bff/cart', { cache: 'no-store' });
-            if (!cartResponse.ok) throw new Error('Cart refresh failed');
-            setCartSnapshot((await cartResponse.json()).data as Cart);
+          setQuote(null);
+          setPriceChanged(false);
+          const cartResponse = await availabilityFetch('/bff/cart', { cache: 'no-store' });
+          if (!cartResponse.ok) throw new Error('Cart refresh failed');
+          const refreshedCart = (await cartResponse.json()).data as Cart;
+          setCartSnapshot(refreshedCart);
+          if (refreshedCart.items.length && (requiresAddress || !refreshedCart.items.some(item => item.requiresShipping))) {
+            const next = await requestQuote(shippingOptionId);
+            if (next) setPriceChanged(true);
+          } else {
+            setShippingOptionId('');
+            setPaymentMethod('');
           }
         } else if (body.error?.code === 'SHIPPING_METHOD_UNAVAILABLE') {
           orderRequestKey.current = '';
@@ -209,7 +219,7 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
       if (availability.capture(error)) { if (orderId) setPaymentOrderId(orderId); }
       else setError(t.genericError);
     }
-    finally { setBusy(false); }
+    finally { placingOrder.current = false; setBusy(false); }
   }
 
   // The total of the quote is the amount the order computes, so the
@@ -219,7 +229,7 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   const summary = <CheckoutSummary cart={cartSnapshot} quote={quote} shippingOptionId={shippingOptionId} locale={locale} currency={currency} />;
   const inputClass = 'h-10 w-full rounded-md border border-[var(--shop-border-strong)] bg-canvas px-3 aria-invalid:border-destructive';
   const mobileSummary = <details className="mb-5 rounded-lg border border-line p-4 md:hidden">
-      <summary className="flex cursor-pointer justify-between gap-3 font-medium"><span>{copy.summary}</span><span className="tabular-nums">{total || formatPrice(cart.subtotal, locale, currency)}</span></summary>
+      <summary className="flex cursor-pointer justify-between gap-3 font-medium"><span>{copy.summary}</span><span className="tabular-nums">{total || formatPrice(cartSnapshot.subtotal, locale, currency)}</span></summary>
       <div className="pt-4">{summary}</div>
     </details>;
   const primary = <div className="space-y-8">
@@ -282,7 +292,7 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
         {total && <p role="status" aria-label={`${t.total} ${total}`} className="sr-only">{total}</p>}
         {checkPaymentStatus && paymentOrderId ? <Link href={`/${locale}/account/orders/${encodeURIComponent(paymentOrderId)}`}
           className="flex h-12 items-center justify-center rounded-md bg-action px-6 text-[15px] font-medium text-action-ink">{t.viewOrder}</Link>
-          : <button type="button" disabled={busy || availability.blocked || !total || !paymentMethod} onClick={placeOrder}
+          : <button type="button" disabled={busy || availability.blocked || !canPlaceOrder} onClick={placeOrder}
             className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{(priceChanged ? copy.confirmPay : copy.pay).replace('{amount}', total).trim()}</button>}
       </div>;
   const secondary = <><h2 className="mb-4 text-base font-semibold">{copy.summary}</h2>{summary}</>;

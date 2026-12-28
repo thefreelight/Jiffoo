@@ -47,6 +47,43 @@ it('numbers customer orders by creation then id and returns the customer total',
     expect(response.statusCode).toBe(200); expect(response.json().data).toMatchObject({ customerOrderNumber: index + 1, customerOrderCount: 5 });
   }
 });
+it('applies the same grouped status filter to lists, navigation, CSV and print', async () => {
+  const path = '/api/v1/admin/orders';
+  const filter = { customerId: buyer.user.id, statuses: ' pending, PROCESSING,pending ' };
+  const list = (query: Record<string, string>) => app.inject({ method: 'GET', url: path + '?' + new URLSearchParams(query), headers: headers() });
+  const selection = (suffix: string, query: Record<string, string>) => app.inject({ method: 'POST', url: path + suffix, headers: headers(),
+    payload: { selection: { mode: 'filter', filter: query } } });
+
+  const pending = await list({ ...filter, statuses: 'PENDING' });
+  expect(pending.statusCode).toBe(200);
+  expect(pending.json().data.items.map((order: { id: string }) => order.id)).toEqual([ids[2]]);
+
+  const grouped = await list(filter);
+  expect(grouped.statusCode).toBe(200);
+  expect(grouped.json().data.items.map((order: { id: string }) => order.id)).toEqual([...ids].reverse());
+  const cached = await CacheService.getOrderList(1, 20, { paymentStatus: null, paymentReview: null, sortBy: 'createdAt', sortOrder: 'desc',
+    customerId: buyer.user.id, statuses: ['PENDING', 'PROCESSING'] });
+  expect(cached?.total).toBe(5);
+
+  const adjacent = await neighbors(ids[2], filter);
+  expect(adjacent.statusCode).toBe(200);
+  expect(adjacent.json().data).toEqual({ position: 3, total: 5, previousId: ids[3], nextId: ids[1] });
+
+  const orderNumbers = grouped.json().data.items.map((order: { orderNumber: string }) => order.orderNumber);
+  const exported = await selection('/export', filter);
+  expect(exported.statusCode).toBe(200);
+  expect(exported.body.trimEnd().split('\r\n').slice(1).map((row: string) => row.split(',')[0])).toEqual(orderNumbers);
+  const printed = await selection('/print', filter);
+  expect(printed.statusCode).toBe(200);
+  expect(printed.json().data.orders.map((order: { orderNumber: string }) => order.orderNumber)).toEqual(orderNumbers);
+
+  for (const invalid of [{ ...filter, status: 'PENDING' }, { ...filter, statuses: 'PENDING,UNKNOWN' }, { ...filter, statuses: 'PENDING,' }]) {
+    for (const response of await Promise.all([list(invalid), neighbors(ids[2], invalid), selection('/export', invalid), selection('/print', invalid)])) {
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_ERROR');
+    }
+  }
+});
 it.each(['createdAt', 'totalAmount'])('finds first/middle/last neighbours for %s in both directions including ties', async sortBy => {
   for (const sortOrder of ['asc', 'desc']) {
     const ascending = sortBy === 'createdAt' ? ids : [ids[1], ids[4], ids[2], ids[3], ids[0]];
@@ -74,6 +111,6 @@ it('uses the same invalid range error, returns 404 and requires an administrator
     expect(response.statusCode).toBe(token ? 403 : 401);
   }
   const spec = app.swagger().paths['/api/v1/admin/orders/{id}/neighbors'].get;
-  expect(spec.parameters.map((parameter: any) => parameter.name)).toEqual(expect.arrayContaining(['customerId', 'status', 'paymentStatus', 'paymentReview', 'search', 'createdFrom', 'createdTo', 'sortBy', 'sortOrder']));
+  expect(spec.parameters.map((parameter: any) => parameter.name)).toEqual(expect.arrayContaining(['customerId', 'status', 'statuses', 'paymentStatus', 'paymentReview', 'search', 'createdFrom', 'createdTo', 'sortBy', 'sortOrder']));
   for (const status of ['200', '400', '401', '403', '404']) expect(spec.responses[status]).toBeDefined();
 });

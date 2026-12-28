@@ -19,7 +19,7 @@ import path from 'path';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { prisma } from '@/config/database';
 import { checkoutPaymentFixtureSource, installFixturePlugin, removeFixturePlugin, verifiedPaymentFixtureFact } from '../helpers/fixture-plugin';
-import { deliverCoreEvents } from '../helpers/core-events';
+import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { recordCoreDeliveryQueue } from '../helpers/queue-evidence';
 import { CORE_EVENT_TARGET } from '@/infra/events/core-subscriptions';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
@@ -425,6 +425,7 @@ describe('Payments Endpoints', () => {
       // payment transaction committed, so the notification row does not exist
       // while the request is answered.
       expect(await prisma.notification.count({ where: { type: 'order_confirmation', relatedId: testOrderId } })).toBe(0);
+      await makeCoreDeliveryDue('order.confirmed', testOrderId);
       await deliverCoreEvents();
       const confirmations = await prisma.notification.findMany({ where: { type: 'order_confirmation', relatedId: testOrderId } });
       expect(confirmations).toHaveLength(1);
@@ -468,6 +469,7 @@ describe('Payments Endpoints', () => {
         expect(await prisma.notification.count({ where: { type: 'order_confirmation', relatedId: orderId } })).toBe(0);
         // The failure is observable: the outbox records it on the delivery.
         const deliveryWhere = { installationId: CORE_EVENT_TARGET, event: { aggregateId: orderId, type: 'order.confirmed' } };
+        await makeCoreDeliveryDue('order.confirmed', orderId);
         let delivery = await prisma.eventDelivery.findFirst({ where: deliveryWhere });
         for (let round = 0; round < 5 && !delivery?.lastError; round++) {
           await deliverOutboxOnce();
@@ -494,6 +496,7 @@ describe('Payments Endpoints', () => {
       } });
       const delivery = await prisma.eventDelivery.create({ data: { eventId: event.id, installationId: CORE_EVENT_TARGET } });
       try {
+        await makeCoreDeliveryDue('order.confirmed', orderId);
         for (let round = 0; round < 5; round++) {
           await deliverOutboxOnce();
           const settled = await prisma.eventDelivery.findUniqueOrThrow({ where: { id: delivery.id } });
@@ -525,6 +528,7 @@ describe('Payments Endpoints', () => {
       const backedOff = await createConfirmation(clock.future);
       const due = await createConfirmation();
       try {
+        await makeCoreDeliveryDue('order.confirmed', due.aggregateId);
         await deliverCoreEvents();
         expect(await prisma.eventDelivery.findUniqueOrThrow({ where: { id: due.deliveries[0].id } }))
           .toMatchObject({ status: 'SUCCEEDED', attempts: 1, lastError: null });
@@ -575,6 +579,8 @@ describe('Payments Endpoints', () => {
       expect(recorded.statusCode).toBe(200);
       const fact = await verifiedPaymentFixtureFact(paymentFixtureSlug, cardSession.sessionId, `success:${cardOrderId}`);
       expect(await applyNormalizedPluginWebhook(paymentFixtureSlug, fact)).toBe(true);
+      await makeCoreDeliveryDue('payment.succeeded', manualOrderId);
+      await makeCoreDeliveryDue('payment.succeeded', cardOrderId);
       await deliverCoreEvents();
       expect(await prisma.notification.count({ where: { type: 'payment_received', relatedId: manualOrderId } })).toBe(1);
       expect(await prisma.notification.count({ where: { type: 'payment_received', relatedId: cardOrderId } })).toBe(1);
