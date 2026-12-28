@@ -374,9 +374,21 @@ export default function CheckoutPage() {
       // the store allows guest checkout; elsewhere the order is refused below and the shopper
       // is sent to sign in.
       if (guestCheckoutAllowed(storeContext)) {
-        const hasSession = await apiClient.ensureGuestSession();
-        if (!hasSession) {
-          throw new Error(getText('common.errors.general', 'Something went wrong. Please try again.'));
+        // Only retry session setup, under the same guest install ID. Never replay the order.
+        const prepare = () => apiClient.ensureGuestSession().catch(() => false);
+        if (!(await prepare())) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+          if (!(await prepare())) {
+            const zh = nav.locale.startsWith('zh');
+            toast({
+              title: zh ? '暂时无法开始结账' : 'Checkout unavailable',
+              description: zh ? '游客会话建立失败，尚未下单。请检查网络后重试或登录。'
+                : 'Could not start a guest session. No order was placed. Check your connection or sign in.',
+              variant: 'destructive',
+            });
+            setIsProcessing(false);
+            return;
+          }
         }
       }
 

@@ -61,7 +61,7 @@ import { tryNativeRemoteRadarSmtp } from './remoteradar-smtp';
 import { tryNativeRemoteRadarExternalApply } from './remoteradar-external-apply';
 import { processPendingRemoteRadarResumeDocuments, tryNativeRemoteRadarResumeDocuments } from './remoteradar-resumes';
 import { tryNativePlatformConnection } from './platform-connection';
-import { tryNativeMarketplace } from './marketplace';
+import { tryNativeMarketplace, runPaidGrowthJobs } from './marketplace';
 import { isExpectedNativeSchemaVersion } from './health';
 import { tryPostoryCompat } from './postory-store';
 import { tryNativeCoupon } from './coupon';
@@ -486,12 +486,7 @@ async function routeNativeRequest(request: Request, env: WorkerEnv, ctx: Executi
   return proxy(nativeRequest, env);
 }
 
-/**
- * Named scheduled jobs executed on each Cloudflare Worker cron trigger.
- *
- * Each job carries its own structured log key so adding or reordering jobs can
- * never silently shift observability labels.
- */
+// Stable names keep cron logs independent of job order.
 export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'checkout', run: (env) => processCheckoutOutbox(env) },
   { name: 'email', run: async (env) => {
@@ -521,6 +516,7 @@ export const NATIVE_SCHEDULED_JOBS: readonly NamedScheduledJob<WorkerEnv>[] = [
   { name: 'bossOrderMails', run: (env) => catchUpEsimIssuedMails(env) },
   { name: 'gameStats', run: (env) => processNativeGameStats(env) },
   { name: 'pluginModules', run: (env) => runNativePluginModuleWork(env) },
+  { name: 'growthJobs', run: (env) => runPaidGrowthJobs(env) },
 ];
 
 export default {

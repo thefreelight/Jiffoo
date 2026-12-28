@@ -206,7 +206,10 @@ describe('admin orders — what an order is for the figures (a real database)', 
   describe('setting it', () => {
     it('sets the kind, writes the change down, and moves nothing else about the order', async () => {
       const sqlite = store();
+      // A legacy snapshot receives its public number on first read, independently of the kind change.
+      await detail(sqlite, 'o-sale');
       const snapshotBefore = snapshotOf(sqlite, 'o-sale');
+      expect(JSON.parse(String(snapshotBefore.payload)).orderNumber).toMatch(/^\d{18}$/);
       const body = await mark(sqlite, 'o-sale', { kind: 'gift', note: 'reviewer sample' });
       expect(body).toMatchObject({ status: 200, success: true, data: { kind: 'gift' } });
       expect(kindOf(sqlite, 'o-sale')).toEqual({ order_kind: 'gift', payment_status: 'PAID' });

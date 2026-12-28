@@ -25,6 +25,8 @@ import { OrdersByStatusCard } from '@/components/dashboard/overview/orders-by-st
 import { RecentOrdersCard, type RecentOrderRow } from '@/components/dashboard/overview/recent-orders-card'
 import { TopProductsCard, type TopProductRow } from '@/components/dashboard/overview/top-products-card'
 import { SystemStatusCard } from '@/components/dashboard/overview/system-status-card'
+import { GrowthJobs } from '@/components/dashboard/overview/growth-jobs'
+import { GrowthPanel } from '@/components/dashboard/overview/growth-panel'
 import { TrafficOverviewCard } from '@/components/dashboard/overview/traffic-overview-card'
 import { QuickActionsCard } from '@/components/dashboard/overview/quick-actions-card'
 import { PlatformOffersCards } from '@/components/dashboard/PlatformOffersCards'
@@ -195,6 +197,8 @@ export default function DashboardPage() {
     <div className="w-full min-h-screen bg-[#f5f7fb]">
       <div className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-5 sm:px-6">
         <WelcomeBanner />
+        <GrowthPanel />
+        <GrowthJobs />
 
         {error ? (
           <div
