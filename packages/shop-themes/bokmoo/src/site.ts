@@ -58,7 +58,7 @@ function defaultPromoFilmFor(locale?: string | null): BokmooPromoFilm {
     poster: `${base}/bokmoo-promo-poster-1280.jpg`,
     posterLarge: `${base}/bokmoo-promo-poster-1920.jpg`,
     muted: `${base}/bokmoo-promo-1080p-muted.mp4`,
-    mutedSmall: `${base}/bokmoo-promo-720p-muted.mp4`,
+    mutedSmall: `${base}/bokmoo-promo-1080p-muted.mp4`,
     sound: `${base}/bokmoo-promo-1080p.mp4`,
   };
 }
@@ -130,7 +130,8 @@ export function resolveBokmooSiteConfig(config?: ThemeConfig, locale?: string): 
           posterLarge,
           muted: !isUnmodifiedPromoDefault(mutedSetting, EN_PROMO_DEFAULTS.muted) && mutedSetting ? mutedSetting : localizedFilm.muted,
           mutedSmall:
-            !isUnmodifiedPromoDefault(mutedSmallSetting, EN_PROMO_DEFAULTS.mutedSmall) && mutedSmallSetting
+            mutedSmallSetting && mutedSmallSetting !== PROMO_FILM_ROOT + '/en/bokmoo-promo-720p-muted.mp4' &&
+            !isUnmodifiedPromoDefault(mutedSmallSetting, EN_PROMO_DEFAULTS.mutedSmall)
               ? mutedSmallSetting
               : localizedFilm.mutedSmall,
           sound: !isUnmodifiedPromoDefault(soundSetting, EN_PROMO_DEFAULTS.sound) && soundSetting ? soundSetting : localizedFilm.sound,

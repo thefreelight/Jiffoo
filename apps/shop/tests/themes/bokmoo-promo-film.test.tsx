@@ -38,12 +38,12 @@ describe('inline playback', () => {
     expect(play.mock.instances).toContain(video);
   });
 
-  it('uses the smaller loop on mobile and resets when the locale changes', () => {
+  it('uses the 1080p loop on mobile and resets when the locale changes', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width') }));
     const { container, rerender } = render(<PromoFilm locale="en" />);
-    expect(videoOf(container).src).toContain('/en/bokmoo-promo-720p-muted.mp4');
+    expect(videoOf(container).src).toContain('/en/bokmoo-promo-1080p-muted.mp4');
     rerender(<PromoFilm locale="zh-Hans" />);
-    expect(videoOf(container).src).toContain('/zh-Hans/bokmoo-promo-720p-muted.mp4');
+    expect(videoOf(container).src).toContain('/zh-Hans/bokmoo-promo-1080p-muted.mp4');
     expect(container.querySelector('[aria-label="开启声音"]')).toBeTruthy();
   });
 
@@ -126,7 +126,7 @@ describe('the settings', () => {
       poster: `${FILM}/bokmoo-promo-poster-1280.jpg`,
       posterLarge: `${FILM}/bokmoo-promo-poster-1920.jpg`,
       muted: `${FILM}/bokmoo-promo-1080p-muted.mp4`,
-      mutedSmall: `${FILM}/bokmoo-promo-720p-muted.mp4`,
+      mutedSmall: `${FILM}/bokmoo-promo-1080p-muted.mp4`,
       sound: `${FILM}/bokmoo-promo-1080p.mp4`,
     });
   });
@@ -163,7 +163,7 @@ describe('the settings', () => {
         poster: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-poster-1280.jpg`,
         posterLarge: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-poster-1920.jpg`,
         muted: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-1080p-muted.mp4`,
-        mutedSmall: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-720p-muted.mp4`,
+        mutedSmall: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-1080p-muted.mp4`,
         sound: `/extensions/media/promo/v6/${expectedDir}/bokmoo-promo-1080p.mp4`,
       });
     }
@@ -179,7 +179,7 @@ describe('the settings', () => {
     const properties = schema.properties.site.properties;
     expect(properties.promoPoster.default).toBe(`${FILM}/bokmoo-promo-poster-1280.jpg`);
     expect(properties.promoMutedVideo.default).toBe(`${FILM}/bokmoo-promo-1080p-muted.mp4`);
-    expect(properties.promoMutedVideoSmall.default).toBe(`${FILM}/bokmoo-promo-720p-muted.mp4`);
+    expect(properties.promoMutedVideoSmall.default).toBe(`${FILM}/bokmoo-promo-1080p-muted.mp4`);
     expect(properties.promoSoundVideo.default).toBe(`${FILM}/bokmoo-promo-1080p.mp4`);
   });
 
@@ -190,7 +190,7 @@ describe('the settings', () => {
     const expected = {
       promoPoster: `${FILM}/bokmoo-promo-poster-1280.jpg`,
       promoMutedVideo: `${FILM}/bokmoo-promo-1080p-muted.mp4`,
-      promoMutedVideoSmall: `${FILM}/bokmoo-promo-720p-muted.mp4`,
+      promoMutedVideoSmall: `${FILM}/bokmoo-promo-1080p-muted.mp4`,
       promoSoundVideo: `${FILM}/bokmoo-promo-1080p.mp4`,
     };
     for (const file of ['src/index.ts', 'src/runtime.ts']) {

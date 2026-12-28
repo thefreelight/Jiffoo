@@ -95,7 +95,7 @@ export const theme: ThemePackage = {
       supportEmail: 'support@bokmoo.com',
       promoPoster: '/extensions/media/promo/v6/en/bokmoo-promo-poster-1280.jpg',
       promoMutedVideo: '/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4',
-      promoMutedVideoSmall: '/extensions/media/promo/v6/en/bokmoo-promo-720p-muted.mp4',
+      promoMutedVideoSmall: '/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4',
       promoSoundVideo: '/extensions/media/promo/v6/en/bokmoo-promo-1080p.mp4',
       catalogProducts: 'cards',
     },

@@ -95,7 +95,7 @@
           "type": "string",
           "title": "Promo Film — Muted Video for Phones (URL)",
           "description": "The home page film without sound, played in a loop on narrow screens.",
-          "default": "/extensions/media/promo/v6/en/bokmoo-promo-720p-muted.mp4"
+          "default": "/extensions/media/promo/v6/en/bokmoo-promo-1080p-muted.mp4"
         },
         "promoSoundVideo": {
           "type": "string",
