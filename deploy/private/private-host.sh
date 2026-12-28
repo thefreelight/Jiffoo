@@ -27,6 +27,21 @@ case "${1:-}" in
     [ "$#" -eq 2 ]
     action=$1
     project=$2
+    case "$project" in ''|*[!a-z0-9_-]*|[-_]*) echo 'Invalid Compose project' >&2; exit 1;; esac
+    # This entry point renders the fresh-install graph. Never let it repair
+    # a partial or retired installation by recreating initialization roles.
+    if [ "$action" = start ]; then
+      members=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+      if [ -n "$members" ]; then
+        for service in db-init silo-volume-init silo-init; do
+          ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$service" --filter label=com.docker.compose.oneoff=False)
+          if [ "$(printf '%s\n' "$ids" | wc -l)" -ne 1 ] || ! printf '%s\n' "$ids" | grep -Eq '^[a-f0-9]{12,64}$'; then
+            echo 'Existing project has incomplete or retired initializers; use the recorded native deployment state.' >&2
+            exit 1
+          fi
+        done
+      fi
+    fi
     verify
     umask 077
     resolved=$(mktemp)

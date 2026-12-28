@@ -183,8 +183,7 @@ function assertStorage(receipt, config, containers, volumeRows) {
   }
 }
 
-export function assertAdoptedInitializers({ receipt, project, config, containers, volumes, networks, databaseIdentity,
-  archivedSources, images, configuredImages, historicalImages, contractHashes }) {
+export function assertAdoptedResources({ receipt, project, config, containers, volumes, networks, databaseIdentity }) {
   need(reviewed.has(receipt) && receipt.project === project && config?.name === project && receipt.databaseIdentity === databaseIdentity,
     'Adoption receipt does not match the installed project or database');
   need(Array.isArray(containers) && Array.isArray(volumes) && Array.isArray(networks), 'Missing adoption resource inspections');
@@ -194,7 +193,11 @@ export function assertAdoptedInitializers({ receipt, project, config, containers
   need(found.length === 1 && found[0].Id === receipt.networkId && found[0].Driver === (config.networks.core.driver ?? 'bridge') &&
     found[0].Labels?.['com.docker.compose.project'] === project && found[0].Labels['com.docker.compose.network'] === 'core',
   'Adoption core network identity or ownership changed');
-  for (const service of serviceNames) {
+  return networkName;
+}
+
+function assertAdoptedInitializer({ receipt, project, config, containers, archivedSources, images,
+  configuredImages, historicalImages, contractHashes }, networkName, service) {
     const item = receipt.initializers[service];
     const role = historicalInitializerRoles[service];
     const spec = config.services?.[service];
@@ -229,6 +232,15 @@ export function assertAdoptedInitializers({ receipt, project, config, containers
       need(mounts?.length === 1 && mounts[0].Type === 'bind' && mounts[0].Source === item.bindSource &&
         mounts[0].Destination === '/bootstrap/silo-init.sh' && mounts[0].RW === false, 'Historical Silo initializer script binding changed');
     }
-  }
+}
+
+export function assertAdoptedInitializers(args) {
+  const networkName = assertAdoptedResources(args);
+  for (const service of serviceNames) assertAdoptedInitializer(args, networkName, service);
   return new Set(serviceNames);
+}
+
+export function assertRetainedSiloInitializer(args) {
+  const networkName = assertAdoptedResources(args);
+  assertAdoptedInitializer(args, networkName, 'silo-init');
 }

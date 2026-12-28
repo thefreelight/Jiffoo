@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, assertFullUpdateEvidence, sourceDeploymentPolicy, deploymentFiles, roles, requiredJobs, sha256 } from '../deploy/release/identity.mjs';
 import { assertAdoptedInitializers, initializerShapeSha256, readAdoption } from '../deploy/release/adoption.mjs';
 import { checkPrivateBundleInventory } from './check-private-bundle-inventory.mjs';
+import { persistRetirementEvidence, readRetirementIntent, remainingRetirementContainers, retiredCompose, retirementCompletion, retirementIntent, validateRetiredDeployment } from '../deploy/release/retirement.mjs';
 
 const commit = 'a'.repeat(40), digest = 'sha256:' + 'b'.repeat(64);
 function fixture() {
@@ -90,6 +92,103 @@ test('reviewed historical initializers are verified separately from current and 
   assert.deepEqual(assertAdoptedInitializers(args), roles);
   next.config.services['db-init'].image = args.images.backend[0].Id;
   assert.throws(() => assertAdoptedInitializers(next), /reference differs/);
+});
+
+test('retirement refuses unconfirmed plans or unverifiable backups before producing evidence', () => {
+  const { args, bytes, reviewed } = adoptionFixture();
+  const parameters = { receiptBytes: bytes, receiptSha256: reviewed, proof: args, planSha256: '1'.repeat(64),
+    sourceCommit: '2'.repeat(40), targetCommit: '3'.repeat(40), backupSha256: '4'.repeat(64), backupDirectory: '/unsupported-backup-fixture' };
+  assert.throws(() => retirementIntent(parameters), /exact plan confirmation/);
+  assert.throws(() => retirementIntent({ ...parameters, confirmedSha256: parameters.planSha256 }));
+});
+
+test('retirement revalidates an interrupted removal and refuses conflicting evidence, resources or containers', () => {
+  const { args, bytes, reviewed, record } = adoptionFixture();
+  const sorted = value => Array.isArray(value) ? value.map(sorted)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : value;
+  const row = {
+    version: 2, kind: 'initializer-retirement', project: args.project, receiptSha256: reviewed,
+    planSha256: '1'.repeat(64), backupSha256: '4'.repeat(64), sourceCommit: '2'.repeat(40), targetCommit: '3'.repeat(40),
+    databaseIdentity: record.databaseIdentity, networkId: record.networkId, volumes: record.volumes,
+    initializers: { 'db-init': record.initializers['db-init'], 'silo-volume-init': record.initializers['silo-volume-init'] },
+  };
+  const encode = value => Buffer.from(JSON.stringify(sorted(value)) + '\n');
+  const raw = encode(row), hash = sha256(raw);
+  const read = (input, digest = hash) => readRetirementIntent(input, digest, bytes, reviewed, args.project);
+  const intent = read(raw);
+  assert.throws(() => read(encode({ ...row, version: 1 })), /digest/);
+  const tampered = encode({ ...row, networkId: '0'.repeat(64) });
+  assert.throws(() => read(tampered, sha256(tampered)), /conflicts/);
+  assert.throws(() => remainingRetirementContainers(structuredClone(intent), args.containers), /Unverified/);
+  assert.deepEqual(remainingRetirementContainers(intent, args.containers), [row.initializers['db-init'].containerId, row.initializers['silo-volume-init'].containerId]);
+  const containers = args.containers.filter(c => c.Id !== row.initializers['db-init'].containerId);
+  assert.deepEqual(remainingRetirementContainers(intent, containers), [row.initializers['silo-volume-init'].containerId]);
+  const state = { databaseIdentity: row.databaseIdentity, networkId: row.networkId, volumes: row.volumes, containers };
+  assert.throws(() => retirementCompletion(intent, hash, state), /incomplete/);
+  const remaining = containers.filter(c => c.Id !== row.initializers['silo-volume-init'].containerId);
+  assert.throws(() => retirementCompletion(intent, hash, { ...state, containers: remaining, databaseIdentity: 'different' }), /identity changed/);
+  assert.throws(() => remainingRetirementContainers(intent, [...remaining,
+    { ...containers.find(c => c.Id === row.initializers['silo-volume-init'].containerId), Id: 'foreign-id' }]), /no longer matches/);
+  const completionBytes = retirementCompletion(intent, hash, { ...state, containers: remaining });
+  assert.equal(JSON.parse(completionBytes).intentSha256, hash);
+  const projected = retiredCompose(args.config);
+  assert.equal(projected.services['db-init'], undefined);
+  assert.equal(projected.services['silo-volume-init'], undefined);
+  assert.deepEqual(projected.services['silo-init'], args.config.services['silo-init']);
+  assert.deepEqual(projected.services['api-1'].depends_on, { 'silo-init': { condition: 'service_completed_successfully' } });
+  assert.ok(args.config.services['db-init']);
+  const validation = { proof: { ...args, config: projected, containers: remaining }, record: intent, intentSha256: hash,
+    completionBytes, completionSha256: sha256(completionBytes), receiptBytes: bytes, receiptSha256: reviewed };
+  validateRetiredDeployment(validation);
+  assert.throws(() => validateRetiredDeployment({ ...validation, completionBytes: Buffer.from('{}') }), /completion/);
+  assert.throws(() => validateRetiredDeployment({ ...validation, proof: { ...validation.proof, containers } }), /incomplete/);
+  assert.throws(() => validateRetiredDeployment({ ...validation, proof: { ...validation.proof, config: args.config } }), /remains executable/);
+  const changedSilo = structuredClone(projected);
+  changedSilo.services['silo-init'].command = ['different'];
+  assert.throws(() => validateRetiredDeployment({ ...validation, proof: { ...validation.proof, config: changedSilo } }), /Initialization contract changed/);
+  const unexpected = structuredClone(args.config);
+  unexpected.services.postgres.depends_on = { 'db-init': { condition: 'service_completed_successfully' } };
+  assert.throws(() => retiredCompose(unexpected), /Unexpected retired initializer dependency/);
+});
+
+test('retirement evidence publication is no-replace and idempotent', { skip: process.platform === 'win32' }, t => {
+  const state = mkdtempSync(join(tmpdir(), 'jiffoo-retirement-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const bytes = Buffer.from('synthetic retirement evidence\n');
+  assert.equal(persistRetirementEvidence(state, 'intent', bytes), sha256(bytes));
+  assert.equal(persistRetirementEvidence(state, 'intent', bytes), sha256(bytes));
+  assert.throws(() => persistRetirementEvidence(state, 'intent', Buffer.from('conflicting')), /Conflicting/);
+  assert.deepEqual(readFileSync(join(state, 'initializer-retirement-intent.json')), bytes);
+});
+
+test('private package start refuses to recreate missing initializers but still admits a fresh project', { skip: process.platform === 'win32' }, t => {
+  const root = mkdtempSync(join(tmpdir(), 'jiffoo-start-guard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'release', 'bin'), { recursive: true });
+  mkdirSync(join(root, 'commands'));
+  writeFileSync(join(root, 'release', 'bin', 'jiffoo-host'), '#!/bin/sh\nexit 0\n');
+  writeFileSync(join(root, 'release', 'release.json'), '{"sourceCommit":"fixture","verifierImage":"fixture"}\n');
+  writeFileSync(join(root, 'private-host.sh'), readFileSync(new URL('../deploy/private/private-host.sh', import.meta.url)));
+  writeFileSync(join(root, 'commands', 'docker'), `#!/bin/sh
+case "$1" in
+  ps) if [ "$FIXTURE" = occupied ]; then
+    case "$*" in *service=db-init*) :;; *) printf '%s\\n' 123456789abc;; esac
+  fi ;;
+  compose) case "$*" in *' up '*) printf '%s\\n' 'FIXTURE_UP';; *) printf '{}\\n';; esac ;;
+  run) cat >/dev/null ;;
+  *) exit 69;;
+esac
+`, { mode: 0o700 });
+  const run = fixture => spawnSync('sh', [join(root, 'private-host.sh'), 'start', 'fixture'], {
+    env: { ...process.env, FIXTURE: fixture, PATH: join(root, 'commands') + ':' + process.env.PATH }, encoding: 'utf8',
+  });
+  const occupied = run('occupied');
+  assert.equal(occupied.status, 1, occupied.stderr);
+  assert.match(occupied.stderr, /retired initializers/);
+  assert.doesNotMatch(occupied.stdout, /FIXTURE_UP/);
+  const fresh = run('empty');
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.match(fresh.stdout, /FIXTURE_UP/);
 });
 
 test('adoption rejects tampering, unreviewed copies and roles outside the documented inventory', () => {
