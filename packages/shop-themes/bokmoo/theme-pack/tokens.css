@@ -549,184 +549,64 @@ h6 {
 }
 /* <<< Sale display end */
 
-/* >>> Promo film (the brand film band on the home page). Keep this block byte-identical
-   in src/tokens.css (embedded renderer) and theme-pack/tokens.css (remote runtime). */
+/* >>> Promo film */
 .bokmoo-film {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: 2.5rem 1rem 1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  width: min(1200px, calc(100% - 2rem));
+  margin: clamp(20px, 4vw, 56px) auto;
 }
-
-.bokmoo-film-head {
-  max-width: 40rem;
-  margin: 0 auto 1.5rem;
-  text-align: center;
-}
-
-.bokmoo-film-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid rgba(229, 195, 101, 0.35);
-  border-radius: 999px;
-  background: rgba(229, 195, 101, 0.08);
-  color: #e5c365;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.bokmoo-film-heading {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: normal;
-  margin: 0.75rem 0 0;
-  color: var(--bokmoo-ink);
-  font-size: 1.65rem;
-  font-weight: 500;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-}
-
-.bokmoo-film-lead {
-  margin: 0.5rem 0 0;
-  color: var(--bokmoo-copy);
-  font-size: 0.92rem;
-  line-height: 1.55;
-}
-
 .bokmoo-film-frame {
   position: relative;
-  overflow: hidden;
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(229, 195, 101, 0.32);
-  border-radius: 1.25rem;
-  background: #0a0a0a;
-  box-shadow: 0 32px 72px -28px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  border-radius: clamp(12px, 1.5vw, 20px);
+  overflow: hidden;
+  background: #000;
 }
-
+.bokmoo-film-frame:fullscreen { border-radius: 0; }
+.bokmoo-film-frame[data-expanded] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+html:has(.bokmoo-film-frame[data-expanded]) { overflow: hidden; }
 .bokmoo-film-video {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
-
-.bokmoo-film-poster {
+.bokmoo-film-controls {
   position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: opacity 0.45s ease;
-}
-
-.bokmoo-film[data-state="playing"] .bokmoo-film-poster,
-.bokmoo-film[data-state="sound"] .bokmoo-film-poster {
-  opacity: 0;
-}
-
-.bokmoo-film-sound {
-  position: absolute;
-  right: 1rem;
-  bottom: 1rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid rgba(229, 195, 101, 0.55);
-  border-radius: 999px;
-  background: rgba(13, 13, 13, 0.78);
-  color: #f4efe6;
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-}
-
-.bokmoo-film-sound:hover,
-.bokmoo-film-sound:focus-visible {
-  border-color: #e5c365;
-  color: #e5c365;
-}
-
-@media (min-width: 640px) {
-  .bokmoo-film {
-    padding: 3.25rem 1.5rem 1.5rem;
-  }
-
-  .bokmoo-film-heading {
-    font-size: 2.1rem;
-  }
-}
-.bokmoo-film-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
+  inset: auto 0 0;
+  padding: clamp(10px, 1.8vw, 22px);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background: rgba(4, 5, 8, 0.9);
-  backdrop-filter: blur(12px);
+  gap: 10px;
+  pointer-events: none;
 }
-
-.bokmoo-film-modal-box {
-  width: min(94vw, 68rem);
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 1rem;
-  background: #08090b;
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.85);
-}
-
-.bokmoo-film-modal-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1.1rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.bokmoo-film-modal-title {
-  color: #e5c365;
-  font-size: 0.82rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
-.bokmoo-film-modal-close {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #f3f4f6;
-  font-size: 0.8rem;
+.bokmoo-film-controls button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #ffffff45;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(15 15 20 / 44%);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 2px 10px #0002;
   cursor: pointer;
+  pointer-events: auto;
 }
-
-.bokmoo-film-modal-close:hover {
-  border-color: #e5c365;
-  color: #e5c365;
-}
-
-.bokmoo-film-modal-video {
-  display: block;
-  width: 100%;
-  max-height: 78vh;
-  background: #000000;
+.bokmoo-film-controls button:first-child { margin-inline-end: auto; }
+.bokmoo-film-controls button:hover { background: rgb(0 0 0 / 65%); }
+.bokmoo-film-controls button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.bokmoo-film-controls svg { width: 17px; height: 17px; }
+@media (pointer: coarse) {
+  .bokmoo-film-controls button { width: 44px; height: 44px; }
 }
 /* <<< Promo film end */
 
@@ -2636,45 +2516,10 @@ h6 {
   padding: 0 1rem;
 }
 
-.bokmoo-hero-watch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  padding: 0.62rem 1.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(12, 15, 22, 0.72);
-  color: #f5f6f8;
-  font-size: 0.9rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
-  transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
-}
 
-.bokmoo-hero-watch:hover {
-  border-color: #e5c365;
-  color: #efca83;
-}
 
-.bokmoo-hero-watch-ring {
-  display: inline-flex;
-  width: 1.8rem;
-  height: 1.8rem;
-  color: #e5c365;
-  transition: transform 0.25s ease;
-}
 
-.bokmoo-hero-watch-ring svg {
-  width: 100%;
-  height: 100%;
-}
 
-.bokmoo-hero-watch:hover .bokmoo-hero-watch-ring {
-  transform: scale(1.08);
-}
 
 .bokmoo-hero-mobile-meta {
   margin: 0;
@@ -2712,50 +2557,15 @@ h6 {
     bottom: 25.5%;
   }
 
-  .bokmoo-hero-bottom {
-    bottom: 5.2%;
-  }
+  .bokmoo-hero-bottom { display: none; }
 
-  .bokmoo-hero-watch {
-    flex-direction: column;
-    gap: 0.7rem;
-    padding: 0;
-    border: none;
-    background: transparent;
-    backdrop-filter: none;
-    font-size: clamp(0.95rem, 1.35vw, 1.3rem);
-    color: #fafafa;
-  }
 
-  .bokmoo-hero-watch-ring {
-    width: clamp(3.8rem, 5vw, 5rem);
-    height: clamp(3.8rem, 5vw, 5rem);
-    color: #ffffff;
-  }
 
   .bokmoo-hero-mobile-meta {
     display: none;
   }
 }
 
-/* Explicitly keep standalone PromoFilm heading visible if rendered elsewhere */
-.bokmoo-film-heading {
-  position: static;
-  width: auto;
-  height: auto;
-  padding: 0;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: normal;
-  border: 0;
-  color: #f4f4f6;
-  font-size: clamp(1.5rem, 3vw, 2.25rem);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
 
 /* 3. App Showcase (Desktop Left Copy + Right Real PhoneCardPage) */
 .bokmoo-app-section {

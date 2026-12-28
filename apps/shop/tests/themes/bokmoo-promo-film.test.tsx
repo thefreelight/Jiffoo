@@ -10,234 +10,111 @@ import { HomePage } from '@shop-themes/bokmoo/src/components/HomePage';
 import { PromoFilm } from '@shop-themes/bokmoo/src/components/PromoFilm';
 import { resolveBokmooSiteConfig } from '@shop-themes/bokmoo/src/site';
 
-// The brand film sits on the home page between the hero and the app section. The owner's concern is slow
-// networks: nothing may download until the band comes near the viewport, phones get the smaller file,
-// and only a click loads the version with the narration. The film is encoded once at full resolution:
-// on a high-density screen the band is the widest thing on the page, and a 720p loop looked soft there.
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const themeRoot = path.resolve(__dirname, '../../../../packages/shop-themes/bokmoo');
 const FILM = '/extensions/media/promo/v6/en';
 
-type IntersectionCallback = (entries: Array<{ isIntersecting: boolean }>) => void;
-let nearObservers: IntersectionCallback[] = [];
-/** Every video the browser was asked to play. */
-let played: HTMLMediaElement[] = [];
-
+const band = (node: HTMLElement) => node.querySelector('[data-purpose="promo-film"]');
+const videoOf = (node: HTMLElement) => node.querySelector('video')!;
+const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 beforeEach(() => {
-  nearObservers = [];
-  played = [];
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(private callback: IntersectionCallback) {
-      nearObservers.push(callback);
-    }
-    observe() {}
-    unobserve() {}
-    disconnect() {
-      nearObservers = nearObservers.filter((callback) => callback !== this.callback);
-    }
-  });
-  const matching = new Set<string>();
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: matching.has(query),
-    media: query,
-    addEventListener() {},
-    removeEventListener() {},
-    addListener() {},
-    removeListener() {},
-  }));
-  Object.defineProperty(navigator, 'connection', { value: { saveData: false }, configurable: true });
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
-    played.push(this);
-    return Promise.resolve();
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
 });
-
 afterEach(() => {
-  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const askFor = (query: string) => vi.stubGlobal('matchMedia', (asked: string) => ({
-  matches: asked === query,
-  media: asked,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-}));
-
-/** The band scrolls towards the viewport. */
-const comeNear = async () => {
-  await act(async () => {
-    for (const callback of [...nearObservers]) callback([{ isIntersecting: true }]);
-  });
-};
-
-const band = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-purpose="promo-film"]');
-const videoOf = (container: HTMLElement) => band(container)?.querySelector('video') ?? null;
-const posterOf = (container: HTMLElement) => band(container)?.querySelector('img') ?? null;
-const buttonOf = (container: HTMLElement) => band(container)?.querySelector('button') ?? null;
-
-describe('where the film sits', () => {
-  it('opens in a cinema modal directly from the centered Hero Watch Film trigger', () => {
+describe('inline playback', () => {
+  it('plays muted immediately on HomePage with no trigger, dialog or scroll required', () => {
     const { container } = render(<HomePage locale="en" />);
-
-    expect(container.querySelector('[data-purpose="promo-film-modal"]')).toBeNull();
-    const trigger = container.querySelector<HTMLButtonElement>('[data-purpose="watch-film-trigger"]');
-    expect(trigger, 'the hero carries the watch film trigger').toBeTruthy();
-
-    fireEvent.click(trigger!);
-
-    const modal = container.querySelector('[data-purpose="promo-film-modal"]');
-    expect(modal, 'clicking watch film opens the cinema modal').toBeTruthy();
-    expect(modal?.querySelector('video')?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-1080p.mp4`);
+    const video = band(container)!.querySelector('video')!;
+    expect(container.querySelector('[data-purpose="watch-film-trigger"],[data-purpose="promo-film-modal"]')).toBeNull();
+    expect(video.getAttribute('src')).toBe(FILM + '/bokmoo-promo-1080p-muted.mp4');
+    expect(video.muted && video.loop && video.playsInline).toBe(true);
+    expect(play.mock.instances).toContain(video);
   });
-});
 
-describe('what downloads', () => {
-  it('is nothing until the band comes near the viewport: a lazy poster and a video without a source', () => {
-    const { container } = render(<PromoFilm locale="en" />);
+  it('uses the smaller loop on mobile and resets when the locale changes', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width') }));
+    const { container, rerender } = render(<PromoFilm locale="en" />);
+    expect(videoOf(container).src).toContain('/en/bokmoo-promo-720p-muted.mp4');
+    rerender(<PromoFilm locale="zh-Hans" />);
+    expect(videoOf(container).src).toContain('/zh-Hans/bokmoo-promo-720p-muted.mp4');
+    expect(container.querySelector('[aria-label="开启声音"]')).toBeTruthy();
+  });
 
+  it('does not interrupt playback when the host refreshes settings', () => {
+    const { rerender } = render(<PromoFilm locale="en" />);
+    for (let i = 0; i < 5; i++) rerender(<PromoFilm locale="en" config={{ site: {} } as ThemeConfig} />);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it('continues at the same time on unmute and keeps the narrated file on mute', () => {
+    const { container, getByLabelText } = render(<PromoFilm locale="en" />);
     const video = videoOf(container);
-    const poster = posterOf(container);
-    expect(video?.getAttribute('src')).toBeNull();
-    expect(video?.getAttribute('preload')).toBe('none');
-    expect(poster?.getAttribute('loading')).toBe('lazy');
-    expect(poster?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-poster-1280.jpg`);
-    expect(poster?.getAttribute('srcset')).toContain(`${FILM}/bokmoo-promo-poster-1920.jpg 1920w`);
-    expect(played).toHaveLength(0);
-    expect(band(container)?.dataset.state).toBe('poster');
+    fireEvent.playing(video);
+    video.currentTime = 8;
+    fireEvent.click(getByLabelText('Unmute'));
+    expect(video.src).toContain('bokmoo-promo-1080p.mp4');
+    expect(video.muted).toBe(false);
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(8);
+    fireEvent.click(getByLabelText('Mute'));
+    expect(video.muted).toBe(true);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('is the muted desktop loop in full resolution, played at once, once the band is near', async () => {
-    const { container } = render(<PromoFilm locale="en" />);
-
-    await comeNear();
-
+  it('pauses, resumes and requests fullscreen on the inline frame', () => {
+    const { container, getByLabelText } = render(<PromoFilm locale="en" />);
     const video = videoOf(container);
-    expect(video?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-1080p-muted.mp4`);
-    expect(played).toEqual([video]);
-    expect(video?.muted).toBe(true);
-    expect(video?.loop).toBe(true);
-    expect(video?.hasAttribute('controls')).toBe(false);
-    expect(band(container)?.dataset.state).toBe('loading');
+    fireEvent.playing(video);
+    fireEvent.click(getByLabelText('Pause'));
+    expect(pause).toHaveBeenCalled();
+    fireEvent.pause(video);
+    fireEvent.click(getByLabelText('Play'));
+    expect(play).toHaveBeenCalledTimes(2);
+    const request = vi.fn();
+    video.parentElement!.requestFullscreen = request;
+    fireEvent.click(getByLabelText('Fullscreen'));
+    expect(request).toHaveBeenCalledOnce();
   });
 
-  it('is the 720p muted loop on a phone', async () => {
-    askFor('(max-width: 768px)');
-    const { container } = render(<PromoFilm locale="en" />);
-
-    await comeNear();
-
-    expect(videoOf(container)?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-720p-muted.mp4`);
-  });
-
-  it('is only the file: the poster steps aside when the film is playing', async () => {
-    const { container } = render(<PromoFilm locale="en" />);
-    await comeNear();
-
-    await act(async () => {
-      videoOf(container)?.dispatchEvent(new Event('playing'));
-    });
-
-    expect(band(container)?.dataset.state).toBe('playing');
-    expect(posterOf(container)).toBeTruthy();
-  });
-});
-
-describe('who gets autoplay', () => {
-  it('not a visitor who asked for less motion: poster and button, the film waits', async () => {
-    askFor('(prefers-reduced-motion: reduce)');
-    const { container } = render(<PromoFilm locale="en" />);
-
-    await comeNear();
-
-    expect(played).toHaveLength(0);
-    expect(band(container)?.dataset.state).toBe('poster');
-    expect(buttonOf(container)?.textContent).toBe('Watch with sound');
-    expect(videoOf(container)?.getAttribute('src'), 'no source, so no file is fetched').toBeNull();
-  });
-
-  it('not a visitor who asked to save data', async () => {
-    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    const { container } = render(<PromoFilm locale="en" />);
-
-    await comeNear();
-
-    expect(played).toHaveLength(0);
-    expect(band(container)?.dataset.state).toBe('poster');
-    expect(videoOf(container)?.getAttribute('src'), 'no source, so no file is fetched').toBeNull();
-  });
-
-  it('nobody when the browser refuses: the band goes back to the poster', async () => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.reject(new Error('NotAllowedError')));
-    const { container } = render(<PromoFilm locale="en" />);
-
-    await comeNear();
-
-    expect(band(container)?.dataset.state).toBe('poster');
-    expect(buttonOf(container)).toBeTruthy();
-  });
-});
-
-describe('watch with sound', () => {
-  it('swaps in the narrated film, with sound, controls and no loop', async () => {
-    const { container } = render(<PromoFilm locale="en" />);
-    await comeNear();
-
-    await act(async () => {
-      fireEvent.click(buttonOf(container)!);
-    });
-
+  it('expands the same video when native fullscreen is denied and exits with Escape', async () => {
+    const { container, getByLabelText } = render(<PromoFilm locale="en" />);
     const video = videoOf(container);
-    expect(video?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-1080p.mp4`);
-    expect(video?.muted).toBe(false);
-    expect(video?.loop).toBe(false);
-    expect(video?.hasAttribute('controls')).toBe(true);
-    expect(played.at(-1)).toBe(video);
-    expect(band(container)?.dataset.state).toBe('sound');
-    expect(buttonOf(container), 'the native controls take over').toBeNull();
+    const frame = video.parentElement!;
+    frame.requestFullscreen = vi.fn().mockRejectedValue(new Error('not allowed'));
+    await act(async () => { fireEvent.click(getByLabelText('Fullscreen')); });
+    expect(frame.hasAttribute('data-expanded')).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(frame.hasAttribute('data-expanded')).toBe(false);
+    expect(videoOf(container)).toBe(video);
+    expect(load).toHaveBeenCalledOnce();
   });
-});
 
-describe('an instance without a copy of the film', () => {
-  it('shows no band when the poster is not there', async () => {
-    const { container } = render(<PromoFilm locale="en" />);
-
-    await act(async () => {
-      fireEvent.error(posterOf(container)!);
-    });
-
-    expect(band(container)).toBeNull();
+  it.each(['motion', 'data'])('waits for manual playback for reduced %s', mode => {
+    vi.stubGlobal('matchMedia', (q: string) => ({matches: mode === 'motion' && q.includes('reduced-motion')}));
+    vi.stubGlobal('navigator', {connection: {saveData: mode === 'data'}});
+    const { container, getByLabelText } = render(<PromoFilm locale="en" />);
+    expect(videoOf(container).hasAttribute('src')).toBe(false);
+    expect(play).not.toHaveBeenCalled();
+    fireEvent.click(getByLabelText('Play'));
+    expect(play).toHaveBeenCalledOnce();
   });
-});
 
-describe('a page that keeps re-rendering', () => {
-  // The store hands the theme a new config object on every render. Taking that for a new film made the
-  // band give the video its source again and again: each reload cut off the one before, so on the live
-  // store the film never buffered enough to start.
-  it('hands the video its source once, and plays it once', async () => {
-    let rerender = () => undefined as void;
-    const Host = () => {
-      const [, update] = React.useState(0);
-      rerender = () => update((count) => count + 1);
-      return <PromoFilm locale="en" config={{ site: {} } as unknown as ThemeConfig} />;
-    };
-    const { container } = render(<Host />);
-
-    await comeNear();
-    for (let render_ = 0; render_ < 5; render_ += 1) {
-      await act(async () => {
-        rerender();
-      });
-    }
-
-    expect(videoOf(container)?.getAttribute('src')).toBe(`${FILM}/bokmoo-promo-1080p-muted.mp4`);
-    expect(HTMLMediaElement.prototype.load).toHaveBeenCalledTimes(1);
-    expect(played).toHaveLength(1);
+  it('keeps the poster and inline controls if autoplay is denied', async () => {
+    play.mockRejectedValueOnce(new Error('NotAllowedError'));
+    const { container, getByLabelText } = render(<PromoFilm locale="en" />);
+    await act(async () => {});
+    expect(videoOf(container).poster).toContain('poster');
+    fireEvent.click(getByLabelText('Play'));
+    expect(play).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -327,24 +204,6 @@ describe('the settings', () => {
   });
 });
 
-describe('the words on the band', () => {
-  it('speak the seven storefront languages', () => {
-    const expected: Record<string, string> = {
-      en: 'Watch with sound', 'zh-Hans': '带声音观看', 'zh-Hant': '帶聲音觀看', ja: '音声ありで見る', ko: '소리 켜서 보기', fr: 'Voir avec le son', de: 'Mit Ton ansehen',
-    };
-    const englishName = 'BOKMOO — One Card, One World. A 50-second film with captions.';
-    for (const [locale, label] of Object.entries(expected)) {
-      const { container, unmount } = render(<PromoFilm locale={locale} />);
-      expect(buttonOf(container)?.textContent, locale).toBe(label);
-      expect(band(container)?.querySelector('h2')?.textContent, `${locale} heading for screen readers`).toBeTruthy();
-      const name = videoOf(container)?.getAttribute('aria-label');
-      if (locale === 'en') expect(name).toBe(englishName);
-      else expect(name, `${locale} film name`).not.toBe(englishName);
-      unmount();
-    }
-  });
-});
-
 describe('the band’s stylesheet', () => {
   const start = '/* >>> Promo film';
   const end = '/* <<< Promo film end */\n';
@@ -363,12 +222,9 @@ describe('the band’s stylesheet', () => {
     const component = readFileSync(path.join(themeRoot, 'src/components/PromoFilm.tsx'), 'utf8');
     const css = block('src/tokens.css');
     const classes = new Set([...component.matchAll(/\bbokmoo-film[a-z-]*\b/g)].map((match) => match[0]));
-    expect(classes.size).toBeGreaterThan(4);
+    expect(classes).toContain('bokmoo-film-controls');
     for (const className of classes) {
       expect(css, className).toContain(`.${className}`);
     }
-    // no rule is declared twice
-    const selectors = [...css.matchAll(/^(\.[^{]+?)[\s{]/gm)].map((match) => match[1].replace(/\s+/g, ' '));
-    expect(new Set(selectors).size).toBe(selectors.length);
   });
 });

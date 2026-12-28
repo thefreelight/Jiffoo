@@ -95,11 +95,11 @@ describe('bokmoo homepage polish guards', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('matches Stitch Obsidian Aurum layout: misty lake hero with watch-film trigger, app showcase, 4G/5G destination cards, and product-aligned FAQs', () => {
+  it('matches Stitch Obsidian Aurum layout: misty lake hero with inline film, app showcase, 4G/5G destination cards, and product-aligned FAQs', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
     expect(container.querySelector('[data-purpose="hero-mist-backdrop"]')).toBeTruthy();
     expect(container.textContent).toContain('一张实体卡，多个 eSIM。');
-    expect(container.querySelector('[data-purpose="watch-film-trigger"]')?.textContent).toContain('观看短片');
+    expect(container.querySelector('[data-purpose="promo-film"] video')).toBeTruthy();
 
     const appStore = screen.getByRole('link', { name: 'App Store' });
     const googlePlay = screen.getByRole('link', { name: 'Google Play' });
@@ -119,12 +119,13 @@ describe('bokmoo homepage polish guards', () => {
     expect(container.textContent).toContain('换配置，不换卡。');
   });
 
-  it('places hardware plinths directly after the hero with trust strip, Atelier compare table, and closing CTA', () => {
+  it('places the inline film between the hero and hardware plinths with trust strip, Atelier compare table, and closing CTA', () => {
     const { container } = render(<HomePage locale="zh-Hans" onNavigate={vi.fn()} />);
 
     const hardware = container.querySelector<HTMLElement>('#hardware');
     expect(hardware).toBeTruthy();
-    expect(hardware?.previousElementSibling?.querySelector('[data-purpose="hero-card"]')).toBeTruthy();
+    expect(hardware?.previousElementSibling?.getAttribute('data-purpose')).toBe('promo-film');
+    expect(hardware?.previousElementSibling?.previousElementSibling?.querySelector('[data-purpose="hero-card"]')).toBeTruthy();
 
     const proof = container.querySelector('[data-purpose="hero-proof"]')?.textContent ?? '';
     expect(proof).toContain('支付宝');
@@ -140,13 +141,6 @@ describe('bokmoo homepage polish guards', () => {
     const closing = container.querySelector('[data-purpose="closing-cta"]');
     expect(closing?.textContent).toContain('一张卡，开启无界连接。');
     expect(closing?.textContent).toContain('立即选卡');
-  });
-
-  it('explicitly resets .bokmoo-film-heading visibility in both stylesheets', () => {
-    for (const file of ['src/tokens.css', 'theme-pack/tokens.css']) {
-      const css = read(file);
-      expect(css, file).toMatch(/\.bokmoo-film-heading \{[^}]*position: static;[^}]*clip-path: none;/);
-    }
   });
 
   it('uses unified Obsidian Aurum dark styling without light bands or redundant legacy sections', () => {
