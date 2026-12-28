@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
 import { testRoot } from '../apps/api/tests/fixtures/plugin-signing-keys.ts';
@@ -102,6 +103,7 @@ const env = {
   ADMIN_URL: 'http://127.0.0.1:3002',
   STOREFRONT_URL: 'http://127.0.0.1:3003',
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
+  JIFFOO_E2E_MAIL_REPORT: '',
   VISUAL_SET: visual ? (process.env.VISUAL_CAPTURE_SET || (compare ? 'current' : 'baseline')) : '',
   E2E_RELOAD_STRESS: process.env.E2E_RELOAD_STRESS || '',
 };
@@ -115,6 +117,7 @@ const results = [];
 let releasePorts;
 let playwrightStarted;
 let uploadStorage;
+let privateResults;
 const children = [];
 const logs = [];
 const providerStubMarker = readFileSync(resolve(root, 'e2e/provider-stubs/marker.js'), 'utf8');
@@ -136,7 +139,13 @@ const playwrightGroups = [
   ['03-password', '04-language'],
   ['05-settings', '06-health-plugins', '07-products'],
   ['08-orders', '09-customers'],
-  ['10-staff', '11-forgot-password', '12-translations', '13-shop', '14-shop-registration', '15-shop-account'],
+  // Stop at a failed mail or translation fixture before starting its consumers.
+  ['10-staff'],
+  ['11-forgot-password'],
+  ['12-translations'],
+  ['13-shop'],
+  ['14-shop-registration'],
+  ['15-shop-account'],
   ['16-shop-checkout-price-stock', '17-shop-order-history-cancel', '18-order-refund'],
   ['19-themes'],
   ['20-admin-theme'],
@@ -394,9 +403,9 @@ function command(args, cwd = root, extraEnv = {}) {
   if (result.status !== 0) throw new Error(`pnpm ${args.join(' ')} exited with ${result.status ?? result.error?.message}`);
 }
 
-function asyncCommand(args) {
+function asyncCommand(args, extraEnv = {}) {
   return new Promise((resolveCommand, reject) => {
-    const child = spawn(pnpm, [...prefix, ...args], { cwd: root, env, stdio: 'inherit', windowsHide: true });
+    const child = spawn(pnpm, [...prefix, ...args], { cwd: root, env: { ...env, ...extraEnv }, stdio: 'inherit', windowsHide: true });
     child.once('error', reject);
     child.once('close', (code) => {
       if (code === 0) resolveCommand();
@@ -514,15 +523,17 @@ async function resetE2eRedis() {
   }
 }
 
-async function runPlaywrightGroup(args) {
-  const reportPath = resolve(resultsDir, 'playwright-report.json');
+async function runPlaywrightGroup(args, mailProject) {
+  const reportPath = resolve(mailProject ? privateResults : resultsDir, 'playwright-report.json');
   if (existsSync(reportPath)) unlinkSync(reportPath);
   try {
-    await asyncCommand(args);
+    await asyncCommand(args, mailProject ? { JIFFOO_E2E_MAIL_REPORT: reportPath } : {});
   } finally {
     if (existsSync(reportPath)) {
       const { stats } = JSON.parse(readFileSync(reportPath, 'utf8'));
       for (const key of Object.keys(playwrightCounts)) playwrightCounts[key] += stats[key];
+      // Do not print reporter errors, actions or attachments from token-bearing flows.
+      if (mailProject) console.log(`Private mail project ${mailProject}: ${stats.expected} passed, ${stats.unexpected} failed, ${stats.skipped} skipped`);
     }
   }
 }
@@ -542,12 +553,13 @@ async function runPlaywrightGroups() {
         : (target
             ? (partition === null ? `/${filterSource}/` : combinePartitionAndFilter(partition, filterSource))
             : (partition === null ? null : `/${partition}/`));
+      const mailProject = projects.find(project => project === '11-forgot-password' || project === '14-shop-registration');
       await runPlaywrightGroup([
         'exec', 'playwright', 'test', '--config=e2e/playwright.config.ts',
         ...(index || env.E2E_RELOAD_STRESS === '1' ? ['--no-deps'] : []),
         ...projects.map((project) => `--project=${project}`),
         ...(grep ? ['--grep', grep] : []),
-      ]);
+      ], mailProject);
     }
   }
 }
@@ -563,6 +575,10 @@ if (filtered) {
 }
 
 try {
+  privateResults = mkdtempSync(resolve(tmpdir(), 'jiffoo-e2e-private-'));
+  env.JIFFOO_E2E_PRIVATE_RESULTS = privateResults;
+  env.JIFFOO_E2E_MAILBOX = resolve(privateResults, 'mailbox.ndjson');
+  writeFileSync(env.JIFFOO_E2E_MAILBOX, '', { flag: 'wx', mode: 0o600 });
   const migrationManifest = assertMigrationFiles();
   validateRedisUrl(env.REDIS_URL, config, true);
   if (process.env.GITHUB_ACTIONS !== 'true') {
@@ -636,7 +652,8 @@ try {
     finally {
       const release = releasePorts;
       releasePorts = undefined;
-      release?.();
+      try { if (privateResults) rmSync(privateResults, { recursive: true, force: true }); }
+      finally { release?.(); }
     }
   }
   if (filtered) console.log(filterSummaryLines().trimEnd());

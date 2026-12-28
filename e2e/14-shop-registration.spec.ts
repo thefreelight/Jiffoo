@@ -1,11 +1,20 @@
-import { expect, test } from './local-requests';
-import { deliveredLink, shopLogin, shopLogout, shopAccountAction } from './helpers';
+import { expect, test as localTest } from './local-requests';
+import { finalOwnerPassword, shopLogin, shopLogout, shopAccountAction } from './helpers';
 import { captureS4State } from './s4-captures';
+import { deliveredLink, visitDeliveredLink, withMailCapture } from './mail-capture';
 
 const email = 'shop-register@e2e.example';
 const password = 'ShopRegister123!';
 
-test('register and verify in zh-Hans, then log in from the product page', async ({ page, context }) => {
+const test = localTest.extend<{ mailCapture: void }>({
+  mailCapture: [async ({ request }, use) => {
+    await withMailCapture(request, finalOwnerPassword, () => use());
+  }, { timeout: 45_000 }],
+});
+
+test('register and verify in zh-Hans, then log in from the product page', async ({ page, context, mailCapture: _mailCapture }) => {
+  // Two separate 30-second delivery waits; provider setup/cleanup has its own budget.
+  test.setTimeout(75_000);
   await page.goto('/zh-Hans/products/e2e-localized-product');
   await shopAccountAction(page, 'zh-Hans', 'register');
   await page.getByLabel('用户名').fill('Shop Registration');
@@ -15,15 +24,16 @@ test('register and verify in zh-Hans, then log in from the product page', async 
   await expect(page).toHaveURL(/\/zh-Hans\/account$/);
   await expect(page.getByRole('heading', { level: 1, name: '我的账户', exact: true })).toBeVisible();
   await expect(page.getByText('您的邮箱尚未验证。')).toBeVisible();
-  const firstLink = await deliveredLink(email, '/zh-Hans/verify-email');
+  const firstLink = await deliveredLink('/zh-Hans/verify-email');
   await page.getByRole('button', { name: '重新发送验证邮件' }).click();
   await expect(page.getByRole('status')).toHaveText('请求已收到，请检查收件箱。');
-  const link = await deliveredLink(email, '/zh-Hans/verify-email', firstLink);
-  expect(link).not.toBe(firstLink);
+  const link = await deliveredLink('/zh-Hans/verify-email', firstLink);
+  expect(link !== firstLink, 'Resending issues a different delivery link').toBe(true);
   expect(new URL(link).pathname).toBe('/zh-Hans/verify-email');
-  await page.goto(link);
+  await visitDeliveredLink(page, link);
   await expect(page.getByRole('heading', { name: '验证邮箱' })).toBeVisible();
-  await page.reload();
+  try { await page.reload(); }
+  catch { throw new Error('Could not reload the delivered email verification link'); }
   await expect(page.getByRole('heading', { name: '验证邮箱' })).toBeVisible();
   await page.getByRole('button', { name: '验证我的邮箱', exact: true }).click();
   await expect(page.getByRole('heading', { name: '邮箱已验证', exact: true })).toBeVisible();

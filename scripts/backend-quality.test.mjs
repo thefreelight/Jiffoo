@@ -92,13 +92,14 @@ test('Outbox producers use only pure subscription metadata and the Worker owns t
   assert.ok(!valueImports('infra/events/delivery.ts').some(name => name.includes('core-subscribers')));
 });
 
-test('Checkout, Tax and lease cleanup checks run without database setup', t => {
+test('Module boundaries, checkout, Tax and lease cleanup checks run without database setup', t => {
   const require = createRequire(join(api, 'package.json'));
   const vitest = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs');
   const env = { ...process.env, VITEST_MAX_WORKERS: '1' };
   for (const name of ['DATABASE_URL', 'DATABASE_URL_TEST', 'REDIS_URL', 'REDIS_URL_TEST']) delete env[name];
   const output = execFileSync(process.execPath, [
     vitest, 'run', '--config', 'vitest.nodb.config.ts',
+    'tests/core/module-boundary-audit.test.ts',
     'tests/core/tax-request.test.ts',
     'tests/core/checkout-provider-selection.test.ts',
     'tests/core/plugin-migration-gate-cleanup.test.ts',

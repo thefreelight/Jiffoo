@@ -57,7 +57,6 @@ import { getPluginTimeoutMs, MAX_RESPONSE_SIZE_BYTES, PLUGIN_REGISTER_TIMEOUT_MS
 import { ContractCallError, PluginGatewayError, contractGatewayError, type PluginGatewayErrorCode } from '@/core/extensions/runtime/contract-errors';
 import { type ContractName, type PluginContractVersion } from '@/core/extensions/runtime/contract-versions';
 import { ApiError, sendMappedError, isDatabaseUnavailable } from '@/utils/api-errors';
-import { getTraceContext, LEGACY_TRACE_ID_HEADER, REQUEST_ID_HEADER_LOWERCASE } from '@/core/logger/trace-context';
 import { observeWorkerShutdownForTest } from '@/infra/worker-shutdown';
 import { sharedProtection, pluginProtectionScope, SharedProtectionUnavailable, sendProtectionUnavailable } from '@/infra/shared-protection';
 import { decryptPluginConfig, redactPluginText } from '@/core/extensions/shared/config-crypto';
@@ -1640,7 +1639,7 @@ async function forwardToInternalFastify(
   for (const [k, v] of Object.entries(res.headers)) {
     const name = k.toLowerCase();
     // The caller-visible IDs belong to Core, not to the injected plugin.
-    if (name === REQUEST_ID_HEADER_LOWERCASE || name === LEGACY_TRACE_ID_HEADER ||
+    if (name === 'x-request-id' || name === 'x-trace-id' ||
         ['connection', 'keep-alive', 'transfer-encoding'].includes(name)) continue;
     if (v !== undefined) reply.header(k, v as any);
   }
@@ -1757,7 +1756,7 @@ export async function handlePluginGateway(
 ): Promise<void> {
   const slug = (request.params as any).slug as string;
   const requestId = generateRequestId();
-  const trace = getTraceContext();
+  const trace = request.traceContext;
   const startTime = trace ? 0 : Date.now();
 
   let ctx: GatewayContext | null = null;

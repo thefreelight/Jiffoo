@@ -1,11 +1,58 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRequire } from 'node:module';
 import { assertObservedContexts } from './check-e2e-contexts.mjs';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
+
+test('The E2E notification provider confines identity links to a private fixture mailbox', async () => {
+  const { register } = createRequire(import.meta.url)('../e2e/fixtures/mail-capture/index.js');
+  const directory = mkdtempSync(resolve(os.tmpdir(), 'jiffoo-mail-capture-test-'));
+  const mailbox = resolve(directory, 'mailbox.ndjson');
+  let handlers;
+  const context = { contracts: { implement(name, version, methods) {
+    assert.deepEqual([name, version], ['notification', 3]);
+    handlers = methods;
+  } } };
+  const before = [process.env.EXTENSION_TEST_SIGNING_MODE, process.env.JIFFOO_E2E_MAILBOX];
+  const deliver = (to, text, subject = 'Fixture store: Reset your password') =>
+    handlers.send({ to, text, subject, idempotencyKey: 'fixture-message' });
+  try {
+    delete process.env.EXTENSION_TEST_SIGNING_MODE;
+    process.env.JIFFOO_E2E_MAILBOX = mailbox;
+    assert.throws(() => register(context), /unavailable/);
+    process.env.EXTENSION_TEST_SIGNING_MODE = 'true';
+    register(context);
+    const reset = 'http://127.0.0.1:3002/en/auth/reset-password?token=synthetic-reset';
+    const verify = 'http://127.0.0.1:3003/zh-Hans/verify-email?token=synthetic-verify';
+    const body = `unrelated body: ${reset}`;
+    assert.equal((await deliver('someone@example.invalid', body)).outcome, 'accepted');
+    assert.equal((await deliver('owner@e2e.example', body, 'Fixture store: Order shipped')).outcome, 'accepted');
+    const invalid = { outcome: 'rejected', code: 'E2E_MAIL_LINK_INVALID' };
+    assert.deepEqual(await deliver('owner@e2e.example', reset.replace('127.0.0.1', 'example.invalid')), invalid);
+    assert.deepEqual(await deliver('owner@e2e.example', reset + '&extra=value'), invalid);
+    assert.deepEqual(await deliver('owner@e2e.example', 'No link'), invalid);
+    assert.equal(existsSync(mailbox), false);
+    assert.deepEqual(await deliver('owner@e2e.example', body), { outcome: 'accepted', providerMessageId: 'e2e-capture_fixture-message' });
+    await deliver('shop-register@e2e.example', `verify: ${verify}`, 'Fixture store: 验证邮箱');
+    const rows = readFileSync(mailbox, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(rows, [{ path: '/en/auth/reset-password', url: reset }, { path: '/zh-Hans/verify-email', url: verify }]);
+    rmSync(mailbox);
+    writeFileSync(resolve(directory, 'blocked'), '');
+    process.env.JIFFOO_E2E_MAILBOX = resolve(directory, 'blocked', 'mailbox.ndjson');
+    register(context);
+    assert.deepEqual(await deliver('owner@e2e.example', body), { outcome: 'retryable', code: 'E2E_MAILBOX_UNAVAILABLE' });
+  } finally {
+    for (const [index, key] of ['EXTENSION_TEST_SIGNING_MODE', 'JIFFOO_E2E_MAILBOX'].entries()) {
+      if (before[index] === undefined) delete process.env[key];
+      else process.env[key] = before[index];
+    }
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('Every numbered acceptance spec runs exactly once in the complete browser gate', () => {
   const expected = readdirSync(resolve('e2e')).filter(name => /^\d+-.*\.spec\.ts$/.test(name)).map(name => name.replace('.spec.ts', '')).sort();

@@ -15,9 +15,19 @@ services:
   api-2:
     environment: *test-env
   worker-1:
-    environment: *test-env
+    environment:
+      <<: *test-env
+      COMPOSE_NOTIFICATION_OBSERVER_FILE: /compose-notifications/worker-1.digests
+    volumes: &notification-observer
+      - '${COMPOSE_NOTIFICATION_OBSERVER_SCRIPT:?Set Compose notification observer}:/compose-notification-observer.cjs:ro'
+      - '${COMPOSE_NOTIFICATION_OBSERVER_DIRECTORY:?Set isolated notification observation directory}:/compose-notifications'
+    command: &observed-worker [node, --require, /compose-notification-observer.cjs, dist/worker.js]
   worker-2:
-    environment: *test-env
+    environment:
+      <<: *test-env
+      COMPOSE_NOTIFICATION_OBSERVER_FILE: /compose-notifications/worker-2.digests
+    volumes: *notification-observer
+    command: *observed-worker
   acceptance:
     image: ${COMPOSE_PROJECT_NAME}-backend
     profiles: [acceptance]
@@ -26,7 +36,9 @@ services:
     read_only: true
     tmpfs: [/tmp]
     network_mode: service:postgres
-    volumes: ['${TLS_CERT_FILE}:/tls/cert.pem:ro']
+    volumes:
+      - '${TLS_CERT_FILE}:/tls/cert.pem:ro'
+      - '${COMPOSE_NOTIFICATION_OBSERVER_DIRECTORY:?Set isolated notification observation directory}:/compose-notifications'
     environment:
       DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/jiffoo_core_test
       STOREFRONT_URL: ${STOREFRONT_URL}

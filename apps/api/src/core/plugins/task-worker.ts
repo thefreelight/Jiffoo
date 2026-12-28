@@ -4,8 +4,7 @@ import { Prisma, type PluginTask as StoredTask, type PluginTaskFinalFailure } fr
 import { prisma } from '@/config/database';
 import { createWorkerProgress, withOperationStage } from '@/infra/operation-stage';
 import { observeTransactionEntry } from '@/infra/prisma-slow-query-extension';
-import { ensureCoreProcess, confirmDeadCoreProcesses, coreProcessSuspectMs, CORE_PROCESS_ALIVE_STATES, CORE_PROCESS_DEAD_STATES } from '@/infra/core-process';
-import { coreProcessIdentity } from '@/infra/core-process-identity';
+import { ensureCoreProcess, confirmDeadCoreProcesses, coreProcessBootNonce, coreProcessSuspectMs, CORE_PROCESS_ALIVE_STATES, CORE_PROCESS_DEAD_STATES } from '@/infra/core-process';
 import { ApiError, isDatabaseUnavailable } from '@/utils/api-errors';
 import { recordPluginFailure, redactPluginFailure } from '@/core/extensions/runtime/failure';
 import { AuditService } from '@/core/audit/service';
@@ -681,7 +680,7 @@ export class PluginTaskWorker {
       }
       if (batch.expiredHooks || batch.recovered.length) {
         const persistedAt = batch.now.toISOString();
-        const recoveredByBootNonce = coreProcessIdentity.bootNonce;
+        const recoveredByBootNonce = coreProcessBootNonce();
         this.taskOutcomes.expired += batch.expiredHooks + batch.recovered.length;
         if (batch.expiredHooks) {
           this.recordCommittedOutcome('hookSettled', persistedAt, batch.expiredHooks);

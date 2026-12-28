@@ -22,7 +22,8 @@ import { env } from './config/env';
 import { WORKER_HEARTBEAT_PREFIX, WORKER_HEARTBEAT_TTL_SECONDS, WORKER_HEARTBEAT_INTERVAL_MS, WORKER_LAST_BEAT_PREFIX, WORKER_LAST_BEAT_TTL_SECONDS } from './infra/worker-health';
 import { prewarmThemePackages } from './core/storage/prewarm-theme-packages';
 import { PluginTaskWorker } from '@/core/plugins/task-worker';
-import { pluginTaskBacklog, pluginTaskFinalFailureBacklog } from '@/core/plugins/task-health';
+import { pluginTaskBacklogQuery, pluginTaskFinalFailureBacklogQuery } from '@/core/plugins/task-health';
+import { BACKLOG_SAMPLE_SIZE, sampleDueQueue } from '@/infra/queue-backlog';
 import { cleanPluginFiles } from '@/jobs/plugin-file-cleanup';
 import { validateDatabaseUrl, validateRedisUrl } from '@/config/test-lane';
 import { systemSettingsService } from '@/core/settings/service';
@@ -60,7 +61,8 @@ export async function startWorkerRuntime(options: { redisUrl?: string; healthPor
   const sampleQueues = async () => {
     const [events, notifications, paymentReconciliation, pluginTasks, pluginTaskFinalFailures] = await Promise.all([
       eventDeliveryBacklog(), notificationBacklog(), paymentReconciliationBacklog(),
-      pluginTaskBacklog(), pluginTaskFinalFailureBacklog(),
+      sampleDueQueue(pluginTaskBacklogQuery(BACKLOG_SAMPLE_SIZE + 1)),
+      sampleDueQueue(pluginTaskFinalFailureBacklogQuery(BACKLOG_SAMPLE_SIZE + 1)),
     ]);
     return { events, notifications, paymentReconciliation, pluginTasks, pluginTaskFinalFailures };
   };

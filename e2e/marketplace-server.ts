@@ -73,6 +73,9 @@ try {
     declaredCapabilities: ['payment'],
     versions: [await packageVersion('e2e-callback-payment', 'E2E Callback Payment', '1.0.0', 'v1', 'e2e/fixtures/callback-payment')],
   };
+  // The runner can fetch this signed fixture for explicit upload; it is
+  // deliberately absent from the merchant-facing marketplace catalogue.
+  await packageVersion('e2e-mail-capture', 'E2E Mail Capture', '1.0.0', 'v1', 'e2e/fixtures/mail-capture');
   const incompatible = {
     id: 'e2e-market-incompatible', slug: 'e2e-market-incompatible', name: 'E2E Incompatible Plugin',
     description: 'Requires a newer plugin API.', publisherId,

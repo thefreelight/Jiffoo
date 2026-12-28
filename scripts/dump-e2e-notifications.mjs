@@ -17,8 +17,8 @@ const evidence = { capturedAt: new Date().toISOString(), notifications: [], redi
 try {
   evidence.notifications = await prisma.notification.findMany({
     select: {
-      id: true, toAddress: true, type: true, status: true, attempts: true,
-      lastError: true, nextAttemptAt: true, createdAt: true, updatedAt: true, sentAt: true,
+      id: true, type: true, status: true, attempts: true, providerSlug: true,
+      nextAttemptAt: true, createdAt: true, updatedAt: true, sentAt: true,
     },
     orderBy: { createdAt: 'asc' },
   });
@@ -28,8 +28,7 @@ try {
       for (const key of Array.isArray(keys) ? keys : [keys]) {
         const type = await redis.type(key);
         evidence.redisLocks.push({
-          key, type, ttl: await redis.ttl(key),
-          value: type === 'string' ? await redis.get(key) : null,
+          pattern, type, ttl: await redis.ttl(key),
         });
       }
     }

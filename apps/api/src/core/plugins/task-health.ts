@@ -1,20 +1,19 @@
 import { prisma } from '@/config/database';
 import { Prisma } from '@prisma/client';
-import { BACKLOG_SAMPLE_SIZE, sampleDueQueue } from '@/infra/queue-backlog';
 
-export const pluginTaskBacklog = () => sampleDueQueue(Prisma.sql`
+export const pluginTaskBacklogQuery = (limit: number) => Prisma.sql`
   SELECT extract(epoch FROM statement_timestamp() - "nextAttemptAt") AS age
   FROM public.plugin_tasks
   WHERE status = 'PENDING' AND "nextAttemptAt" <= statement_timestamp()
-  ORDER BY "nextAttemptAt", id LIMIT ${BACKLOG_SAMPLE_SIZE + 1}
-`);
+  ORDER BY "nextAttemptAt", id LIMIT ${limit}
+`;
 
-export const pluginTaskFinalFailureBacklog = () => sampleDueQueue(Prisma.sql`
+export const pluginTaskFinalFailureBacklogQuery = (limit: number) => Prisma.sql`
   SELECT extract(epoch FROM statement_timestamp() - "createdAt") AS age
   FROM public.plugin_task_final_failures
   WHERE status = 'PENDING'
-  ORDER BY "createdAt" LIMIT ${BACKLOG_SAMPLE_SIZE + 1}
-`);
+  ORDER BY "createdAt" LIMIT ${limit}
+`;
 
 export async function pluginTaskHealth() {
   const [queue, slots, hooks, failures, finalFailures] = await Promise.all([

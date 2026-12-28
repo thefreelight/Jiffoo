@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
@@ -165,10 +165,6 @@ async function state() {
       for (const base of bases) await http(base, `/api/v1/admin/orders/${order.id}/record-manual-payment`, 'POST', { reference }, owner);
       for (const base of bases) assert.equal((await http(base, `/api/v1/admin/orders/${order.id}`, 'GET', undefined, owner)).data.paymentStatus, 'PAID');
     });
-    if (checks.rows.find(row => row.name === 'Manual payment across APIs')?.status === 'PASS') {
-      const { orderNumber } = await db.order.findUniqueOrThrow({ where: { id: order.id }, select: { orderNumber: true } });
-      console.info('COMPOSE_NOTIFICATION_PROOF ' + JSON.stringify({ orderId: order.id, orderNumber, to: customerEmail }));
-    }
     await checks.run('Payment notification persisted exactly once', ['Manual payment across APIs'], async () => {
       const sentDeadline = Date.now() + 90000;
       let notification;
@@ -186,6 +182,7 @@ async function state() {
       assert.equal(typeof notification.providerMessageId, 'string');
       assert.ok(notification.providerMessageId.length > 0);
       assert.equal(notification.providerMessageId, `console_${notification.id}`);
+      await writeFile('/compose-notifications/payment.digest', createHash('sha256').update(notification.id).digest('hex') + '\n', { flag: 'wx', mode: 0o644 });
     });
     await checks.run('Shipping and delivery across APIs', ['Manual payment across APIs'], async () => {
       await http(bases[0], `/api/v1/admin/orders/${order.id}/ship`, 'POST', { trackingNumber: 'compose-tracking', carrier: 'Compose carrier' }, owner);

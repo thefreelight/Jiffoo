@@ -1,6 +1,7 @@
 import { PrismaClient, Plugin, PluginInstallation } from '@prisma/client';
 
 import { RedisCache } from '@/core/cache/redis';
+import type { TraceContext } from '@/core/logger/trace-context';
 import { FastifyRequest, FastifyReply } from 'fastify';
 
 // ============================================
@@ -162,16 +163,6 @@ declare module 'fastify' {
   }
 }
 
-
-// Trace context type
-interface TraceContext {
-  traceId: string;
-  spanId: string;
-  parentSpanId?: string;
-  serviceName: string;
-  startTime: number;
-  attributes: Record<string, any>;
-}
 
 // Ensure module declaration is exported
 export { };

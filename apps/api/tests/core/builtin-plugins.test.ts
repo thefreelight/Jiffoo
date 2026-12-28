@@ -1,8 +1,10 @@
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
+import { packBuiltinPlugin } from '@/core/admin/extension-installer/builtin-package';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
 import { getDefaultInstance } from '@/core/extensions/registry';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
@@ -48,6 +50,21 @@ describe('Builtin plugins', () => {
       expect(plugin.installations[0].enabled).toBe(true);
     }
     expect(await prisma.adminStaffAuditLog.count({ where: { action: 'BUILTIN_PLUGIN_INSTALLED', actorUserId: 'system' } })).toBe(5);
+  });
+
+  it('persists exactly one intact blob for the installed hash of each shipped builtin', async () => {
+    await syncBuiltinPlugins(builtinRoot);
+    for (const slug of slugs) {
+      const packed = await packBuiltinPlugin(path.join(builtinRoot, slug));
+      const installed = await prisma.pluginInstall.findUniqueOrThrow({ where: { slug } });
+      const blobs = await prisma.pluginPackageBlob.findMany({ where: { pluginSlug: slug } });
+      expect(installed.zipHash, slug).toBe(packed.hash);
+      const matching = blobs.filter(blob => blob.zipHash === installed.zipHash);
+      expect(matching, slug).toHaveLength(1);
+      expect(matching[0].sizeBytes, slug).toBe(packed.bytes.length);
+      expect(createHash('sha256').update(matching[0].bytes).digest('hex'), slug).toBe(packed.hash);
+      expect(new Set(blobs.map(blob => blob.zipHash)).size, slug).toBe(blobs.length);
+    }
   });
 
   it('leaves matching builtin versions and merchant enable choices unchanged on a later sync', async () => {

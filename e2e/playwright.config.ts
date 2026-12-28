@@ -33,12 +33,15 @@ const areas = [
   '36-shop-availability',
 ];
 
+const mailProjects = new Set(['11-forgot-password', '14-shop-registration']);
+const privateReport = process.env.JIFFOO_E2E_MAIL_REPORT;
+
 export default defineConfig({
   testDir: '.',
   outputDir: 'test-results/artifacts',
   workers: 1,
   retries: 0,
-  reporter: [
+  reporter: privateReport ? [['json', { outputFile: privateReport }]] : [
     ['list'],
     ['json', { outputFile: resolve(__dirname, 'test-results/playwright-report.json') }],
   ],
@@ -51,7 +54,12 @@ export default defineConfig({
   projects: [...areas.map((name, index) => ({
     name,
     testMatch: `${name}.spec.ts`,
-    use: { baseURL: ['13-shop', '14-shop-registration', '15-shop-account', '36-shop-availability'].includes(name) ? 'http://127.0.0.1:3003' : 'http://127.0.0.1:3002' },
+    use: {
+      baseURL: ['13-shop', '14-shop-registration', '15-shop-account', '36-shop-availability'].includes(name) ? 'http://127.0.0.1:3003' : 'http://127.0.0.1:3002',
+      ...(mailProjects.has(name) ? { trace: 'off' as const, screenshot: 'off' as const, video: 'off' as const } : {}),
+    },
+    ...(mailProjects.has(name) && process.env.JIFFOO_E2E_PRIVATE_RESULTS
+      ? { outputDir: resolve(process.env.JIFFOO_E2E_PRIVATE_RESULTS, name) } : {}),
     dependencies: index ? [areas[index - 1]] : [],
   })), {
     name: 'visual',

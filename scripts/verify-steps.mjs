@@ -174,8 +174,9 @@ export function ciSteps(databaseUrl, group, shard) {
   if (group === 'update-migration') return [['Run migration update acceptance', [['verify:update', '--profile=core', '--partition=migration']]]];
   const common = new Set(['Install dependencies', 'Validate and generate Prisma client', 'Build shared package', 'Build plugin SDK', 'Build plugin UI', 'Reset test database', 'Check Prisma migration drift']);
   const tests = new Set([...Object.values(testStepNames), 'Run browser E2E']);
-  return localSteps(databaseUrl).filter(([name]) => common.has(name) || (group === 'api' ? ['Export OpenAPI', 'Run API tests'].includes(name) : group === 'e2e' ? name === 'Run browser E2E' : !tests.has(name) || ['Run Admin tests', 'Run Shop tests', 'Run Shared tests'].includes(name)))
+  const selected = localSteps(databaseUrl).filter(([name]) => common.has(name) || (group === 'api' ? ['Export OpenAPI', 'Run API tests'].includes(name) : group === 'e2e' ? name === 'Run browser E2E' : !tests.has(name) || ['Run Admin tests', 'Run Shop tests', 'Run Shared tests'].includes(name)))
     .flatMap(step => group === 'quality' && step[0] === 'Build plugin SDK' ? [step, apiBuildStep] : [step])
     .map(([name, commands]) => [name, commands.map(args => name === 'Run API tests' ? [...args, `--shard=${shard}`] : name === 'Run Shop tests' ? args.filter(arg => !localQuickVitestExclusions('shop').includes(arg)) : [...args])]);
+  return prepareVerificationSteps(selected);
 }
 

@@ -32,6 +32,9 @@ export const CORE_PROCESS_DEAD_STATES = ['DEAD_CONFIRMED', 'QUIESCENT'];
 let registration: Promise<string> | undefined;
 let heartbeat: NodeJS.Timeout | undefined;
 let pending: Promise<unknown> | undefined;
+export function coreProcessBootNonce(): string {
+  return coreProcessIdentity.bootNonce;
+}
 export function coreProcessState() {
   return { registered: registration !== undefined, heartbeatRunning: heartbeat !== undefined, heartbeatPending: pending !== undefined };
 }

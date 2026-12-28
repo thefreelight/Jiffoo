@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { archiveComposeStartup, withComposeStartupDiagnostics } from './compose-startup.mjs';
-import { guardComposeDatabase, validateWorkerLogs } from './verify-compose.mjs';
+import { guardComposeDatabase, validatePaymentNotificationObservations } from './verify-compose.mjs';
 import { uploadTestImage, uploadTestImageDigest, uploadTestImageIndexDigest } from './upload-test-storage.mjs';
 import { verifyUploadImageIdentity } from './upload-test-image-identity.mjs';
 import { AcceptanceChecks } from '../deploy/compose/checks.mjs';
@@ -119,18 +124,49 @@ test('edge renders only derived hostname variables and preserves nginx request v
   assert.match(compose, /NGINX_ENVSUBST_FILTER: 'EDGE_\(SHOP\|ADMIN\)_HOST'/);
   assert.match(compose, /edge\.conf\.template:\/etc\/nginx\/templates\/nginx\.conf\.template:ro/);
 });
-test('worker delivery evidence rejects duplicate sends and malformed production stdout', () => {
-  const proof = { orderId: 'order-one', orderNumber: 'JF-20261011-0001', to: 'customer@example.test' };
-  const line = JSON.stringify({ timestamp: '2026-10-11T00:00:00.000Z', level: 'info', message: '[plugin:console-email] Console email customer@example.test Payment received JF-20261011-0001' }) + '\n';
-  validateWorkerLogs([line, ''], proof);
-  validateWorkerLogs(['', line], proof);
-  assert.throws(() => validateWorkerLogs([line.replace(proof.orderNumber, proof.orderId), ''], proof));
-  for (const required of ['[plugin:console-email] Console email', proof.to, 'Payment received']) {
-    assert.throws(() => validateWorkerLogs([line.replace(required, 'unrelated'), ''], proof));
+test('the two worker observations accept exactly one send for the persisted payment', () => {
+  const proof = 'a'.repeat(64);
+  const send = proof + '\n', unrelated = 'b'.repeat(64) + '\n';
+  validatePaymentNotificationObservations([send, unrelated], proof);
+  validatePaymentNotificationObservations([unrelated, send], proof);
+  assert.throws(() => validatePaymentNotificationObservations([unrelated, ''], proof), /exactly one/);
+  assert.throws(() => validatePaymentNotificationObservations([send, send], proof), /exactly one/);
+  assert.throws(() => validatePaymentNotificationObservations([send + send, ''], proof), /exactly one/);
+  assert.throws(() => validatePaymentNotificationObservations([send, 'plain text\n'], proof), /Invalid notification observation/);
+  assert.throws(() => validatePaymentNotificationObservations([send, ''], ''), /payment notification proof/);
+});
+
+test('only the isolated worker observes the real built-in send without capturing mail data', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'compose-notification-observer-test-'));
+  try {
+    const installed = join(folder, 'plugins', 'console-email', 'a'.repeat(64));
+    mkdirSync(installed, { recursive: true });
+    const entry = join(installed, 'index.js');
+    copyFileSync(fileURLToPath(new URL('../apps/api/builtin-plugins/console-email/index.js', import.meta.url)), entry);
+    const observed = join(folder, 'worker.digests');
+    const observer = fileURLToPath(new URL('./fixtures/compose-notification-observer.cjs', import.meta.url));
+    const scenario = `
+      const assert = require('node:assert/strict');
+      const plugin = require(process.argv[1]);
+      let handlers;
+      plugin.register({ contracts: { implement: (name, version, value) => { handlers = value; } }, logger: { info: console.info } });
+      const input = { idempotencyKey: 'synthetic-id', to: 'recipient@example.test', subject: 'Private subject', text: 'Private body http://example.test/private-link' };
+      for (let i = 0; i < 2; i++) assert.deepEqual(handlers.send(input), { outcome: 'accepted', providerMessageId: 'console_synthetic-id' });
+      assert.equal(handlers.verifyReceipt().outcome, 'unavailable');`;
+    const run = database => spawnSync(process.execPath, ['--require', observer, '-e', scenario, entry], {
+      env: { ...process.env, DATABASE_URL: database, EXTENSIONS_PATH: folder, COMPOSE_NOTIFICATION_OBSERVER_FILE: observed },
+      encoding: 'utf8',
+    });
+    const rejected = run('postgresql://postgres:postgres@postgres:5432/jiffoo_core');
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /requires the isolated acceptance database/);
+    const accepted = run('postgresql://postgres:postgres@postgres:5432/jiffoo_core_test');
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(accepted.stdout.trim(), 'Console email accepted\nConsole email accepted');
+    assert.equal(readFileSync(observed, 'utf8'), (createHash('sha256').update('synthetic-id').digest('hex') + '\n').repeat(2));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
-  assert.throws(() => validateWorkerLogs([line, line], proof));
-  assert.throws(() => validateWorkerLogs(['plain text\n'], proof));
-  assert.throws(() => validateWorkerLogs(['', ''], proof));
 });
 
 test('independent checks continue after failures while dependent checks explain why they were skipped', async () => {

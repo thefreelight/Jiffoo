@@ -13,6 +13,7 @@
 **/uploads
 apps/api/extensions
 **/test-results
+e2e/fixtures/mail-capture
 **/coverage
 .local
 .tools
@@ -27,4 +28,5 @@ apps/api/extensions
 .codex
 verify-summary.txt
 deploy/compose/certs
+scripts/fixtures/compose-notification-observer.cjs
 !**/.env.example

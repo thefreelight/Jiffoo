@@ -11,7 +11,8 @@ import { prisma } from '@/config/database';
 import { ensureCoreProcess } from '@/infra/core-process';
 import { coreProcessIdentity } from '@/infra/core-process-identity';
 import { PluginTaskWorker, retryDelayMs, deathScanDue } from '@/core/plugins/task-worker';
-import { pluginTaskBacklog } from '@/core/plugins/task-health';
+import { pluginTaskBacklogQuery } from '@/core/plugins/task-health';
+import { BACKLOG_SAMPLE_SIZE, sampleDueQueue } from '@/infra/queue-backlog';
 import { assertTaskClaim, createTaskApi, DEFAULT_TASK_POLICY, lockTaskScheduler, recordTaskPrincipal, requireTaskPrincipal, setTaskDependencyAvailability, setTaskOperatorPolicy, transitionInstallationTasks, withTaskScope, type TaskClaim } from '@/core/plugins/tasks';
 import { assertCurrentDatabase } from '@/config/test-lane';
 import { createPluginDatabaseTestRuntime, withPluginDatabaseHandler, withPluginDatabaseInvocation } from '@/core/extensions/runtime/plugin-database';
@@ -22,6 +23,7 @@ import { ApiError, mapApiError } from '@/utils/api-errors';
 const slugs: string[] = [];
 const workers: PluginTaskWorker[] = [];
 const users: string[] = [];
+const pluginTaskBacklog = () => sampleDueQueue(pluginTaskBacklogQuery(BACKLOG_SAMPLE_SIZE + 1));
 async function fixture(options: { maxAttempts?: number; maxRuntimeSeconds?: number; hook?: boolean } = {}) {
   const slug = `g1-${randomUUID().slice(0, 12)}`;
   slugs.push(slug);

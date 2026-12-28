@@ -1,5 +1,5 @@
 import { expect, test } from './local-requests';
-import { api, customerEmail, ownerEmail, shopLogin } from './helpers';
+import { api, customerEmail, finalOwnerPassword, ownerEmail, shopLogin } from './helpers';
 
 test('browse the translated category and product in Shop', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -67,7 +67,7 @@ test.describe('native Shop search', () => {
 
 test('S3 URL catalogue, search states, variant cart sheet and phone menu use real data', async ({ page, request }) => {
   test.setTimeout(120_000);
-  const { token } = await api<{ token: string }>(request, '/auth/login', { method: 'POST', data: { email: ownerEmail, password: 'FinalOwnerPassword123!' } });
+  const { token } = await api<{ token: string }>(request, '/auth/login', { method: 'POST', data: { email: ownerEmail, password: finalOwnerPassword } });
   const category = await api<{ id: string; slug: string }>(request, '/admin/products/categories', { method: 'POST', token, data: { name: 'S3 Catalogue', slug: 's3-catalogue' } });
   const products: string[] = [];
   const { token: shopperToken } = await api<{ token: string }>(request, '/auth/login', {

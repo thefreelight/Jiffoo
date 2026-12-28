@@ -122,6 +122,22 @@ test('a successful job cannot omit a catalogue step or its test summaries', () =
   assert.equal(mergeResults(missingOutput, needs).valid, false);
 }));
 
+test('quality evidence requires the prepared order after the Shared build', () => inActions(() => {
+  const rows = reports();
+  const quality = rows.find(row => row.group === 'quality');
+  const steps = quality.results.map(([name]) => name);
+  const audit = steps.indexOf('Check API lint and architecture');
+  assert.ok(audit >= 0);
+  assert.ok(steps.indexOf('Build shared package') < audit);
+  assert.ok(audit < steps.indexOf('Build API'));
+  assert.equal(mergeResults(rows, needs).valid, true);
+
+  // The old unprepared order has identical names and passing outcomes but
+  // claims the API audit ran before its dependency was built.
+  quality.results.splice(1, 0, ...quality.results.splice(audit, 1));
+  assert.ok(mergeResults(rows, needs).errors.includes('Incomplete job step catalogue: quality'));
+}));
+
 test('merged CI summary preserves Compose checks and rejects skipped checks or inconsistent counts', () => inActions(() => {
   assert.match(mergeResults(reports(), needs).block, /\| Fixture \| PASS \|/);
   for (const replacement of ['| Fixture | FAIL |', '| Fixture | SKIPPED |']) {

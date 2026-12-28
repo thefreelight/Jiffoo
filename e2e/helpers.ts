@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { getNamespaceMessages } from '../packages/shared/src/i18n/messages';
 
@@ -90,22 +89,4 @@ export async function customerToken(request: APIRequestContext) {
     method: 'POST', data: { email: customerEmail, password: 'CustomerPassword123!', surface: 'storefront' },
   });
   return result.token;
-}
-
-export async function deliveredLink(recipient: string, path: string, afterLink?: string) {
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    const log = await readFile('e2e/test-results/worker.log', 'utf8');
-    const messages = log.split('[plugin:console-email] Console email').filter((message) => message.includes(recipient));
-    for (const message of messages.reverse()) {
-      const match = message.match(/https?:\/\/[^\s"'\\]+/g)?.find((url) => {
-        try {
-          return new URL(url).pathname === path;
-        } catch { return false; }
-      });
-      if (match && match.replace(/[),.]+$/, '') !== afterLink) return match.replace(/[),.]+$/, '');
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`No delivered ${path} link for ${recipient} in worker stdout`);
 }

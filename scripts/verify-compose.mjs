@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, chmod, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -16,14 +16,13 @@ export const composeStep = 'Run Docker Compose acceptance';
 export function guardComposeDatabase(value) {
   if (value !== 'postgresql://postgres:postgres@localhost:5432/jiffoo_core_test') throw new Error('Compose verification requires the exact jiffoo_core_test DATABASE_URL_TEST.');
 }
-export function validateWorkerLogs(outputs, proof) {
-  const entries = outputs.flatMap(output => output.split(/\r?\n/).filter(Boolean).map(line => {
-    const entry = JSON.parse(line);
-    assert.match(entry.timestamp, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    assert.equal(typeof entry.level, 'string'); return entry;
-  }));
-  const delivered = entries.filter(entry => entry.message?.includes('[plugin:console-email] Console email') && entry.message.includes(proof.orderNumber) && entry.message.includes(proof.to) && entry.message.includes('Payment received'));
-  assert.equal(delivered.length, 1, 'Both worker stdout logs together must contain exactly one payment notification send');
+export function validatePaymentNotificationObservations(outputs, proof) {
+  const digestPattern = /^[a-f0-9]{64}$/;
+  assert.ok(digestPattern.test(proof), 'Missing or invalid persisted payment notification proof');
+  const entries = outputs.flatMap(output => output.split(/\r?\n/).filter(Boolean));
+  assert.ok(entries.every(entry => digestPattern.test(entry)), 'Invalid notification observation');
+  const delivered = entries.filter(entry => entry === proof);
+  assert.equal(delivered.length, 1, 'Both worker observation files together must record exactly one payment notification send');
 }
 
 async function verify() {
@@ -31,9 +30,12 @@ async function verify() {
   const started = new Date().toISOString(); const start = performance.now();
   const project = 'jiffoo-compose-' + randomUUID();
   const certificateDirectory = await mkdtemp(join(tmpdir(), project + '-'));
+  const notificationsDirectory = join(certificateDirectory, 'notification-observations');
+  await mkdir(notificationsDirectory);
   // The disposable certificate is created by UID 1000, including on CI hosts
   // whose runner UID differs. This permission applies only to throwaway TLS.
   await chmod(certificateDirectory, 0o777);
+  await chmod(notificationsDirectory, 0o777);
   const evidence = resolve(process.env.GITHUB_ACTIONS === 'true' ? join(process.env.RUNNER_TEMP, 'verification') : join('e2e/test-results', project));
   await mkdir(evidence, { recursive: true });
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
@@ -47,6 +49,8 @@ async function verify() {
     SILO_APP_ACCESS_KEY_ID: 'app-' + randomUUID(), SILO_APP_SECRET_ACCESS_KEY: generateStorageSecret(),
     STOREFRONT_URL: 'https://compose-shop.test:8443', ADMIN_URL: 'https://compose-admin.test', EDGE_PORT: '0',
     TLS_CERT_FILE: join(certificateDirectory, 'cert.pem'), TLS_KEY_FILE: join(certificateDirectory, 'key.pem'),
+    COMPOSE_NOTIFICATION_OBSERVER_SCRIPT: resolve('scripts/fixtures/compose-notification-observer.cjs'),
+    COMPOSE_NOTIFICATION_OBSERVER_DIRECTORY: notificationsDirectory,
   };
   const args = ['compose', '--project-name', project, '-f', 'deploy/compose/compose.yml', '-f', 'deploy/compose/compose.acceptance.yml'];
   const commands = [];
@@ -81,8 +85,6 @@ async function verify() {
     assert.deepEqual(rows.map(row => row.name).sort(), [...scenarioPlans[service]].sort(), 'Container checker must report every planned check exactly once');
     checks.importRows(rows);
     if (code !== 0 && rows.every(row => row.status === 'PASS')) throw new Error(`${service} exited ${code} despite successful check results`);
-    const proofLine = output.split(/\r?\n/).find(value => value.startsWith('COMPOSE_NOTIFICATION_PROOF '));
-    return proofLine ? JSON.parse(proofLine.slice('COMPOSE_NOTIFICATION_PROOF '.length)) : undefined;
   };
   try {
     await checks.run('Docker preflight', [], async () => {
@@ -130,10 +132,10 @@ async function verify() {
       });
       if (service.startsWith('api')) await checks.run(`${service} has no log files`, ['Stack startup'], () => compose(['exec', '-T', service, 'node', '-e', "if (require('fs').existsSync('logs')) process.exit(1)"], { capture: true }));
     }
-    await checks.run('Exactly one console-email send across workers', ['Manual payment across APIs', 'State checker protocol', 'Read worker-1 logs', 'Read worker-2 logs'], () => {
-      const proof = checks.value('State checker protocol');
-      assert.ok(proof, 'Missing payment notification proof');
-      validateWorkerLogs([checks.value('Read worker-1 logs'), checks.value('Read worker-2 logs')], proof);
+    await checks.run('Exactly one console-email send across workers', ['Payment notification persisted exactly once', 'Graceful worker stop'], async () => {
+      const proof = (await readFile(join(notificationsDirectory, 'payment.digest'), 'utf8')).trim();
+      const observations = await Promise.all(['worker-1', 'worker-2'].map(worker => readFile(join(notificationsDirectory, worker + '.digests'), 'utf8')));
+      validatePaymentNotificationObservations(observations, proof);
     });
   } finally {
     const publishedPorts = [];

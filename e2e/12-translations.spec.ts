@@ -1,8 +1,8 @@
 import { expect, test } from './local-requests'
-import { login, ownerEmail } from './helpers'
+import { finalOwnerPassword, login, ownerEmail } from './helpers'
 
 test('create category and product translations, reopen and remove one translation', async ({ page }) => {
-  await login(page, ownerEmail, 'FinalOwnerPassword123!')
+  await login(page, ownerEmail, finalOwnerPassword)
   await page.goto('/en/products')
   await page.getByRole('main', { name: '' }).getByRole('link', { name: 'Manage categories', exact: true }).click()
   await page.getByRole('button', { name: 'Add category' }).click()

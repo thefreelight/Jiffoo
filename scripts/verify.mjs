@@ -346,7 +346,7 @@ if (parallelPlan && !dockerAvailable()) {
 if (!group && steps.some(([, commands]) => commands.some(args => args.includes('--filter') && args.includes('shop') && args.includes('--exclude=tests/availability-http.test.ts')))) {
   console.log('Local Shop verification excludes tests/availability-http.test.ts: browser suites run in CI only.');
 }
-steps = prepareVerificationSteps(steps);
+if (!group) steps = prepareVerificationSteps(steps);
 const apiChildEnv = apiVerificationEnvironment(childEnv);
 
 /** Whether the container runtime of the parallel shards is reachable. */
