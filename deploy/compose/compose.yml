@@ -17,7 +17,7 @@ x-backend: &backend
   read_only: true
   tmpfs: [/tmp]
   stop_grace_period: 45s
-  environment: &backend-env
+  environment:
     NODE_ENV: production
     DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set a URL-safe password}@postgres:5432/jiffoo_core
     REDIS_URL: redis://redis:6379
@@ -99,6 +99,7 @@ services:
       retries: 30
   silo-volume-init:
     <<: *backend
+    environment: {}
     depends_on: {}
     healthcheck: { disable: true }
     volumes: [silo-data:/data]
@@ -144,6 +145,8 @@ services:
       silo: { condition: service_healthy }
   db-init:
     <<: *backend
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set a URL-safe password}@postgres:5432/jiffoo_core
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck: { disable: true }

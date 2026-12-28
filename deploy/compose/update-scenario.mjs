@@ -35,7 +35,8 @@ try {
     for (const [table, filter] of [
       ['plugin_installs', "WHERE source='builtin'"], ['plugin_installations', "WHERE \"pluginSlug\" IN (SELECT slug FROM public.plugin_installs WHERE source='builtin')"],
       ['plugin_event_subscriptions', "WHERE \"pluginSlug\" IN (SELECT slug FROM public.plugin_installs WHERE source='builtin')"], ['plugin_package_blobs', "WHERE \"pluginSlug\" IN (SELECT slug FROM public.plugin_installs WHERE source='builtin')"],
-      ['themes', "WHERE source='builtin'"], ['theme_configurations', ''], ['theme_config_revisions', ''], ['theme_package_blobs', ''], ['theme_active', ''],
+      ['themes', "WHERE source='builtin'"], ['theme_configurations', ''], ['theme_config_revisions', ''],
+      ['theme_package_blobs', 'WHERE EXISTS (SELECT 1 FROM public.themes a WHERE a.slug=t."themeSlug" AND a."packageHash"=t."packageHash")'], ['theme_active', ''],
     ]) {
       const rows = (await client.query(`SELECT row_to_json(t)::text AS row FROM public."${table}" t ${filter}`)).rows.map(row => row.row).sort();
       result[table] = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -44,6 +45,18 @@ try {
     result.pluginVersion = (await client.query('SELECT version FROM public.plugin_installs WHERE slug=$1', ['free-shipping'])).rows[0].version;
     result.themeVersion = (await client.query('SELECT version FROM public.themes WHERE slug=$1', ['default-shop'])).rows[0].version;
     console.info('UPDATE_MANAGED ' + JSON.stringify(result));
+  } else if (mode === 'theme-history') {
+    const rows = (await client.query(`
+      SELECT a.id,a."packageHash",a."createdAt",b.bytes,b."sizeBytes"
+      FROM public.theme_activations a LEFT JOIN public.theme_package_blobs b
+        ON b."themeSlug"=a.slug AND b."packageHash"=a."packageHash"
+      WHERE a.slug='default-shop' ORDER BY a.id
+    `)).rows;
+    for (const row of rows) {
+      assert.ok(row.bytes && row.bytes.length === row.sizeBytes && digest(row.bytes) === row.packageHash);
+      delete row.bytes;
+    }
+    console.info('UPDATE_THEME_HISTORY ' + JSON.stringify(rows));
   } else if (mode === 'configure') {
     const password = process.argv[3];
     const login = await fetch('http://api-1:3001/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'update-owner@example.test', password, surface: 'admin' }) });

@@ -36,6 +36,7 @@ export function confirmedPlan(plan) {
   }
   need(!plan.migrations.length && !plan.packages.some(item=>item.pending.length || item.provisionNamespace) || plan.paths.confirmation===plan.digest,'Migration confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.environmentAdditions.length || plan.paths.confirmation===plan.digest,'Added environment confirmation must equal PLAN_SHA256; use --confirm');
+  need(!plan.initializerIsolation?.length || plan.paths.confirmation===plan.digest,'Initializer isolation confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.restartPolicyChanges?.length || plan.paths.confirmation===plan.digest,'Runtime recovery confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.loggingChanges?.length || plan.paths.confirmation===plan.digest,'Log retention confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.shopNetworkAdoption || plan.paths.confirmation===plan.digest,'Shop network confirmation must equal PLAN_SHA256; use --confirm');
@@ -43,7 +44,7 @@ export function confirmedPlan(plan) {
 
 export function assertAdoptionIsReadOnly(plan) {
   need(plan.migrations.length === 0 && plan.packages.length === 0, 'An adopted update must not migrate, provision, or replace packages');
-  need(!plan.environmentAdditions.length && !plan.restartPolicyChanges.length && !plan.loggingChanges.length && !plan.shopNetworkAdoption,
+  need(!plan.environmentAdditions.length && !plan.initializerIsolation?.length && !plan.restartPolicyChanges.length && !plan.loggingChanges.length && !plan.shopNetworkAdoption,
     'An adopted update must preserve the accepted executable configuration');
 }
 
@@ -163,6 +164,30 @@ export function assertEnvironmentUpgrade(current = {}, target = {}) {
   return Object.keys(target).filter(key => !Object.hasOwn(current, key)).sort();
 }
 
+const isolatedInitializers = ['db-init', 'silo-volume-init'];
+
+export function initializerEnvironmentChange(service, current = {}, target = {}, legacyBackend = {}) {
+  need(isolatedInitializers.includes(service), 'Unsupported initializer isolation service');
+  if (canonicalJson(current) === canonicalJson(target)) return [];
+  const url = current.DATABASE_URL;
+  const expected = service === 'db-init' ? { DATABASE_URL: url } : {};
+  need(typeof url === 'string' && url.length > 0
+    && canonicalJson(current) === canonicalJson(legacyBackend)
+    && canonicalJson(target) === canonicalJson(expected), 'Unsupported initializer environment change: ' + service);
+  return Object.keys(current).filter(key => !Object.hasOwn(expected, key)).sort();
+}
+
+export function assertInitializerEnvironment(service, definition, image, actual) {
+  const fromRows = rows => Object.fromEntries((rows ?? []).map(row => {
+    const delimiter = row.indexOf('=');
+    need(delimiter > 0, 'Invalid initializer environment inspection');
+    return [row.slice(0, delimiter), row.slice(delimiter + 1)];
+  }));
+  const expected = { ...fromRows(image.Config.Env), ...Object.fromEntries(
+    Object.entries(definition.environment ?? {}).map(([key, value]) => [key, String(value).replaceAll('$$', '$')])) };
+  need(canonicalJson(expected) === canonicalJson(fromRows(actual.Config.Env)), 'Initializer environment differs from verified configuration: ' + service);
+}
+
 export function assertInstalledImage(container, configuredImage, expected) {
   need(/^sha256:[a-f0-9]{64}$/.test(expected) && container.Image === expected && Array.isArray(configuredImage) && configuredImage.length === 1 && configuredImage[0].Id === expected, 'Installed image differs from the current release');
 }
@@ -198,6 +223,7 @@ export function normalizeShopNetworkAdoption(left, right, coreNetwork) {
 
 function assertConfiguration(current, target, source, destination, containers, project, historical = []) {
   const environmentAdditions = [];
+  const initializerIsolation = [];
   const restartPolicyChanges = [];
   const loggingChanges = [];
   let shopNetworkAdoption = false;
@@ -229,7 +255,11 @@ function assertConfiguration(current, target, source, destination, containers, p
       loggingChanges.push({ service: name, logging: right.logging });
       delete right.logging;
     }
-    if (['backend', 'admin', 'shop'].includes(role)) {
+    if (isolatedInitializers.includes(name)) {
+      const keys = initializerEnvironmentChange(name, left.environment, right.environment, current.services['api-1'].environment);
+      if (keys.length) initializerIsolation.push({ service: name, keys });
+      delete left.environment; delete right.environment;
+    } else if (['backend', 'admin', 'shop'].includes(role)) {
       const keys = assertEnvironmentUpgrade(left.environment, right.environment);
       if (keys.length) environmentAdditions.push({ service: name, keys });
       for (const key of keys) delete right.environment[key];
@@ -240,7 +270,7 @@ function assertConfiguration(current, target, source, destination, containers, p
     }
     need(hash(left) === hash(right), 'Application configuration changes are not supported: ' + name);
   }
-  return { environmentAdditions, restartPolicyChanges, loggingChanges, shopNetworkAdoption };
+  return { environmentAdditions, initializerIsolation, restartPolicyChanges, loggingChanges, shopNetworkAdoption };
 }
 
 const releaseImages = side => Object.fromEntries([...new Set(Object.values(serviceRoles))].map(role => [role, json(`/work/${side}-${role}.json`)]));
@@ -469,6 +499,7 @@ const tables = {
   themes: ['slug', ['id']], theme_configurations: ['slug', ['slug']], theme_config_revisions: ['slug', ['id']], theme_package_blobs: ['themeSlug', ['id']], theme_active: [null, ['target']],
 };
 async function snapshot(client, plan) {
+  await assertThemeReferences(client, plan.themeSlugs);
   const result = { version: 1, pluginSlugs: plan.pluginSlugs, themeSlugs: plan.themeSlugs, tables: {}, registry: (await client.query('SELECT "pluginRegistryVersion" FROM public.system_settings WHERE id=$1', ['system'])).rows[0]?.pluginRegistryVersion ?? null };
   for (const [table, [column]] of Object.entries(tables)) {
     const slugs = table.startsWith('plugin_') ? plan.pluginSlugs : plan.themeSlugs;
@@ -479,22 +510,72 @@ async function snapshot(client, plan) {
   return result;
 }
 
-async function restoreSnapshot(client, snap) {
+async function assertThemeReferences(client, slugs) {
+  const { rows } = await client.query(`
+    WITH refs AS (
+      SELECT slug,"packageHash" FROM public.theme_activations WHERE slug=ANY($1::text[])
+      UNION SELECT slug,"packageHash" FROM public.theme_active WHERE slug=ANY($1::text[])
+      UNION SELECT slug,"packageHash" FROM public.themes WHERE slug=ANY($1::text[])
+    )
+    SELECT 1 FROM refs r LEFT JOIN public.theme_package_blobs b
+      ON b."themeSlug"=r.slug AND b."packageHash"=r."packageHash"
+    WHERE b.id IS NULL OR octet_length(b.bytes)<>b."sizeBytes"
+      OR encode(sha256(b.bytes),'hex')<>r."packageHash" LIMIT 1
+  `, [slugs]);
+  need(rows.length === 0, 'Managed theme reference has a missing or corrupt package blob');
+}
+
+export async function restoreSnapshot(client, snap) {
   need(snap.version === 1, 'Unsupported managed snapshot');
   await client.query('BEGIN');
   try {
     await client.query("SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='60s'");
+    await client.query('LOCK TABLE public.themes, public.theme_active, public.theme_activations, public.theme_package_blobs IN SHARE ROW EXCLUSIVE MODE');
+    await assertThemeReferences(client, snap.themeSlugs);
+    const { rows: historyWithoutParent } = await client.query(`
+      SELECT 1 FROM public.theme_activations a JOIN public.themes t ON t.slug=a.slug
+      WHERE a.slug=ANY($1::text[]) AND NOT EXISTS (
+        SELECT 1 FROM json_populate_recordset(NULL::public.themes,$2::json) old WHERE old.id=t.id AND old.slug=t.slug
+      ) LIMIT 1
+    `, [snap.themeSlugs, '[' + snap.tables.themes.join(',') + ']']);
+    need(historyWithoutParent.length === 0, 'Rollback would remove the owner of a historical theme package');
+    const themeBlobs = '[' + snap.tables.theme_package_blobs.join(',') + ']';
+    const { rows: invalid } = await client.query(`
+      SELECT 1 FROM json_populate_recordset(NULL::public.theme_package_blobs,$1::json) old
+      WHERE old.id IS NULL OR old."themeSlug" IS NULL OR NOT (old."themeSlug"=ANY($2::text[]))
+        OR old."packageHash" IS NULL OR old.bytes IS NULL OR old."sizeBytes" IS NULL
+        OR octet_length(old.bytes)<>old."sizeBytes" OR encode(sha256(old.bytes),'hex')<>old."packageHash"
+        OR EXISTS (SELECT 1 FROM public.theme_package_blobs b
+          WHERE (b.id=old.id OR (b."themeSlug"=old."themeSlug" AND b."packageHash"=old."packageHash"))
+          AND (b.id,b."themeSlug",b."packageHash",b."sizeBytes",b.bytes)
+          IS DISTINCT FROM (old.id,old."themeSlug",old."packageHash",old."sizeBytes",old.bytes))
+      LIMIT 1
+    `, [themeBlobs, snap.themeSlugs]);
+    need(invalid.length === 0, 'Managed snapshot theme package bytes or immutable identity differ');
+    // Remove only managed pointers created where the prior target was empty.
+    await client.query(`
+      DELETE FROM public.theme_active a WHERE a.slug=ANY($1::text[]) AND NOT EXISTS (
+        SELECT 1 FROM json_populate_recordset(NULL::public.theme_active,$2::json) old WHERE old.target=a.target
+      )
+    `, [snap.themeSlugs, '[' + snap.tables.theme_active.join(',') + ']']);
     // Delete only update-created metadata, never business rows or audit history.
     for (const table of ['theme_config_revisions', 'theme_configurations', 'theme_package_blobs', 'plugin_event_subscriptions', 'plugin_package_blobs', 'plugin_installations', 'themes', 'plugin_installs']) {
       const [column, keys] = tables[table], rows = snap.tables[table], slugs = table.startsWith('plugin_') ? snap.pluginSlugs : snap.themeSlugs;
-      await client.query(`DELETE FROM public.${quote(table)} t WHERE ${quote(column)}=ANY($1::text[]) AND NOT EXISTS(SELECT 1 FROM json_populate_recordset(NULL::public.${quote(table)},$2::json) old WHERE ${keys.map(key => `old.${quote(key)}=t.${quote(key)}`).join(' AND ')})`, [slugs, '[' + rows.join(',') + ']']);
+      const history = table === 'theme_package_blobs'
+        ? ' AND NOT EXISTS(SELECT 1 FROM public.theme_activations a WHERE a.slug=t."themeSlug" AND a."packageHash"=t."packageHash")' : '';
+      await client.query(`DELETE FROM public.${quote(table)} t WHERE ${quote(column)}=ANY($1::text[]) AND NOT EXISTS(SELECT 1 FROM json_populate_recordset(NULL::public.${quote(table)},$2::json) old WHERE ${keys.map(key => `old.${quote(key)}=t.${quote(key)}`).join(' AND ')})${history}`, [slugs, '[' + rows.join(',') + ']']);
     }
     for (const [table, [, keys]] of Object.entries(tables)) {
+      if (table === 'theme_package_blobs') {
+        await client.query('INSERT INTO public.theme_package_blobs SELECT * FROM json_populate_recordset(NULL::public.theme_package_blobs,$1::json) ON CONFLICT ("themeSlug","packageHash") DO NOTHING', [themeBlobs]);
+        continue;
+      }
       const columns = (await client.query('SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum', ['public.' + table])).rows.map(row => row.attname);
       const values = columns.filter(column => !keys.includes(column)).map(column => `${quote(column)}=EXCLUDED.${quote(column)}`).join(',');
       await client.query(`INSERT INTO public.${quote(table)} SELECT * FROM json_populate_recordset(NULL::public.${quote(table)},$1::json) ON CONFLICT(${keys.map(quote).join(',')}) DO ${values ? 'UPDATE SET ' + values : 'NOTHING'}`, ['[' + snap.tables[table].join(',') + ']']);
     }
     if (snap.registry !== null) await client.query('UPDATE public.system_settings SET "pluginRegistryVersion"=$1 WHERE id=$2', [snap.registry, 'system']);
+    await assertThemeReferences(client, snap.themeSlugs);
     // Reverse only the subscription-removal side effect, not processed business work.
     await client.query('UPDATE public.event_deliveries d SET status=old.status,"skipReason"=old."skipReason","finishedAt"=old."finishedAt" FROM json_populate_recordset(NULL::public.event_deliveries,$1::json) old WHERE d.id=old.id AND d.status=\'SKIPPED\' AND d."skipReason"=\'subscription_removed\'', ['[' + snap.pendingEvents.join(',') + ']']);
     await client.query('COMMIT');
@@ -518,6 +599,10 @@ async function main() {
     const adoption = existingAdoption(project, current, containers, 'current');
     if (adoption) {
       need(mode === 'acceptance', 'Historical initialization is only supported in local acceptance');
+      for (const name of isolatedInitializers) {
+        need(!initializerEnvironmentChange(name, current.services[name].environment, next.services[name].environment, current.services['api-1'].environment).length,
+          'Initializer isolation requires native recreation; historical adoption cannot change a retained container environment');
+      }
       const targetAdoption = existingAdoption(project, next, containers, 'target');
       need(targetAdoption.digest === adoption.digest, 'Current and target initializer proof differs');
       checkAdoptedRuntime(current, containers, releaseImages('current'), project, adoption.historical, adoptedBindHashes());
@@ -527,7 +612,7 @@ async function main() {
           'Adopted storage must be healthy before maintenance: ' + role);
       }
     }
-    const { environmentAdditions, restartPolicyChanges, loggingChanges, shopNetworkAdoption } = assertConfiguration(current, next, source, target, containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true'), project, adoption?.historical);
+    const { environmentAdditions, initializerIsolation, restartPolicyChanges, loggingChanges, shopNetworkAdoption } = assertConfiguration(current, next, source, target, containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true'), project, adoption?.historical);
     const bindings=installedBindings(current,containers,json('/work/volumes.json'),project);
     const targetSources = migrationInventory(), targetInventory = identities(targetSources);
     const { validateCoreMigrationSql } = require('/app/packages/shared/dist/shared/src/core-migration-sql.js');
@@ -553,6 +638,7 @@ async function main() {
     plan.strippedWrappers = targetSources.filter(item => validateCoreMigrationSql(item.sql).wrapperStripped).map(item => item.name);
     plan.currentVersion = source.version; plan.targetVersion = target.version;
     plan.environmentAdditions = environmentAdditions;
+    plan.initializerIsolation = initializerIsolation;
     plan.restartPolicyChanges = restartPolicyChanges;
     plan.loggingChanges = loggingChanges;
     plan.shopNetworkAdoption = shopNetworkAdoption;
@@ -588,7 +674,7 @@ async function main() {
     durableJson('/work/prior-config.json', clean(current)); durableJson('/work/next-config.json', clean(next));
     const displayed={currentCommit:plan.currentCommit,currentVersion:plan.currentVersion,currentImages:plan.currentImages,targetCommit:plan.targetCommit,targetVersion:plan.targetVersion,images:plan.images,migrations:plan.migrations,strippedWrappers:plan.strippedWrappers,
       plugins:plan.packages.map(item=>({slug:item.manifest.slug,currentVersion:plan.installed.find(row=>row.slug===item.manifest.slug).version,targetVersion:item.manifest.version,hash:item.hash,manifestDigest:item.manifestDigest,applied:item.applied,pending:item.pending,provisionNamespace:item.provisionNamespace})),environmentAdditions:plan.environmentAdditions,restartPolicyChanges:plan.restartPolicyChanges,loggingChanges:plan.loggingChanges,shopNetworkAdoption:plan.shopNetworkAdoption,adoption:plan.adoption,backup:paths.backup,rollbackPolicy:plan.rollbackPolicy};
-    console.info(`Update plan: ${plan.digest}\nCurrent commit: ${source.sourceCommit}\nTarget commit: ${target.sourceCommit}\nPending Core migrations: ${plan.migrations.length}\nPending plugin migrations: ${plan.packages.reduce((n, item) => n + item.pending.length + Number(item.provisionNamespace), 0)}\nBackup: ${paths.backup}\n${plan.rollbackPolicy}\nPlan details: ${canonicalJson(displayed)}`);
+    console.info(`Update plan: ${plan.digest}\nCurrent commit: ${source.sourceCommit}\nTarget commit: ${target.sourceCommit}\nPending Core migrations: ${plan.migrations.length}\nPending plugin migrations: ${plan.packages.reduce((n, item) => n + item.pending.length + Number(item.provisionNamespace), 0)}\nBackup: ${paths.backup}\n${plan.rollbackPolicy}\nPlan details: ${canonicalJson({ ...displayed, initializerIsolation })}`);
   } else if (command === 'config-image-plan') {
     const config = json('/work/current-config.json');
     need(Object.keys(config.services).sort().join() === Object.keys(serviceRoles).sort().join(), 'Unsupported service inventory');
@@ -697,7 +783,10 @@ async function main() {
       const inspected = json('/work/' + side + '-' + role + '.json');
       const immutableConfiguration = adoption && ['postgres', 'redis', 'silo'].includes(service) && inspected[0].Id === items[0]?.Image;
       need(items.length === 1 && items[0].Image === inspected[0].Id && (items[0].Config.Image === config.services[service].image || immutableConfiguration), 'Release service image or replica identity mismatch: ' + service);
-      if (['db-init','silo-init','silo-volume-init'].includes(service)) need(!items[0].State.Running && items[0].State.ExitCode === 0, 'Bootstrap service did not complete: ' + service);
+      if (['db-init','silo-init','silo-volume-init'].includes(service)) {
+        need(!items[0].State.Running && items[0].State.ExitCode === 0, 'Bootstrap service did not complete: ' + service);
+        assertInitializerEnvironment(service, config.services[service], inspected[0], items[0]);
+      }
       else need(items[0].State.Running && items[0].State.Health?.Status === 'healthy', 'Service health proof failed: ' + service);
     }
     await database(containers, async client => {

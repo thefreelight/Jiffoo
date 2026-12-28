@@ -9,6 +9,70 @@ import { guardBackupDatabase } from './verify-backup.mjs';
 import { businessRowsHash, paymentRuntimeFields } from '../deploy/compose/backup-snapshot.mjs';
 import { assertAdoptionIsReadOnly, assertEnvironmentUpgrade, assertInstalledImage, assertRecoveryState, confirmedPlan, isLogRetentionAdoption, isRestartPolicyAdoption, normalizeShopNetworkAdoption, planDigest } from '../deploy/release/update.mjs';
 import { auditDatabase } from '../deploy/release/audit-policy.mjs';
+import { assertInitializerEnvironment, initializerEnvironmentChange, restoreSnapshot } from '../deploy/release/update.mjs';
+
+test('initializer isolation admits only the exact historical backend environment to canonical least privilege', () => {
+  const old = { DATABASE_URL: 'postgresql://synthetic', JWT_SECRET: 'synthetic', UPLOAD_S3_SECRET_ACCESS_KEY: 'synthetic' };
+  assert.deepEqual(initializerEnvironmentChange('db-init', old, { DATABASE_URL: old.DATABASE_URL }, old), ['JWT_SECRET', 'UPLOAD_S3_SECRET_ACCESS_KEY']);
+  assert.deepEqual(initializerEnvironmentChange('silo-volume-init', old, {}, old), ['DATABASE_URL', 'JWT_SECRET', 'UPLOAD_S3_SECRET_ACCESS_KEY']);
+  assert.deepEqual(initializerEnvironmentChange('db-init', old, old, old), []);
+  for (const target of [{}, { DATABASE_URL: 'different' }, { DATABASE_URL: old.DATABASE_URL, JWT_SECRET: old.JWT_SECRET }])
+    assert.throws(() => initializerEnvironmentChange('db-init', old, target, old), /Unsupported/);
+  assert.throws(() => initializerEnvironmentChange('silo-volume-init', { ...old, CUSTOM: 'extra' }, {}, old), /Unsupported/);
+  assert.throws(() => initializerEnvironmentChange('silo-init', old, {}, old), /Unsupported/);
+  const plan = { paths: {}, migrations: [], packages: [], environmentAdditions: [], restartPolicyChanges: [], loggingChanges: [], initializerIsolation: [{ service: 'db-init', keys: ['JWT_SECRET'] }] };
+  plan.digest = planDigest(plan);
+  assert.throws(() => confirmedPlan(plan), /Initializer isolation confirmation/);
+  plan.paths.confirmation = plan.digest;
+  confirmedPlan(plan);
+  assert.throws(() => assertAdoptionIsReadOnly(plan), /preserve the accepted executable configuration/);
+});
+
+test('initializer health proves both the isolated target and the exact restored legacy environment', () => {
+  const image = { Config: { Env: ['PATH=/bin'] } };
+  const target = { environment: { DATABASE_URL: 'postgresql://synthetic' } };
+  const prior = { environment: { ...target.environment, JWT_SECRET: 'synthetic' } };
+  const container = (...Env) => ({ Config: { Env: ['PATH=/bin', ...Env] } });
+  assertInitializerEnvironment('db-init', target, image, container('DATABASE_URL=postgresql://synthetic'));
+  assertInitializerEnvironment('db-init', prior, image, container('JWT_SECRET=synthetic', 'DATABASE_URL=postgresql://synthetic'));
+  assert.throws(() => assertInitializerEnvironment('db-init', target, image,
+    container('DATABASE_URL=postgresql://synthetic', 'JWT_SECRET=synthetic')), /differs/);
+  assert.throws(() => assertInitializerEnvironment('silo-volume-init', {}, image,
+    container('DATABASE_URL=postgresql://synthetic')), /differs/);
+});
+
+test('managed rollback protects referenced theme identities before and after restoring pointers', async () => {
+  const snap = { version: 1, themeSlugs: ['default-shop'], pluginSlugs: [], pendingEvents: [], registry: null,
+    tables: Object.fromEntries(['plugin_installs','plugin_installations','plugin_event_subscriptions','plugin_package_blobs',
+      'themes','theme_configurations','theme_config_revisions','theme_package_blobs','theme_active'].map(key => [key, []])) };
+  for (const failure of ['live', 'owner', 'archive', 'post-restore', null]) {
+    let refChecks = 0;
+    const calls = [];
+    const client = { async query(sql) {
+      calls.push(sql);
+      if (sql.includes('WITH refs')) {
+        refChecks++;
+        return { rows: (failure === 'live' && refChecks === 1) || (failure === 'post-restore' && refChecks === 2) ? [{}] : [] };
+      }
+      if (sql.includes('IS DISTINCT FROM (old.id')) return { rows: failure === 'archive' ? [{}] : [] };
+      if (sql.includes('old.id=t.id AND old.slug=t.slug')) return { rows: failure === 'owner' ? [{}] : [] };
+      if (sql.includes('pg_attribute')) return { rows: [{ attname: 'id' }, { attname: 'target' }, { attname: 'slug' }] };
+      return { rows: [] };
+    } };
+    if (failure) {
+      await assert.rejects(restoreSnapshot(client, snap), /missing or corrupt|immutable identity differ|remove the owner/);
+      assert.equal(calls.at(-1), 'ROLLBACK');
+      if (failure !== 'post-restore') assert.ok(!calls.some(sql => sql.startsWith('DELETE')));
+    } else {
+      await restoreSnapshot(client, snap);
+      assert.equal(calls.at(-1), 'COMMIT');
+      assert.equal(refChecks, 2);
+      assert.match(calls.find(sql => sql.startsWith('DELETE FROM public."theme_package_blobs"')), /NOT EXISTS\(SELECT 1 FROM public.theme_activations/);
+      assert.match(calls.find(sql => sql.startsWith('INSERT INTO public.theme_package_blobs')), /ON CONFLICT .* DO NOTHING/);
+      assert.ok(!calls.some(sql => /^(DELETE FROM|UPDATE|INSERT INTO) public\."?theme_activations/.test(sql)));
+    }
+  }
+});
 
 test('restored image references must resolve to the same verified immutable running image', () => {
   const expected = 'sha256:' + 'a'.repeat(64), wrong = 'sha256:' + 'b'.repeat(64);

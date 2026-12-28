@@ -110,7 +110,7 @@ async function main() {
       const override = join(nativeBundle, 'deploy/compose/compose.release.yml');
       const addition = '\n  postgres:\n    environment:\n      POSTGRES_DB: jiffoo_core_test\n';
       let text = readFileSync(override, 'utf8');
-      for (const service of ['api-1', 'api-2', 'worker-1', 'worker-2', 'db-init', 'silo-volume-init']) text = text.replace(`  ${service}:\n`, `  ${service}:\n    environment:\n      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/jiffoo_core_test\n`);
+      for (const service of ['api-1', 'api-2', 'worker-1', 'worker-2', 'db-init']) text = text.replace(`  ${service}:\n`, `  ${service}:\n    environment:\n      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/jiffoo_core_test\n`);
       writeFileSync(override, text + addition);
       const bytes = readFileSync(override), member = release.deployment.find(file => file.path.endsWith('compose.release.yml')); member.sha256 = sha256(bytes); member.size = bytes.length;
       writeFileSync(join(nativeBundle, 'release.json'), JSON.stringify(release, null, 2) + '\n');

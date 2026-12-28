@@ -10,8 +10,6 @@ services:
     command: ['/bootstrap/silo-init.sh', acceptance]
   db-init:
     environment: *test-env
-  silo-volume-init:
-    environment: *test-env
   api-1:
     environment: *test-env
   api-2:

@@ -46,6 +46,7 @@ async function main() {
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
   const version = JSON.parse(readFileSync('package.json')).version.replace(/-opensource$/, '');
   const targetThemeVersion = bumpThemePatch(JSON.parse(readFileSync('apps/api/builtin-themes/default-shop/theme.json', 'utf8')).version);
+  const targetPluginVersion = bumpThemePatch(JSON.parse(readFileSync('apps/api/builtin-plugins/free-shipping/manifest.json', 'utf8')).version);
   const tags = [], commands = [], ports = [], manifests = {};
   let directory, old, target, failure, baseline, foreignBefore, activeConfig, migrationBaseline, actor='acceptance-operator', secrets = [];
   const fixtureSql = {
@@ -90,6 +91,12 @@ async function main() {
     return JSON.parse(line.slice('UPDATE_MANAGED '.length));
   };
   const recorded = async name => JSON.parse((await run('cat', [directory + '/' + name + '/journal.json'], { quiet: true })).stdout);
+  const themeHistory = async () => {
+    const { stdout } = await compose(['exec','-T','api-1','node','/app/deploy/compose/update-scenario.mjs','theme-history']);
+    const line = stdout.split('\n').find(line => line.startsWith('UPDATE_THEME_HISTORY '));
+    assert.ok(line);
+    return JSON.parse(line.slice('UPDATE_THEME_HISTORY '.length));
+  };
   const proof = async () => {const result=await compose(['exec','-T','api-1','node','/app/deploy/compose/update-scenario.mjs','migration-proof']);return JSON.parse(result.stdout.split('\n').find(line=>line.startsWith('UPDATE_PROOF ')).slice(13));};
   const auditRows = async () => {
     const postgres = (await docker(['ps', '-q', '--filter', 'label=com.docker.compose.project=' + project, '--filter', 'label=com.docker.compose.service=postgres'], { quiet: true })).stdout.trim();
@@ -133,10 +140,12 @@ async function main() {
     assert.deepEqual(await proof(),migrationBaseline);
   };
   const restore = async name => {
+    const preservedHistory = await themeHistory();
     const result = await host([...updateArgs(name), '--restore-prior']); process.stdout.write(result.output);
     activeConfig = directory + '/' + name + '/prior-config.json';
     await assertDeploymentConfig(async args => (await docker(args, {quiet:true})).stdout, project, activeConfig);
     assert.equal((await recorded(name)).result, 'rolled-back'); assert.deepEqual(await managed(), baseline);
+    assert.deepEqual(await themeHistory(), preservedHistory);
   };
   try {
     await checks.run('Host plan identity and confirmation unit checks',[],async()=>{
@@ -183,7 +192,7 @@ async function main() {
       }
       const adjust = (bundle, manifest) => {
         const path = join(bundle,'deploy/compose/compose.release.yml'); let content = readFileSync(path,'utf8');
-        for (const service of ['api-1','api-2','worker-1','worker-2','db-init','silo-volume-init']) content = content.replace('  ' + service + ':\n', '  ' + service + ':\n    environment:\n      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/jiffoo_core_test\n' + (bundle.includes('migration') ? '      JIFFOO_UPDATE_ACCEPTANCE_ADDITION: ${JIFFOO_UPDATE_ACCEPTANCE_ADDITION:?Set target-only configuration}\n' : ''));
+        for (const service of ['api-1','api-2','worker-1','worker-2','db-init']) content = content.replace('  ' + service + ':\n', '  ' + service + ':\n    environment:\n      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/jiffoo_core_test\n' + (service !== 'db-init' && bundle.includes('migration') ? '      JIFFOO_UPDATE_ACCEPTANCE_ADDITION: ${JIFFOO_UPDATE_ACCEPTANCE_ADDITION:?Set target-only configuration}\n' : ''));
         content += '\n  postgres:\n    image: '+manifest.images.postgres.reference+'\n    environment:\n      POSTGRES_DB: jiffoo_core_test\n';
         // Keep the source's pinned distribution references; restore uses local immutable IDs.
         writeFileSync(path,content);
@@ -199,7 +208,7 @@ async function main() {
       const generations=[['target',version+'-update'],['failure',version+'-failure'],['migration',version+'-migration'],['migration-health',version+'-migration-health'],...(profile==='full'?[['migration-failure',version+'-migration-failure'],['migration-crash',version+'-migration-crash']]:[])];
       for (const [generation, newVersion] of generations) {
         const context = join(native,generation + '-context'); mkdirSync(context);
-        const shipping = JSON.parse(readFileSync('apps/api/builtin-plugins/free-shipping/manifest.json','utf8')); shipping.version = '1.0.1';
+        const shipping = JSON.parse(readFileSync('apps/api/builtin-plugins/free-shipping/manifest.json','utf8')); shipping.version = targetPluginVersion;
         const theme = JSON.parse(readFileSync('apps/api/builtin-themes/default-shop/theme.json','utf8')); theme.version = targetThemeVersion;
         writeFileSync(join(context,'shipping.json'),JSON.stringify(shipping)); writeFileSync(join(context,'theme.json'),JSON.stringify(theme));
         writeFileSync(join(context,'failure.mjs'), "throw new Error('Intentional update acceptance startup failure');\n");
@@ -283,7 +292,7 @@ async function main() {
       assert.equal(event.actorId, actor); assert.equal(event.summary.result, 'succeeded'); assert.equal(event.summary.migrationsRan, false);
       assert.equal(event.summary.from.commit, commit); assert.equal(event.summary.to.commit, commit); assert.equal(event.summary.backupReference, 'success-backup');
       assert.equal(event.summary.planHash, (await recorded('success')).planHash);
-      const after = await managed(); assert.equal(after.pluginVersion,'1.0.1'); assert.equal(after.themeVersion,targetThemeVersion); assert.notDeepEqual(after,baseline);
+      const after = await managed(); assert.equal(after.pluginVersion,targetPluginVersion); assert.equal(after.themeVersion,targetThemeVersion); assert.notDeepEqual(after,baseline);
       writeFileSync(join(evidence,'successful-update-duration.json'),JSON.stringify({duration:result.duration,managed:after},null,2));
     });
     await checks.run('Successful update retains a verified prior-release restore path', ['No-migration update backs up audits and starts target release'], () => restore('success'));
