@@ -14,6 +14,7 @@ import { PluginTaskWorker } from '@/core/plugins/task-worker';
 import { LocalUploadedObjectStore, type UploadedObjectStore } from '@/core/storage/uploaded-object-store';
 import { createUserWithToken } from '../helpers/auth';
 import { pageFiles, pageManifest, pageZip } from '../fixtures/plugin-pages';
+import { pluginVideo } from '../fixtures/plugin-video';
 import { image, s3Store } from '../helpers/uploaded-storage-fixture';
 import { tcpRelay } from '../helpers/error-http-fixture';
 import { startThemeChild, stopThemeChild, themeHttp } from '../helpers/theme-package-fixture';
@@ -83,6 +84,8 @@ it('publishes an administrator image without transferring ownership and revokes 
   expect(uploaded.statusCode, uploaded.body).toBe(200);
   const reference = uploaded.json().data.reference;
   const authorize: StorageAuthorization = async () => ({ installationId, generation, principal: { type: 'admin', id: admin.user.id } });
+  const video = await service.put(authorize, pluginVideo(), 'video/mp4');
+  await expect(service.publish(authorize, video.reference)).rejects.toHaveProperty('code', 'FORBIDDEN_FILE_TYPE');
   const published = await service.publish(authorize, reference);
   expect(await service.publish(authorize, reference)).toEqual(published);
   const file = await prisma.pluginFile.findUniqueOrThrow({ where: { id: reference } });
@@ -182,6 +185,25 @@ it('blocks referenced files, lets an authorized administrator delete customer fi
   await expect(service.deleteFile(authorize, randomUUID(), 'delete-test')).rejects.toHaveProperty('code', 'PLUGIN_FILE_IDEMPOTENCY_CONFLICT');
 });
 
+it('keeps MP4 uploads owner-scoped and serves signed reads only as attachments', async () => {
+  const bytes = pluginVideo();
+  const uploaded = await upload(bytes, 'video/mp4');
+  expect(uploaded.statusCode, uploaded.body).toBe(200);
+  const file = uploaded.json().data;
+  expect(file).toMatchObject({ contentType: 'video/mp4', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+  const service = new PluginStorageService();
+  await expect(service.get(authority(other.user.id), file.reference)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+  const issued = await app.inject({ method: 'POST', url: `/api/v1/plugin-storage/${slug}/files/${file.reference}/read-url`, headers: headers() });
+  expect(issued.statusCode, issued.body).toBe(200);
+  const read = await app.inject(issued.json().data.url);
+  expect(read.statusCode).toBe(200);
+  expect(read.rawPayload).toEqual(bytes);
+  expect(read.headers['content-type']).toBe('video/mp4');
+  expect(read.headers['content-disposition']).toBe(`attachment; filename="${file.reference}.mp4"`);
+  expect(read.headers['x-content-type-options']).toBe('nosniff');
+  expect(read.headers['cache-control']).toBe('private, no-store');
+});
+
 it('uploads only verified bytes and grants a transferable, revocable cookie-free image read', async () => {
   const bytes = await image(); const uploaded = await upload(bytes);
   expect(uploaded.statusCode, uploaded.body).toBe(200);
@@ -264,6 +286,7 @@ it('rejects mislabeled active files and oversized streams before publishing refe
   for (const [bytes, type] of [[Buffer.from('<svg onload="alert(1)"/>'), 'image/png'], [Buffer.from('<html>active</html>'), 'text/plain'], [Buffer.from('MZexecutable'), 'text/plain']] as const) {
     expect((await upload(bytes, type)).statusCode).toBe(400);
   }
+  expect((await upload(pluginVideo().subarray(0, -1), 'video/mp4')).statusCode).toBe(400);
   const service = new PluginStorageService(new LocalUploadedObjectStore(directory));
   async function* large() { for (let i = 0; i < 11; i++) yield Buffer.alloc(1024 * 1024); }
   await expect(service.put(authority(), large(), 'text/plain')).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
@@ -325,6 +348,8 @@ it('SDK rejects captured contexts, request owner overrides and aborted work', as
   const scope = { installationId, generation, zipHash, request: true, principal: { type: 'customer' as const, id: customer.user.id }, actorId: customer.user.id };
   await withTaskScope(scope, async () => {
     await expect(storage.put({ content: Buffer.from('hello'), contentType: 'text/plain', owner: { type: 'customer', id: other.user.id } })).rejects.toMatchObject({ code: 'PLUGIN_TASK_PRINCIPAL_OVERRIDE_FORBIDDEN' });
+    const video = await storage.put({ content: pluginVideo(), contentType: 'video/mp4' });
+    expect(Buffer.from(await storage.get(video.reference))).toEqual(pluginVideo());
     const file = await storage.put({ content: Buffer.from('trusted SDK'), contentType: 'text/plain' });
     expect(Buffer.from(await storage.get(file.reference)).toString()).toBe('trusted SDK');
     await expect(storage.get(file.reference, { signal: AbortSignal.abort() })).rejects.toThrow();
@@ -405,3 +430,123 @@ it('administrator uploads remain administrator-owned and generation purge revoke
   expect((await app.inject(url)).statusCode).toBe(404);
   expect(await prisma.pluginFileCleanup.count({ where: { installationId } })).toBeGreaterThan(0);
 });
+
+it('hands off a private video only between live, mutually authorized installations for the same administrator', async () => {
+  const second = await createUserWithToken({ role: 'ADMIN' });
+  const sourceSlug = 'storage-offer-fixture', targetSlug = 'storage-receive-fixture';
+  const ids: string[] = [];
+  async function install(pluginSlug: string, action: string) {
+    const manifest = pageManifest(pluginSlug);
+    delete manifest.serviceDependencies; delete manifest.services; delete manifest.tasks;
+    manifest.adminActions = [action];
+    const bytes = await pageZip(pageFiles(manifest));
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    await prisma.pluginInstall.create({ data: { slug: pluginSlug, name: manifest.name, version: manifest.version,
+      manifestJson: JSON.parse(JSON.stringify(manifest)), zipHash: hash, source: 'local-zip', entryModule: manifest.entryModule,
+      packageBlobs: { create: { zipHash: hash, bytes, sizeBytes: bytes.length } } } });
+    const row = await prisma.pluginInstallation.create({ data: { pluginSlug, instanceKey: 'default', grantedPermissions: ['actions:' + action] } });
+    ids.push(row.id);
+    for (const actor of [admin, second]) {
+      await recordTaskPrincipal(row.id, actor.user);
+      await prisma.pluginActionGrant.create({ data: { installationId: row.id, principalId: actor.user.id, action, grantedBy: admin.user.id } });
+    }
+    const api = createStorageApi(row.id);
+    const run = <T>(fn: () => Promise<T>, actor = admin, request = true) => withTaskScope({
+      installationId: row.id, generation: row.protectionGeneration, zipHash: hash, request,
+      actorId: actor.user.id, principal: { type: 'admin', id: actor.user.id },
+    }, fn);
+    return { id: row.id, api, transfer: api.handoffs!, run };
+  }
+  try {
+    const source = await install(sourceSlug, 'storage.offer');
+    const target = await install(targetSlug, 'storage.receive');
+    expect(source.transfer.version).toBe(1);
+    const file = await source.run(() => source.api.put({ content: pluginVideo(), contentType: 'video/mp4' }));
+    const offer = () => source.transfer.offer({ reference: file.reference, targetSlug });
+    await expect(offer()).rejects.toHaveProperty('code', 'PLUGIN_TASK_CLAIM_LOST');
+    await expect(source.run(offer, admin, false)).rejects.toHaveProperty('code', 'FORBIDDEN');
+    await expect(source.run(offer, second)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    const { id } = await source.run(offer);
+    expect(await source.run(offer)).toEqual({ id });
+    const list = () => target.transfer.list({ sourceSlug });
+    const copy = () => target.transfer.copy({ sourceSlug, id });
+    const ack = () => target.transfer.acknowledge({ sourceSlug, id });
+    expect(await target.run(list)).toEqual({ items: [{ id, createdAt: expect.any(String),
+      sha256: file.sha256, size: file.size, contentType: 'video/mp4' }] });
+    expect(await target.run(list, second)).toEqual({ items: [] });
+    await expect(target.run(copy, second)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    await expect(target.run(ack)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    await expect(target.run(() => target.api.get(file.reference))).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+
+    for (const [endpoint, action] of [[source, 'storage.offer'], [target, 'storage.receive']] as const) {
+      const key = { installationId: endpoint.id, principalId: admin.user.id, action };
+      await prisma.pluginActionGrant.deleteMany({ where: key });
+      await expect(target.run(copy)).rejects.toHaveProperty('code', 'FORBIDDEN');
+      await prisma.pluginActionGrant.create({ data: { ...key, grantedBy: admin.user.id } });
+    }
+    await prisma.pluginInstallation.update({ where: { id: source.id }, data: { instanceKey: 'different' } });
+    await expect(target.run(copy)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    await prisma.pluginInstallation.update({ where: { id: source.id }, data: { instanceKey: 'default' } });
+
+    const quota = { installationId: target.id, ownerType: 'ADMIN', ownerId: admin.user.id };
+    await prisma.pluginStorageQuota.create({ data: { ...quota, usedBytes: 104857600n } });
+    await expect(target.run(copy)).rejects.toHaveProperty('code', 'PLUGIN_STORAGE_QUOTA_EXCEEDED');
+    expect(await prisma.pluginFileOperation.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'OFFERED' });
+    // A terminated worker's expired lease is reclaimable.
+    await prisma.pluginFileOperation.update({ where: { id }, data: {
+      status: 'COPYING', result: { token: randomUUID(), until: Date.now() - 60_000 },
+    } });
+    // Exactly one reservation fits. A concurrent process must wait for the
+    // receipt rather than attempt a second reservation against this quota.
+    const baseline = 104857600n - BigInt(env.PLUGIN_UPLOAD_MAX_BYTES);
+    await prisma.pluginStorageQuota.updateMany({ where: quota, data: { usedBytes: baseline } });
+    const independent = createStorageApi(target.id).handoffs!;
+    const [first, retried] = await Promise.all([target.run(copy), target.run(() => independent.copy({ sourceSlug, id }))]);
+    expect(first).toEqual(retried);
+    expect(first.reference).not.toBe(file.reference);
+    expect(await prisma.pluginStorageQuota.findFirstOrThrow({ where: quota })).toMatchObject({
+      usedBytes: baseline + BigInt(file.size), reservedBytes: 0n,
+    });
+
+    // Deletion before retain must not strand the offer behind a stale receipt.
+    await prisma.pluginInstallation.update({ where: { id: target.id },
+      data: { grantedPermissions: ['actions:storage.receive', 'actions:storage.delete'] } });
+    await prisma.pluginActionGrant.create({ data: { installationId: target.id, principalId: admin.user.id,
+      action: 'storage.delete', grantedBy: admin.user.id } });
+    await target.run(() => target.api.delete(first.reference, { idempotencyKey: id }));
+    await new PluginStorageService().cleanup();
+    const copied = await target.run(copy);
+    expect(copied.reference).not.toBe(first.reference);
+    expect(await target.run(copy)).toEqual(copied);
+    expect(await prisma.pluginFile.count({ where: { installationId: target.id, state: 'READY' } })).toBe(1);
+    expect(Buffer.from(await target.run(() => target.api.get(copied.reference)))).toEqual(pluginVideo());
+    await expect(target.run(ack)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    await target.run(() => target.api.retain(copied.reference, 'fixture:retained'));
+    await expect(target.run(ack, second)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    await target.run(ack);
+    await target.run(ack);
+    expect(await target.run(list)).toEqual({ items: [] });
+    await expect(target.run(copy)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+
+    // An existing retained duplicate can be acknowledged without another copy.
+    const duplicate = await source.run(offer);
+    await target.run(() => target.transfer.acknowledge({ sourceSlug, id: duplicate.id }));
+    const expired = await source.run(offer);
+    await prisma.pluginFileOperation.update({ where: { id: expired.id }, data: { createdAt: new Date(Date.now() - 86_401_000) } });
+    await expect(target.run(() => target.transfer.copy({ sourceSlug, id: expired.id }))).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+    expect(await target.run(list)).toEqual({ items: [] });
+    const stale = await source.run(offer);
+    await prisma.pluginInstallation.update({ where: { id: source.id }, data: { protectionGeneration: { increment: 1 } } });
+    await expect(target.run(() => target.transfer.copy({ sourceSlug, id: stale.id }))).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
+  } finally {
+    const where = { installationId: { in: ids } };
+    await prisma.pluginFileReference.deleteMany({ where });
+    for (const id of ids) await prisma.$transaction(tx => PluginStorageService.purgeInstallation(tx, id, 'test'));
+    await new PluginStorageService().cleanup();
+    await prisma.pluginFileOperation.deleteMany({ where });
+    await prisma.pluginActionGrant.deleteMany({ where });
+    await prisma.pluginFileCleanup.deleteMany({ where });
+    await prisma.pluginFile.deleteMany({ where });
+    await prisma.pluginInstall.deleteMany({ where: { slug: { in: [sourceSlug, targetSlug] } } });
+  }
+}, 30_000);

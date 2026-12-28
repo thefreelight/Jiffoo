@@ -10,6 +10,7 @@ import { assertTaskOperation, lockTaskScheduler, validateTaskPrincipal, taskData
 import { uploadedObjectStore, type UploadedObjectStore } from '@/core/storage/uploaded-object-store';
 import { sharedProtection } from '@/infra/shared-protection';
 import { collectFile, fileTypes, untilAbort, validateFileContent, type FileType } from './content';
+import { createHandoffs } from './handoffs';
 import { signFileGrant, verifyFileGrant } from './grants';
 import { signPublicFileGrant, verifyPublicFileGrant } from './grants';
 import { hostCapabilityAdapters } from '@/core/extensions/host-capabilities/service';
@@ -215,7 +216,8 @@ export class PluginStorageService {
     });
   }
 
-  async put(authorize: StorageAuthorization, content: Uint8Array | AsyncIterable<Uint8Array>, contentType: FileType): Promise<PluginFileReference> {
+  async put(authorize: StorageAuthorization, content: Uint8Array | AsyncIterable<Uint8Array>, contentType: FileType,
+    onReady?: (tx: TaskTransaction, file: PluginFileReference) => Promise<void>): Promise<PluginFileReference> {
     if (!Object.hasOwn(fileTypes, contentType)) throw new ApiError('FORBIDDEN_FILE_TYPE');
     // The authority is admitted in its own short transaction. The rate
     // limiting below then runs without an open database transaction, so a
@@ -256,6 +258,7 @@ export class PluginStorageService {
       if (metadata?.size !== bytes.length) throw new ApiError('UPLOAD_STORAGE_CORRUPT');
       const stored = await untilAbort(this.store.read(reservation.file.objectKey, bytes.length, signal), signal);
       const sha256 = digest(bytes);
+      const result = { reference: reservation.file.id, contentType, size: bytes.length, sha256 };
       if (!stored || digest(stored) !== sha256) throw new ApiError('UPLOAD_STORAGE_CORRUPT');
       await prisma.$transaction(async tx => {
         const authority = await admit(tx, authorize);
@@ -269,13 +272,18 @@ export class PluginStorageService {
         for (const key of [{ installationId: authority.installationId, ownerType: 'INSTALLATION', ownerId: '' }, { installationId: authority.installationId, ...identity }]) {
           await tx.pluginStorageQuota.update({ where: { installationId_ownerType_ownerId: key }, data: { reservedBytes: { decrement: reservation.file.reservedBytes }, usedBytes: { increment: bytes.length } } });
         }
+        // Publish the copy receipt and its charged, readable file atomically.
+        await onReady?.(tx, result);
         signal.throwIfAborted();
       });
-      return { reference: reservation.file.id, contentType, size: bytes.length, sha256 };
+      return result;
     } catch (error) {
       // Reservation expiry also recovers a crash before this compensation commits.
       await prisma.$transaction(async tx => {
-        const file = await tx.pluginFile.findUnique({ where: { id: reservation.file.id } });
+        // Wait out any uncertain commit before deciding whether the reservation
+        // still needs cleanup. A committed receipt must keep its READY file.
+        await tx.$queryRaw`SELECT id FROM public.plugin_files WHERE id = ${reservation.file.id} FOR UPDATE`;
+        const file = await tx.pluginFile.findFirst({ where: { id: reservation.file.id, state: 'RESERVED' } });
         if (file) await queueCleanup(tx, file);
       });
       throw error;
@@ -483,7 +491,8 @@ export function createStorageApi(installationId: string): PluginStorage {
         signal: AbortSignal.any([...(scope.signal ? [scope.signal] : []), ...(callerSignal ? [callerSignal] : [])]) };
     };
   };
-  return { put: input => pluginStorage.put(authorize(input), input.content, input.contentType),
+  return { handoffs: createHandoffs(installationId, pluginStorage),
+    put: input => pluginStorage.put(authorize(input), input.content, input.contentType),
     get: (reference, options) => pluginStorage.get(authorize(options), reference),
     readUrl: (reference, options) => pluginStorage.readUrl(authorize(options), reference),
     publish: reference => pluginStorage.publish(authorize(), reference),

@@ -193,7 +193,7 @@ export function isPluginBusinessError(error: unknown): error is PluginBusinessEr
 
 export interface PluginFileReference {
   readonly reference: string;
-  readonly contentType: 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf' | 'text/plain';
+  readonly contentType: 'image/png' | 'image/jpeg' | 'image/webp' | 'video/mp4' | 'application/pdf' | 'text/plain';
   readonly size: number;
   readonly sha256: string;
 }
@@ -202,7 +202,18 @@ export interface PluginStorageOptions {
   readonly owner?: TaskPrincipal;
   readonly signal?: AbortSignal;
 }
+/** Private transfers are available only to a live administrator with both grants. */
+export interface PluginStorageHandoffs {
+  readonly version: 1;
+  offer(input: { reference: string; targetSlug: string }): Promise<{ id: string }>;
+  list(input: { sourceSlug: string }): Promise<{ items: Array<{
+    id: string; sha256: string; size: number; contentType: 'video/mp4'; createdAt: string;
+  }> }>;
+  copy(input: { sourceSlug: string; id: string }): Promise<PluginFileReference>;
+  acknowledge(input: { sourceSlug: string; id: string }): Promise<void>;
+}
 export interface PluginStorage {
+  readonly handoffs?: PluginStorageHandoffs;
   put(input: PluginStorageOptions & { content: Uint8Array | AsyncIterable<Uint8Array>; contentType: PluginFileReference['contentType'] }): Promise<PluginFileReference>;
   get(reference: string, options?: PluginStorageOptions): Promise<Uint8Array>;
   readUrl(reference: string, options?: PluginStorageOptions): Promise<{ url: string; expiresAt: string }>;
