@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertManifest, assertDeployment, assertDeploymentPolicy, deploymentFiles, roles } from './identity.mjs';
-import { adoptionContext, isValidatedAdoptionContext } from './adoption-context.mjs';
+import { adoptionContext, isValidatedAdoptionContext, readRetirementState } from './adoption-context.mjs';
+import { retiredCompose, retiredInitializers } from './retirement.mjs';
 import { readAdoption } from './adoption.mjs';
 
 export const serviceRoles = {
@@ -35,23 +36,28 @@ function releaseAt(directory, mode, expectedDeploymentFiles = deploymentFiles) {
   assertManifest(release, release.sourceCommit, mode === 'acceptance', expectedDeploymentFiles); assertDeployment(release, directory);
   return release;
 }
-export function guardState(containers, project, operation) {
+const retirementFiles = ['journal.json', 'initializer-retirement-intent.json', 'initializer-retirement-complete.json'];
+export const deploymentServiceNames = adoption => Object.keys(serviceRoles).filter(name => !adoption?.retired?.services.includes(name));
+
+export function guardState(containers, project, operation, adoption = null) {
   assertProject(project); requireThat(Array.isArray(containers), 'Missing Docker state');
+  requireThat(!adoption || isValidatedAdoptionContext(adoption), 'Unverified adoption backup identity');
+  const backup = operation === 'backup' || operation === 'backup-maintenance';
   for (const container of containers) {
     requireThat(container.Config?.Labels?.['com.docker.compose.project'] === project, 'Docker state includes a foreign project');
     const service = container.Config.Labels['com.docker.compose.service'];
     // Paused and restarting containers still hold data or may resume work.
     const active = container.State.Running || container.State.Paused || container.State.Restarting;
-    requireThat(!active || operation === 'backup' && service === 'postgres', operation === 'backup' ? 'Backup requires maintenance: stop every project container except PostgreSQL' : 'Restore requires every target project container to be stopped');
+    requireThat(!active || backup && service === 'postgres', backup ? 'Backup requires maintenance: stop every project container except PostgreSQL' : 'Restore requires every target project container to be stopped');
   }
-  if (operation === 'backup') {
-    for (const name of Object.keys(serviceRoles)) requireThat(containers.filter(c => c.Config.Labels['com.docker.compose.service'] === name && c.Config.Labels['com.docker.compose.oneoff'] !== 'True').length === 1, 'Backup requires the complete installed stack');
+  if (backup) {
+    if (operation === 'backup') for (const name of deploymentServiceNames(adoption)) requireThat(containers.filter(c => c.Config.Labels['com.docker.compose.service'] === name && c.Config.Labels['com.docker.compose.oneoff'] !== 'True').length === 1, 'Backup requires the complete installed stack');
     const postgres = containers.find(c => c.Config.Labels['com.docker.compose.service'] === 'postgres');
     requireThat(postgres.State.Running && !postgres.State.Paused && !postgres.State.Restarting && postgres.State.Health?.Status === 'healthy', 'Backup requires healthy PostgreSQL');
   }
 }
 export function planBackup(config, containers, project, release, images, adoption = null) {
-  guardState(containers, project, 'backup');
+  guardState(containers, project, 'backup', adoption);
   requireThat(config.name === project, 'Compose project identity mismatch');
   requireThat(!adoption || isValidatedAdoptionContext(adoption), 'Unverified adoption backup identity');
   const assets = [];
@@ -96,7 +102,7 @@ export function planBackup(config, containers, project, release, images, adoptio
       }
     }
   }
-  requireThat(Object.keys(serviceRoles).every(name => copy.services[name]), 'Incomplete deployment configuration');
+  requireThat(Object.keys(copy.services).sort().join() === deploymentServiceNames(adoption).sort().join(), 'Incomplete deployment configuration');
   requireThat(assets.length === 2 && new Set(assets.map(a => a.path)).size === 2, 'Incomplete TLS configuration');
   const oldVolumes = {};
   for (const name of dataVolumes) {
@@ -108,16 +114,18 @@ export function planBackup(config, containers, project, release, images, adoptio
   }
   return { config: copy, assets, oldVolumes };
 }
-export function sealBackup(directory, project, oldVolumes, mode, adoptionSha256) {
+export function sealBackup(directory, project, oldVolumes, mode, adoptionSha256, retired = false) {
   assertProject(project); const release = releaseAt(resolve(directory, 'release'), mode);
   if (adoptionSha256) {
     requireThat(mode === 'acceptance', 'Adoption backups require local acceptance mode');
     readAdoption(readFileSync(plainFile(directory, 'adoption.json')), adoptionSha256, project);
   }
-  const paths = adoptionSha256 ? [...fixedFiles, 'adoption.json'] : fixedFiles;
+  requireThat(!retired || adoptionSha256, 'Retirement backup requires original adoption evidence');
+  if (retired) readRetirementState(resolve(directory, 'retirement'), project, readFileSync(plainFile(directory, 'adoption.json')), adoptionSha256);
+  const paths = [...fixedFiles, ...(adoptionSha256 ? ['adoption.json'] : []), ...(retired ? retirementFiles.map(path => 'retirement/' + path) : [])];
   const files = paths.map(path => { const file = plainFile(directory, path); chmodSync(file, 0o600); return { path, size: lstatSync(file).size, sha256: fileHash(file) }; });
   requireThat(files.find(file => file.path === 'database.sql').size > 0 && files.find(file => file.path === 'silo.tar').size >= 1024, 'Empty data backup');
-  const manifest = { schemaVersion: adoptionSha256 ? 2 : 1, ...(adoptionSha256 ? { adoptionSha256 } : {}), project, createdAt: new Date().toISOString(), sourceCommit: release.sourceCommit, verifierImage: release.verifierImage,
+  const manifest = { schemaVersion: retired ? 3 : adoptionSha256 ? 2 : 1, ...(adoptionSha256 ? { adoptionSha256 } : {}), project, createdAt: new Date().toISOString(), sourceCommit: release.sourceCommit, verifierImage: release.verifierImage,
     mode, oldVolumes, files, redis: 'empty-on-restore', containsSecretsAndCustomerData: true };
   writeFileSync(resolve(directory, 'backup.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
   const hash = fileHash(resolve(directory, 'backup.json'));
@@ -130,10 +138,11 @@ export function verifyBackup(directory, confirmation, mode, expectedDeploymentFi
   requireThat(/^[a-f0-9]{64}$/.test(expected) && expected === hash, 'Backup manifest checksum mismatch');
   requireThat(confirmation === hash, 'Confirmation must equal the backup manifest SHA-256');
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-  const adopted = manifest.schemaVersion === 2 && mode === 'acceptance' && typeof manifest.adoptionSha256 === 'string';
+  const retired = manifest.schemaVersion === 3;
+  const adopted = [2, 3].includes(manifest.schemaVersion) && mode === 'acceptance' && typeof manifest.adoptionSha256 === 'string';
   requireThat((adopted || manifest.schemaVersion === 1 && !Object.hasOwn(manifest, 'adoptionSha256')) && manifest.mode === mode && manifest.redis === 'empty-on-restore' && manifest.containsSecretsAndCustomerData === true, 'Invalid backup manifest');
   assertProject(manifest.project);
-  const fixedFiles = [...backupFiles(expectedDeploymentFiles), ...(adopted ? ['adoption.json'] : [])];
+  const fixedFiles = [...backupFiles(expectedDeploymentFiles), ...(adopted ? ['adoption.json'] : []), ...(retired ? retirementFiles.map(path => 'retirement/' + path) : [])];
   requireThat(Array.isArray(manifest.files) && JSON.stringify(manifest.files.map(file => file.path).sort()) === JSON.stringify([...fixedFiles].sort()), 'Incomplete backup inventory');
   const allowedFiles = new Set([...fixedFiles, 'backup.json', 'backup.sha256']);
   const allowedDirectories = new Set(fixedFiles.flatMap(path => path.split('/').slice(0, -1).map((_, index) => path.split('/').slice(0, index + 1).join('/'))));
@@ -154,8 +163,13 @@ export function verifyBackup(directory, confirmation, mode, expectedDeploymentFi
   requireThat(release.sourceCommit === manifest.sourceCommit && release.verifierImage === manifest.verifierImage, 'Backup release identity mismatch');
   requireThat(Object.keys(manifest.oldVolumes).sort().join() === [...dataVolumes].sort().join() && Object.values(manifest.oldVolumes).every(name => safeName.test(name)), 'Invalid previous volume inventory');
   if (adopted) {
-    const receipt = readAdoption(readFileSync(plainFile(directory, 'adoption.json')), manifest.adoptionSha256, manifest.project);
+    const receiptBytes = readFileSync(plainFile(directory, 'adoption.json'));
+    const receipt = readAdoption(receiptBytes, manifest.adoptionSha256, manifest.project);
     requireThat(dataVolumes.every(logical => receipt.volumes[logical].name === manifest.oldVolumes[logical]), 'Backup volumes differ from the accepted adoption receipt');
+    if (retired) {
+      const state = readRetirementState(resolve(directory, 'retirement'), manifest.project, receiptBytes, manifest.adoptionSha256);
+      requireThat(state.completionSha256 === fileHash(plainFile(directory, 'retirement/initializer-retirement-complete.json')), 'Retirement completion checksum mismatch');
+    }
   }
   return manifest;
 }
@@ -193,7 +207,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [command, directory, project, mode, extra, target] = process.argv.slice(2);
   try {
     const getAdoption = (config, containers, images) => adoptionContext(project, config, containers, images);
-    const getConfig = () => JSON.parse(readFileSync('/work/config.json'));
+    const getConfig = () => {
+      const config = JSON.parse(readFileSync('/work/config.json'));
+      return existsSync('/retirement') ? retiredCompose(config) : config;
+    };
     const getImages = () => Object.fromEntries(roles.map(role => [role, JSON.parse(readFileSync(`/work/${role}.json`))]));
     if (command === 'plan') {
       const release = releaseAt('/release', mode);
@@ -202,10 +219,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       requireThat(!adoption || mode === 'acceptance', 'Adoption backups require local acceptance mode');
       const plan = planBackup(config, containers, project, release, images, adoption);
       if (adoption) plan.adoptionSha256 = adoption.digest;
+      if (adoption?.retired) plan.retired = true;
       writeFileSync('/work/plan.json', JSON.stringify(plan), { mode: 0o600 });
       for (const asset of plan.assets) console.log(`${asset.source}\t${asset.path}`);
     } else if (command === 'guard') {
-      const containers = JSON.parse(readFileSync('/work/state.json')); guardState(containers, project, extra);
+      const containers = JSON.parse(readFileSync('/work/state.json'));
+      guardState(containers, project, extra === 'backup' && existsSync('/retirement') ? 'backup-maintenance' : extra);
       const names = [...new Set(containers.flatMap(c => c.Mounts?.filter(m => m.Type === 'volume').map(m => m.Name) ?? []))];
       requireThat(names.every(name => safeName.test(name)), 'Unsafe previous volume name');
       writeFileSync('/work/old-volumes.txt', names.join(' '), { mode: 0o600 });
@@ -238,12 +257,23 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         readAdoption(bytes, plan.adoptionSha256, project);
         writeFileSync(resolve(directory, 'adoption.json'), bytes, { mode: 0o600, flag: 'wx' });
       }
+      if (plan.retired) {
+        const dest = resolve(directory, 'retirement'); mkdirSync(dest, { mode: 0o700 });
+        for (const file of retirementFiles) {
+          if (file === 'journal.json') {
+            const { project, retirementVersion, planHash, backupHash, retirementIntentHash, retirementCompletionHash } = JSON.parse(readFileSync(plainFile('/retirement', file)));
+            writeFileSync(resolve(dest, file), JSON.stringify({ project, retirementVersion, planHash, backupHash, retirementIntentHash, retirementCompletionHash }), { mode: 0o600 });
+          } else copyFileSync(plainFile('/retirement', file), resolve(dest, file));
+        }
+      }
     } else if (command === 'seal') {
       const plan = JSON.parse(readFileSync('/work/plan.json'));
-      privateTree(directory); const result = sealBackup(directory, project, plan.oldVolumes, mode, plan.adoptionSha256);
+      privateTree(directory); const result = sealBackup(directory, project, plan.oldVolumes, mode, plan.adoptionSha256, plan.retired);
       console.log(`Backup manifest SHA-256: ${result.hash}\nBackup bytes: ${result.size}`);
     } else if (command === 'verify') { verifyBackup(directory, extra, mode); console.log('Backup checksums and required inventory verified'); }
     else if (command === 'restore-config') {
+      requireThat(JSON.parse(readFileSync(plainFile(directory, 'backup.json'))).schemaVersion !== 3,
+        'Restoring retired deployments into new resources requires an explicit recovery identity');
       const config = restoreConfig(directory, target, project, extra);
       writeFileSync('/work/restore.json', JSON.stringify(config), { mode: 0o600 });
       for (const [name, volume] of Object.entries(config.volumes)) console.log(`${name}\t${volume.name}`);

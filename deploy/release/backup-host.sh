@@ -11,13 +11,14 @@ destination=$4
 mode=ghcr
 confirmation=
 actor=
-adoption= adoption_hash=
+adoption= adoption_hash= retirement=
 case "$operation" in
   backup)
     case "$#" in
       4) ;;
       5) [ "$5" = --acceptance ] || fail 'Invalid backup arguments'; mode=acceptance;;
       9) [ "$5" = --acceptance ] && [ "$6" = --adoption ] && [ "$8" = --adoption-sha256 ] && [ -n "$7" ] && [ -n "$9" ] || fail 'Invalid adoption backup arguments'; mode=acceptance; adoption=$7; adoption_hash=$9;;
+      11) [ "$5" = --acceptance ] && [ "$6" = --adoption ] && [ "$8" = --adoption-sha256 ] && [ "${10}" = --retirement-state ] && [ -n "$7" ] && [ -n "$9" ] && [ -n "${11}" ] || fail 'Invalid retirement backup arguments'; mode=acceptance; adoption=$7; adoption_hash=$9; retirement=$(CDPATH='' cd "${11}" && pwd -P);;
       *) fail 'Invalid backup arguments';;
     esac
     release=$source;;
@@ -84,7 +85,9 @@ helper() {
     for file in backup.mjs adoption.mjs adoption-context.mjs; do
       set -- "$@" --mount "type=bind,source=$tooling/$file,target=/app/deploy/release/$file,readonly"
     done
+    [ ! -f "$tooling/retirement.mjs" ] || set -- "$@" --mount "type=bind,source=$tooling/retirement.mjs,target=/app/deploy/release/retirement.mjs,readonly"
   fi
+  [ -z "$retirement" ] || set -- "$@" --mount "type=bind,source=$retirement,target=/retirement,readonly"
   "$@" "$image" /app/deploy/release/backup.mjs "$helper_command" /backup "$project" "$mode" "$helper_extra" "$helper_target"
 }
 state() {

@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, assertFullUpdateEvidence, sourceDeploymentPolicy, deploymentFiles, roles, requiredJobs, sha256 } from '../deploy/release/identity.mjs';
 import { assertAdoptedInitializers, initializerShapeSha256, readAdoption } from '../deploy/release/adoption.mjs';
 import { checkPrivateBundleInventory } from './check-private-bundle-inventory.mjs';
+import { readRetirementState } from '../deploy/release/adoption-context.mjs';
 import { persistRetirementEvidence, readRetirementIntent, remainingRetirementContainers, retiredCompose, retirementCompletion, retirementIntent, validateRetiredDeployment } from '../deploy/release/retirement.mjs';
 
 const commit = 'a'.repeat(40), digest = 'sha256:' + 'b'.repeat(64);
@@ -102,7 +103,7 @@ test('retirement refuses unconfirmed plans or unverifiable backups before produc
   assert.throws(() => retirementIntent({ ...parameters, confirmedSha256: parameters.planSha256 }));
 });
 
-test('retirement revalidates an interrupted removal and refuses conflicting evidence, resources or containers', () => {
+test('retirement revalidates an interrupted removal and refuses conflicting evidence, resources or containers', t => {
   const { args, bytes, reviewed, record } = adoptionFixture();
   const sorted = value => Array.isArray(value) ? value.map(sorted)
     : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : value;
@@ -131,6 +132,17 @@ test('retirement revalidates an interrupted removal and refuses conflicting evid
     { ...containers.find(c => c.Id === row.initializers['silo-volume-init'].containerId), Id: 'foreign-id' }]), /no longer matches/);
   const completionBytes = retirementCompletion(intent, hash, { ...state, containers: remaining });
   assert.equal(JSON.parse(completionBytes).intentSha256, hash);
+  const durable = mkdtempSync(join(tmpdir(), 'jiffoo-retirement-recovery-'));
+  t.after(() => rmSync(durable, { recursive: true, force: true }));
+  const journal = { project: args.project, retirementVersion: 2, planHash: row.planSha256, backupHash: row.backupSha256,
+    retirementIntentHash: hash, retirementCompletionHash: sha256(completionBytes) };
+  writeFileSync(join(durable, 'journal.json'), JSON.stringify(journal));
+  writeFileSync(join(durable, 'initializer-retirement-intent.json'), raw);
+  assert.throws(() => readRetirementState(durable, args.project, bytes, reviewed), /ENOENT/);
+  writeFileSync(join(durable, 'initializer-retirement-complete.json'), completionBytes);
+  assert.equal(readRetirementState(durable, args.project, bytes, reviewed).record.planSha256, journal.planHash);
+  writeFileSync(join(durable, 'journal.json'), JSON.stringify({ ...journal, backupHash: 'f'.repeat(64) }));
+  assert.throws(() => readRetirementState(durable, args.project, bytes, reviewed), /confirmed journal/);
   const projected = retiredCompose(args.config);
   assert.equal(projected.services['db-init'], undefined);
   assert.equal(projected.services['silo-volume-init'], undefined);

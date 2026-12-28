@@ -5,11 +5,12 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { assertManifest, assertDeployment, sourceDeploymentPolicy, sha256 } from './identity.mjs';
-import { serviceRoles, guardState, verifyBackup } from './backup.mjs';
+import { deploymentServiceNames, serviceRoles, guardState, verifyBackup } from './backup.mjs';
 import { readCoreMigrations, assertCorePrefix, executeCoreMigrations, coreHistorySql } from './core-migrations.mjs';
 import { proveDatabaseQuiescence } from './maintenance-proof.mjs';
 import { adoptionContext } from './adoption-context.mjs';
-import { historicalInitializerRoles } from './adoption.mjs';
+import { assertRetainedSiloInitializer, historicalInitializerRoles, readAdoption } from './adoption.mjs';
+import { persistRetirementEvidence, readRetirementIntent, remainingRetirementContainers, retiredCompose, retirementCompletion, retirementIntent } from './retirement.mjs';
 
 const require = createRequire('/app/apps/api/package.json');
 const limit = 128 * 1024 * 1024;
@@ -32,7 +33,8 @@ export function confirmedPlan(plan) {
   need(plan.digest===planDigest(plan),'Plan digest mismatch');
   if (plan.adoption) {
     need(plan.paths.confirmation === plan.digest, 'Adopted update confirmation must equal PLAN_SHA256; use --confirm');
-    assertAdoptionIsReadOnly(plan);
+    if (plan.retire || plan.adoption.retired) assertRetirementUpdate(plan);
+    else assertAdoptionIsReadOnly(plan);
   }
   need(!plan.migrations.length && !plan.packages.some(item=>item.pending.length || item.provisionNamespace) || plan.paths.confirmation===plan.digest,'Migration confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.environmentAdditions.length || plan.paths.confirmation===plan.digest,'Added environment confirmation must equal PLAN_SHA256; use --confirm');
@@ -40,6 +42,14 @@ export function confirmedPlan(plan) {
   need(!plan.restartPolicyChanges?.length || plan.paths.confirmation===plan.digest,'Runtime recovery confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.loggingChanges?.length || plan.paths.confirmation===plan.digest,'Log retention confirmation must equal PLAN_SHA256; use --confirm');
   need(!plan.shopNetworkAdoption || plan.paths.confirmation===plan.digest,'Shop network confirmation must equal PLAN_SHA256; use --confirm');
+}
+
+function assertRetirementUpdate(plan) {
+  need(!plan.migrations.length && !plan.packages.length && !plan.environmentAdditions.length &&
+    !plan.restartPolicyChanges.length && !plan.loggingChanges.length && !plan.shopNetworkAdoption,
+  'Retirement updates cannot change migrations, uploaded plugins or unrelated configuration');
+  if (plan.retire) need(plan.initializerIsolation.length === 2, 'Retirement requires both initializer isolation changes');
+  else need(!plan.initializerIsolation.length, 'Retired configuration cannot be converted again');
 }
 
 export function assertAdoptionIsReadOnly(plan) {
@@ -221,14 +231,16 @@ export function normalizeShopNetworkAdoption(left, right, coreNetwork) {
   return true;
 }
 
-function assertConfiguration(current, target, source, destination, containers, project, historical = []) {
+function assertConfiguration(current, target, source, destination, containers, project, adoption) {
+  const historical = adoption?.historical ?? [];
+  const roles = deploymentServiceNames(adoption).sort().join();
   const environmentAdditions = [];
   const initializerIsolation = [];
   const restartPolicyChanges = [];
   const loggingChanges = [];
   let shopNetworkAdoption = false;
   need(current.name === project && target.name === project, 'Compose project identity mismatch');
-  need(Object.keys(current.services).sort().join() === Object.keys(serviceRoles).sort().join() && Object.keys(target.services).sort().join() === Object.keys(serviceRoles).sort().join(), 'Unsupported service inventory');
+  need(Object.keys(current.services).sort().join() === roles && Object.keys(target.services).sort().join() === roles, 'Unsupported service inventory');
   need(hash(current.volumes) === hash(target.volumes) && hash(current.networks) === hash(target.networks), 'Base volume or network changes are not supported');
   for (const role of ['postgres', 'redis', 'silo', 'nginx']) need(hash(source.images[role]) === hash(destination.images[role]), 'Base service image changes are not supported: ' + role);
   for (const [name, service] of Object.entries(current.services)) {
@@ -284,12 +296,17 @@ function existingAdoption(project, config, containers, selection) {
 }
 
 function revalidateAdoption(project, containers, plan, side) {
-  const config = json('/state/' + (side === 'current' ? 'prior-config.json' : 'next-config.json'));
+  const config = json('/state/' + (plan.retire && !existsSync('/retirement') && side === 'current' ? 'prior-v1-config.json' : side === 'current' ? 'prior-config.json' : 'next-config.json'));
+  if (plan.retire && !existsSync('/retirement') && side === 'current')
+    need(json('/state/journal.json').priorV1ConfigHash === hash(config), 'Historical configuration checksum mismatch');
   const adoption = existingAdoption(project, config, containers, side);
   need(Boolean(adoption) === Boolean(plan.adoption), 'Adoption receipt does not match the confirmed update');
   if (adoption) {
     need(plan.adoption.receiptSha256 === adoption.digest && plan.adoption.toolingSha256 === adoptionToolingDigest()
       && sha256(readFileSync('/state/adoption.json')) === adoption.digest, 'Adoption receipt or tooling changed after confirmation');
+    if (plan.adoption.retired) need(canonicalJson(adoption.retired) === canonicalJson(plan.adoption.retired), 'Retirement state changed after update planning');
+    if (plan.retire && adoption.retired) need(adoption.retired.intentSha256 === json('/state/journal.json').retirementIntentHash,
+      'Retirement state does not belong to this operation');
   }
   return adoption;
 }
@@ -307,10 +324,11 @@ export function adoptedEngineBindPath(path) {
   return windows ? `/run/desktop/mnt/host/${(windows[1] ?? windows[2]).toLowerCase()}/${windows[3].replaceAll('\\', '/')}` : path;
 }
 
-export function checkAdoptedRuntime(config, containers, images, project, historical, bindFiles, alternateImages) {
-  need(canonicalJson([...historical].sort()) === canonicalJson(Object.keys(historicalInitializerRoles).sort()), 'Unreviewed historical service exemptions');
+export function checkAdoptedRuntime(config, containers, images, project, historical, bindFiles, alternateImages, adoption) {
+  need(canonicalJson([...historical].sort()) === canonicalJson(adoption?.retired ? ['silo-init'] : Object.keys(historicalInitializerRoles).sort()), 'Unreviewed historical service exemptions');
   const own = containers.filter(c => c.Config?.Labels?.['io.jiffoo.host-helper'] !== 'true');
-  need(own.length === Object.keys(serviceRoles).length, 'Unexpected adopted project container inventory');
+  const services = deploymentServiceNames(adoption);
+  need(own.length === services.length, 'Unexpected adopted project container inventory');
   const expectedNetwork = config.networks?.core?.name;
   const envEntries = rows => Object.fromEntries((rows ?? []).map(item => { const eq = item.indexOf('='); return [item.slice(0, eq), item.slice(eq + 1)]; }));
   const unescape = value => String(value).replaceAll('$$', '$');
@@ -328,7 +346,8 @@ export function checkAdoptedRuntime(config, containers, images, project, histori
     return /^[a-f0-9]{64}$/.test(prior ?? '') && prior === next && verifiedBindHash(actual.Source) === prior
       && (verifiedBindHash(expected.source) === prior || mountPath(expected.source) === mountPath(actual.Source));
   }
-  for (const [service, role] of Object.entries(serviceRoles)) {
+  for (const service of services) {
+    const role = serviceRoles[service];
     const matching = own.filter(c => c.Config?.Labels?.['com.docker.compose.service'] === service);
     need(matching.length === 1, 'Adopted service instance is ambiguous: ' + service);
     const actual = matching[0], definition = config.services[service];
@@ -379,7 +398,7 @@ export function checkAdoptedRuntime(config, containers, images, project, histori
 
 const adoptedBindHashes = () => json('/work/adoption-bind-hashes.json');
 
-async function assertBuiltInPackageParity(client) {
+async function assertBuiltInPackageParity(client, allowUpgrade = false) {
   const { packBuiltinPlugin } = require('/app/apps/api/dist/core/admin/extension-installer/builtin-package.js');
   const queries = [
     ['/app/apps/api/builtin-plugins', 'manifest.json', 'SELECT slug, version, "zipHash" AS hash FROM public.plugin_installs WHERE source=\'builtin\' AND "deletedAt" IS NULL ORDER BY slug'],
@@ -392,11 +411,18 @@ async function assertBuiltInPackageParity(client) {
       return { slug, version, hash: (await packBuiltinPlugin(directory)).hash };
     }));
     expected.sort((a, b) => a.slug.localeCompare(b.slug));
-    need(canonicalJson(expected) === canonicalJson(actual), 'Target built-in package hashes differ from installed packages');
+    if (!allowUpgrade) need(canonicalJson(expected) === canonicalJson(actual), 'Target built-in package hashes differ from installed packages');
+    else {
+      const { compareVersions } = require('/app/apps/api/dist/core/extensions/shared/version-utils.js');
+      need(expected.length === actual.length && expected.every((item, i) => item.slug === actual[i].slug &&
+        (item.version === actual[i].version && item.hash === actual[i].hash ||
+          /^\d+\.\d+\.\d+$/.test(item.version) && /^\d+\.\d+\.\d+$/.test(actual[i].version) &&
+          compareVersions(item.version, actual[i].version) > 0)), 'Retirement update requires exact or explicitly higher built-in identities');
+    }
   }
 }
 
-async function adoptionDatabaseState(client) {
+async function adoptionDatabaseState(client, allowManaged = false) {
   const result = await client.query(`SELECT jsonb_build_object(
     'plugins',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.slug) FROM (SELECT slug,version,source,"zipHash","deletedAt" FROM public.plugin_installs) p),
     'themes',(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.slug) FROM (SELECT slug,version,source,"packageHash" FROM public.themes) t),
@@ -405,7 +431,8 @@ async function adoptionDatabaseState(client) {
       FROM public.plugin_namespaces n LEFT JOIN pg_namespace p ON p.nspname=n."schemaName"),
     'migrationLedger',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m."namespaceId",m."order")
       FROM public.plugin_migration_successes m)) AS state`);
-  return sha256(Buffer.from(canonicalJson(result.rows[0].state)));
+  const state = result.rows[0].state;
+  return sha256(Buffer.from(canonicalJson(allowManaged ? { namespaces: state.namespaces, migrationLedger: state.migrationLedger } : state)));
 }
 
 /** Resolve logical resources to the currently installed bindings, including restored stacks. */
@@ -437,9 +464,9 @@ function preserveBindings(config,bindings) {
   for(const volume of config.services.edge.volumes ?? [])if(bindings.tls[volume.target])volume.source=bindings.tls[volume.target];
 }
 
-async function maintenance(client, containers, project, expectedBoots, owned) {
+async function maintenance(client, containers, project, expectedBoots, owned, adoption, partialRetirement = false) {
   const own = containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true');
-  if (!owned) guardState(own, project, 'backup');
+  if (!owned) guardState(own, project, partialRetirement ? 'backup-maintenance' : 'backup', adoption);
   else {
     need(own.every(c => c.Config.Labels?.['com.docker.compose.project'] === project && !c.State.Paused && !c.State.Restarting
       && (!c.State.Running || ['postgres','redis'].includes(c.Config.Labels['com.docker.compose.service']))), 'Unexpected running container blocks plugin migration');
@@ -471,12 +498,12 @@ async function maintenance(client, containers, project, expectedBoots, owned) {
   return { proven: true, at: new Date().toISOString(), boots: rows, sessions, containers: own.map(c => ({ id: c.Id, service: c.Config.Labels['com.docker.compose.service'], state: c.State.Status })) };
 }
 
-async function proveRollback(client,containers,project,plan,journal,stopped) {
+async function proveRollback(client,containers,project,plan,journal,stopped,adoption) {
   need(journal.planHash===planDigest(plan),'Rollback plan integrity mismatch');
   assertCorePrefix((await client.query(coreHistorySql)).rows,plan.currentInventory,true);
   const intents=journal.events.filter(item=>item.status==='intent');
   if(intents.length || stopped) {
-    await maintenance(client,containers,project,plan.boots);
+    await maintenance(client,containers,project,plan.boots,undefined,adoption);
     await client.query("SET lock_timeout='5s'");await client.query('SELECT pg_advisory_lock(824301550)');
     assertCorePrefix((await client.query(coreHistorySql)).rows,plan.currentInventory,true);
   }
@@ -590,7 +617,11 @@ async function main() {
   const containers = json('/work/state.json');
   if (command === 'plan') {
     configureRuntime(containers);
-    const current = json('/work/current-config.json'), next = json('/work/target-config.json');
+    const alreadyRetired = existsSync('/retirement'), retire = existsSync('/work/retire');
+    need(!alreadyRetired || !retire, 'A completed retirement cannot be repeated');
+    const rawCurrent = json('/work/current-config.json'), rawNext = json('/work/target-config.json');
+    const current = alreadyRetired ? retiredCompose(rawCurrent) : rawCurrent;
+    const next = alreadyRetired ? retiredCompose(rawNext) : rawNext;
     // Host paths are normalized explicitly, not inferred from untrusted release paths.
     const paths = json('/work/paths.json');
     for (const config of [current, next]) for (const service of Object.values(config.services)) for (const volume of service.volumes ?? []) if (volume.type === 'bind') {
@@ -599,20 +630,23 @@ async function main() {
     const adoption = existingAdoption(project, current, containers, 'current');
     if (adoption) {
       need(mode === 'acceptance', 'Historical initialization is only supported in local acceptance');
-      for (const name of isolatedInitializers) {
-        need(!initializerEnvironmentChange(name, current.services[name].environment, next.services[name].environment, current.services['api-1'].environment).length,
+      const historicalTarget = structuredClone(next);
+      for (const name of alreadyRetired ? [] : isolatedInitializers) {
+        need(retire || !initializerEnvironmentChange(name, current.services[name].environment, next.services[name].environment, current.services['api-1'].environment).length,
           'Initializer isolation requires native recreation; historical adoption cannot change a retained container environment');
+        if (retire) historicalTarget.services[name].environment = current.services[name].environment;
       }
-      const targetAdoption = existingAdoption(project, next, containers, 'target');
+      const targetAdoption = existingAdoption(project, historicalTarget, containers, 'target');
       need(targetAdoption.digest === adoption.digest, 'Current and target initializer proof differs');
-      checkAdoptedRuntime(current, containers, releaseImages('current'), project, adoption.historical, adoptedBindHashes());
+      checkAdoptedRuntime(current, containers, releaseImages('current'), project, adoption.historical, adoptedBindHashes(), undefined, adoption);
       for (const role of ['postgres', 'redis', 'silo']) {
         const storage = containers.find(c => c.Config?.Labels?.['com.docker.compose.service'] === role);
         need(storage?.State?.Running === true && storage.State.Status === 'running' && storage.State.Health?.Status === 'healthy',
           'Adopted storage must be healthy before maintenance: ' + role);
       }
     }
-    const { environmentAdditions, initializerIsolation, restartPolicyChanges, loggingChanges, shopNetworkAdoption } = assertConfiguration(current, next, source, target, containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true'), project, adoption?.historical);
+    need(!retire || adoption, 'Retirement requires verified historical adoption');
+    const { environmentAdditions, initializerIsolation, restartPolicyChanges, loggingChanges, shopNetworkAdoption } = assertConfiguration(current, next, source, target, containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true'), project, adoption);
     const bindings=installedBindings(current,containers,json('/work/volumes.json'),project);
     const targetSources = migrationInventory(), targetInventory = identities(targetSources);
     const { validateCoreMigrationSql } = require('/app/packages/shared/dist/shared/src/core-migration-sql.js');
@@ -626,8 +660,8 @@ async function main() {
       let adopted = {};
       if (adoption) {
         need(plugins.packages.length === 0, 'An adopted update does not accept plugin packages');
-        await assertBuiltInPackageParity(client);
-        adopted = { adoption: { receiptSha256: adoption.digest, toolingSha256: adoptionToolingDigest(), protectedAssetsSha256: await adoptionDatabaseState(client) } };
+        await assertBuiltInPackageParity(client, retire || alreadyRetired);
+        adopted = { adoption: { receiptSha256: adoption.digest, toolingSha256: adoptionToolingDigest(), protectedAssetsSha256: await adoptionDatabaseState(client, retire || alreadyRetired), ...(alreadyRetired && { retired: adoption.retired }) }, ...(retire && { retire: true }) };
       }
       const boots = (await client.query('SELECT "bootNonce",hostname,state,"databaseRole" FROM public.core_processes ORDER BY "bootNonce"')).rows;
       const live = boots.filter(row => !['QUIESCENT','DEAD_CONFIRMED'].includes(row.state));
@@ -637,12 +671,22 @@ async function main() {
     });
     plan.strippedWrappers = targetSources.filter(item => validateCoreMigrationSql(item.sql).wrapperStripped).map(item => item.name);
     plan.currentVersion = source.version; plan.targetVersion = target.version;
+    if (existsSync('/work/reuse-backup.sha256')) {
+      const expected = readFileSync('/work/reuse-backup.sha256', 'utf8').trim();
+      const reuse = verifyBackup('/backup', expected, mode, sourceFiles);
+      need(reuse.project === project && reuse.sourceCommit === source.sourceCommit && reuse.verifierImage === source.verifierImage &&
+        reuse.adoptionSha256 === adoption?.digest && (alreadyRetired ? reuse.schemaVersion === 3 : reuse.schemaVersion === 2), 'Pinned backup does not belong to this deployment');
+      plan.reusedBackupSha256 = expected;
+    }
     plan.environmentAdditions = environmentAdditions;
     plan.initializerIsolation = initializerIsolation;
     plan.restartPolicyChanges = restartPolicyChanges;
     plan.loggingChanges = loggingChanges;
     plan.shopNetworkAdoption = shopNetworkAdoption;
-    if (adoption) assertAdoptionIsReadOnly(plan);
+    if (adoption) {
+      if (retire || alreadyRetired) assertRetirementUpdate(plan);
+      else assertAdoptionIsReadOnly(plan);
+    }
     plan.bindings=bindings;
     plan.digest = planDigest(plan);
     durableJson('/work/plan.json', plan);
@@ -671,10 +715,12 @@ async function main() {
       if (mount.source.startsWith('/current/')) mount.source = paths.current + mount.source.slice('/current'.length);
       if (mount.source.startsWith('/target/')) mount.source = paths.state + '/deployment/release' + mount.source.slice('/target'.length);
     } } return config; };
-    durableJson('/work/prior-config.json', clean(current)); durableJson('/work/next-config.json', clean(next));
+    if (retire) durableJson('/work/prior-v1-config.json', clean(structuredClone(current)));
+    durableJson('/work/prior-config.json', clean(retire ? retiredCompose(current) : current));
+    durableJson('/work/next-config.json', clean(retire ? retiredCompose(next) : next));
     const displayed={currentCommit:plan.currentCommit,currentVersion:plan.currentVersion,currentImages:plan.currentImages,targetCommit:plan.targetCommit,targetVersion:plan.targetVersion,images:plan.images,migrations:plan.migrations,strippedWrappers:plan.strippedWrappers,
       plugins:plan.packages.map(item=>({slug:item.manifest.slug,currentVersion:plan.installed.find(row=>row.slug===item.manifest.slug).version,targetVersion:item.manifest.version,hash:item.hash,manifestDigest:item.manifestDigest,applied:item.applied,pending:item.pending,provisionNamespace:item.provisionNamespace})),environmentAdditions:plan.environmentAdditions,restartPolicyChanges:plan.restartPolicyChanges,loggingChanges:plan.loggingChanges,shopNetworkAdoption:plan.shopNetworkAdoption,adoption:plan.adoption,backup:paths.backup,rollbackPolicy:plan.rollbackPolicy};
-    console.info(`Update plan: ${plan.digest}\nCurrent commit: ${source.sourceCommit}\nTarget commit: ${target.sourceCommit}\nPending Core migrations: ${plan.migrations.length}\nPending plugin migrations: ${plan.packages.reduce((n, item) => n + item.pending.length + Number(item.provisionNamespace), 0)}\nBackup: ${paths.backup}\n${plan.rollbackPolicy}\nPlan details: ${canonicalJson({ ...displayed, initializerIsolation })}`);
+    console.info(`Update plan: ${plan.digest}\nCurrent commit: ${source.sourceCommit}\nTarget commit: ${target.sourceCommit}\nPending Core migrations: ${plan.migrations.length}\nPending plugin migrations: ${plan.packages.reduce((n, item) => n + item.pending.length + Number(item.provisionNamespace), 0)}\nBackup: ${paths.backup}\n${plan.rollbackPolicy}\nPlan details: ${canonicalJson({ ...displayed, initializerIsolation, retire: plan.retire, reusedBackupSha256: plan.reusedBackupSha256 })}`);
   } else if (command === 'config-image-plan') {
     const config = json('/work/current-config.json');
     need(Object.keys(config.services).sort().join() === Object.keys(serviceRoles).sort().join(), 'Unsupported service inventory');
@@ -695,6 +741,7 @@ async function main() {
     const plan = json('/work/plan.json');
     confirmedPlan(plan);
     for (const file of ['plan.json','prior-config.json','next-config.json']) durableJson('/state/' + file, json('/work/' + file));
+    if (plan.retire) durableJson('/state/prior-v1-config.json', json('/work/prior-v1-config.json'));
     if (plan.adoption) {
       need(sha256(readFileSync('/work/adoption.json')) === plan.adoption.receiptSha256, 'Staged adoption receipt checksum mismatch');
       cpSync('/work/adoption.json', '/state/adoption.json');
@@ -703,12 +750,74 @@ async function main() {
     }
     mkdirSync('/state/deployment/release', { recursive: true, mode: 0o700 }); cpSync('/target', '/state/deployment/release', { recursive: true });
     cpSync('/target/deploy/compose/.env', '/state/deployment/release/deploy/compose/.env');
-    durableJson('/state/journal.json', { version: 2, operationId: randomUUID(), project, phase: 'prepared', result: null, events: [], strippedWrappers: plan.strippedWrappers, planHash: plan.digest, priorConfigHash: hash(json('/state/prior-config.json')), nextConfigHash: hash(json('/state/next-config.json')), token: plan.paths.token, paths: plan.paths });
+    durableJson('/state/journal.json', { version: 2, operationId: randomUUID(), project, phase: 'prepared', result: null, events: [], strippedWrappers: plan.strippedWrappers, planHash: plan.digest, priorConfigHash: hash(json('/state/prior-config.json')), nextConfigHash: hash(json('/state/next-config.json')), ...(plan.retire && { priorV1ConfigHash: hash(json('/state/prior-v1-config.json')) }), token: plan.paths.token, paths: plan.paths });
+  } else if (['retirement-prepare', 'retirement-remaining', 'retirement-complete'].includes(command)) {
+    const plan = json('/state/plan.json'), journal = json('/state/journal.json');
+    const priorConfig = json('/state/prior-config.json'), nextConfig = json('/state/next-config.json');
+    assertRecoveryState({ project, journal, plan, paths: json('/work/paths.json'), priorConfig, nextConfig });
+    confirmedPlan(plan);
+    need(plan.retire && journal.auditHash && journal.managedHash && journal.backupHash &&
+      sha256(readFileSync('/state/adoption.json')) === plan.adoption.receiptSha256 &&
+      plan.adoption.toolingSha256 === adoptionToolingDigest(), 'Retirement requires confirmed maintenance, snapshot, backup and tooling');
+    const receiptBytes = readFileSync('/state/adoption.json');
+    const receipt = readAdoption(receiptBytes, plan.adoption.receiptSha256, project);
+    const inventory = json('/work/adoption-context.json');
+    const proof = {
+      project, receipt, config: priorConfig, containers, images: releaseImages('current'),
+      volumes: json('/work/adoption-volumes.json'), networks: json('/work/adoption-networks.json'),
+      databaseIdentity: json('/work/adoption-resources.json').databaseIdentity,
+      archivedSources: inventory.archivedSources, historicalImages: inventory.historicalImages,
+      contractHashes: inventory.contractHashes.current,
+    };
+    const backup = verifyBackup('/backup', journal.backupHash, mode, sourceFiles);
+    need(backup.sourceCommit === plan.currentCommit && backup.project === project && backup.adoptionSha256 === plan.adoption.receiptSha256, 'Retirement backup identity mismatch');
+    if (command === 'retirement-prepare') {
+      need(!journal.retirementIntentHash, 'Retirement intent already exists; use supported recovery');
+      proof.config = json('/state/prior-v1-config.json');
+      need(hash(proof.config) === journal.priorV1ConfigHash, 'Historical configuration changed after confirmation');
+      await database(containers, client => maintenance(client, containers, project, plan.boots));
+      const bytes = retirementIntent({ receiptBytes, receiptSha256: plan.adoption.receiptSha256, proof,
+        planSha256: plan.digest, confirmedSha256: plan.paths.confirmation, sourceCommit: plan.currentCommit, targetCommit: plan.targetCommit,
+        backupDirectory: '/backup', backupSha256: journal.backupHash, sourceInventory: sourceFiles });
+      journal.retirementVersion = 2;
+      journal.retirementIntentHash = persistRetirementEvidence('/state', 'intent', bytes);
+      durableJson('/state/journal.json', journal);
+    } else {
+      need(journal.retirementVersion === 2, 'No confirmed retirement intent');
+      assertRetainedSiloInitializer(proof);
+      const intentHash = journal.retirementIntentHash;
+      const intent = readRetirementIntent(readFileSync('/state/initializer-retirement-intent.json'), intentHash, receiptBytes, plan.adoption.receiptSha256, project);
+      const remaining = remainingRetirementContainers(intent, containers);
+      const names = containers.filter(c => c.Config.Labels?.['io.jiffoo.host-helper'] !== 'true' && !remaining.includes(c.Id))
+        .map(c => c.Config.Labels?.['com.docker.compose.service']).sort();
+      need(canonicalJson(names) === canonicalJson(Object.keys(priorConfig.services).sort()), 'Unexpected runtime service inventory during retirement');
+      await database(containers, async client => {
+        await maintenance(client, containers, project, plan.boots, undefined, undefined, true);
+        assertCorePrefix((await client.query(coreHistorySql)).rows, plan.currentInventory, true);
+        need(await adoptionDatabaseState(client, true) === plan.adoption.protectedAssetsSha256, 'Protected namespace state changed before retirement');
+      });
+      if (command === 'retirement-remaining') for (const id of remaining) console.log(id);
+      else {
+        const bytes = retirementCompletion(intent, intentHash, { containers, databaseIdentity: proof.databaseIdentity, networkId: receipt.networkId, volumes: receipt.volumes });
+        journal.retirementCompletionHash = persistRetirementEvidence('/state', 'complete', bytes);
+        durableJson('/state/journal.json', journal);
+      }
+    }
   } else if (command === 'journal') {
     const journal = json('/state/journal.json'); journal.phase = phase; journal.updatedAt = new Date().toISOString();
     if (['success','rolled-back','rollback-failed'].includes(phase)) journal.result = phase;
     durableJson('/state/journal.json', journal); console.info('Update phase: ' + phase);
     record({ kind: 'phase', phase });
+  } else if (command === 'retired-restart-selection') {
+    const journal = json('/state/journal.json'), plan = json('/state/plan.json');
+    assertRecoveryState({ project, journal, plan, paths: json('/work/paths.json'), priorConfig: json('/state/prior-config.json'), nextConfig: json('/state/next-config.json') });
+    need(['success','rolled-back'].includes(journal.phase), 'Incomplete updates require recovery before restart');
+    const side = journal.phase === 'success' ? 'target' : 'current';
+    const adoption = revalidateAdoption(project, containers, plan, side);
+    need(adoption?.retired, 'Managed restart requires completed initialization retirement');
+    const config = json('/state/' + (side === 'current' ? 'prior-config.json' : 'next-config.json'));
+    checkAdoptedRuntime(config, containers, releaseImages(side), project, adoption.historical, adoptedBindHashes(), undefined, adoption);
+    console.log(side === 'current' ? 'prior' : 'next');
   } else if (command === 'resume-proof') {
     const journal = json('/state/journal.json'), plan = json('/state/plan.json'), paths = json('/work/paths.json');
     assertRecoveryState({ project, journal, plan, paths, priorConfig: json('/state/prior-config.json'), nextConfig: json('/state/next-config.json') });
@@ -717,10 +826,10 @@ async function main() {
   } else if (command === 'rollback-proof') {
     const plan = json('/state/plan.json'), journal = json('/state/journal.json');
     const adoption = revalidateAdoption(project, containers, plan, 'current');
-    if (adoption) checkAdoptedRuntime(json('/state/prior-config.json'), containers, releaseImages('current'), project, adoption.historical, adoptedBindHashes(), releaseImages('target'));
+    if (adoption) checkAdoptedRuntime(json(plan.retire && !adoption.retired ? '/state/prior-v1-config.json' : '/state/prior-config.json'), containers, releaseImages('current'), project, adoption.historical, adoptedBindHashes(), releaseImages('target'), adoption);
     await database(containers,async client=>{
-      await proveRollback(client,containers,project,plan,journal,phase==='stopped');
-      if (adoption) need(await adoptionDatabaseState(client) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed; application rollback refused');
+      await proveRollback(client,containers,project,plan,journal,phase==='stopped',adoption);
+      if (adoption) need(await adoptionDatabaseState(client, plan.retire || plan.adoption.retired) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed; application rollback refused');
     });
   } else if (command === 'restore-command') {
     const journal = json('/state/journal.json');
@@ -733,7 +842,7 @@ async function main() {
   } else if (command === 'adoption-start-proof') {
     const plan = json('/state/plan.json'), journal = json('/state/journal.json');
     const side = phase === 'prior' ? 'current' : 'target';
-    const config = json('/state/' + (side === 'current' ? 'prior-config.json' : 'next-config.json'));
+    const config = json('/state/' + (side === 'current' && plan.retire && !existsSync('/retirement') ? 'prior-v1-config.json' : side === 'current' ? 'prior-config.json' : 'next-config.json'));
     const adoption = revalidateAdoption(project, containers, plan, side);
     need(adoption && journal.planHash === planDigest(plan), 'Missing confirmed adoption before start');
     need(journal.priorConfigHash === hash(json('/state/prior-config.json')) && journal.nextConfigHash === hash(json('/state/next-config.json')), 'Recorded deployment configuration checksum mismatch');
@@ -746,11 +855,11 @@ async function main() {
       need(backup.adoptionSha256 === adoption.digest && backup.project === project && backup.sourceCommit === source.sourceCommit
         && backup.verifierImage === source.verifierImage, 'Fresh native backup differs from the adoption plan');
     }
-    checkAdoptedRuntime(config, containers, releaseImages(side), project, adoption.historical, adoptedBindHashes(), releaseImages(side === 'current' ? 'target' : 'current'));
+    checkAdoptedRuntime(config, containers, releaseImages(side), project, adoption.historical, adoptedBindHashes(), releaseImages(side === 'current' ? 'target' : 'current'), adoption);
     await database(containers, async client => {
-      await maintenance(client, containers, project, plan.boots);
+      await maintenance(client, containers, project, plan.boots, undefined, adoption);
       assertCorePrefix((await client.query(coreHistorySql)).rows, plan.currentInventory, true);
-      need(await adoptionDatabaseState(client) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed before start');
+      need(await adoptionDatabaseState(client, plan.retire || plan.adoption.retired) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed before start');
     });
   } else if (command === 'core-migrations') {
     const plan = json('/state/plan.json');
@@ -774,10 +883,11 @@ async function main() {
   } else if (command === 'health') {
     const side = phase === 'prior' ? 'current' : 'target';
     const plan = json('/state/plan.json');
-    const config = json('/state/' + (phase === 'prior' ? 'prior-config.json' : 'next-config.json'));
+    const config = json('/state/' + (side === 'current' && plan.retire && !existsSync('/retirement') ? 'prior-v1-config.json' : side === 'current' ? 'prior-config.json' : 'next-config.json'));
     const adoption = revalidateAdoption(project, containers, plan, side);
-    if (adoption) checkAdoptedRuntime(config, containers, releaseImages(side), project, adoption.historical, adoptedBindHashes());
-    for (const [service, role] of Object.entries(serviceRoles)) {
+    if (adoption) checkAdoptedRuntime(config, containers, releaseImages(side), project, adoption.historical, adoptedBindHashes(), undefined, adoption);
+    for (const service of deploymentServiceNames(adoption)) {
+      const role = serviceRoles[service];
       if (adoption?.historical.includes(service)) continue;
       const items = containers.filter(c => c.Config.Labels?.['com.docker.compose.service'] === service && c.Config.Labels?.['com.docker.compose.oneoff'] !== 'True');
       const inspected = json('/work/' + side + '-' + role + '.json');
@@ -794,7 +904,10 @@ async function main() {
       need(live.length === 4 && live.filter(row => row.kind === 'api').length === 2 && live.filter(row => row.kind === 'worker').length === 2, 'Two API and two worker live registrations are required');
       need(live.every(row => containers.some(c => c.Config.Hostname === row.hostname && c.State.Running)), 'Live registry contains an unknown process');
       assertCorePrefix((await client.query(coreHistorySql)).rows, phase === 'prior' ? json('/state/plan.json').currentInventory : identities(migrationInventory()), true);
-      if (adoption) need(await adoptionDatabaseState(client) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed after adoption');
+      if (adoption) {
+        need(await adoptionDatabaseState(client, plan.retire || plan.adoption.retired) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed after adoption');
+        if (side === 'target') await assertBuiltInPackageParity(client);
+      }
     });
     console.info('Every release service and all two API two worker process identities are healthy');
   } else if (command === 'maintenance' || command === 'audit' || command === 'snapshot' || command === 'restore') {
@@ -802,23 +915,25 @@ async function main() {
     const plan = json('/state/plan.json');
     const adoption = revalidateAdoption(project, containers, plan, 'current');
     await database(containers, async client => {
-      const proof = await maintenance(client, containers, project, plan.boots); durableJson('/state/maintenance.json', proof);
-      if (adoption) need(await adoptionDatabaseState(client) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed before application switch');
+      const proof = await maintenance(client, containers, project, plan.boots, undefined, adoption); durableJson('/state/maintenance.json', proof);
+      if (adoption) need(await adoptionDatabaseState(client, plan.retire || plan.adoption.retired) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed before application switch');
       if (command === 'maintenance') { console.info('Docker registry database sessions and in-flight maintenance proof passed'); return; }
       assertCorePrefix((await client.query(coreHistorySql)).rows, plan.currentInventory, true);
       if (command === 'audit') {
         need(hash(source) === plan.currentReleaseHash && hash(target) === plan.targetReleaseHash, 'Release identity changed after confirmation');
-        need(canonicalJson(installedBindings(json('/work/current-config.json'),containers,json('/work/volumes.json'),project))===canonicalJson(plan.bindings),'Installed volume or TLS bindings changed after confirmation');
+        const input = json('/work/current-config.json');
+        need(canonicalJson(installedBindings(adoption?.retired ? retiredCompose(input) : input,containers,json('/work/volumes.json'),project))===canonicalJson(plan.bindings),'Installed volume or TLS bindings changed after confirmation');
         need(canonicalJson(identities(migrationInventory())) === canonicalJson(plan.targetInventory), 'Core target inventory changed after confirmation');
         const plugins = await pluginPlan(client, existsSync('/plugins') ? '/plugins' : undefined);
         need(canonicalJson(plugins) === canonicalJson({ installed: plan.installed, packages: plan.packages, pluginSlugs: plan.pluginSlugs, themeSlugs: plan.themeSlugs }), 'Plugin plan changed after confirmation');
-        if (adoption) await assertBuiltInPackageParity(client);
+        if (adoption) await assertBuiltInPackageParity(client, plan.retire || plan.adoption.retired);
         const { auditPluginDatabaseForUpdate, pluginDatabaseAuditExitCode } = require('/app/apps/api/dist/core/admin/extension-installer/plugin-database-audit.js');
         const report = await auditPluginDatabaseForUpdate(client, plan.currentInventory); durableJson('/state/audit.json', report);
         need(pluginDatabaseAuditExitCode(report) === 0, 'Plugin database pre-write audit blocked update; inspect audit.json');
         const journal = json('/state/journal.json'); journal.auditHash = hash(report);
         if (existsSync('/backup/backup.sha256')) {
           journal.backupHash = readFileSync('/backup/backup.sha256', 'utf8').trim();
+          need(!plan.reusedBackupSha256 || journal.backupHash === plan.reusedBackupSha256, 'Backup checksum changed after plan confirmation');
           const backup = verifyBackup('/backup',journal.backupHash,mode,sourceFiles);
           need(backup.sourceCommit === source.sourceCommit && backup.verifierImage === source.verifierImage, 'Backup differs from the verified source release');
           need(backup.sourceCommit === plan.currentCommit && backup.project === project, 'Backup identity differs from the confirmed update');
@@ -827,13 +942,13 @@ async function main() {
         durableJson('/state/journal.json', journal); record({ kind: 'audit', auditHash: journal.auditHash, backupHash: journal.backupHash ?? null });
         console.info('Core and plugin pre-write audit passed; ' + (plan.migrations.length || plan.packages.some(item => item.pending.length || item.provisionNamespace) ? 'confirmed migration plan' : 'zero pending migrations'));
       } else if (command === 'snapshot') {
-        need(!adoption, 'Adopted update does not take a managed database snapshot');
+        need(!adoption || plan.retire || plan.adoption.retired, 'Read-only adoption does not take a managed database snapshot');
         const snap = await snapshot(client, plan); durableJson('/state/managed.json', snap);
         const journal = json('/state/journal.json'); journal.managedHash = hash(snap); durableJson('/state/journal.json', journal);
       } else {
-        need(!adoption, 'Adopted update does not restore managed database records');
+        need(!adoption || plan.retire || plan.adoption.retired, 'Read-only adoption does not restore managed database records');
         const snap = json('/state/managed.json'); need(json('/state/journal.json').managedHash === hash(snap), 'Managed snapshot checksum mismatch');
-        await proveRollback(client,containers,project,plan,json('/state/journal.json'),true);
+        await proveRollback(client,containers,project,plan,json('/state/journal.json'),true,adoption);
         await restoreSnapshot(client, snap); console.info('Managed package bytes installations subscriptions registry and theme state restored');
       }
     });

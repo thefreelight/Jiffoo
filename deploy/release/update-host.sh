@@ -2,17 +2,17 @@
 set -eu
 umask 077
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-usage() { fail 'Usage: jiffoo-host update --project NAME --current-release DIR --target-release DIR --target-commit SHA --state-dir DIR --backup-dir DIR --actor ID [--plugin-packages DIR] [--confirm PLAN_SHA256] [--plan | --resume | --restore-prior] [--acceptance [--adoption FILE --adoption-sha256 HASH]]'; }
+usage() { fail 'Usage: jiffoo-host update --project NAME --current-release DIR --target-release DIR --target-commit SHA --state-dir DIR --backup-dir DIR --actor ID [--plugin-packages DIR] [--confirm PLAN_SHA256] [--plan | --resume | --restore-prior | --restart] [--acceptance [--adoption FILE --adoption-sha256 HASH [--retire-initializers | --retirement-state DIR] [--reuse-backup-sha256 HASH]]]'; }
 [ "${1:-}" = update ] || usage
 shift
-project= current= target= commit= state_dir= backup_dir= packages= actor= mode=ghcr action=update confirmation= adoption= adoption_hash=
+project= current= target= commit= state_dir= backup_dir= packages= actor= mode=ghcr action=update confirmation= adoption= adoption_hash= retire= retirement= reuse_backup=
 seen=' '
 while [ "$#" -gt 0 ]; do
   option=$1; shift
   case "$seen" in *" $option "*) usage;; esac
   seen="$seen$option "
   case "$option" in
-    --project|--current-release|--target-release|--target-commit|--state-dir|--backup-dir|--plugin-packages|--actor|--confirm|--adoption|--adoption-sha256)
+    --project|--current-release|--target-release|--target-commit|--state-dir|--backup-dir|--plugin-packages|--actor|--confirm|--adoption|--adoption-sha256|--retirement-state|--reuse-backup-sha256)
       [ "$#" -gt 0 ] && [ -n "$1" ] || usage
       case "$1" in --*) usage;; esac
       value=$1; shift
@@ -20,9 +20,11 @@ while [ "$#" -gt 0 ]; do
         --project) project=$value;; --current-release) current=$value;; --target-release) target=$value;; --target-commit) commit=$value;;
         --state-dir) state_dir=$value;; --backup-dir) backup_dir=$value;; --plugin-packages) packages=$value;; --actor) actor=$value;; --confirm) confirmation=$value;;
         --adoption) adoption=$value;; --adoption-sha256) adoption_hash=$value;;
+        --retirement-state) retirement=$value;; --reuse-backup-sha256) reuse_backup=$value;;
       esac;;
-    --plan|--resume|--restore-prior) [ "$action" = update ] || usage; action=${option#--};;
+    --plan|--resume|--restore-prior|--restart) [ "$action" = update ] || usage; action=${option#--};;
     --acceptance) mode=acceptance;;
+    --retire-initializers) retire=1;;
     *) usage;;
   esac
 done
@@ -42,6 +44,14 @@ command -v docker >/dev/null; docker compose version >/dev/null
 current=$(cd "$current" && pwd -P); target=$(cd "$target" && pwd -P)
 normalize_new() { parent=$(cd "$(dirname "$1")" && pwd -P); printf '%s/%s' "$parent" "$(basename "$1")"; }
 state_dir=$(normalize_new "$state_dir"); backup_dir=$(normalize_new "$backup_dir")
+if [ -n "$retire$retirement" ]; then
+  [ -n "$adoption" ] && { [ -z "$retire" ] || [ -z "$retirement" ]; } || usage
+  [ -z "$retirement" ] || retirement=$(cd "$retirement" && pwd -P)
+fi
+if [ -n "$reuse_backup" ]; then
+  printf '%s\n' "$reuse_backup" | grep -Eq '^[a-f0-9]{64}$' || usage
+  [ -n "$adoption" ] && [ ! -L "$backup_dir" ] && [ -f "$backup_dir/backup.sha256" ] && [ "$(cat "$backup_dir/backup.sha256")" = "$reuse_backup" ] || fail 'Reusable backup confirmation differs'
+fi
 for path in "$current" "$target" "$state_dir" "$backup_dir"; do
   case "$path" in *','*|*'
 '*|*'	'*|*/../*|*/./*|*/..|*/.) fail 'Unsupported update path';; esac
@@ -111,13 +121,28 @@ helper() {
   [ ! -f "$backup_dir/backup.sha256" ] || set -- "$@" --mount "type=bind,source=$backup_dir,target=/backup,readonly"
   [ -z "$packages" ] || set -- "$@" --mount "type=bind,source=$packages,target=/plugins,readonly"
   if [ -n "$adoption" ]; then
-    for module in update.mjs backup.mjs adoption.mjs adoption-context.mjs; do
+    for module in update.mjs backup.mjs adoption.mjs adoption-context.mjs retirement.mjs; do
       set -- "$@" --mount "type=bind,source=$work/tooling/$module,target=/app/deploy/release/$module,readonly"
     done
   fi
+  [ -z "$retirement" ] || set -- "$@" --mount "type=bind,source=$retirement,target=/retirement,readonly"
   "$@" "$target_image" /app/deploy/release/update.mjs "$command" "$project" "$mode" "${helper_phase:-}"
 }
 journal() { helper_phase=$1; helper journal; helper_phase=; }
+finish_retirement() {
+  if [ -f "$state_dir/initializer-retirement-intent.json" ] && [ -z "$retirement" ]; then
+    state || return 1
+    if ! grep -q '"retirementIntentHash"' "$state_dir/journal.json"; then helper retirement-prepare || return 1; fi
+    helper retirement-remaining > "$work/retirement-ids" || return 1
+    while IFS= read -r id; do
+      printf '%s\n' "$id" | grep -Eq '^[a-f0-9]{64}$' || return 1
+      docker rm "$id" >/dev/null || return 1
+    done < "$work/retirement-ids"
+    state || return 1
+    helper retirement-complete || return 1
+    retirement=$state_dir
+  fi
+}
 compose_prior() { docker compose --project-name "$project" -f "$state_dir/prior-config.json" "$@"; }
 compose_target() { docker compose --project-name "$project" -f "$state_dir/next-config.json" "$@"; }
 stop_apps() {
@@ -179,6 +204,7 @@ health() {
 }
 rollback() {
   stop_apps || return 1
+  finish_retirement || return 1
   state || return 1
   helper_phase=stopped
   if ! helper rollback-proof; then
@@ -191,8 +217,10 @@ rollback() {
   printf 'Update rollback started after: %s\n' "$phase" >&2
   journal rollback-intent || return 1
   if [ "$snapshot_ready" -eq 1 ]; then helper restore || return 1; fi
+  prior_config="$state_dir/prior-config.json"
+  if [ -n "$retire" ] && [ -z "$retirement" ]; then prior_config="$state_dir/prior-v1-config.json"; fi
   if [ -n "$adoption" ]; then helper_phase=prior; helper adoption-start-proof || return 1; helper_phase=; fi
-  health "$state_dir/prior-config.json" || return 1
+  health "$prior_config" || return 1
   state || return 1
   helper_phase=prior; helper health || return 1; helper_phase=
   journal rolled-back || return 1
@@ -244,11 +272,11 @@ docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.
 state
 if [ -n "$adoption" ]; then
   mkdir -m 700 "$work/tooling"
-  for file in update-host.sh host-lock.sh backup-host.sh adoption-host.sh update.mjs backup.mjs adoption.mjs adoption-context.mjs; do
+  for file in update-host.sh host-lock.sh backup-host.sh adoption-host.sh update.mjs backup.mjs adoption.mjs adoption-context.mjs retirement.mjs; do
     [ -f "$tooling/$file" ] && [ ! -L "$tooling/$file" ] || fail 'Detached adoption tooling inventory is incomplete'
     cp "$tooling/$file" "$work/tooling/$file"
   done
-  (cd "$work/tooling" && sha256sum update-host.sh host-lock.sh backup-host.sh adoption-host.sh update.mjs backup.mjs adoption.mjs adoption-context.mjs | sha256sum | cut -d ' ' -f 1) > "$work/adoption-tooling.sha256"
+  (cd "$work/tooling" && sha256sum update-host.sh host-lock.sh backup-host.sh adoption-host.sh update.mjs backup.mjs adoption.mjs adoption-context.mjs retirement.mjs | sha256sum | cut -d ' ' -f 1) > "$work/adoption-tooling.sha256"
   tooling=$work/tooling
   . "$tooling/adoption-host.sh"
   adoption_stage
@@ -278,6 +306,8 @@ schema_diff() {
     '
 }
 paths
+[ -z "$retire" ] || : > "$work/retire"
+[ -z "$reuse_backup" ] || printf '%s\n' "$reuse_backup" > "$work/reuse-backup.sha256"
 helper image-plan > "$work/images.tsv"
 while IFS="$(printf '\t')" read -r kind role reference; do
   docker image inspect "$reference" > "$work/$kind-$role.json"
@@ -286,9 +316,24 @@ docker run --rm --label "com.docker.compose.project=$project" --label io.jiffoo.
   const f=require("fs"),c=require("crypto");const root="/app/apps/api/prisma/migrations";
   console.log(JSON.stringify(f.readdirSync(root,{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({name:x.name,checksum:c.createHash("sha256").update(f.readFileSync(root+"/"+x.name+"/migration.sql")).digest("hex")})).sort((a,b)=>a.name.localeCompare(b.name))));
 ' > "$work/current-inventory.json"
-if [ "$action" = resume ] || [ "$action" = restore-prior ]; then
+if [ "$action" = resume ] || [ "$action" = restore-prior ] || [ "$action" = restart ]; then
   [ -d "$state_dir" ] || fail 'No recorded update directory; an interrupted plan before publication must be planned again'
   state_ready=1
+  if [ -f "$state_dir/initializer-retirement-intent.json" ] && ! grep -q '"retirementCompletionHash"' "$state_dir/journal.json"; then
+    [ "$action" = resume ] && [ -n "$retire" ] || fail 'Incomplete retirement requires the original --resume invocation'
+    finish_retirement
+  elif [ -n "$retire" ] && [ -f "$state_dir/initializer-retirement-complete.json" ]; then retirement=$state_dir; fi
+  if [ "$action" = restart ]; then
+    [ -n "$retirement" ] || fail 'Recorded restart requires complete retirement evidence'
+    startup=$(helper retired-restart-selection)
+    case "$startup" in prior|next) ;; *) fail 'Invalid retired restart selection';; esac
+    stop_apps; state
+    helper_phase=$startup; helper adoption-start-proof
+    health "$state_dir/$startup-config.json"
+    state; helper health; helper_phase=
+    success=1
+    exit 0
+  fi
   recorded=$(helper resume-proof)
   if ! helper rollback-proof; then helper restore-command || true; fail 'Committed, unknown or live migration evidence forbids resume and application rollback'; fi
   case "$recorded" in success) [ "$action" = restore-prior ] || fail 'Update already completed; use --restore-prior';; rolled-back) fail 'Prior release is already restored';; *) [ "$action" = resume ] || fail 'Only a successful update can restore its prior release';; esac
@@ -297,7 +342,7 @@ if [ "$action" = resume ] || [ "$action" = restore-prior ]; then
   rollback; changed=0; success=1
   exit 0
 fi
-[ ! -e "$state_dir" ] && [ ! -e "$backup_dir" ] || fail 'State and backup destinations must be new directories'
+[ ! -e "$state_dir" ] && { [ -n "$reuse_backup" ] || [ ! -e "$backup_dir" ]; } || fail 'State and backup destinations must be new directories unless the backup was explicitly pinned'
 phase=compatibility
 docker compose --project-name "$project" --env-file "$current/deploy/compose/.env" -f "$current/deploy/compose/compose.yml" -f "$current/deploy/compose/compose.release.yml" config --format json > "$work/current-config.json" 2>/dev/null
 helper config-image-plan > "$work/config-images.tsv"
@@ -332,7 +377,11 @@ helper maintenance
 schema_diff "$image"
 helper audit
 phase=backup; journal backup-intent
-if [ -n "$adoption" ]; then
+if [ -n "$reuse_backup" ]; then
+  printf '%s\n' 'Using the explicitly pinned existing native backup; the pre-write audit revalidates it.'
+elif [ -n "$retirement" ]; then
+  sh "$tooling/backup-host.sh" backup "$current" "$project" "$backup_dir" --acceptance --adoption "$adoption" --adoption-sha256 "$adoption_hash" --retirement-state "$retirement"
+elif [ -n "$adoption" ]; then
   sh "$tooling/backup-host.sh" backup "$current" "$project" "$backup_dir" --acceptance --adoption "$adoption" --adoption-sha256 "$adoption_hash"
 elif [ "$mode" = acceptance ]; then sh "$current/bin/jiffoo-host" backup "$current" "$project" "$backup_dir" --acceptance;
 else sh "$current/bin/jiffoo-host" backup "$current" "$project" "$backup_dir"; fi
@@ -341,6 +390,8 @@ verify "$current" "$current_commit"; verify "$target" "$commit"
 schema_diff "$image"; helper audit
 if [ -n "$adoption" ]; then
   schema_diff "$target_image"
+  if [ -n "$retire$retirement" ]; then helper snapshot; snapshot_ready=1; fi
+  if [ -n "$retire" ]; then helper retirement-prepare; finish_retirement; fi
   phase=adoption-start-proof; helper adoption-start-proof
 else
   helper snapshot; snapshot_ready=1

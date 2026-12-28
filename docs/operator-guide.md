@@ -341,3 +341,19 @@ API and worker instances do not provide data-service HA. There is no automatic
 off-host backup, rolling zero-downtime update, Kubernetes delivery or Admin update
 UI. Production host commands are Linux-only; the Windows trial is a local harness,
 not a production hosting recommendation.
+# Native initialization retirement
+
+For a locally adopted deployment, use the current verified management tooling
+and the original reviewed adoption receipt. Plan the conversion with
+`jiffoo-host update --retire-initializers --plan`, then apply only with the
+exact confirmed plan digest and a verified native backup. On interruption use
+the original invocation with `--resume`; do not restart the old Compose graph.
+On rollback, restart or subsequent updates, keep the retirement state and the
+new management tooling even when the application images are rolled back.
+For subsequent update and backup operations pass `--retirement-state` pointing
+to the protected completed conversion state. For ordinary startup of an
+already converted installation, use the recorded update operation with
+`--restart`, rather than the fresh-install private package entry point.
+After v2 conversion, independently invoking obsolete management scripts or
+manually changing the project's Docker resources is unsupported. Engine
+administrators remain responsible for access to Docker and to backup data.
