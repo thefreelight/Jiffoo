@@ -1,5 +1,7 @@
 'use client';
 
+import { renderStorefrontPage } from './storefront-page';
+
 import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -216,14 +218,11 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   const invalidate = () => { setQuote(null); setShippingOptionId(''); setPaymentMethod(''); setPriceChanged(false); orderRequestKey.current = ''; };
   const summary = <CheckoutSummary cart={cartSnapshot} quote={quote} shippingOptionId={shippingOptionId} locale={locale} currency={currency} />;
   const inputClass = 'h-10 w-full rounded-md border border-[var(--shop-border-strong)] bg-canvas px-3 aria-invalid:border-destructive';
-  return <main className="mx-auto max-w-7xl px-4 pb-[72px] pt-9 md:px-8">
-    <h1 className="sr-only">{t.checkout}</h1>
-    <details className="mb-5 rounded-lg border border-line p-4 md:hidden">
+  const mobileSummary = <details className="mb-5 rounded-lg border border-line p-4 md:hidden">
       <summary className="flex cursor-pointer justify-between gap-3 font-medium"><span>{copy.summary}</span><span className="tabular-nums">{total || formatPrice(cart.subtotal, locale, currency)}</span></summary>
       <div className="pt-4">{summary}</div>
-    </details>
-    <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_380px] md:gap-12">
-      <div className="space-y-8">
+    </details>;
+  const primary = <div className="space-y-8">
         {priceChanged && <div role="alert" className="flex gap-2.5 rounded-lg border border-[var(--shop-core-attention-line)] bg-[var(--shop-core-attention-soft)] p-3.5 text-[13px]">
           <CircleAlert size={15} className="mt-0.5 shrink-0 text-[var(--shop-core-attention)]" aria-hidden="true" /><div><p className="font-medium">{copy.changedTitle}</p><p className="text-subtle">{copy.changedBody.replace('{amount}', total)}</p></div>
         </div>}
@@ -285,8 +284,13 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
           className="flex h-12 items-center justify-center rounded-md bg-action px-6 text-[15px] font-medium text-action-ink">{t.viewOrder}</Link>
           : <button type="button" disabled={busy || availability.blocked || !total || !paymentMethod} onClick={placeOrder}
             className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{(priceChanged ? copy.confirmPay : copy.pay).replace('{amount}', total).trim()}</button>}
+      </div>;
+  const secondary = <><h2 className="mb-4 text-base font-semibold">{copy.summary}</h2>{summary}</>;
+  return renderStorefrontPage({ kind: 'checkout', locale, title: t.checkout, primary, secondary, mobileSummary },
+    <main className="mx-auto max-w-7xl px-4 pb-[72px] pt-9 md:px-8">
+      <h1 className="sr-only">{t.checkout}</h1>{mobileSummary}
+      <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_380px] md:gap-12">{primary}
+        <aside className="hidden rounded-lg border border-line bg-[var(--shop-core-raised)] p-6 md:sticky md:top-[88px] md:block">{secondary}</aside>
       </div>
-      <aside className="hidden rounded-lg border border-line bg-[var(--shop-core-raised)] p-6 md:sticky md:top-[88px] md:block"><h2 className="mb-4 text-base font-semibold">{copy.summary}</h2>{summary}</aside>
-    </div>
-  </main>;
+    </main>);
 }

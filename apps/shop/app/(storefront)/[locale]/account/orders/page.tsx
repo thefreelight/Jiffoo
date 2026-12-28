@@ -7,6 +7,7 @@ import { formatPrice } from '@/lib/price';
 import { formatStoreTimestamp } from 'shared';
 import { AccountNav } from '@/components/account-nav';
 import { OrderStatus } from '@/components/order-status';
+import { renderStorefrontPage } from '@/components/storefront-page';
 
 export default async function OrdersPage({ params, searchParams }: {
   params: Promise<{ locale: string }>;
@@ -18,8 +19,8 @@ export default async function OrdersPage({ params, searchParams }: {
   const page = raw && /^[1-9]\d*$/.test(raw) ? Math.min(Number(raw), 100000) : 1;
   const result = await customerOrders(page);
   const t = messages(locale);
-  return <main className="mx-auto min-h-[620px] max-w-7xl px-4 pb-14 pt-9 md:px-8">
-    <AccountNav locale={locale} active="orders" />
+  const navigation = <AccountNav locale={locale} active="orders" />;
+  const primary = <>
     <h2 className="sr-only">{t.orders.title}</h2>
     {!result?.items.length && <p className="mt-8">{t.orders.empty}</p>}
     <div className="hidden overflow-hidden rounded-lg border border-line md:block"><table aria-label={t.orders.title} className="w-full text-left">
@@ -42,5 +43,7 @@ export default async function OrdersPage({ params, searchParams }: {
       {page > 1 && <Link href={`/${locale}/account/orders?page=${page - 1}`}>{t.orders.previous}</Link>}
       {result && page < result.totalPages && <Link href={`/${locale}/account/orders?page=${page + 1}`}>{t.orders.next}</Link>}
     </nav>
-  </main>;
+  </>;
+  return renderStorefrontPage({ kind: 'orders', locale, title: t.orders.title, navigation, primary },
+    <main className="mx-auto min-h-[620px] max-w-7xl px-4 pb-14 pt-9 md:px-8">{navigation}{primary}</main>);
 }

@@ -11,6 +11,8 @@ import { sectionsForPage } from '@/lib/page-classes';
 import { ThemeSections } from '@/components/theme-sections';
 import { ProductGrid } from '@/components/product-grid';
 import { ProductGallery } from '@/components/product-gallery';
+import { storefrontBrand } from 'storefront-build-brand';
+import { renderStorefrontPage } from '@/components/storefront-page';
 
 export default async function ProductPage({ params, searchParams }: {
   params: Promise<{ locale: string; slug: string }>;
@@ -31,16 +33,14 @@ export default async function ProductPage({ params, searchParams }: {
     ? (await products(locale, 1, relatedCategoryId, 5))
       ?.items.filter((item) => item.id !== product.id).slice(0, 4) ?? []
     : [];
-  return (
-    <main className="mx-auto max-w-7xl px-4 pb-10 pt-7 md:px-8">
-    <div className="mb-5 flex flex-wrap items-center gap-2 text-sm text-subtle">
+  const heading = <div className="mb-5 flex flex-wrap items-center gap-2 text-sm text-subtle">
       <Link href={localePath(locale)}>{t.navigation.home}</Link><span aria-hidden="true">/</span>
       {product.categoryName && product.categorySlug && <><Link href={localePath(locale, `/categories/${product.categorySlug}`)}>{product.categoryName}</Link><span aria-hidden="true">/</span></>}
       <span>{product.name}</span>
-    </div>
-    <div className="grid gap-7 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-14">
-      <div className={galleryRight ? 'md:order-2' : ''}><ProductGallery key={product.id} images={product.images} name={product.name} locale={locale} /></div>
-      <div>
+    </div>;
+  const gallery = <ProductGallery key={product.id} images={product.images} name={product.name}
+    locale={locale} emptyArt={product.images.length ? undefined : storefrontBrand.productArt?.({ slug })} />;
+  const details = <div>
         {product.categoryName && <p className="mb-2 text-[13px] text-subtle">{product.categoryName}</p>}
         <h1 className="text-[26px] font-semibold tracking-tight md:text-[32px]">{product.name}</h1>
         <div className="mt-7">
@@ -53,12 +53,16 @@ export default async function ProductPage({ params, searchParams }: {
           <summary className="cursor-pointer font-medium">{t.product.description}</summary>
           <p className="mt-3 whitespace-pre-wrap text-subtle">{product.description}</p>
         </details>}
-      </div>
-    </div>
-    {related.length > 0 && <section className="mt-14"><h2 className="mb-6 text-[22px] font-semibold">{t.shop.related}</h2>
+      </div>;
+  const footer = <>{related.length > 0 && <section className="mt-14"><h2 className="mb-6 text-[22px] font-semibold">{t.shop.related}</h2>
       <ProductGrid items={related} locale={locale} currency={context.currency} /></section>}
     <ThemeSections sections={theme ? sectionsForPage('product', theme.layout) : []}
-      locale={locale} currency={context.currency} />
-    </main>
-  );
+      locale={locale} currency={context.currency} /></>;
+  return renderStorefrontPage({ kind: 'product', locale, heading, primary: galleryRight ? details : gallery,
+    secondary: galleryRight ? gallery : details, footer },
+    <main className="mx-auto max-w-7xl px-4 pb-10 pt-7 md:px-8">{heading}
+      <div className="grid gap-7 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-14">
+        <div className={galleryRight ? 'md:order-2' : ''}>{gallery}</div>{details}
+      </div>{footer}
+    </main>);
 }

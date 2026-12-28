@@ -13,6 +13,7 @@ import { AccountNav } from './account-nav';
 import { OrderStatus } from './order-status';
 import { ShopImage } from './shop-image';
 import Link from 'next/link';
+import { renderStorefrontPage } from './storefront-page';
 
 export function OrderDetail({ initialOrder: order, locale, timezone }: { initialOrder: Order; locale: ShopLocale; timezone: string }) {
   const t = storefrontMessages(locale);
@@ -20,13 +21,13 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
   const date = (value: string) => formatStoreDate(value, locale, timezone);
   const money = (value: number) => formatPrice(value, locale, order.currency);
   const address = order.shippingAddress;
-  return <main className="mx-auto min-h-[620px] max-w-7xl px-4 pb-14 pt-9 md:px-8">
+  const heading = <>
     <AccountNav locale={locale} active="orders" />
     <Link href={`/${locale}/account/orders`} className="mb-4 inline-block text-subtle">{t.orders.title}</Link>
     <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><div><h2 className="sr-only">{t.orders.detail}</h2><p className="break-all font-mono text-xl font-semibold">{order.orderNumber}</p>
       <p className="mt-1 text-subtle">{date(order.createdAt)}</p></div><OrderStatus status={order.status} paymentStatus={order.paymentStatus} locale={locale} /></div>
-    <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_380px] md:gap-12">
-      <div className="space-y-6">
+    </>;
+  const primary = <div className="space-y-6">
         {order.paymentAttemptState === 'UNKNOWN' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentOutcomeUnknown}</p>}
         {order.paymentAttemptState === 'REQUIRES_REVIEW' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRequiresReview}</p>}
         {order.refundRequired && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRefundRequired}</p>}
@@ -47,8 +48,8 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
           <OrderPaymentResume order={order} locale={locale} />
         </>}
         {order.status === 'CANCELLED' && <dl className="space-y-2"><dt>{t.orders.cancelReason}</dt><dd>{order.cancelReason}</dd>{order.cancelledAt && <><dt>{t.orders.cancelledAt}</dt><dd>{date(order.cancelledAt)}</dd></>}</dl>}
-      </div>
-      <aside className="space-y-4">
+      </div>;
+  const secondary = <aside className="space-y-4">
         <div className="rounded-lg border border-line p-5"><dl className="space-y-2.5">
           <div className="flex justify-between gap-3"><dt className="text-subtle">{t.checkout.subtotal}</dt><dd>{money(order.subtotalAmount)}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-subtle">{t.checkout.shipping}</dt><dd>{money(order.shippingAmount)}</dd></div>
@@ -61,7 +62,9 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
         <dl className="space-y-2 text-[13px]"><dt className="text-subtle">{t.checkout.status}</dt><dd>{paymentStatusLabel(locale, order.paymentStatus)}</dd>
           {order.shippingMethod && <><dt className="text-subtle">{t.orders.shippingMethod}</dt><dd>{order.shippingMethod.label}</dd></>}
         </dl>
-      </aside>
-    </div>
-  </main>;
+      </aside>;
+  return renderStorefrontPage({ kind: 'order', locale, heading, primary, secondary },
+    <main className="mx-auto min-h-[620px] max-w-7xl px-4 pb-14 pt-9 md:px-8">{heading}
+      <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_380px] md:gap-12">{primary}{secondary}</div>
+    </main>);
 }

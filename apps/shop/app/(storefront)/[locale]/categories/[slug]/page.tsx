@@ -10,6 +10,7 @@ import { getShopTheme } from '@/lib/theme';
 import { sectionsForPage } from '@/lib/page-classes';
 import { CatalogControls } from '@/components/catalog-controls';
 import { readCatalogQuery, catalogFilters } from '@/lib/catalog-query';
+import { renderStorefrontPage } from '@/components/storefront-page';
 
 export default async function CategoryPage({ params, searchParams }: {
   params: Promise<{ locale: string; slug: string }>;
@@ -29,20 +30,22 @@ export default async function CategoryPage({ params, searchParams }: {
   const slots = theme ? sectionsForPage('category', theme.layout) : [];
   const top = theme?.layout.slots['category.top'] ?? [];
   const bottom = slots.slice(top.length);
-  return (
-    <main className="mx-auto max-w-7xl px-4 py-10 md:px-8">
+  const heading = <>
       <div className="mb-4 text-sm text-subtle"><Link href={localePath(locale)}>{t.navigation.home}</Link> / {group.name}</div>
       <h1 className="text-[26px] font-semibold tracking-tight md:text-[32px]">{group.name}</h1>
       <p className="mb-7 mt-2 text-subtle">{group.description && `${group.description} · `}{t.shop.count.replace('{count}', String(group.productCount))}</p>
+    </>;
+  const primary = <>
       <ThemeSections sections={top} locale={locale} currency={context.currency} />
       {group.productCount > 0 && <CatalogControls locale={locale} groups={groups} total={catalog?.total ?? 0} currentCategory={group.id} showFilters={theme?.layout.pages.category.showFilters ?? false} />}
       {catalog?.items.length ? <ProductGrid items={catalog.items} locale={locale} currency={context.currency}
-        columns={theme?.layout.pages.category.columns} /> : <section className="flex flex-col items-center gap-3 rounded-lg border border-line px-6 py-18 text-center">
+        columns={theme?.layout.pages.category.columns} catalogResults /> : <section className="flex flex-col items-center gap-3 rounded-lg border border-line px-6 py-18 text-center">
           <Package aria-hidden="true" size={22} />
           <h2 className="font-semibold">{t.shop.categoryEmpty}</h2><p className="text-subtle">{t.shop.categoryEmptyBody}</p>
           <Link href={localePath(locale, '/products')} className="mt-2 rounded-md border border-line px-4 py-2">{t.shop.viewAll}</Link></section>}
       <Pagination page={page} totalPages={catalog?.totalPages ?? 0} path={path} locale={locale} />
       <ThemeSections sections={bottom} locale={locale} currency={context.currency} />
-    </main>
-  );
+    </>;
+  return renderStorefrontPage({ kind: 'catalog', locale, heading, primary, hasResults: !!catalog?.items.length },
+    <main className="mx-auto max-w-7xl px-4 py-10 md:px-8">{heading}{primary}</main>);
 }

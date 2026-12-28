@@ -5,6 +5,7 @@ export const pageClasses = {
   '/reset-password': 'storefront',
   '/verify-email': 'storefront',
   '/[locale]': 'storefront',
+  '/[locale]/[...brandPath]': 'storefront',
   '/[locale]/account': 'storefront',
   '/[locale]/account/orders': 'storefront',
   '/[locale]/account/orders/[id]': 'storefront',

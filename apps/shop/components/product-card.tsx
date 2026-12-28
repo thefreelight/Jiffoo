@@ -5,6 +5,7 @@ import type { Product } from '@/lib/catalog';
 import { messages } from '@/lib/catalog';
 import { localePath, type ShopLocale } from '@/lib/locale';
 import { formatPrice } from '@/lib/price';
+import { storefrontBrand } from 'storefront-build-brand';
 
 export function ProductCard({ product, locale, currency }: { product: Product; locale: ShopLocale; currency: string }) {
   const t = messages(locale);
@@ -14,7 +15,7 @@ export function ProductCard({ product, locale, currency }: { product: Product; l
         <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-lg bg-highlight">
           {product.images[0]
             ? <Image src={product.images[0]} alt={product.name} fill sizes="(max-width: 720px) 50vw, 25vw" className="object-cover group-hover:brightness-95" />
-            : <ImageOff aria-hidden="true" size={34} className="text-subtle" />}
+            : storefrontBrand.productArt?.({ slug: product.slug }) ?? <ImageOff aria-hidden="true" size={34} className="text-subtle" />}
           {product.stock < 1 && <span className="absolute left-2.5 top-2.5 rounded-md bg-canvas px-2 py-1 text-xs text-subtle">{t.shop.soldOut}</span>}
         </div>
         <div className="mt-3 space-y-1">

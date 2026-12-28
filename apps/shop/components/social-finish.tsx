@@ -5,6 +5,7 @@ import type { ShopLocale } from '@/lib/locale';
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { safeNextPath } from '@/lib/auth-contract';
 import { identityHandoffCode } from '@/lib/social-auth';
+import { renderStorefrontPage } from './storefront-page';
 
 export function SocialFinish({ locale, error }: { locale: ShopLocale; error?: string }) {
   const t = storefrontMessages(locale).socialAuth;
@@ -25,5 +26,6 @@ export function SocialFinish({ locale, error }: { locale: ShopLocale; error?: st
       } catch { setMessage(t.failed); }
     })();
   }, [error, locale, t, failure]);
-  return <main className="mx-auto max-w-md space-y-5 px-4 py-16"><h1 className="text-xl font-semibold">{t.signIn}</h1><p role="status">{message}</p><Link href={`/${locale}/login`} className="underline">{t.backLogin}</Link></main>;
+  const primary = <><h1 className="text-xl font-semibold">{t.signIn}</h1><p role="status">{message}</p><Link href={`/${locale}/login`} className="underline">{t.backLogin}</Link></>;
+  return renderStorefrontPage({ kind: 'auth', mode: 'identity-finish', locale, primary }, <main className="mx-auto max-w-md space-y-5 px-4 py-16">{primary}</main>);
 }

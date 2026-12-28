@@ -1,5 +1,7 @@
 'use client';
 
+import { renderStorefrontPage } from './storefront-page';
+
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -82,7 +84,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
       className="h-10 w-full rounded-md border border-[var(--shop-border-strong)] bg-canvas px-3 aria-invalid:border-destructive" />
     {form.formState.errors[name] && <p id={`auth-error-${name}`} role="alert" className="mt-1.5 text-xs text-destructive">{form.formState.errors[name]?.message}</p>}
   </div>;
-  return <main className="mx-auto max-w-[432px] px-4 pb-24 pt-[72px]">
+  const primary = <>
     {mode === 'forgot-password' && <Link href={recovery.login} onNavigate={navigate(recovery.login)} className="mb-5 inline-block text-subtle">{t.backLogin}</Link>}
     <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
     {(mode === 'login' || mode === 'register') && <p className="mt-3 text-subtle">{mode === 'login' ? t.noAccount : labels.alreadyAccount}{' '}
@@ -103,5 +105,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
     {mode === 'reset-password' && <PasswordRecoveryLinks locale={locale} next={next} sendReset={labels.sendReset} />}
     {(mode === 'login' || mode === 'register') && <SocialLogin locale={locale} next={next} />}
     {mode === 'register' && <p className="mt-5 text-center text-xs text-subtle">{t.registerMail}</p>}
-  </main>;
+  </>;
+  return renderStorefrontPage({ kind: 'auth', locale, mode, primary },
+    <main className="mx-auto max-w-[432px] px-4 pb-24 pt-[72px]">{primary}</main>);
 }

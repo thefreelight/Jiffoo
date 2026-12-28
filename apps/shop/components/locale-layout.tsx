@@ -13,6 +13,7 @@ import type { ShopLocale } from '@/lib/locale';
 import { CartSheet } from './cart-sheet';
 import { SectionRenderer } from './theme-sections';
 import type { Cart } from '@/lib/checkout-types';
+import { storefrontBrand } from 'storefront-build-brand';
 
 export default async function LocaleLayout({ children, params }: {
   children: React.ReactNode;
@@ -34,13 +35,16 @@ export function ThemeShell({ context, locale, navigation, theme, loggedIn, cartC
   payment?: boolean;
 }) {
   if (payment) return <><style data-shop-theme="" dangerouslySetInnerHTML={{ __html: themeStyle(theme) }} /><CheckoutHeader context={context} locale={locale} />{children}</>;
+  const { Navigation, FooterContent } = storefrontBrand;
   return <>
     <style data-shop-theme="" dangerouslySetInnerHTML={{ __html: themeStyle(theme) }} />
     {theme?.layout.pages.home.sections.filter((section) => section.type === 'announcement-bar').map((section) =>
       <SectionRenderer key={section.id} section={section} data={{ locale, currency: context.currency, groups: navigation, items: [] }} />)}
     <Header context={context} locale={locale} categories={navigation} loggedIn={loggedIn}
       cartCount={cartCount} options={theme?.layout.header} />
+    {Navigation && <Navigation locale={locale} />}
     {children}
+    {FooterContent && <FooterContent locale={locale} />}
     <Footer locale={locale} columns={theme?.layout.footer.columns ?? []} />
     <CartSheet locale={locale} currency={context.currency} loggedIn={loggedIn} initial={initialCart} />
   </>;

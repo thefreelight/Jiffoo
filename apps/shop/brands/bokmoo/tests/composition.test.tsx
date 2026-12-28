@@ -1,0 +1,37 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { storefrontBrand } from '..';
+
+vi.mock('../assets/app-reader.webp', () => ({
+  default: { src: '/synthetic-app-reader.webp', width: 640, height: 360 },
+}));
+
+describe('Bokmoo build input', () => {
+  it('renders localized Bokmoo presentation and links to the Core catalog', () => {
+    const html = renderToStaticMarkup(createElement(storefrontBrand.HomeIntroduction!, {
+      locale: 'zh-Hans', currency: 'USD',
+      products: [{ slug: 'bokmoo-ble-v1', name: 'Synthetic Bluetooth Card', price: 17.25 }],
+    }));
+    expect(html).toContain('一张实体卡，多个 eSIM。');
+    expect(html).toContain('href="/zh-Hans/products"');
+    expect(html).toContain('/synthetic-app-reader.webp');
+    expect(html).toContain('/zh-Hans/products/bokmoo-ble-v1');
+    expect(html).toContain('17.25');
+    expect(html).not.toContain('/api/v1/');
+  });
+
+  it('exposes only compiled information pages through the extra content entry', () => {
+    const pages = storefrontBrand.ContentPages!;
+    expect([...pages.keys()]).toEqual(['help', 'contact', 'download/app', 'privacy', 'terms']);
+    expect(pages.get('checkout')).toBeUndefined();
+    expect(pages.get('apps/example')).toBeUndefined();
+    expect(renderToStaticMarkup(<>{pages.get('contact')!({ locale: 'en' })}</>))
+      .toContain('mailto:support@bokmoo.com');
+  });
+
+  it('provides artwork for the known card slug without changing the rest of the catalog', () => {
+    expect(storefrontBrand.productArt?.({ slug: 'unrelated-synthetic-product' })).toBeNull();
+    expect(renderToStaticMarkup(<>{storefrontBrand.productArt?.({ slug: 'bokmoo-ble-v1' })}</>)).toContain('<svg');
+  });
+});

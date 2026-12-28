@@ -4,8 +4,8 @@ import { usePathname } from 'next/navigation';
 import { startTransition, useEffect, useRef, useState } from 'react';
 import { isShopLocale, type ShopLocale } from '@/lib/locale';
 
-export function DocumentShell({ locale, children, darkAvailable }: {
-  locale: ShopLocale; children?: React.ReactNode; darkAvailable?: boolean;
+export function DocumentShell({ locale, children, darkAvailable, brand }: {
+  locale: ShopLocale; children?: React.ReactNode; darkAvailable?: boolean; brand?: string;
 }) {
   const pathname = usePathname();
   const previousPathname = useRef(pathname);
@@ -17,6 +17,6 @@ export function DocumentShell({ locale, children, darkAvailable }: {
     startTransition(() => setLanguage(segment && isShopLocale(segment) ? segment : locale));
   }, [pathname, locale]);
   return <html lang={language} data-color-mode="system" data-shop-dark-available={darkAvailable === undefined ? undefined : String(darkAvailable)}>
-    <body>{children}</body>
+    <body data-storefront-brand={brand}>{children}</body>
   </html>;
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import { renderStorefrontPage } from './storefront-page';
+
 import { useEffect, useEffectEvent } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, LockKeyhole, ShoppingBag, Trash2 } from 'lucide-react';
@@ -27,17 +29,17 @@ export function CartView({ initial, locale, currency, productLinks }: { initial:
     return () => window.removeEventListener('cart-updated', onUpdate);
   }, []);
   const money = (amount: string | number) => formatPrice(amount, locale, currency);
-  if (!cart?.items.length) return <main className="mx-auto flex min-h-[560px] max-w-7xl items-center justify-center px-4 md:px-8">
-    <div className="flex flex-col items-center gap-3 py-20 text-center"><ShoppingBag size={24} aria-hidden="true" />
+  if (!cart?.items.length) {
+    const primary = <div className="flex flex-col items-center gap-3 py-20 text-center"><ShoppingBag size={24} aria-hidden="true" />
       <h1 className="text-[22px] font-semibold tracking-tight">{t.s4.emptyTitle}</h1>
       <p className="text-subtle">{t.s4.emptyBody}</p>
       <Link href={`/${locale}/products`} className="mt-2 inline-flex h-10 items-center rounded-md bg-action px-[18px] text-action-ink">{t.s4.browse}</Link>
-    </div>
-  </main>;
-  return <main className="mx-auto max-w-7xl px-4 pb-10 pt-9 md:px-8">
-    <h1 className="mb-6 text-[26px] font-semibold leading-tight tracking-tight md:text-[32px]">{t.checkout.cart}</h1>
-    <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_380px] md:gap-12">
-      <div>
+    </div>;
+    return renderStorefrontPage({ kind: 'cart', locale, primary },
+      <main className="mx-auto flex min-h-[560px] max-w-7xl items-center justify-center px-4 md:px-8">{primary}</main>);
+  }
+  const heading = <h1 className="mb-6 text-[26px] font-semibold leading-tight tracking-tight md:text-[32px]">{t.checkout.cart}</h1>;
+  const primary = <div>
         {(availability.message || error) && <p role="alert" className="mb-3 rounded-lg border border-[var(--shop-core-attention-line)] bg-[var(--shop-core-attention-soft)] p-3">{availability.message || error}</p>}
         {cart.items.filter((line) => line.quantity > line.maxQuantity).map((line) => <p key={line.id} role="alert" className="mb-2 rounded-lg border border-[var(--shop-core-attention-line)] bg-[var(--shop-core-attention-soft)] px-3.5 py-3 text-[13px]">
           {t.s4.cartStockIssue.replace('{product}', line.productName).replace('{count}', String(line.maxQuantity))}
@@ -59,8 +61,8 @@ export function CartView({ initial, locale, currency, productLinks }: { initial:
           <span className="col-start-2 font-medium tabular-nums md:col-start-auto">{money(line.subtotal)}</span>
         </div>)}</div>
         <Link href={`/${locale}/products`} className="mt-5 inline-flex items-center gap-2 text-subtle"><ArrowLeft size={15} aria-hidden="true" />{t.s4.continueShopping}</Link>
-      </div>
-      <aside className="space-y-4 rounded-lg border border-line p-6 md:sticky md:top-[88px]">
+      </div>;
+  const secondary = <aside className="space-y-4 rounded-lg border border-line p-6 md:sticky md:top-[88px]">
         <h2 className="text-base font-semibold">{t.s4.summary}</h2>
         <dl className="space-y-2.5">
           <div className="flex justify-between gap-3"><dt className="text-subtle">{t.checkout.subtotal}</dt><dd>{money(cart.subtotal)}</dd></div>
@@ -70,7 +72,9 @@ export function CartView({ initial, locale, currency, productLinks }: { initial:
         {blocked ? <button disabled className="h-12 w-full rounded-md bg-action text-action-ink opacity-45">{t.s4.goCheckout}</button>
           : <Link href={`/${locale}/checkout`} className="flex h-12 items-center justify-center rounded-md bg-action text-[15px] font-medium text-action-ink">{t.s4.goCheckout}</Link>}
         <p className="flex items-start gap-1.5 text-xs text-subtle"><LockKeyhole size={15} className="shrink-0" aria-hidden="true" />{t.s4.paymentPlugins}</p>
-      </aside>
-    </div>
-  </main>;
+      </aside>;
+  return renderStorefrontPage({ kind: 'cart', locale, heading, primary, secondary },
+    <main className="mx-auto max-w-7xl px-4 pb-10 pt-9 md:px-8">{heading}
+      <div className="grid items-start gap-7 md:grid-cols-[minmax(0,1fr)_380px] md:gap-12">{primary}{secondary}</div>
+    </main>);
 }
