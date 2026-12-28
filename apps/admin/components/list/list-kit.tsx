@@ -11,9 +11,26 @@ import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from 'shared/src/i18n/react';
 
-export type HeroArt = 'products' | 'inventory' | 'orders' | 'customers'
+export type HeroArt = 'products' | 'inventory' | 'orders' | 'customers' | 'plugins'
 
 function HeroArtwork({ art }: { art: HeroArt }) {
+  if (art === 'plugins') {
+    return (
+      <svg viewBox="0 0 220 90" fill="none" aria-hidden className="h-full w-auto">
+        <rect x="13" y="51" width="16" height="16" rx="5" fill="#cdd9f8" />
+        <rect x="35" y="26" width="11" height="11" rx="3" fill="#bfdbfe" />
+        <path d="M177 30h19m-9.5-9.5v19M48 66h12m-6-6v12" stroke="#93b4fa" strokeWidth="4" strokeLinecap="round" />
+        <g transform="rotate(-9 101 48)">
+          <path d="M76 24h14a10 10 0 1 1 18 0h16v16a10 10 0 1 0 0 18v17H76a8 8 0 0 1-8-8V32a8 8 0 0 1 8-8Z" fill="#3b82f6" />
+          <path d="m84 47 7 7 14-15" stroke="white" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+        <g transform="rotate(10 158 56)">
+          <path d="M138 34h34a7 7 0 0 1 7 7v31a7 7 0 0 1-7 7h-34V64a9 9 0 1 1 0-16Z" fill="#8b5cf6" />
+          <path d="M151 56h14m-7-7v14" stroke="white" strokeWidth="4" strokeLinecap="round" />
+        </g>
+      </svg>
+    )
+  }
   if (art === 'products') {
     return (
       <svg viewBox="0 0 220 90" fill="none" aria-hidden className="h-full w-auto">
@@ -105,7 +122,7 @@ export function PageHero({ title, description, art }: PageHeroProps) {
 
 export type StatTone = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'slate'
 
-const TONES: Record<StatTone, string> = {
+export const LIST_ICON_TONES: Record<StatTone, string> = {
   blue: 'bg-[#e8f0fe] text-[#3b82f6]',
   green: 'bg-[#e5f7eb] text-[#22c55e]',
   purple: 'bg-[#f1ebfe] text-[#8b5cf6]',
@@ -132,7 +149,7 @@ export function MiniStatCard({ label, value, change, changeType, note, icon: Ico
   const shell = 'flex items-center gap-3.5 rounded-xl border bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)]'
   const content = (
     <>
-      <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', TONES[tone])}>
+      <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', LIST_ICON_TONES[tone])}>
         <Icon className="h-5 w-5" />
       </div>
       <div className="min-w-0">
