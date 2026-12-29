@@ -1,6 +1,38 @@
 /* Obsidian Aurum typeface — crisp native system/CJK font stack with zero
    external font CSP violations or render-blocking cross-origin requests. */
 
+html[data-storefront-brand-base="bokmoo"] {
+  color-scheme: dark;
+  --shop-core-ground: #141414;
+  --shop-core-raised: #1c1c1e;
+  --shop-core-foreground: #f2f2f4;
+  --shop-core-muted: #bdbdc2;
+  --shop-core-faint: #a1a1a7;
+  --shop-core-border: #ffffff26;
+  --shop-core-active: #ffffff14;
+  --shop-core-attention: #edc477;
+  --shop-core-attention-soft: #342817;
+  --shop-core-attention-line: #705228;
+  --shop-core-destructive: #ff9893;
+  --shop-core-destructive-soft: #3a1e1d;
+  --shop-core-destructive-line: #81423f;
+  --shop-extras-primary: #d4af37;
+  --shop-extras-primary-foreground: #14120e;
+  --shop-extras-secondary: #242224;
+  --shop-extras-secondary-foreground: #f2f2f4;
+  --shop-extras-accent: #1c1c1e;
+  --shop-extras-success: #85d4a5;
+  --shop-extras-warning: #edc477;
+  --shop-extras-header-bg: #0d0d0d;
+  --shop-extras-header-text: #f2f2f4;
+  --shop-extras-footer-bg: #0d0d0d;
+  --shop-extras-footer-text: #f2f2f4;
+  --shop-extras-announcement-bg: #d4af37;
+  --shop-extras-announcement-text: #14120e;
+  --shop-extras-price: #e5c378;
+  --shop-extras-sale-price: #ff9893;
+}
+
 .bm-page { min-height: min(760px, 85vh); padding: clamp(1.5rem, 5vw, 4rem) 1rem; }
 .bm-page-content { display: grid; gap: 1.5rem; max-width: 1180px; margin: auto; }
 .bm-core-panel {
@@ -26,6 +58,18 @@
 }
 .bm-page-heading .text-subtle, .bm-catalog-hero > .text-subtle { color: var(--bokmoo-copy); }
 .bm-page-heading:empty { display: none; }
+.bm-page [data-product-price] { color: var(--shop-extras-price); }
+.bm-hardware-facts {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem;
+  padding: clamp(1rem, 2vw, 1.75rem);
+  border: 1px solid var(--bokmoo-line-strong);
+  border-radius: var(--bokmoo-radius-lg);
+  background: var(--bokmoo-bg-elevated);
+}
+.bm-hardware-facts h2 { margin-bottom: .75rem; font-size: 1.25rem; font-weight: 600; }
+.bm-hardware-facts dl, .bm-hardware-links { display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
+.bm-hardware-facts dt { color: var(--bokmoo-copy); font-size: .875rem; }
+.bm-hardware-links a { color: var(--bokmoo-gold); text-decoration: underline; text-underline-offset: .25em; }
 .bm-auth-layout, .bm-account-layout, .bm-page-regions { display: grid; align-items: start; gap: 1.5rem; min-width: 0; }
 .bm-auth-layout { align-items: center; min-height: min(35rem, 70vh); }
 .bm-auth-layout > .bm-core-panel { width: 100%; max-width: 32rem; margin-inline: auto; }

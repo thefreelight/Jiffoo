@@ -46,8 +46,9 @@ export default async function ProductPage({ params, searchParams }: {
         <div className="mt-7">
           {product.variants?.length
             ? <VariantPicker key={JSON.stringify([product.id, requestedVariant])} variants={product.variants} locale={locale} currency={context.currency} labels={t.product}
-                productId={product.id} slug={slug} loggedIn={loggedIn} guestAllowed={context.guestCheckoutEnabled} requestedVariant={requestedVariant} />
-            : <><p className="text-2xl font-semibold">{formatPrice(product.price, locale, context.currency)}</p><p>{product.stock > 5 ? t.product.stock : product.stock > 0 ? t.shop.lowStock.replace('{count}', String(product.stock)) : t.shop.soldOut}</p><button disabled className="mt-4 h-12 w-full rounded-md bg-action text-action-ink opacity-45">{t.shop.soldOut}</button></>}
+                productId={product.id} slug={slug} loggedIn={loggedIn} guestAllowed={context.guestCheckoutEnabled}
+                requestedVariant={requestedVariant} buyNowLabel={storefrontBrand.buyNowLabel?.(locale)} />
+            : <><p data-product-price className="text-2xl font-semibold">{formatPrice(product.price, locale, context.currency)}</p><p>{product.stock > 5 ? t.product.stock : product.stock > 0 ? t.shop.lowStock.replace('{count}', String(product.stock)) : t.shop.soldOut}</p><button disabled className="mt-4 h-12 w-full rounded-md bg-action text-action-ink opacity-45">{t.shop.soldOut}</button></>}
         </div>
         {product.description && <details open className="mt-8 border-y border-line py-4">
           <summary className="cursor-pointer font-medium">{t.product.description}</summary>
@@ -58,7 +59,7 @@ export default async function ProductPage({ params, searchParams }: {
       <ProductGrid items={related} locale={locale} currency={context.currency} /></section>}
     <ThemeSections sections={theme ? sectionsForPage('product', theme.layout) : []}
       locale={locale} currency={context.currency} /></>;
-  return renderStorefrontPage({ kind: 'product', locale, heading, primary: galleryRight ? details : gallery,
+  return renderStorefrontPage({ kind: 'product', locale, slug, heading, primary: galleryRight ? details : gallery,
     secondary: galleryRight ? gallery : details, footer },
     <main className="mx-auto max-w-7xl px-4 pb-10 pt-7 md:px-8">{heading}
       <div className="grid gap-7 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-14">

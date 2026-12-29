@@ -32,11 +32,12 @@ const topics = [
 export const HelpPage = React.memo(function HelpPage({ locale }: BrandLocaleProps) {
   const t = (copy: { en: string; hans: string; hant: string }) => pickCopy(locale, copy);
   const [query, setQuery] = React.useState('');
+  const term = query.trim().toLowerCase();
 
   const filtered = topics.filter((topic) =>
-    !query
+    !term
       ? true
-      : `${topic.title.en} ${topic.title.hans} ${topic.title.hant} ${topic.subtitle.en} ${topic.subtitle.hans} ${topic.subtitle.hant}`.toLowerCase().includes(query.toLowerCase())
+      : `${topic.title.en} ${topic.title.hans} ${topic.title.hant} ${topic.subtitle.en} ${topic.subtitle.hans} ${topic.subtitle.hant}`.toLowerCase().includes(term)
   );
 
   return (
@@ -56,10 +57,12 @@ export const HelpPage = React.memo(function HelpPage({ locale }: BrandLocaleProp
 
           <div className="mt-6">
             <input
+              type="search"
+              aria-label={t({ en: 'Search help topics', hans: '搜索帮助主题', hant: '搜尋幫助主題' })}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t({ en: 'Search for help...', hans: '搜索帮助…', hant: '搜尋幫助…' })}
-              className="h-12 w-full rounded-[0.95rem] border border-[var(--bokmoo-line)] bg-[color:color-mix(in_oklab,var(--bokmoo-bg)_88%,black)] px-4 text-sm text-[var(--bokmoo-ink)] outline-none placeholder:text-[var(--bokmoo-copy-soft)]"
+              className="h-12 w-full rounded-[0.95rem] border border-[var(--bokmoo-line)] bg-[color:color-mix(in_oklab,var(--bokmoo-bg)_88%,black)] px-4 text-sm text-[var(--bokmoo-ink)] outline-offset-2 focus-visible:outline-[var(--bokmoo-gold)] placeholder:text-[var(--bokmoo-copy-soft)]"
             />
           </div>
 
@@ -68,6 +71,9 @@ export const HelpPage = React.memo(function HelpPage({ locale }: BrandLocaleProp
               {pickCopy(locale, { en: 'Popular Topics', hans: '热门主题', hant: '熱門主題' })}
             </p>
             <div className="mt-4 grid gap-3">
+              {filtered.length === 0 && <p role="status" className="text-[var(--bokmoo-copy)]">
+                {t({ en: 'No matching topics. Try a different term or contact support.', hans: '没有匹配的主题。请更换关键词或联系支持。', hant: '沒有相符的主題。請更換關鍵字或聯絡支援。' })}
+              </p>}
               {filtered.map(({ title, subtitle, icon: Icon }) => (
                 <a
                   key={title.en}

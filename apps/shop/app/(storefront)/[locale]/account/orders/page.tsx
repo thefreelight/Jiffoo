@@ -8,18 +8,30 @@ import { formatStoreTimestamp } from 'shared';
 import { AccountNav } from '@/components/account-nav';
 import { OrderStatus } from '@/components/order-status';
 import { renderStorefrontPage } from '@/components/storefront-page';
+import { orderStatuses, orderStatusLabel } from '@/lib/order-labels';
+import { pagePath } from '@/lib/page-path';
 
 export default async function OrdersPage({ params, searchParams }: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string | string[]; status?: string | string[] }>;
 }) {
   const { locale, context } = await requireLocale((await params).locale);
-  if (!(await accountProfile())) redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/account/orders`)}`);
-  const raw = (await searchParams).page;
-  const page = raw && /^[1-9]\d*$/.test(raw) ? Math.min(Number(raw), 100000) : 1;
-  const result = await customerOrders(page);
+  const { page: raw, status: requested } = await searchParams;
+  const status = orderStatuses.find((candidate) => candidate === requested);
+  const base = `/${locale}/account/orders`;
+  const path = status ? `${base}?status=${status}` : base;
+  const page = typeof raw === 'string' && /^[1-9]\d*$/.test(raw) ? Math.min(Number(raw), 100000) : 1;
+  if (!(await accountProfile())) redirect(`/${locale}/login?next=${encodeURIComponent(page === 1 ? path : pagePath(path, page))}`);
+  const result = await customerOrders(page, status);
   const t = messages(locale);
   const navigation = <AccountNav locale={locale} active="orders" />;
+  const filters = <nav aria-label={t.checkout.orderStatus} className="mb-5 flex flex-wrap gap-2">
+    {[undefined, ...orderStatuses].map((value) => <Link key={value ?? 'all'}
+      href={value ? `${base}?status=${value}` : base} aria-current={status === value ? 'page' : undefined}
+      className={`inline-flex min-h-10 items-center rounded-md border px-3 text-sm ${status === value ? 'border-action font-medium text-action' : 'border-line hover:bg-highlight'}`}>
+      {value ? orderStatusLabel(locale, value) : t.shop.all}
+    </Link>)}
+  </nav>;
   const primary = <>
     <h2 className="sr-only">{t.orders.title}</h2>
     {!result?.items.length && <p className="mt-8">{t.orders.empty}</p>}
@@ -40,10 +52,10 @@ export default async function OrdersPage({ params, searchParams }: {
     </li>)}</ul>
     <p className="mt-3 text-xs text-subtle">{t.s4.storeTime} · {context.timezone}</p>
     <nav className="mt-6 flex gap-6">
-      {page > 1 && <Link href={`/${locale}/account/orders?page=${page - 1}`}>{t.orders.previous}</Link>}
-      {result && page < result.totalPages && <Link href={`/${locale}/account/orders?page=${page + 1}`}>{t.orders.next}</Link>}
+      {page > 1 && <Link href={pagePath(path, page - 1)}>{t.orders.previous}</Link>}
+      {result && page < result.totalPages && <Link href={pagePath(path, page + 1)}>{t.orders.next}</Link>}
     </nav>
   </>;
-  return renderStorefrontPage({ kind: 'orders', locale, title: t.orders.title, navigation, primary },
+  return renderStorefrontPage({ kind: 'orders', locale, title: t.orders.title, navigation, primary, filters },
     <main className="mx-auto min-h-[620px] max-w-7xl px-4 pb-14 pt-9 md:px-8">{navigation}{primary}</main>);
 }

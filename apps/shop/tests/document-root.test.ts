@@ -12,12 +12,28 @@ import { locales } from '../lib/locale';
 
 const requestHeaders = vi.hoisted(() => ({ value: new Headers() }));
 const bootstrap = vi.hoisted(() => ({ storeName: 'Example Store', theme: null as { darkAvailable: boolean } | null }));
+const brand = vi.hoisted(() => ({ id: 'default' }));
 vi.mock('server-only', () => ({}));
 vi.mock('nuqs/adapters/next/app', () => ({ NuqsAdapter: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../components/ui/sonner', () => ({ Toaster: () => null }));
 vi.mock('next/headers', () => ({ headers: async () => requestHeaders.value }));
+vi.mock('storefront-build-brand', () => ({ storefrontBrand: brand }));
 vi.mock('../lib/server-bootstrap', () => ({ shopBootstrap: async () => ({ context: { storeName: bootstrap.storeName, defaultLocale: 'zh-Hant' }, slots: null, theme: bootstrap.theme }) }));
-afterEach(() => { vi.restoreAllMocks(); bootstrap.theme = null; bootstrap.storeName = 'Example Store'; });
+afterEach(() => { vi.restoreAllMocks(); bootstrap.theme = null; bootstrap.storeName = 'Example Store'; brand.id = 'default'; });
+
+it('uses Bokmoo base colors only when a V2 theme is absent', async () => {
+  brand.id = 'bokmoo';
+  for (const root of [StorefrontRoot, PaymentRoot]) {
+    bootstrap.theme = null;
+    const withoutTheme = renderToStaticMarkup(await root({ children: 'Brand' }));
+    expect(withoutTheme).toContain('data-storefront-brand-base="bokmoo"');
+    expect(withoutTheme).toContain('data-storefront-brand="bokmoo"');
+    bootstrap.theme = { darkAvailable: false };
+    const withTheme = renderToStaticMarkup(await root({ children: 'Brand' }));
+    expect(withTheme).not.toContain('data-storefront-brand-base');
+    expect(withTheme).toContain('data-storefront-brand="bokmoo"');
+  }
+});
 
 it('uses system color mode only with the active theme dark-availability marker', async () => {
   requestHeaders.value = new Headers({ 'x-shop-locale': 'en' });

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { StorefrontPageProps } from '@/lib/storefront-page';
 import { pickCopy } from './site';
 import { CatalogView } from './components/CatalogView';
+import { HardwareFacts } from './components/HardwareFacts';
 
 function Panel({ children }: { children: ReactNode }) {
   return <div className="bm-core-panel">{children}</div>;
@@ -39,12 +40,18 @@ function PageContent({ page }: { page: StorefrontPageProps }) {
     case 'orders':
       return <div className="bm-account-layout">
         <div className="bm-account-navigation"><Panel>{page.navigation}</Panel></div>
-        <div><h2 className="bm-page-title">{page.title}</h2><Panel>{page.primary}</Panel></div>
+        <div><h1 className="bm-page-title">{page.title}</h1><Panel>{page.kind === 'orders' && page.filters}{page.primary}</Panel></div>
       </div>;
     case 'catalog':
-      return <>{(page.heading || page.controls) && <div className="bm-catalog-hero">{page.heading}{page.controls && <Panel>{page.controls}</Panel>}</div>}
+      return <>{(page.heading || page.navigation || page.controls) && <div className="bm-catalog-hero">
+        {page.heading}{(page.navigation || page.controls) && <Panel>{page.navigation}{page.controls}</Panel>}
+      </div>}
         <Panel>{page.hasResults ? <CatalogView locale={page.locale}>{page.primary}</CatalogView> : page.primary}</Panel></>;
     case 'product':
+      return <><div className="bm-page-heading">{page.heading}</div>
+        <Regions primary={page.primary} secondary={page.secondary} />
+        <HardwareFacts locale={page.locale} slug={page.slug} />
+        {page.footer && <Panel>{page.footer}</Panel>}</>;
     case 'order':
       return <><div className="bm-page-heading">{page.heading}</div>
         <Regions primary={page.primary} secondary={page.secondary} />{page.footer && <Panel>{page.footer}</Panel>}</>;

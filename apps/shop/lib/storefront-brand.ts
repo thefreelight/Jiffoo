@@ -15,4 +15,5 @@ export type StorefrontBrand = {
   FooterContent?: ComponentType<BrandLocaleProps>;
   ContentPages?: ReadonlyMap<string, (props: BrandLocaleProps) => ReactNode>;
   productArt?: (product: { slug: string }) => ReactNode;
+  buyNowLabel?: (locale: ShopLocale) => string;
 };

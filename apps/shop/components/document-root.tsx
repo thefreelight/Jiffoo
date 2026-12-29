@@ -9,6 +9,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const routeLocale = (await headers()).get('x-shop-locale');
   const { context, theme } = await shopBootstrap();
   const locale = routeLocale && isShopLocale(routeLocale) ? routeLocale : context.defaultLocale;
+  const brand = storefrontBrand.id === 'default' ? undefined : storefrontBrand.id;
   return <DocumentShell locale={locale} darkAvailable={theme?.darkAvailable ?? false}
-    brand={storefrontBrand.id === 'default' ? undefined : storefrontBrand.id}><title>{context.storeName}</title>{children}</DocumentShell>;
+    brand={brand} baseBrand={theme ? undefined : brand}><title>{context.storeName}</title>{children}</DocumentShell>;
 }

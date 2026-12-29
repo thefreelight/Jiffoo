@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { categories, messages, products, requireLocale } from '@/lib/catalog';
 import { localePath } from '@/lib/locale';
 import { ProductGrid } from '@/components/product-grid';
@@ -23,10 +24,16 @@ export default async function ProductsPage({ params, searchParams }: {
       <p className="mb-7 mt-2 text-subtle">{t.shop.count.replace('{count}', String(catalog?.total ?? 0))}</p>
     </>;
   const controls = <CatalogControls locale={locale} groups={groups} total={catalog?.total ?? 0} showFilters={theme?.layout.pages.category.showFilters ?? false} />;
+  const navigation = groups.length ? <nav aria-label={t.navigation.categories} className="mb-5 flex flex-wrap gap-2">
+    {groups.map((group) => <Link key={group.id} href={localePath(locale, `/categories/${encodeURIComponent(group.slug)}`)}
+      className="inline-flex min-h-10 items-center gap-2 rounded-md border border-line px-3 text-sm hover:bg-highlight">
+      {group.name}<span className="text-subtle">{group.productCount}</span>
+    </Link>)}
+  </nav> : undefined;
   const primary = <>
       <ProductGrid items={catalog?.items ?? []} locale={locale} currency={context.currency} columns={theme?.layout.pages.category.columns} catalogResults />
       <Pagination page={page} totalPages={catalog?.totalPages ?? 0} path={path} locale={locale} />
     </>;
-  return renderStorefrontPage({ kind: 'catalog', locale, heading, controls, primary, hasResults: !!catalog?.items.length },
+  return renderStorefrontPage({ kind: 'catalog', locale, heading, navigation, controls, primary, hasResults: !!catalog?.items.length },
     <main className="mx-auto max-w-7xl px-4 py-10 md:px-8">{heading}{controls}{primary}</main>);
 }

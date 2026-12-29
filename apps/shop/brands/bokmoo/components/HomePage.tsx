@@ -28,16 +28,8 @@ const POPULAR_DESTINATIONS: Array<{
 export const HomePage = React.memo(function HomePage({ locale, hardware }: BrandLocaleProps & { hardware?: React.ReactNode }) {
   const t = (copy: { en: string; hans: string; hant: string; ja?: string; ko?: string; fr?: string; de?: string }) => pickCopy(locale, copy);
 
-  const [searchValue, setSearchValue] = React.useState('');
-
   const mallLocale = locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en';
   const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
-
-  const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const value = searchValue.trim();
-    window.location.assign(value ? `${mallSearchUrl}?q=${encodeURIComponent(value)}` : mallSearchUrl);
-  };
 
   const heroCardAlt = t({
     en: 'The BOKMOO Bluetooth Smart eSIM card floating above a misty mountain lake',
@@ -195,7 +187,8 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
             </p>
           </div>
 
-          <form className="bokmoo-dest-form" onSubmit={submitSearch}>
+          <form className="bokmoo-dest-form" action={mallSearchUrl} method="get" role="search"
+            aria-label={t({ en: 'Search the BOKMOO eSIM mall', hans: '搜索 BOKMOO eSIM 商城', hant: '搜尋 BOKMOO eSIM 商城' })}>
             <div className="bokmoo-dest-search-box">
               <svg className="bokmoo-dest-search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" />
@@ -203,7 +196,7 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
               <input
                 aria-label={t({ en: 'Search a country or region', hans: '搜索国家或地区', hant: '搜尋國家或地區', ja: '国または地域を検索', ko: '국가 또는 지역 검색', fr: 'Rechercher un pays ou une région', de: 'Land oder Region suchen' })}
                 className="bokmoo-dest-search-input"
-                onChange={(event) => setSearchValue(event.target.value)}
+                name="q"
                 placeholder={t({
                   en: 'Search a country or region, e.g. Japan, US, Europe...',
                   hans: '搜索国家或地区，例如：日本、美国、欧洲...',
@@ -213,8 +206,7 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
                   fr: 'Rechercher un pays ou une région, ex. Japon, États-Unis...',
                   de: 'Land oder Region suchen, z. B. Japan, USA, Europa...',
                 })}
-                type="text"
-                value={searchValue}
+                type="search"
               />
               <button
                 aria-label={t({ en: 'Search', hans: '搜索', hant: '搜索', ja: '検索', ko: '검색', fr: 'Rechercher', de: 'Suchen' })}
@@ -348,13 +340,9 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
                   de: 'Welche Zahlungsmethoden werden unterstützt?',
                 },
                 a: {
-                  en: 'Checkout supports Alipay, WeChat Pay, Apple Pay, and Stripe credit/debit cards worldwide.',
-                  hans: '支持支付宝、微信支付、Apple Pay 以及 Stripe 国际信用卡/借记卡支付，海内外均可顺畅下单。',
-                  hant: '支援支付寶、微信支付、Apple Pay 以及 Stripe 國際信用卡／簽帳金融卡付款，海內外皆可順暢下單。',
-                  ja: 'Alipay、WeChat Pay、Apple Pay、および Stripe の国際クレジットカード・デビットカードに対応しています。',
-                  ko: 'Alipay, WeChat Pay, Apple Pay 및 Stripe 해외 신용/체크카드 결제를 모두 지원합니다.',
-                  fr: 'Paiement par Alipay, WeChat Pay, Apple Pay et cartes bancaires internationales via Stripe.',
-                  de: 'Zahlung per Alipay, WeChat Pay, Apple Pay sowie internationale Kredit-/Debitkarten über Stripe.',
+                  en: 'See checkout for the payment methods available for your order.',
+                  hans: '请在结账页查看当前订单可用的支付方式。',
+                  hant: '請在結帳頁查看目前訂單可用的付款方式。',
                 },
               },
               {

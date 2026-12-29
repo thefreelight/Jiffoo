@@ -38,5 +38,8 @@ const readGuestCart = cache(() => guestData<Cart>('/cart'));
 export const guestCart = () => withAvailability(readGuestCart);
 export const guestOrder = (id: string) => withAvailability(() => guestData<Order>(`/orders/${encodeURIComponent(id)}/guest`));
 export const customerOrder = (id: string, signal?: AbortSignal) => customerData<Order>(`/orders/${encodeURIComponent(id)}`, signal);
-export const customerOrders = (page: number) =>
-  customerData<PageResult<Order>>(`/orders?page=${page}&limit=10`);
+export const customerOrders = (page: number, status?: Order['status']) => {
+  const query = new URLSearchParams({ page: String(page), limit: '10' });
+  if (status) query.set('status', status);
+  return customerData<PageResult<Order>>(`/orders?${query}`);
+};

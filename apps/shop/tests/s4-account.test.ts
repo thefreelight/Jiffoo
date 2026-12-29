@@ -9,7 +9,7 @@ import { storefront } from '../../../packages/shared/src/i18n/messages/en/storef
 import GlobalNotFound from '../app/global-not-found';
 import RootNotFound from '../components/root-not-found';
 
-const state = vi.hoisted(() => ({ items: [{ id: 'cm9abcdefghijklmnopqrstuv', orderNumber: 'JF-20261012-0001', createdAt: '2026-10-12T00:15:00Z', status: 'SHIPPED', paymentStatus: 'PAID', currency: 'USD', totalAmount: 24 }], page: 0, locale: 'zh-Hans' }));
+const state = vi.hoisted(() => ({ items: [{ id: 'cm9abcdefghijklmnopqrstuv', orderNumber: 'JF-20261012-0001', createdAt: '2026-10-12T00:15:00Z', status: 'SHIPPED', paymentStatus: 'PAID', currency: 'USD', totalAmount: 24 }], page: 0, status: undefined as string | undefined, locale: 'zh-Hans' }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/navigation', () => ({ useParams: () => ({}), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-shop-locale': state.locale }) }));
@@ -18,7 +18,7 @@ vi.mock('../lib/theme', () => ({ getShopTheme: async () => null }));
 vi.mock('../components/locale-layout', () => ({ ThemeShell: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../lib/catalog', () => ({ requireLocale: async () => ({ locale: 'en', context: { timezone: 'Asia/Shanghai' } }), messages: () => storefront }));
 vi.mock('../lib/server-account', () => ({ accountProfile: async () => ({ username: 'buyer', email: 'buyer@example.com', locale: 'en', emailVerified: true, hasPassword: true }) }));
-vi.mock('../lib/server-checkout', () => ({ customerOrders: async (page: number) => { state.page = page; return { items: state.items, totalPages: 3 }; } }));
+vi.mock('../lib/server-checkout', () => ({ customerOrders: async (page: number, status?: string) => { state.page = page; state.status = status; return { items: state.items, totalPages: 3 }; } }));
 vi.mock('../lib/client-availability', () => ({ availabilityFetch: vi.fn(), useShopAvailability: () => ({ blocked: false, message: '', clear: vi.fn(), capture: vi.fn() }) }));
 
 it('renders desktop order rows and phone order cards with the same real amount, status, link and store-zone time', async () => {
@@ -31,6 +31,16 @@ it('renders desktop order rows and phone order cards with the same real amount, 
   expect(html.match(/\$24.00/g)).toHaveLength(2);
   expect(html).toContain('Shipped'); expect(html).toContain('Asia/Shanghai'); expect(html.match(/2026-10-12 08:15/g)).toHaveLength(2);
   expect(html).toContain('page=1'); expect(html).toContain('page=3');
+});
+
+it('forwards only a supported status to Core and preserves it across pagination', async () => {
+  const params = Promise.resolve({ locale: 'en' });
+  const html = renderToStaticMarkup(await OrdersPage({ params, searchParams: Promise.resolve({ page: '2', status: 'SHIPPED' }) }));
+  expect(state.status).toBe('SHIPPED');
+  expect(html).toContain('status=SHIPPED&amp;page=1');
+  expect(html).toContain('status=SHIPPED&amp;page=3');
+  await OrdersPage({ params, searchParams: Promise.resolve({ status: ['SHIPPED', 'PENDING'] }) });
+  expect(state.status).toBeUndefined();
 });
 it('shows the verified profile, editable username and sign-in hint without changing identity fields', () => {
   const html = renderToStaticMarkup(createElement(AccountManagement, { locale: 'en', locales: ['en'], labels: storefront.account, navigation: null, profile: { username: 'buyer', email: 'buyer@example.com', locale: 'en', emailVerified: true, hasPassword: true } }));

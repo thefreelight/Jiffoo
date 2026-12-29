@@ -1,9 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { storefrontBrand } from '..';
+import { storefrontBrand } from '../brands/bokmoo';
 
-vi.mock('../assets/app-reader.webp', () => ({
+vi.mock('../brands/bokmoo/assets/app-reader.webp', () => ({
   default: { src: '/synthetic-app-reader.webp', width: 640, height: 360 },
 }));
 
@@ -18,6 +18,9 @@ describe('Bokmoo build input', () => {
     expect(html).toContain('/synthetic-app-reader.webp');
     expect(html).toContain('/zh-Hans/products/bokmoo-ble-v1');
     expect(html).toContain('17.25');
+    expect(html).toContain('action="https://esim.bokmoo.com/zh-Hans/search"');
+    expect(html).toContain('应用示意');
+    expect(html).not.toMatch(/88888888888888888888888888888888|eSIM-BLE-000000|Tigo/);
     expect(html).not.toContain('/api/v1/');
   });
 

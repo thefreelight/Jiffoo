@@ -72,6 +72,7 @@ export const storefrontBrand: StorefrontBrand = {
   Navigation,
   FooterContent,
   productArt,
+  buyNowLabel: (locale) => pickCopy(locale, { en: 'Buy now', hans: '立即购买', hant: '立即購買' }),
   ContentPages: defineBrandPages([
     ['help', ({ locale }) => <div className="bokmoo-brand"><HelpPage locale={locale} /></div>],
     ['contact', ({ locale }) => <div className="bokmoo-brand"><ContactPage locale={locale} /></div>],
