@@ -171,6 +171,20 @@ export function isConversationUnread(
 // ---------------------------------------------------------------------------
 // Selection in the address bar
 
+// A deep link may refer to an older chat outside the recent conversation list.
+export function linkedConversation(id: string, transcript: ConversationTranscript | null): SupportConversation | null {
+  if (!transcript || transcript.conversationId !== id) return null;
+  const { messages, visitorToken } = transcript;
+  const first = messages[0];
+  const last = messages[messages.length - 1];
+  if (!first || !last) return null;
+  return {
+    id, visitorToken, messageCount: messages.length,
+    status: transcript.followUp?.hasReply || messages.some(m => m.sender === 'agent') ? 'agent' : 'open',
+    createdAt: first.createdAt, updatedAt: last.createdAt, lastMessage: last.content,
+  };
+}
+
 export function supportReturnPath(path: string, locale: string, search: string): string {
   if (path !== `/${locale}/support`) return path;
   const id = new URLSearchParams(search).get(SELECTION_PARAM);

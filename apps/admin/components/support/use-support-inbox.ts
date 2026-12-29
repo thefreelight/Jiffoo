@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   filterConversations,
+  linkedConversation,
   isConversationUnread,
   mergeTranscriptMessages,
   readSeenMap,
@@ -251,7 +252,7 @@ export function useSupportInbox(options: { installationId: string; enabled: bool
 
   const unreadCount = conversations.filter((conversation) => isConversationUnread(conversation, seen)).length;
   const selectedConversation = selectedId
-    ? conversations.find((conversation) => conversation.id === selectedId) ?? null
+    ? conversations.find((conversation) => conversation.id === selectedId) ?? linkedConversation(selectedId, transcript)
     : null;
 
   return {

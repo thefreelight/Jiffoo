@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildThreadEntries,
   supportReturnPath,
+  linkedConversation,
   filterConversations,
   formatRelativeTime,
   isConversationUnread,
@@ -176,4 +177,12 @@ it('preserves only a valid inbox conversation through sign-in', () => {
   expect(supportReturnPath(path, 'zh-Hans', '?c=shconv_abc123&next=evil')).toBe(path + '?c=shconv_abc123');
   expect(supportReturnPath(path, 'zh-Hans', '?c=//example.com')).toBe(path);
   expect(supportReturnPath('/en/orders', 'en', '?c=shconv_abc123')).toBe('/en/orders');
+});
+
+it('opens the exact linked transcript outside the recent list, never a stale one', () => {
+  const transcript = { conversationId: 'older', visitorToken: 'visitor', messages: [
+    { id: 'm', role: 'visitor' as const, content: 'Question', createdAt: '2026-01-01T00:00:00Z' },
+  ] };
+  expect(linkedConversation('older', transcript)).toMatchObject({id:'older', lastMessage:'Question'});
+  expect(linkedConversation('different', transcript)).toBeNull();
 });
