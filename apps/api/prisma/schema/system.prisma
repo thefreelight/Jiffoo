@@ -33,6 +33,7 @@ model User {
   role           String    @default("USER")
   isActive       Boolean   @default(true)
   removedAt      DateTime?
+  closedAt       DateTime? @db.Timestamptz(3)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -41,6 +42,11 @@ model User {
   // E-commerce relations
   orders        Order[]
   carts         Cart[]
+  checkoutQuotes CheckoutQuote[] @relation("QuoteCustomer")
+  staffCheckoutQuotes CheckoutQuote[] @relation("QuoteStaff")
+  mergedGuestPrincipals CheckoutGuestPrincipal[]
+  addressBook   CustomerAddressBook?
+  promotionRedemptions PromotionRedemption[]
   notifications Notification[]
   authTokens    AuthToken[]
   externalIdentities ExternalIdentity[]
@@ -163,6 +169,7 @@ model SystemSettings {
   maintenanceMode          Boolean @default(false)
   allowRegistration        Boolean @default(true)
   requireEmailVerification Boolean @default(true)
+  guestCheckoutEnabled     Boolean @default(false)
 
   settings Json?
 

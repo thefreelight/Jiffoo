@@ -16,7 +16,7 @@ vi.mock('@/lib/hooks/use-api', () => ({
   useResolvePaymentReview: () => ({ mutateAsync: state.mutateAsync, isPending: false }),
 }));
 vi.mock('@/components/orders/ShipOrderDialog', () => ({ ShipOrderDialog: () => null }));
-vi.mock('@/components/orders/RefundDialog', () => ({ RefundDialog: () => null }));
+vi.mock('@/components/orders/OrderRefundsPanel', () => ({ OrderRefundsPanel: () => null }));
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 async function render() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

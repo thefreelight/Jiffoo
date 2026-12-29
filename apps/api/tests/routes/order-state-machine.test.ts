@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -6,7 +6,7 @@ import { prisma } from '@/config/database';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, deleteAllTestOrders, deleteAllTestProducts } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { purchaseFromItems } from '../helpers/purchase';
 import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { loadOpenApiSpec } from '../helpers/openapi';
@@ -63,11 +63,7 @@ describe('ORD-1 order state machine routes', () => {
 
   async function createOrder() {
     const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }];
-    const expectedTotal = await checkoutTotal(app, customer, items, address, 'free-shipping:free');
-    const response = await app.inject({
-      method: 'POST', url: '/api/v1/orders/', headers: auth(customer),
-      payload: { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: randomUUID() },
-    });
+    const response = await purchaseFromItems(app, auth(customer), { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', idempotencyKey: randomUUID() });
     expect(response.statusCode).toBe(201);
     return response.json().data.id as string;
   }
@@ -272,63 +268,37 @@ describe('ORD-1 order state machine routes', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id } })).paymentStatus).toBe('PAID');
   });
 
-  it.each([1, 0])('commits a complete order when a concurrent cart edit sets quantity to %s', async quantity => {
-    const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 2 }];
-    const expectedTotal = await checkoutTotal(app, customer, items, address, 'free-shipping:free');
-    // The quote helper clears the cart and adds the ordered lines again, so
-    // the concurrent edit has to address the cart item the checkout consumes.
-    const cart = await CartService.getCart(userId);
+  it.each([1, 0])('rejects confirmation after an independent cart edit sets quoted quantity to %s', async quantity => {
+    const cart = await CartService.addToCart(userId, product.id, 2, product.variants[0].id);
     const itemId = cart.items[0].id;
-    await CartService.updateCartItem(userId, itemId, 3);
-    const read = barrier();
-    const release = barrier();
-    let snapshotQuantity: number | undefined;
-    const consume = CartService.consumePurchasedItems.bind(CartService);
-    const spy = vi.spyOn(CartService, 'consumePurchasedItems').mockImplementation((tx, id, lines) => {
-      const controlled = new Proxy(tx, {
-        get(target, key) {
-          if (key === 'cart') return new Proxy(target.cart, {
-            get(delegate, method) {
-              if (method === 'findUnique') return async (args: any) => {
-                const result = await delegate.findUnique(args);
-                snapshotQuantity = result?.items.find((item: { id: string; quantity: number }) => item.id === itemId)?.quantity;
-                read.release();
-                await release.promise;
-                return result;
-              };
-              return Reflect.get(delegate, method);
-            },
-          });
-          return Reflect.get(target, key);
-        },
-      });
-      return consume(controlled, id, lines);
+    const quote = await app.inject({
+      method: 'POST', url: '/api/v1/checkout/quotes', headers: auth(customer),
+      payload: { source: { type: 'CART', cartId: cart.id, revision: cart.revision },
+        shippingAddress: { type: 'INLINE', address }, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment' },
     });
-    const request = app.inject({
-      method: 'POST', url: '/api/v1/orders/', headers: auth(customer),
-      payload: { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: randomUUID() },
-    }).then(response => response);
-    try {
-      await read.promise;
-      expect(snapshotQuantity).toBe(3);
-      await CartService.updateCartItem(userId, itemId, quantity);
-      const editedItem = await prisma.cartItem.findUnique({ where: { id: itemId } });
-      if (quantity === 0) expect(editedItem).toBeNull();
-      else expect(editedItem?.quantity).toBe(quantity);
-      release.release();
-      const response = await request;
-      expect(response.statusCode).toBe(201);
-      const order = await prisma.order.findUniqueOrThrow({ where: { id: response.json().data.id }, include: { items: true } });
-      expect(order.items).toHaveLength(1);
-      expect(order.items[0].quantity).toBe(2);
-      expect(await prisma.order.count({ where: { userId } })).toBe(1);
-      expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(3);
-      expect(await prisma.cartItem.findUnique({ where: { id: itemId } })).toBeNull();
-    } finally {
-      release.release();
-      await request;
-      spy.mockRestore();
-    }
+    expect(quote.statusCode, quote.payload).toBe(201);
+    await CartService.updateCartItem(userId, itemId, quantity);
+    const { quoteId, confirmationDigest } = quote.json().data;
+    const response = await app.inject({
+      method: 'POST', url: '/api/v1/checkout/confirm',
+      headers: { ...auth(customer), 'idempotency-key': randomUUID() }, payload: { quoteId, confirmationDigest },
+    });
+    expect(response.statusCode, response.payload).toBe(409);
+    expect(response.json().error.code).toBe('QUOTE_CHANGED');
+    expect(await prisma.order.count({ where: { userId } })).toBe(0);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(5);
+    const edited = await prisma.cartItem.findUnique({ where: { id: itemId } });
+    if (quantity === 0) expect(edited).toBeNull();
+    else expect(edited?.quantity).toBe(quantity);
+  });
+
+  it('places a direct-item purchase without consuming an unrelated cart', async () => {
+    const cart = await CartService.addToCart(userId, product.id, 2, product.variants[0].id);
+    const orderId = await createOrder();
+    expect((await prisma.orderItem.findFirstOrThrow({ where: { orderId } })).quantity).toBe(1);
+    const unchanged = await CartService.getCart(userId);
+    expect(unchanged.revision).toBe(cart.revision);
+    expect(unchanged.items[0]).toMatchObject({ id: cart.items[0].id, quantity: 2 });
   });
 
   const edges = [
@@ -393,16 +363,16 @@ describe('ORD-1 order state machine routes', () => {
     expect(await prisma.orderStatusHistory.count({ where: { orderId: id, toStatus: 'CANCELLED' } })).toBe(1);
   });
 
-  it('E restores stock only for a refund before shipping', async () => {
+  it('E leaves stock unchanged for refunds before and after shipping', async () => {
     const beforeShip = await createOrder();
     await pay(beforeShip);
     expect((await adminAction(beforeShip, 'refund', { idempotencyKey: `refund:${beforeShip}` })).statusCode).toBe(200);
-    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(5);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(4);
     const afterShip = await createOrder();
     await pay(afterShip);
     await ship(afterShip);
     expect((await adminAction(afterShip, 'refund', { idempotencyKey: `refund:${afterShip}` })).statusCode).toBe(200);
-    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(4);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(3);
   });
 
   it('F resolves a late payment without changing the cancelled order, paid status or stock', async () => {
@@ -415,7 +385,7 @@ describe('ORD-1 order state machine routes', () => {
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(stock);
   });
 
-  it('G: order creation, cancellation, timeout and refund stock changes do not emit product events', async () => {
+  it('G: inventory adjustments on order creation and cancellation do not emit product events', async () => {
     const createdId = await createOrder();
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(4);
     await cancel(createdId);
@@ -430,7 +400,7 @@ describe('ORD-1 order state machine routes', () => {
     const refundId = await createOrder();
     await pay(refundId);
     expect((await adminAction(refundId, 'refund', { idempotencyKey: `refund:${refundId}` })).statusCode).toBe(200);
-    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(5);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(4);
     expect(await prisma.eventRecord.count({
       where: { aggregateId: product.id, type: { in: ['product.created', 'product.updated'] } },
     })).toBe(0);

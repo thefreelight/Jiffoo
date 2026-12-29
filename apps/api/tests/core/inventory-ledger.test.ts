@@ -8,37 +8,20 @@
  * ledger rows back, so it proves that the rows are really written instead of
  * only proving that a method was called.
  *
- * Only the plugin contract boundaries are replaced. The inventory module, the
- * order module and the database stay real.
+ * Only the provider pricing result is replaced. The quotation, inventory,
+ * order and database modules remain real.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 
-vi.mock('@/core/checkout', () => ({
-  CheckoutService: { priceOrder: vi.fn() },
-}));
-
-vi.mock('@/core/extensions/registry', () => ({
-  declaresContract: vi.fn(),
-  getAllPluginPackages: vi.fn(),
-  getDefaultInstance: vi.fn(),
-  listProviders: vi.fn(),
-  resolveSingleProvider: vi.fn(),
-}));
-
-vi.mock('@/core/extensions/runtime/plugin-runtime', () => ({
-  callContract: vi.fn(),
-}));
-
 import { prisma } from '@/config/database';
-import { systemSettingsService } from '@/core/settings/service';
 import { OrderService } from '@/core/order/service';
 import { InventoryService } from '@/core/inventory/service';
 import { CacheService } from '@/core/cache/service';
 import { CheckoutService } from '@/core/checkout';
-import { resolveSingleProvider } from '@/core/extensions/registry';
-import { callContract } from '@/core/extensions/runtime/plugin-runtime';
+import { confirmPurchaseQuote, createPurchaseQuote } from '@/core/checkout/purchase';
+import { initializePhase4CoreCapabilities } from '@/phase4-core-capabilities';
 import { createTestProduct } from '../helpers/fixtures';
 
 const SHIPPING_OPTION_ID = 'free-shipping:free';
@@ -58,11 +41,11 @@ function overridePrismaMethod(target: object, key: string, implementation: (...a
 }
 
 describe('inventory ledger', () => {
-  let currency = 'USD';
   let productId: string;
   let variantId: string;
   let userId: string;
   let orderId: string | null = null;
+  let quoteId: string | null = null;
 
   const stockOf = async (id: string): Promise<number> => {
     const variant = await prisma.productVariant.findUniqueOrThrow({ where: { id }, select: { stock: true } });
@@ -105,7 +88,7 @@ describe('inventory ledger', () => {
   });
 
   beforeAll(async () => {
-    currency = await systemSettingsService.getShopCurrency();
+    initializePhase4CoreCapabilities();
     const product = await createTestProduct({ price: UNIT_PRICE, stock: 10 });
     productId = product.id;
     const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: product.id } });
@@ -124,28 +107,27 @@ describe('inventory ledger', () => {
     if (orderId) {
       await prisma.order.deleteMany({ where: { id: orderId } });
     }
+    if (quoteId) {
+      await prisma.checkoutQuote.deleteMany({ where: { id: quoteId } });
+    }
     await prisma.inventoryAdjustment.deleteMany({ where: { variantId } });
     await prisma.product.deleteMany({ where: { id: productId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   });
 
   beforeEach(() => {
-    vi.mocked(CheckoutService.priceOrder).mockResolvedValue({
+    vi.spyOn(CheckoutService, 'priceOrder').mockResolvedValue({
       shipping: { id: SHIPPING_OPTION_ID, providerSlug: 'free-shipping', label: 'Free shipping', amountMinor: 0 },
+      paymentAccount: { namespace: 'inventory-test', merchantAccount: 'fixture', environment: 'test' },
       unpaidTimeoutMinutes: 30,
       tax: { pricesIncludeTax: false, lines: [], totalTaxMinor: 0 },
     });
-    vi.mocked(resolveSingleProvider).mockResolvedValue(null);
-    vi.mocked(callContract).mockResolvedValue({
-      unpaidTimeoutMinutes: 30,
-      supportedCurrencies: [currency],
-    } as never);
   });
 
   it('records a negative ledger row for the stock an order takes', async () => {
-    const created = await OrderService.createOrder(userId, {
-      items: [{ productId, variantId, quantity: 2 }],
-      shippingAddress: {
+    const quote = await createPurchaseQuote({ userId }, {
+      source: { type: 'ITEMS', items: [{ productId, variantId, quantity: 2 }] },
+      shippingAddress: { type: 'INLINE', address: {
         firstName: 'Ledger',
         lastName: 'Tester',
         phone: '+1-555-0101',
@@ -154,13 +136,15 @@ describe('inventory ledger', () => {
         state: 'CA',
         postalCode: '94016',
         country: 'US',
-      },
-      currency,
+      } },
       shippingOptionId: SHIPPING_OPTION_ID,
       paymentMethod: PAYMENT_METHOD,
-      expectedTotal: String(UNIT_PRICE * 2),
-      idempotencyKey: `ledger-${uuidv4()}`,
     });
+    quoteId = quote.quoteId;
+    const created = await confirmPurchaseQuote({ userId }, {
+      quoteId: quote.quoteId, confirmationDigest: quote.confirmationDigest,
+    }, `ledger-${uuidv4()}`);
+    expect(created.replayed).toBe(false);
     orderId = created.order.id;
 
     const rows = await ledgerRows(variantId);

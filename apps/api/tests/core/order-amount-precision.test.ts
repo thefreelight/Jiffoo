@@ -2,8 +2,6 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { runOrderPlacement } from '@/core/order/pipeline';
-import { CreateOrderSchema } from '@/core/order/types';
 import { systemSettingsService } from '@/core/settings/service';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
@@ -17,7 +15,7 @@ import {
   deleteAllTestOrders,
   deleteAllTestProducts,
 } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { confirmQuote, quoteFromItems } from '../helpers/purchase';
 import { restoreBuiltinRows, snapshotPluginRows } from '../helpers/plugin-db-snapshot';
 
 /**
@@ -30,7 +28,6 @@ import { restoreBuiltinRows, snapshotPluginRows } from '../helpers/plugin-db-sna
  */
 describe('the precision of the amount of an order', () => {
   let app: FastifyInstance;
-  let userId: string;
   let userToken: string;
   let firstProduct: Awaited<ReturnType<typeof createTestProduct>>;
   let secondProduct: Awaited<ReturnType<typeof createTestProduct>>;
@@ -61,7 +58,6 @@ describe('the precision of the amount of an order', () => {
     }
     app = await createTestApp();
     const buyer = await createUserWithToken();
-    userId = buyer.user.id;
     userToken = buyer.token;
     firstProduct = await createTestProduct({ name: 'Order Precision Test Product', price: 79.99, stock: 50 });
     secondProduct = await createTestProduct({ name: 'Order Precision Second Product', price: 19.99, stock: 50 });
@@ -84,19 +80,18 @@ describe('the precision of the amount of an order', () => {
       { productId: firstProduct.id, variantId: firstProduct.variants[0].id, quantity: 1 },
       { productId: secondProduct.id, variantId: secondProduct.variants[0].id, quantity: 1 },
     ];
-    const expectedTotal = await checkoutTotal(app, userToken, items, shippingAddress, 'free-shipping:free');
-    expect(expectedTotal).toBe('99.98');
-
-    const data = CreateOrderSchema.parse({
+    const quoted = await quoteFromItems(app, userToken, {
       items,
       shippingAddress,
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal,
-      idempotencyKey: randomUUID(),
     });
-
-    const placed = await runOrderPlacement(userId, data);
+    expect(quoted.statusCode, quoted.body).toBe(201);
+    const quote = quoted.json().data;
+    expect(quote.totals.totalMinor).toBe('9998');
+    const confirmed = await confirmQuote(app, userToken, quote, randomUUID());
+    expect(confirmed.statusCode, confirmed.body).toBe(201);
+    const placed = confirmed.json().data;
     expect(placed.replayed).toBe(false);
     const orderId = placed.order.id as string;
 
@@ -114,19 +109,18 @@ describe('the precision of the amount of an order', () => {
 
   it('places a line of three of them and keeps the exact total of the line', async () => {
     const items = [{ productId: firstProduct.id, variantId: firstProduct.variants[0].id, quantity: 3 }];
-    const expectedTotal = await checkoutTotal(app, userToken, items, shippingAddress, 'free-shipping:free');
-    expect(expectedTotal).toBe('239.97');
-
-    const data = CreateOrderSchema.parse({
+    const quoted = await quoteFromItems(app, userToken, {
       items,
       shippingAddress,
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal,
-      idempotencyKey: randomUUID(),
     });
-
-    const placed = await runOrderPlacement(userId, data);
+    expect(quoted.statusCode, quoted.body).toBe(201);
+    const quote = quoted.json().data;
+    expect(quote.totals.totalMinor).toBe('23997');
+    const confirmed = await confirmQuote(app, userToken, quote, randomUUID());
+    expect(confirmed.statusCode, confirmed.body).toBe(201);
+    const placed = confirmed.json().data;
     expect(placed.replayed).toBe(false);
     const orderId = placed.order.id as string;
 

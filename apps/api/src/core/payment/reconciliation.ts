@@ -1,9 +1,11 @@
 import { prisma } from '@/config/database';
 import { SharedProtectionUnavailable } from '@/infra/shared-protection';
-import { applyPaymentFailed, applyPaymentSucceeded, readPaymentOrderCustomer } from '@/core/order/payment-boundary';
+import { applyPaymentFailed, applyPaymentSucceeded, readPaymentOrderAccountPolicy, readPaymentOrderCustomer } from '@/core/order/payment-boundary';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { getDefaultInstallationRowWithPackage } from '@/core/extensions/registry';
 import { emitOrderPaidEvent } from './order-paid-event';
+import { consumePromotionReservations } from '@/core/promotion/service';
+import { assertOrderPaymentAccount } from './order-account-policy';
 import { emitEvent } from '@/infra/events/emit';
 import { type NotificationTransaction } from '@/core/notifications/service';
 import { Prisma } from '@prisma/client';
@@ -214,7 +216,9 @@ export type RecordPaymentSucceededInput = {
 
 
 export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput, transaction?: NotificationTransaction): Promise<boolean> {
-  const identity = await (transaction || prisma).payment.findUnique({ where: { id: input.paymentId }, select: { orderId: true } });
+  const identity = await (transaction || prisma).payment.findUnique({ where: { id: input.paymentId }, select: {
+    orderId: true, order: { select: { checkoutQuoteId: true, classification: true } },
+  } });
   if (!identity) return false;
   const reference = input.manualReference?.trim();
   if (input.actorType === 'admin' && !reference) throw new ApiError('PAYMENT_REFERENCE_REQUIRED');
@@ -222,6 +226,14 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
     const run = async (tx: NotificationTransaction) => {
       await lockOrder(tx, identity.orderId); await lockPayment(tx, input.paymentId);
       const payment = await tx.payment.findUniqueOrThrow({ where: { id: input.paymentId } });
+      if (input.actorType === 'admin' && (identity.order?.checkoutQuoteId || identity.order?.classification === 'TEST')) {
+        const order = await readPaymentOrderAccountPolicy(tx, identity.orderId);
+        if (!order) throw new ApiError('NOT_FOUND');
+        if (order.checkoutQuoteId || order.classification === 'TEST') {
+          const account = await tx.paymentProviderAccount.findUniqueOrThrow({ where: { providerKey: payment.providerKey } });
+          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' });
+        }
+      }
       if (input.reviewConfirmation && payment.status !== 'REQUIRES_REVIEW') throw new ApiError('PAYMENT_REVIEW_ALREADY_RESOLVED');
       if (input.claimToken && payment.claimToken !== input.claimToken) return false;
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${payment.providerKey + ':' + input.providerPaymentId}, 0))::text`;
@@ -273,7 +285,7 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
             reviewReference: payment.reviewReference, refundRequired: decision.refundRequired },
         });
       }
-      await tx.paymentLedger.create({ data: {
+      const capture = await tx.paymentLedger.create({ data: {
         paymentId: payment.id, orderId: identity.orderId, eventType: 'SUCCEEDED', amount: payment.amount, currency: payment.currency,
         provider: payment.paymentMethod, providerEventId: input.providerEventId, metadata: input.metadata as Prisma.InputJsonValue | undefined,
         providerKey: payment.providerKey, providerPaymentId: input.providerPaymentId,
@@ -281,6 +293,7 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
         refundReason: decision.refundReason, createdAt: await paymentNow(tx),
       } });
       if (!decision.refundRequired) {
+        if (identity.order?.checkoutQuoteId) await consumePromotionReservations(tx, identity.orderId, capture.id, capture.createdAt);
         const paid = await emitOrderPaidEvent(tx, identity.orderId, {
           paymentId: payment.id, paymentMethod: payment.paymentMethod, paymentIntentId: input.paymentIntentId || payment.paymentIntentId,
           sessionId: payment.sessionId, providerEventId: input.providerEventId, metadata: (payment.metadata || {}) as Record<string, unknown>, actorId: input.actorId,
@@ -289,7 +302,7 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
         // must not degrade into a payload without a user.
         if (!paid) throw new ApiError('NOT_FOUND');
         await emitEvent(tx, 'payment.succeeded', 1, payment.id, {
-          paymentId: payment.id, orderId: identity.orderId, userId: paid.userId, amount: Number(payment.amount), currency: payment.currency, metadata: payment.metadata || {},
+          paymentId: payment.id, orderId: identity.orderId, userId: paid.userId ?? undefined, amount: Number(payment.amount), currency: payment.currency, metadata: payment.metadata || {},
         }, { actorId: input.actorId });
       }
       return true;
@@ -350,7 +363,7 @@ export async function recordPaymentFailed(input: { paymentId: string; providerEv
       await applyPaymentFailed(tx, {
         orderId: identity.orderId, actorType: input.actorType || 'system', actorId: input.actorId,
       });
-      await emitEvent(tx, 'payment.failed', 1, payment.id, { paymentId: payment.id, orderId: identity.orderId, userId: projection.userId, amount: Number(payment.amount), currency: payment.currency, metadata: payment.metadata || {} }, { actorId: input.actorId });
+      await emitEvent(tx, 'payment.failed', 1, payment.id, { paymentId: payment.id, orderId: identity.orderId, userId: projection.userId ?? undefined, amount: Number(payment.amount), currency: payment.currency, metadata: payment.metadata || {} }, { actorId: input.actorId });
       return true;
     };
     // The caller keeps the ownership of its transaction: a unique violation
@@ -402,10 +415,12 @@ export async function recordPaymentNotCharged(
 
 
 export async function queryPaymentByRequestKey(paymentId: string, claimToken?: string): Promise<boolean> {
-  const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { providerAccount: true } });
+  const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { providerAccount: true,
+    order: { select: { classification: true, checkoutQuoteId: true, checkoutTerms: true } } } });
   if (!payment || claimToken && payment.claimToken !== claimToken) return false;
   const account = { namespace: payment.providerAccount.namespace, merchantAccount: payment.providerAccount.merchantAccount,
     environment: payment.providerAccount.environment as 'live' | 'test' };
+  assertOrderPaymentAccount(payment.order, account);
   const captures = await prisma.paymentLedger.findMany({ where: { paymentId, eventType: 'SUCCEEDED' } });
   const fact = await callContract(payment.paymentMethod, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'queryByRequestKey', { requestKey: payment.idempotencyKey!, account,
     request: { orderId: payment.orderId, amountMinor: decimalToMinor(payment.amount.toString(), payment.currency), currency: payment.currency,

@@ -183,13 +183,14 @@ describe('the release of the leases that are in flight', () => {
     } })));
     try {
       await releaseInFlightLeases();
+      const [{ now }] = await prisma.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
 
       // The rows of the owner that left no registration are reclaimable at
       // once: nothing may still be working on them.
       const releasedDelivery = await prisma.eventDelivery.findUniqueOrThrow({ where: { id: deliveries[3].id } });
-      expect(releasedDelivery.leaseUntil!.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(releasedDelivery.leaseUntil!.getTime()).toBeLessThanOrEqual(now.getTime());
       const releasedNotification = await prisma.notification.findUniqueOrThrow({ where: { id: notifications[3].id } });
-      expect(releasedNotification.leaseUntil!.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(releasedNotification.leaseUntil!.getTime()).toBeLessThanOrEqual(now.getTime());
       // The rows of every owner that may still be alive keep their lease: a
       // peer that is alive, a peer whose heartbeat expired without a second
       // observation and a suspect peer all keep the rows they are working on,
@@ -197,9 +198,9 @@ describe('the release of the leases that are in flight', () => {
       // it and a notification is never sent twice.
       for (const index of [0, 1, 2]) {
         const keptDelivery = await prisma.eventDelivery.findUniqueOrThrow({ where: { id: deliveries[index].id } });
-        expect(keptDelivery.leaseUntil!.getTime(), owners[index].name).toBeGreaterThan(Date.now());
+        expect(keptDelivery.leaseUntil!.getTime(), owners[index].name).toBe(deliveries[index].leaseUntil!.getTime());
         const keptNotification = await prisma.notification.findUniqueOrThrow({ where: { id: notifications[index].id } });
-        expect(keptNotification.leaseUntil!.getTime(), owners[index].name).toBeGreaterThan(Date.now());
+        expect(keptNotification.leaseUntil!.getTime(), owners[index].name).toBe(notifications[index].leaseUntil!.getTime());
       }
     } finally {
       await prisma.eventDelivery.deleteMany({ where: { eventId: event.id } });

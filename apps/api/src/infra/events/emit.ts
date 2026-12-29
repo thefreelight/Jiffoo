@@ -1,19 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { parseEventPayload, type EventKey, type EventPayload, type EventSubscription } from '@jiffoo/shared';
+import { parseEventPayload, type EventKey, type EventVersion, type VersionedEventPayload, type EventSubscription } from '@jiffoo/shared';
 import type { prisma } from '@/config/database';
 import { CORE_EVENT_TARGET, hasCoreSubscription } from './core-subscriptions';
 
 export type EventTransaction = Prisma.TransactionClient | Omit<typeof prisma, '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'>;
 
-export async function emitEvent<K extends EventKey>(
-  transaction: EventTransaction, type: K, version: 1, aggregateId: string,
-  data: EventPayload<K>, metadata: { traceId?: string; actorId?: string } = {},
+export async function emitEvent<K extends EventKey, V extends EventVersion>(
+  transaction: EventTransaction, type: K, version: V, aggregateId: string,
+  data: VersionedEventPayload<K, V>, metadata: { traceId?: string; actorId?: string } = {},
 ) {
   const tx = transaction as Prisma.TransactionClient;
   const snapshot = parseEventPayload(type, version, data) as Prisma.InputJsonValue;
   const dedupKey = type === 'order.paid' ? `event:order.paid:${aggregateId}`
-    : type === 'payment.succeeded' ? `event:payment.succeeded:${(snapshot as { orderId: string }).orderId}` : undefined;
+    : type === 'payment.succeeded' ? `event:payment.succeeded:${(snapshot as { orderId: string }).orderId}`
+    : type === 'order.refunded' ? `event:order.refunded:${(snapshot as { refundId: string }).refundId}` : undefined;
   const event = await tx.eventRecord.create({
     data: { id: randomUUID(), type, version, aggregateId, data: snapshot, dedupKey, ...metadata },
   });

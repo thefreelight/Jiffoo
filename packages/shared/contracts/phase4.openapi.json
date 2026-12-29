@@ -1,0 +1,161 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Jiffoo Core Phase 4 transaction contracts", "version": "4.0.0" },
+  "servers": [{ "url": "/api/v1" }],
+  "security": [{ "customerBearer": [] }],
+  "paths": {
+    "/checkout/guest/sessions": {
+      "post": {
+        "operationId": "createGuestCheckoutSession", "security": [],
+        "requestBody": { "$ref": "#/components/requestBodies/GuestMode" },
+        "responses": {
+          "201": { "description": "Browser has no token in the body; native mode returns the token and does not set a cookie.", "headers": { "Set-Cookie": { "schema": { "type": "string" }, "example": "jiffoo_guest_checkout=<opaque>; Path=/; HttpOnly; Secure; SameSite=Lax" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GuestSessionResponse" } } } },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/checkout/guest/recovery-requests": {
+      "post": {
+        "operationId": "requestGuestOrderRecovery", "security": [],
+        "description": "Always acknowledges a syntactically valid request without disclosing whether the order exists. The email sends the customer to the configured storefront at /guest-order/recover#token=<opaque>&purpose=RECOVER|CLAIM&orderId=<id>. The storefront parses and clears the fragment before exchanging/claiming; no API HTTP redirect or query-string token.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GuestRecoveryRequest" } } } },
+        "responses": { "202": { "description": "Accepted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptedResponse" } } } }, "429": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/checkout/guest/recovery-exchanges": {
+      "post": {
+        "operationId": "exchangeGuestOrderRecovery", "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "allOf": [{ "$ref": "#/components/schemas/GuestMode" }, { "$ref": "#/components/schemas/GuestTokenInput" }] } } } },
+        "responses": {
+          "200": { "description": "Browser receives an HttpOnly, SameSite=Lax order-scoped token; native mode receives the same kind of token in the response body. Navigate to the order view using orderId.", "headers": { "Set-Cookie": { "schema": { "type": "string" }, "example": "jiffoo_guest_order_access=<opaque>; Path=/; HttpOnly; Secure; SameSite=Lax" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GuestOrderAccessResponse" } } } },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/orders/{id}/guest": {
+      "get": { "operationId": "getGuestOrder", "parameters": [{ "$ref": "#/components/parameters/Id" }], "security": [{ "guestSessionCookie": [] }, { "guestSessionHeader": [] }, { "guestOrderCookie": [] }, { "guestOrderHeader": [] }], "responses": { "200": { "$ref": "#/components/responses/Order" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/orders/{id}/claim": {
+      "post": { "operationId": "claimGuestOrder", "parameters": [{ "$ref": "#/components/parameters/Id" }], "description": "Requires a live authenticated customer with the verified contact email and a single-use claim token. Revoke guest order grants after a successful claim.", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GuestTokenInput" } } } }, "responses": { "200": { "description": "Claimed by this account.", "content": { "application/json": { "schema": { "type": "object", "required": ["success", "data"], "properties": { "success": { "const": true }, "data": { "type": "object", "required": ["orderId", "claimed"], "properties": { "orderId": { "type": "string" }, "claimed": { "const": true } } } } } } } }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/cart/merge": {
+      "post": { "operationId": "mergeGuestCart", "security": [{ "customerBearer": [], "guestSessionCookie": [] }, { "customerBearer": [], "guestSessionHeader": [] }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CartMerge" } } } }, "responses": { "200": { "description": "Merged cart in the existing cart response shape with revision." }, "409": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/checkout/quote": {
+      "post": { "operationId": "previewCheckoutOptions", "security": [{ "customerBearer": [] }, { "guestSessionCookie": [] }, { "guestSessionHeader": [] }], "description": "Non-binding cart preview. Use it to discover shipping and payment options; only POST /checkout/quotes creates a confirmable quotation.", "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "shippingAddress": { "type": "object" }, "taxAddress": { "type": "object" }, "shippingOptionId": { "type": "string" } } } } } }, "responses": { "200": { "description": "Checkout preview with currency, shippingOptions and paymentMethods." }, "401": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/checkout/quotes": {
+      "post": { "operationId": "createPurchaseQuote", "security": [{ "customerBearer": [] }, { "guestSessionCookie": [] }, { "guestSessionHeader": [] }], "requestBody": { "$ref": "#/components/requestBodies/Quote" }, "responses": { "201": { "$ref": "#/components/responses/Quote" }, "409": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/checkout/quotes/{id}": {
+      "get": { "operationId": "getPurchaseQuote", "parameters": [{ "$ref": "#/components/parameters/Id" }], "security": [{ "customerBearer": [] }, { "guestSessionCookie": [] }, { "guestSessionHeader": [] }], "responses": { "200": { "$ref": "#/components/responses/Quote" }, "404": { "$ref": "#/components/responses/Error" }, "410": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/checkout/confirm": {
+      "post": { "operationId": "confirmPurchaseQuote", "security": [{ "customerBearer": [] }, { "guestSessionCookie": [] }, { "guestSessionHeader": [] }], "parameters": [{ "$ref": "#/components/parameters/Idempotency" }], "requestBody": { "$ref": "#/components/requestBodies/Confirm" }, "responses": { "201": { "$ref": "#/components/responses/Purchase" }, "200": { "$ref": "#/components/responses/Purchase" }, "409": { "$ref": "#/components/responses/Error" }, "410": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/admin/checkout/quotes": {
+      "post": { "operationId": "createAdminPurchaseQuote", "security": [{ "adminBearer": [] }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "allOf": [{ "$ref": "#/components/schemas/QuoteInput" }, { "type": "object", "required": ["customerId", "classification"], "properties": { "customerId": { "type": "string" }, "classification": { "enum": ["NORMAL", "GIFT", "TEST"] } } }] } } } }, "responses": { "201": { "$ref": "#/components/responses/Quote" }, "403": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/admin/checkout/confirm": {
+      "post": { "operationId": "confirmAdminPurchaseQuote", "security": [{ "adminBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/Idempotency" }], "requestBody": { "$ref": "#/components/requestBodies/Confirm" }, "responses": { "201": { "$ref": "#/components/responses/Purchase" }, "200": { "$ref": "#/components/responses/Purchase" }, "409": { "$ref": "#/components/responses/Error" }, "410": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/account/addresses": {
+      "get": { "operationId": "listCustomerAddresses", "responses": { "200": { "$ref": "#/components/responses/AddressBook" } } },
+      "post": { "operationId": "createCustomerAddress", "parameters": [{ "$ref": "#/components/parameters/IfMatch" }], "requestBody": { "$ref": "#/components/requestBodies/Address" }, "responses": { "201": { "$ref": "#/components/responses/AddressBook" }, "412": { "$ref": "#/components/responses/Error" }, "428": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/account/addresses/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/IfMatch" }],
+      "patch": { "operationId": "updateCustomerAddress", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddressFields" } } } }, "responses": { "200": { "$ref": "#/components/responses/AddressBook" }, "404": { "$ref": "#/components/responses/Error" }, "412": { "$ref": "#/components/responses/Error" }, "428": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "operationId": "deleteCustomerAddress", "description": "Deleting a default leaves no default.", "responses": { "200": { "$ref": "#/components/responses/AddressBook" }, "404": { "$ref": "#/components/responses/Error" }, "412": { "$ref": "#/components/responses/Error" }, "428": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/account/addresses/{id}/default": {
+      "put": { "operationId": "selectDefaultCustomerAddress", "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/IfMatch" }], "responses": { "200": { "$ref": "#/components/responses/AddressBook" }, "404": { "$ref": "#/components/responses/Error" }, "412": { "$ref": "#/components/responses/Error" }, "428": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/admin/orders": {
+      "get": { "operationId": "listClassifiedOrders", "security": [{ "adminBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/Classification" }], "description": "Classification combines with existing filters. Null in responses represents historical unclassified. Apply the same filter to neighbors, filtered print and export. Sales use NORMAL; operations and financial reconciliation are independent.", "responses": { "200": { "description": "Existing order page with classification on each order." }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/admin/orders/stats": {
+      "get": { "operationId": "getClassifiedOrderStats", "security": [{ "adminBearer": [] }], "responses": { "200": { "description": "Existing operations and sales statistics plus counts by classification and historical revenue as a separate figure.", "content": { "application/json": { "schema": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["classificationCounts", "metrics"], "properties": { "classificationCounts": { "type": "object", "required": ["NORMAL", "GIFT", "TEST", "UNCLASSIFIED"], "additionalProperties": { "type": "integer", "minimum": 0 } }, "metrics": { "type": "object", "required": ["historicalUnclassifiedRevenue"], "properties": { "historicalUnclassifiedRevenue": { "type": "number" } } } } } } }] } } } } } }
+    },
+    "/admin/orders/{id}/refunds": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": { "operationId": "getOrderRefundBalances", "security": [{ "adminBearer": [] }], "responses": { "200": { "description": "Refund and available balance by capture.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundQueryResponse" } } } }, "404": { "$ref": "#/components/responses/Error" } } },
+      "post": { "operationId": "recordOfflineRefund", "security": [{ "adminBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/Idempotency" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "allOf": [{ "$ref": "#/components/schemas/RefundInput" }, { "type": "object", "required": ["referenceNamespace", "reference"], "properties": { "referenceNamespace": { "type": "string" }, "reference": { "type": "string" } } }] } } } }, "responses": { "201": { "$ref": "#/components/responses/Refund" }, "200": { "$ref": "#/components/responses/Refund" }, "409": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/admin/orders/{id}/refund-requests": {
+      "post": { "operationId": "requestProviderRefund", "security": [{ "adminBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/Idempotency" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundInput" } } } }, "responses": { "202": { "$ref": "#/components/responses/RefundRequest" }, "200": { "$ref": "#/components/responses/RefundRequest" }, "409": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/admin/orders/{id}/refund-requests/{requestId}": {
+      "get": { "operationId": "getProviderRefundRequest", "security": [{ "adminBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }, { "name": "requestId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "$ref": "#/components/responses/RefundRequest" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/payments/webhook/refunds/{provider}": {
+      "post": { "operationId": "receiveVerifiedProviderRefundFact", "security": [], "description": "Raw payment adapter payload. The installed refund v1 adapter verifies the original bytes and provider headers before a fact can be applied. No browser client should call this endpoint.", "parameters": [{ "name": "provider", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Notification processed." }, "401": { "$ref": "#/components/responses/Error" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "customerBearer": { "type": "http", "scheme": "bearer" },
+      "adminBearer": { "type": "http", "scheme": "bearer", "description": "Administrator authorization is enforced by Core." },
+      "guestSessionCookie": { "type": "apiKey", "in": "cookie", "name": "jiffoo_guest_checkout", "description": "HttpOnly and SameSite=Lax; Secure for HTTPS. Cookie-authenticated browser mutations must send an authorized storefront Origin." },
+      "guestSessionHeader": { "type": "apiKey", "in": "header", "name": "X-Checkout-Guest" },
+      "guestOrderCookie": { "type": "apiKey", "in": "cookie", "name": "jiffoo_guest_order_access" },
+      "guestOrderHeader": { "type": "apiKey", "in": "header", "name": "X-Checkout-Guest-Access" }
+    },
+    "parameters": {
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+      "Idempotency": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 200 } },
+      "IfMatch": { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "string" }, "example": "\"2\"" },
+      "Classification": { "name": "classification", "in": "query", "schema": { "enum": ["NORMAL", "GIFT", "TEST", "UNCLASSIFIED"] } }
+    },
+    "requestBodies": {
+      "GuestMode": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GuestMode" } } } },
+      "Quote": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuoteInput" } } } },
+      "Confirm": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfirmInput" } } } },
+      "Address": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddressInput" } } } }
+    },
+    "responses": {
+      "Error": { "description": "Core error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Order": { "description": "Existing order projection; guest userId may be null.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderResponse" } } } },
+      "Quote": { "description": "The bound transaction review; discount and tax values are authoritative.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuoteResponse" } } } },
+      "Purchase": { "description": "First purchase or replay of the same order.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PurchaseResponse" } } } },
+      "AddressBook": { "description": "Current saved addresses and book revision.", "headers": { "ETag": { "schema": { "type": "string" }, "example": "\"3\"" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddressBookResponse" } } } },
+      "Refund": { "description": "Recorded completed offline refund.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundResponse" } } } },
+      "RefundRequest": { "description": "Provider request and reserved refund; PENDING and UNKNOWN continue to reserve the amount.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundRequestResponse" } } } }
+    },
+    "schemas": {
+      "Minor": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+      "PositiveMinor": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+      "Currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+      "Revision": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+      "Error": { "type": "object", "required": ["success", "error"], "properties": { "success": { "const": false }, "error": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string" }, "message": { "type": "string" }, "details": {} } } } },
+      "Success": { "type": "object", "required": ["success", "data"], "properties": { "success": { "const": true }, "data": {} } },
+      "GuestMode": { "type": "object", "properties": { "mode": { "enum": ["browser", "native"], "default": "browser" } } },
+      "GuestTokenInput": { "type": "object", "required": ["token"], "properties": { "token": { "type": "string", "minLength": 1 } } },
+      "GuestRecoveryRequest": { "type": "object", "required": ["orderNumber", "email"], "properties": { "orderNumber": { "type": "string" }, "email": { "type": "string", "format": "email" }, "purpose": { "enum": ["RECOVER", "CLAIM"], "default": "RECOVER" } } },
+      "GuestSession": { "type": "object", "required": ["expiresAt"], "properties": { "expiresAt": { "type": "string", "format": "date-time" }, "token": { "type": "string", "description": "Native only." } } },
+      "GuestSessionResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "$ref": "#/components/schemas/GuestSession" } } }] },
+      "GuestOrderAccessResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "allOf": [{ "$ref": "#/components/schemas/GuestSession" }, { "required": ["orderId"], "properties": { "orderId": { "type": "string" } } }] } } }] },
+      "AcceptedResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["accepted"], "properties": { "accepted": { "const": true } } } } }] },
+      "CartMerge": { "type": "object", "required": ["guestRevision", "customerRevision"], "properties": { "guestRevision": { "$ref": "#/components/schemas/Revision" }, "customerRevision": { "$ref": "#/components/schemas/Revision" } } },
+      "AddressFields": { "type": "object", "additionalProperties": false, "properties": { "label": { "type": ["string", "null"] }, "firstName": { "type": "string" }, "lastName": { "type": "string" }, "phone": { "type": ["string", "null"] }, "addressLine1": { "type": "string" }, "addressLine2": { "type": ["string", "null"] }, "city": { "type": "string" }, "state": { "type": ["string", "null"] }, "postalCode": { "type": ["string", "null"] }, "country": { "type": "string", "pattern": "^[A-Z]{2}$" } } },
+      "AddressInput": { "allOf": [{ "$ref": "#/components/schemas/AddressFields" }, { "required": ["firstName", "lastName", "addressLine1", "city", "country"] }] },
+      "AddressBookResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["revision", "defaultAddressId", "items"], "properties": { "revision": { "$ref": "#/components/schemas/Revision" }, "defaultAddressId": { "type": ["string", "null"] }, "items": { "type": "array", "items": { "type": "object", "required": ["id", "version", "isDefault"], "properties": { "id": { "type": "string" }, "version": { "$ref": "#/components/schemas/Revision" }, "isDefault": { "type": "boolean" } } } } } } } }] },
+      "AddressSource": { "oneOf": [{ "type": "object", "required": ["type", "id", "version"], "properties": { "type": { "const": "SAVED" }, "id": { "type": "string" }, "version": { "$ref": "#/components/schemas/Revision" } } }, { "type": "object", "required": ["type", "address"], "properties": { "type": { "const": "INLINE" }, "address": { "$ref": "#/components/schemas/AddressInput" } } }] },
+      "CheckoutLineInput": { "type": "object", "required": ["productId", "variantId", "quantity"], "properties": { "productId": { "type": "string" }, "variantId": { "type": "string" }, "quantity": { "type": "integer", "minimum": 1 }, "fulfillmentInput": { "type": "object" } } },
+      "QuoteInput": { "type": "object", "required": ["source", "paymentMethod"], "properties": { "source": { "oneOf": [{ "type": "object", "required": ["type", "cartId", "revision"], "properties": { "type": { "const": "CART" }, "cartId": { "type": "string" }, "revision": { "$ref": "#/components/schemas/Revision" } } }, { "type": "object", "required": ["type", "items"], "properties": { "type": { "const": "ITEMS" }, "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/CheckoutLineInput" } } } }] }, "shippingAddress": { "$ref": "#/components/schemas/AddressSource" }, "taxAddress": { "type": "object", "required": ["country"], "properties": { "country": { "type": "string" }, "state": { "type": "string" }, "city": { "type": "string" }, "postalCode": { "type": "string" }, "addressLine1": { "type": "string" }, "addressLine2": { "type": "string" } } }, "paymentMethod": { "type": "string" }, "shippingOptionId": { "type": "string" }, "customerEmail": { "type": "string", "format": "email" }, "pluginPurchaseOriginId": { "type": "string", "format": "uuid" }, "attributionToken": { "type": "string", "maxLength": 4096, "description": "Optional Core-issued attribution proof, bound when the quote is created. Browser gateways must source it from the protected attribution cookie." }, "promotionCodes": { "type": "array", "items": { "type": "string" } } } },
+      "QuoteReview": { "type": "object", "required": ["quoteId", "confirmationDigest", "expiresAt", "currency", "lines", "totals", "shipping", "payment", "fulfillment"], "properties": { "quoteId": { "type": "string", "format": "uuid" }, "confirmationDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "expiresAt": { "type": "string", "format": "date-time" }, "cartRevision": { "type": ["string", "null"] }, "status": { "enum": ["ACTIVE", "CONSUMED"] }, "currency": { "$ref": "#/components/schemas/Currency" }, "lines": { "type": "array", "items": { "allOf": [{ "$ref": "#/components/schemas/CheckoutLineInput" }, { "required": ["unitPriceMinor", "discountMinor", "taxMinor"], "properties": { "unitPriceMinor": { "$ref": "#/components/schemas/Minor" }, "discountMinor": { "$ref": "#/components/schemas/Minor" }, "taxMinor": { "$ref": "#/components/schemas/Minor" } } }] } }, "totals": { "type": "object", "required": ["subtotalMinor", "discountMinor", "shippingMinor", "taxMinor", "totalMinor", "taxInclusive"], "properties": { "subtotalMinor": { "$ref": "#/components/schemas/Minor" }, "discountMinor": { "$ref": "#/components/schemas/Minor" }, "shippingMinor": { "$ref": "#/components/schemas/Minor" }, "taxMinor": { "$ref": "#/components/schemas/Minor" }, "totalMinor": { "$ref": "#/components/schemas/Minor" }, "taxInclusive": { "type": "boolean" } } }, "shipping": { "type": ["object", "null"], "properties": { "id": { "type": "string" }, "providerSlug": { "type": "string" }, "label": { "type": "string" }, "amountMinor": { "$ref": "#/components/schemas/Minor" } } }, "payment": { "type": "object", "required": ["paymentMethod"], "properties": { "paymentMethod": { "type": "string" } } }, "fulfillment": { "type": "object", "properties": { "requiresShippingAddress": { "type": "boolean" }, "requiresShippingQuote": { "type": "boolean" }, "tracksInventory": { "type": "boolean" } } } } },
+      "QuoteResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "$ref": "#/components/schemas/QuoteReview" } } }] },
+      "ConfirmInput": { "type": "object", "additionalProperties": false, "required": ["quoteId", "confirmationDigest"], "properties": { "quoteId": { "type": "string", "format": "uuid" }, "confirmationDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" } } },
+      "Order": { "type": "object", "required": ["id", "orderNumber", "status", "paymentStatus"], "properties": { "id": { "type": "string" }, "orderNumber": { "type": "string" }, "userId": { "type": ["string", "null"] }, "status": { "type": "string" }, "paymentStatus": { "type": "string" }, "refunds": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["status", "amount", "currency", "occurredAt"], "properties": { "status": { "enum": ["completed", "pending"] }, "amount": { "type": "string" }, "currency": { "$ref": "#/components/schemas/Currency" }, "occurredAt": { "type": "string", "format": "date-time" } } } }, "classification": { "enum": ["NORMAL", "GIFT", "TEST", null] } } },
+      "OrderResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "$ref": "#/components/schemas/Order" } } }] },
+      "PurchaseResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["order", "replayed"], "properties": { "order": { "$ref": "#/components/schemas/Order" }, "replayed": { "type": "boolean" } } } } }] },
+      "RefundInput": { "type": "object", "required": ["captureId", "amount", "currency"], "properties": { "captureId": { "type": "string" }, "amount": { "$ref": "#/components/schemas/PositiveMinor" }, "currency": { "$ref": "#/components/schemas/Currency" }, "reason": { "type": "string" }, "allocations": { "type": "array", "items": { "type": "object", "required": ["kind", "amount"], "properties": { "kind": { "enum": ["ITEM_MERCHANDISE", "ITEM_TAX", "SHIPPING", "ORDER_TAX", "UNALLOCATED"] }, "orderItemId": { "type": "string" }, "amount": { "$ref": "#/components/schemas/PositiveMinor" }, "quantity": { "type": "integer", "minimum": 1 } } } } } },
+      "Refund": { "type": "object", "required": ["id", "captureId", "paymentId", "orderId", "amount", "currency", "origin", "status", "reference", "providerRefundId", "completedAt"], "properties": { "id": { "type": "string" }, "captureId": { "type": "string" }, "paymentId": { "type": "string" }, "orderId": { "type": "string" }, "amount": { "$ref": "#/components/schemas/PositiveMinor" }, "currency": { "$ref": "#/components/schemas/Currency" }, "origin": { "enum": ["OFFLINE_RECORDED", "PROVIDER_OBSERVED", "PROVIDER_REQUESTED"] }, "status": { "enum": ["PENDING", "COMPLETED", "FAILED", "CANCELLED"] }, "reference": { "type": ["string", "null"] }, "providerRefundId": { "type": ["string", "null"] }, "completedAt": { "type": ["string", "null"], "format": "date-time" } } },
+      "CaptureRefundBalance": { "type": "object", "required": ["captureId", "paymentId", "currency", "refundRequired", "capturedAmount", "refundedAmount", "pendingRefundAmount", "remainingRefundableAmount", "canRequestProviderRefund", "refunds"], "properties": { "captureId": { "type": "string" }, "paymentId": { "type": "string" }, "currency": { "$ref": "#/components/schemas/Currency" }, "refundRequired": { "type": "boolean" }, "capturedAmount": { "$ref": "#/components/schemas/Minor" }, "refundedAmount": { "$ref": "#/components/schemas/Minor" }, "pendingRefundAmount": { "$ref": "#/components/schemas/Minor" }, "remainingRefundableAmount": { "$ref": "#/components/schemas/Minor" }, "canRequestProviderRefund": { "type": "boolean" }, "refunds": { "type": "array", "items": { "$ref": "#/components/schemas/Refund" } } } },
+      "RefundQueryResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["captures"], "properties": { "captures": { "type": "array", "items": { "$ref": "#/components/schemas/CaptureRefundBalance" } } } } } }] },
+      "RefundResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["refund", "replayed"], "properties": { "refund": { "$ref": "#/components/schemas/Refund" }, "replayed": { "type": "boolean" } } } } }] },
+      "RefundRequest": { "type": "object", "required": ["id", "refundId", "status", "attempts", "nextReconcileAt", "terminalAt", "failureCode"], "properties": { "id": { "type": "string", "format": "uuid" }, "refundId": { "type": "string" }, "status": { "enum": ["QUEUED", "SUBMITTING", "PENDING", "UNKNOWN", "SUCCEEDED", "FAILED", "CANCELLED"] }, "attempts": { "type": "integer", "minimum": 0 }, "nextReconcileAt": { "type": ["string", "null"], "format": "date-time" }, "terminalAt": { "type": ["string", "null"], "format": "date-time" }, "failureCode": { "type": ["string", "null"] } } },
+      "RefundRequestResponse": { "allOf": [{ "$ref": "#/components/schemas/Success" }, { "properties": { "data": { "type": "object", "required": ["request", "refund"], "properties": { "request": { "$ref": "#/components/schemas/RefundRequest" }, "refund": { "$ref": "#/components/schemas/Refund" }, "replayed": { "type": "boolean" } } } } }] }
+    }
+  }
+}

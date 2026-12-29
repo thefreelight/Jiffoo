@@ -1,0 +1,37 @@
+{
+  "guestSessionBrowser": {
+    "request": { "method": "POST", "path": "/checkout/guest/sessions", "body": { "mode": "browser" } },
+    "response": { "status": 201, "headers": { "set-cookie": "jiffoo_guest_checkout=opaque-fixture; Path=/; HttpOnly; Secure; SameSite=Lax" }, "body": { "success": true, "data": { "expiresAt": "2027-01-01T12:00:00.000Z" } } }
+  },
+  "guestRecoveryLink": { "url": "https://shop.example.invalid/guest-order/recover#token=opaque-fixture&purpose=RECOVER&orderId=order-fixture", "exchange": { "token": "opaque-fixture", "mode": "browser" } },
+  "cartMerge": { "guestRevision": "4", "customerRevision": "2" },
+  "addressBook": { "success": true, "data": { "revision": "2", "defaultAddressId": null, "items": [{ "id": "address-fixture", "version": "2", "isDefault": false, "firstName": "Test", "lastName": "Customer", "phone": "+12025550114", "addressLine1": "1 Test Street", "city": "Test City", "state": "CA", "postalCode": "90210", "country": "US" }] } },
+  "quotationRequest": { "source": { "type": "CART", "cartId": "cart-fixture", "revision": "4" }, "shippingAddress": { "type": "SAVED", "id": "address-fixture", "version": "2" }, "taxAddress": { "country": "US", "state": "CA", "postalCode": "90210" }, "paymentMethod": "fixture-payment", "shippingOptionId": "fixture-shipping:standard", "promotionCodes": ["WELCOME"] },
+  "quotation": {
+    "success": true,
+    "data": {
+      "quoteId": "a1bf3d79-bb0d-4d92-a6cb-ba19b7e01f22",
+      "confirmationDigest": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+      "expiresAt": "2027-01-01T12:00:00.000Z", "cartRevision": "4", "status": "ACTIVE", "currency": "USD",
+      "lines": [{ "productId": "product-fixture", "variantId": "variant-fixture", "quantity": 2, "unitPriceMinor": "1000", "discountMinor": "200", "taxMinor": "180" }],
+      "totals": { "subtotalMinor": "2000", "discountMinor": "200", "shippingMinor": "300", "taxMinor": "180", "totalMinor": "2280", "taxInclusive": false },
+      "shipping": { "id": "fixture-shipping:standard", "providerSlug": "fixture-shipping", "label": "Standard", "amountMinor": "300" },
+      "payment": { "paymentMethod": "fixture-payment" },
+      "fulfillment": { "requiresShippingAddress": true, "requiresShippingQuote": true, "tracksInventory": true }
+    }
+  },
+  "quotationChanged": { "success": false, "error": { "code": "QUOTE_CHANGED" } },
+  "classification": { "filter": "UNCLASSIFIED", "historicalOrder": { "id": "order-fixture", "orderNumber": "JF-20261228-0001", "userId": "customer-fixture", "status": "PROCESSING", "paymentStatus": "PAID", "classification": null } },
+  "classificationStats": { "success": true, "data": { "classificationCounts": { "NORMAL": 2, "GIFT": 1, "TEST": 0, "UNCLASSIFIED": 1 }, "metrics": { "historicalUnclassifiedRevenue": 19.99 } } },
+  "extensionPurchaseProposal": { "request": { "offerRef": "standard-offer", "externalReference": "purchase-attempt-fixture" }, "reply": { "id": "af08def7-cdc6-4291-b489-11b6784247c8", "expiresAt": "2027-01-01T12:00:00.000Z", "items": [{ "productId": "product-fixture", "variantId": "variant-fixture", "quantity": 1 }] } },
+  "refundQuery": { "success": true, "data": { "captures": [{
+    "captureId": "capture-fixture", "paymentId": "payment-fixture", "currency": "USD", "refundRequired": false,
+    "capturedAmount": "2280", "refundedAmount": "600", "pendingRefundAmount": "500", "remainingRefundableAmount": "1180", "canRequestProviderRefund": false,
+    "refunds": [
+      { "id": "refund-1", "captureId": "capture-fixture", "paymentId": "payment-fixture", "orderId": "order-fixture", "amount": "600", "currency": "USD", "origin": "OFFLINE_RECORDED", "status": "COMPLETED", "reference": "receipt-fixture", "providerRefundId": null, "completedAt": "2027-01-01T11:50:00.000Z" },
+      { "id": "refund-2", "captureId": "capture-fixture", "paymentId": "payment-fixture", "orderId": "order-fixture", "amount": "500", "currency": "USD", "origin": "PROVIDER_REQUESTED", "status": "PENDING", "reference": null, "providerRefundId": null, "completedAt": null }
+    ]
+  }] } },
+  "refundRequestUnknown": { "id": "ac3e28f4-3e11-4a87-91a7-499b34088821", "refundId": "refund-2", "status": "UNKNOWN", "attempts": 1, "nextReconcileAt": "2027-01-01T12:00:00.000Z", "terminalAt": null, "failureCode": null },
+  "customerRefunds": [{ "status": "completed", "amount": "6.00", "currency": "USD", "occurredAt": "2027-01-01T11:50:00.000Z" }]
+}

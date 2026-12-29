@@ -1,4 +1,4 @@
-import { attributionV1Methods } from '@jiffoo/shared';
+import { attributionV1Methods, promotionV1Methods, refundV1Methods } from '@jiffoo/shared';
 /**
  * Plugin Runtime (Immediate Activation)
  *
@@ -812,7 +812,7 @@ export async function dropInternalRuntime(installationId: string): Promise<boole
   return false;
 }
 
-const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods } as const;
+const contractMethods = { refund: refundV1Methods, payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods, promotion: promotionV1Methods } as const;
 
 function isValidTaxResult(input: unknown, output: unknown): boolean {
   if (!input || typeof input !== 'object' || !output || typeof output !== 'object') return false;
@@ -927,7 +927,7 @@ export async function callContract(
       if (!latest?.enabled || latest.deletedAt || latest.protectionGeneration !== instance.protectionGeneration) {
         throw new ContractCallError('PLUGIN_DISABLED', 'Plugin is disabled');
       }
-      const webhook = contractKey === 'payment' && method === 'handleWebhook';
+      const webhook = (contractKey === 'payment' || contractKey === 'refund') && method === 'handleWebhook';
       const invocation = withPluginMigrationGate(slug, () => withPluginDatabaseInvocation(slug, instance.id, () => timeCheckoutStage(timing, 'provider-execution', () => activeRuntime.app.inject({ method: 'POST', url: `/__contracts/${contractKey}/v${contractVersion}/${method}`, payload: webhook ? encodePaymentWebhook(input) : input as Record<string, unknown> })), databaseAbort.signal), timing);
       const invocationKey = Symbol();
       contractInvocations.set(invocationKey, { ...invocationLabel ?? { kind: `contract-${contractKey}`, id: instance.id }, installationId: instance.id, promise: invocation });

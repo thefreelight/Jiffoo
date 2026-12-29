@@ -9,6 +9,7 @@ import { formatStoreTimestamp } from 'shared/store-time';
 import { useStoreDate } from '@/lib/store-time';
 import { useOrder, useOrderNeighbors, useDeliverOrder } from '@/lib/hooks/use-api';
 import { orderListQuery } from '@/lib/order-list-state';
+import { classificationCopy, projectedClassification } from '@/lib/order-classification';
 import { useSavedListUrl } from '@/lib/hooks/use-list-state';
 import { orderHeaderActions, shippingAddressText, trackingUrl } from '@/lib/order-detail';
 import { formatCurrency, cn } from '@/lib/utils';
@@ -18,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { StatusShape, PaymentPill } from '@/components/orders/order-badges';
 import { CopyButton } from '@/components/orders/CopyButton';
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog';
-import { RefundDialog } from '@/components/orders/RefundDialog';
+import { OrderRefundsPanel } from '@/components/orders/OrderRefundsPanel';
 import { PaymentReviewDialog } from '@/components/orders/PaymentReviewDialog';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 import { RecordPaymentDialog } from '@/components/orders/RecordPaymentDialog';
@@ -29,10 +30,9 @@ export default function OrderDetailPage() {
   const text = (key: string, values?: Record<string, string | number>) => t('merchant.orders.detailView.' + key, values);
   const { data: order, isLoading, error, refetch } = useOrder(orderId);
   const deliverOrder = useDeliverOrder();
-  const [shipOpen, setShipOpen] = useState(false), [refundOpen, setRefundOpen] = useState(false);
+  const [shipOpen, setShipOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false), [paymentOpen, setPaymentOpen] = useState(false);
   const [review, setReview] = useState<{ paymentId: string; outcome: 'PAID' | 'NOT_CHARGED' } | null>(null);
-  const [refundPayment, setRefundPayment] = useState<{ paymentId: string; providerPaymentId: string; amount: number; currency: string } | undefined>();
   const { url: listUrl, ready: listReady } = useSavedListUrl(locale, 'orders');
   let query = orderListQuery('/' + locale + '/orders', timezone), invalidQuery = false;
   try { query = orderListQuery(listUrl, timezone); } catch { invalidQuery = true; }
@@ -41,6 +41,7 @@ export default function OrderDetailPage() {
   if (isLoading) return <p role="status" className="text-muted-foreground">{text('loading')}</p>;
   if (error || !order) return <div role="alert" className="space-y-3"><p>{text('error')}</p><Button variant="outline" onClick={() => refetch()}>{text('retry')}</Button><div>{back}</div></div>;
   const timestamp = (value: string) => formatStoreTimestamp(value, timezone);
+  const classification = projectedClassification(order);
   const statusLabel = (status: string) => status === 'FAILED' ? text('failed') : t('merchant.orders.' + status.toLowerCase());
   const reviews = order.paymentReviews?.filter(payment => payment.status === 'REQUIRES_REVIEW') ?? [];
   const actions = orderHeaderActions(order);
@@ -68,9 +69,8 @@ export default function OrderDetailPage() {
           <CopyButton name={text('copyId')} value={order.orderNumber} />
         </div>
         <div aria-labelledby="actions-title" className="flex gap-2"><span id="actions-title" className="sr-only">{text('actions')}</span>
-          {(actions.record || actions.refund || actions.cancel) && <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-8" aria-label={text('more')}><MoreHorizontal aria-hidden="true" className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
+          {(actions.record || actions.cancel) && <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-8" aria-label={text('more')}><MoreHorizontal aria-hidden="true" className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
             {actions.record && <DropdownMenuItem onSelect={() => setPaymentOpen(true)}>{text('recordPayment')}</DropdownMenuItem>}
-            {actions.refund && <DropdownMenuItem onSelect={() => { setRefundPayment(undefined); setRefundOpen(true); }}>{text('refund')}</DropdownMenuItem>}
             {actions.cancel && <DropdownMenuItem onSelect={() => setCancelOpen(true)}>{text('cancelOrder')}</DropdownMenuItem>}
           </DropdownMenuContent></DropdownMenu>}
           {actions.ship && <Button className="h-8" onClick={() => setShipOpen(true)}>{text('shipOrder')}</Button>}
@@ -78,13 +78,15 @@ export default function OrderDetailPage() {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-muted-foreground"><span className="inline-flex shrink-0 items-center gap-2 text-foreground"><StatusShape status={order.status} /><span className="shrink-0">{statusLabel(order.status)}</span></span><PaymentPill paymentStatus={order.paymentStatus} requiresPaymentReview={reviews.length > 0} /><span>{text('placed', { time: timestamp(order.createdAt) })}</span><span className="text-faint">{text('timezone', { timezone })}</span></div>
+      {classification && <p className={classification === 'TEST' ? 'font-semibold text-attention' : 'text-muted-foreground'}>{classificationCopy(locale)[classification]}</p>}
     </header>
     <div className="space-y-5 px-4 pb-16 pt-6 sm:px-8">
       {reviews.length > 0 && <section aria-label={text('reviewNotice')} className={attention}>
         <p className="flex items-start gap-2"><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{text('reviewNotice')}</p>
         {reviews.map(payment => <div key={payment.paymentId} className="space-y-3 border-t border-attention-line pt-3"><div className="flex flex-wrap items-center gap-2"><p className="min-w-[120px] flex-1 font-mono">{formatCurrency(payment.amount, payment.currency)}{payment.attemptNumber ? ' · ' + text('paymentAttempt', { count: payment.attemptNumber }) : ''}</p><Button variant="outline" className="h-[30px] border-attention-line bg-transparent text-attention" onClick={() => setReview({ paymentId: payment.paymentId, outcome: 'NOT_CHARGED' })}>{t('merchant.orders.review.closeNotCharged')}</Button><Button className="h-[30px]" onClick={() => setReview({ paymentId: payment.paymentId, outcome: 'PAID' })}>{t('merchant.orders.review.confirmPaid')}</Button></div>{payment.failureReason && <p className="break-all text-xs text-faint">{text('technicalReason', { code: payment.failureReason })}</p>}</div>)}
       </section>}
-      {order.refundRequired && <section aria-label={text('refundNotice')} className={attention}><p>{text('refundNotice')}</p>{order.refundResolutions?.filter(payment => payment.status === 'pending').map(payment => <div key={payment.paymentId + ':' + payment.providerPaymentId} className="flex flex-wrap items-center gap-3"><p className="break-all font-mono">{payment.providerPaymentId} · {formatCurrency(payment.amount, payment.currency)}</p><Button variant="outline" onClick={() => { setRefundPayment(payment); setRefundOpen(true); }}>{text('recordOfflineRefund')}</Button></div>)}</section>}
+      {order.refundRequired && <section aria-label={text('refundNotice')} className={attention}><p>{text('refundNotice')}</p></section>}
+      <OrderRefundsPanel key={order.id} id={order.id} onRefresh={() => void refetch()} />
       {order.paymentAttemptState === 'UNKNOWN' && <p role="status" className="rounded-lg border border-border bg-raised p-4 text-muted-foreground">{text('unknownPayment')}</p>}
       {order.status === 'CANCELLED' && <section aria-label={text('cancelledPanel')} className="space-y-1 rounded-lg border border-border bg-raised px-4 py-3.5 text-muted-foreground"><p className="text-foreground">{text('cancelled', { time: order.cancelledAt ? timestamp(order.cancelledAt) : '—' })}</p><p>{order.cancelReason ? text('cancelReasonLabel', { reason: order.cancelReason }) : text('noReason')}</p></section>}
       <section aria-labelledby="items-title" className={panel}><h2 id="items-title" className={heading}>{text('items')}</h2>
@@ -115,7 +117,6 @@ export default function OrderDetailPage() {
     </div>
     {review && <PaymentReviewDialog orderId={order.id} paymentId={review.paymentId} outcome={review.outcome} onClose={() => setReview(null)} />}
     <ShipOrderDialog order={order} open={shipOpen} onOpenChange={setShipOpen} onSuccess={() => refetch()} />
-    <RefundDialog key={refundPayment ? refundPayment.paymentId + ':' + refundPayment.providerPaymentId : 'order-refund'} order={order as any} payment={refundPayment} open={refundOpen} onOpenChange={setRefundOpen} onSuccess={() => refetch()} />
     {cancelOpen && <CancelOrderDialog orderId={order.id} onClose={() => setCancelOpen(false)} />}
     {paymentOpen && <RecordPaymentDialog orderId={order.id} onClose={() => setPaymentOpen(false)} />}
   </section>;

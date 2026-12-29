@@ -13,6 +13,7 @@ import { ApiError } from '@/utils/api-errors';
  */
 
 import { prisma } from '@/config/database';
+import { readCustomerRefundView } from '@/core/payment/customer-refund-view';
 import { purchaseReturnTarget } from '@/core/plugin-pages/service';
 import { Prisma, OrderStatus as PrismaOrderStatus, OrderPaymentStatus as PrismaOrderPaymentStatus } from '@prisma/client';
 import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
@@ -32,7 +33,9 @@ import { OrderStatus, PaymentStatus, ShipmentStatus } from './policy';
 import { recordOrderStatusHistory, type OrderStatusHistoryWriter } from './status-history';
 import { assertOrderTransition } from './transition';
 import { lockOrder } from '@/core/shared/locks';
-import { rereadOrder, writeOrderState } from './state-write';
+import { releasePromotionReservations, type RedemptionWriter } from '@/core/promotion/service';
+import { writeOrderState } from './state-write';
+import { applyOrderRefund } from './payment-boundary';
 import { PaymentService } from '@/core/payment/service';
 import { CacheService } from '@/core/cache/service';
 
@@ -158,11 +161,8 @@ export class OrderService {
    * @throws Error if variant is not found
    * @throws Error if insufficient stock for any item
    */
-  static async createOrder(
-    userId: string,
-    data: CreateOrderRequest
-  ): Promise<OrderCreationResult> {
-    const placement = await runOrderPlacement(userId, data);
+  static async placeConfirmedOrder(data: CreateOrderRequest, binding: import('./pipeline').OrderPlacementBinding): Promise<OrderCreationResult> {
+    const placement = await runOrderPlacement(data, binding);
     return {
       order: this.formatOrderResponse(placement.order, placement.currency, placement.locale),
       replayed: placement.replayed,
@@ -235,14 +235,15 @@ export class OrderService {
    */
   static async getOrderById(
     orderId: string,
-    userId?: string
+    userId?: string,
+    tx: Pick<typeof prisma, 'order' | 'refund'> = prisma,
   ): Promise<OrderResponse | null> {
-    const where: Prisma.OrderWhereInput = { OR: [{ id: orderId }, { orderNumber: orderId }] };
+    const where: Prisma.OrderWhereInput = tx === prisma ? { OR: [{ id: orderId }, { orderNumber: orderId }] } : { id: orderId };
     if (userId) {
       where.userId = userId;
     }
 
-    const order = await prisma.order.findFirst({
+    const order = await tx.order.findFirst({
       where,
       include: {
         shippingAddress: true,
@@ -272,6 +273,7 @@ export class OrderService {
     response.paymentId = payment?.id ?? null;
     response.paymentAttemptState = payment?.status ?? null;
     response.refundRequired = summary.refundRequired;
+    response.refunds = await readCustomerRefundView(tx, order.id);
     return response;
   }
 
@@ -304,7 +306,7 @@ export class OrderService {
       const order = await tx.order.findFirst({ where, include: { items: true } });
       if (!order) throw new ApiError('NOT_FOUND');
       assertOrderTransition(order.status, OrderStatus.CANCELLED, order.paymentStatus);
-      for (const item of order.items) {
+      for (const item of order.checkoutQuoteId ? await InventoryService.readOrderDeductions(tx, order.id) : order.items) {
         stockChanges.push(await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
           type: 'return',
           reason: 'order_cancelled',
@@ -314,6 +316,7 @@ export class OrderService {
         }));
       }
       await PaymentService.cancelPendingForOrder(tx, orderId);
+      if (order.checkoutQuoteId) await releasePromotionReservations(tx, orderId, new Date());
 
       const updated = await tx.order.update({
         where: { id: orderId },
@@ -327,7 +330,7 @@ export class OrderService {
           items: true
         }
       });
-      await emitEvent(tx, 'order.cancelled', 1, updated.id, {
+      await emitEvent(tx, 'order.cancelled', updated.userId ? 1 : 2, updated.id, {
         id: updated.id, orderNumber: updated.orderNumber, orderId: updated.id, userId: updated.userId, reason: cancelReason,
       });
 
@@ -380,13 +383,15 @@ export class OrderService {
           data: { status: OrderStatus.CANCELLED, cancelReason: 'unpaid timeout', cancelledAt: now },
         });
         if (result.count === 0) continue;
-        for (const item of order.items) stockChanges.push(await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
+        const deductions = order.checkoutQuoteId ? await InventoryService.readOrderDeductions(tx, order.id) : order.items;
+        for (const item of deductions) stockChanges.push(await InventoryService.incrementStock(tx, item.variantId, item.quantity, {
           type: 'return',
           reason: 'order_cancelled_unpaid',
           referenceId: order.id,
           metadata: { orderNumber: order.orderNumber },
         }));
         await PaymentService.cancelPendingForOrder(tx, order.id);
+        if (order.checkoutQuoteId) await releasePromotionReservations(tx, order.id, now);
         await recordOrderStatusHistory(tx, {
           orderId: order.id,
           fromStatus: order.status as PrismaOrderStatus,
@@ -396,7 +401,7 @@ export class OrderService {
           reason: 'unpaid timeout',
           actorType: 'system',
         });
-        await emitEvent(tx, 'order.cancelled', 1, order.id, {
+        await emitEvent(tx, 'order.cancelled', order.userId ? 1 : 2, order.id, {
           id: order.id,
           orderNumber: order.orderNumber,
           orderId: order.id,
@@ -419,60 +424,7 @@ export class OrderService {
     return cancelled;
   }
 
-  /**
-   * Order side of a refund: the order becomes refunded and the status history
-   * records the refund.
-   *
-   * The write carries the state that was read as its own predicate, so a
-   * refund that lost the race never overwrites a newer state. A write that
-   * lost the race re-reads the order and recomputes the decision.
-   */
-  static async markRefunded(tx: OrderTransitionTx, input: {
-    orderId: string;
-    reason?: string;
-    actorId: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<{ status: OrderStatusType; paymentStatus: PaymentStatusType }> {
-    const maxAttempts = 3;
-    let order = await tx.order.findUnique({ where: { id: input.orderId } });
-    if (!order) throw new ApiError('NOT_FOUND');
-    if (order.paymentStatus !== PaymentStatus.PAID) throw new ApiError('INVALID_ORDER_TRANSITION');
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      assertOrderTransition(order.status, OrderStatus.REFUNDED, order.paymentStatus);
-      const written = await writeOrderState(tx, order, {
-        paymentStatus: PaymentStatus.REFUNDED,
-        status: OrderStatus.REFUNDED,
-      });
-      if (written === 0) {
-        const fresh = await rereadOrder(tx, input.orderId);
-        // The payment of the order is not paid anymore, so the refund of
-        // this order does not apply and the caller learns that the order
-        // does not carry a refundable payment.
-        if (fresh.paymentStatus !== PaymentStatus.PAID) throw new ApiError('INVALID_ORDER_TRANSITION');
-        order = fresh;
-        continue;
-      }
-      await recordOrderStatusHistory(tx, {
-        orderId: order.id,
-        fromStatus: order.status as PrismaOrderStatus,
-        toStatus: OrderStatus.REFUNDED as PrismaOrderStatus,
-        fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
-        toPaymentStatus: PaymentStatus.REFUNDED as PrismaOrderPaymentStatus,
-        reason: input.reason ?? 'admin_refund',
-        actorType: 'admin',
-        actorId: input.actorId,
-        metadata: input.metadata,
-      });
-      return {
-        status: OrderStatus.REFUNDED as OrderStatusType,
-        paymentStatus: PaymentStatus.REFUNDED as PaymentStatusType,
-      };
-    }
-    // The state of the order kept changing under the writer: the refund is
-    // not applied to the order.
-    await rereadOrder(tx, input.orderId);
-    throw new ApiError('INVALID_ORDER_TRANSITION');
-  }
+  static markRefunded = applyOrderRefund;
 
   /**
    * Ask the fulfilment provider of the store to fulfil an order.
@@ -593,7 +545,7 @@ export class OrderService {
       where: { id: input.orderId },
       data: { status: OrderStatus.SHIPPED },
     });
-    await emitEvent(tx as unknown as EventTransaction, 'order.fulfilled', 1, input.orderId, {
+    await emitEvent(tx as unknown as EventTransaction, 'order.fulfilled', updated.userId ? 1 : 2, input.orderId, {
       id: updated.id, orderNumber: updated.orderNumber, userId: updated.userId, status: OrderStatus.SHIPPED,
       subtotalAmount: Number(updated.subtotalAmount), shippingAmount: Number(updated.shippingAmount),
       taxAmount: Number(updated.taxAmount), totalAmount: Number(updated.totalAmount), currency: updated.currency,
@@ -654,7 +606,7 @@ export class OrderService {
    * that was read as its own predicate, so a cancellation that lost the race
    * never overwrites a newer state.
    */
-  static async cancelOrderByAdmin(tx: OrderTransitionTx, input: {
+  static async cancelOrderByAdmin(tx: OrderTransitionTx & RedemptionWriter, input: {
     orderId: string;
     cancelReason: string;
   }): Promise<void> {
@@ -675,7 +627,8 @@ export class OrderService {
         order = fresh;
         continue;
       }
-      await emitEvent(tx as unknown as EventTransaction, 'order.cancelled', 1, order.id, {
+      if (order.checkoutQuoteId) await releasePromotionReservations(tx, order.id, new Date());
+      await emitEvent(tx as unknown as EventTransaction, 'order.cancelled', order.userId ? 1 : 2, order.id, {
         id: order.id,
         orderNumber: order.orderNumber,
         orderId: order.id,
@@ -712,6 +665,7 @@ export class OrderService {
     return {
       id: order.id,
       orderNumber: order.orderNumber,
+      checkoutQuoteId: order.checkoutQuoteId ?? null,
       userId: order.userId,
       customerEmail: order.customerEmail ?? null,
       status: order.status as OrderStatusType,
@@ -739,7 +693,8 @@ export class OrderService {
    * The `users` table belongs to the auth module, so the order module reads
    * the account through the auth identity projection instead of the table.
    */
-  private static async readAccountLocale(userId: string): Promise<string | null> {
+  private static async readAccountLocale(userId: string | null): Promise<string | null> {
+    if (!userId) return null;
     const identity = await AuthIdentityService.readProfile(prisma, userId);
     return identity?.locale ?? null;
   }
@@ -752,14 +707,14 @@ export class OrderService {
    * consumes this projection instead of reading the user row itself.
    */
   static async getOrderRecipient(tx: OrderRecipientReadTx, orderId: string): Promise<{
-    userId: string;
+    userId: string | null;
     orderNumber: string;
     customerEmail: string | null;
     accountEmail: string | null;
   } | null> {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) return null;
-    const identity = await AuthIdentityService.readProfile(tx, order.userId);
+    const identity = order.userId ? await AuthIdentityService.readProfile(tx, order.userId) : null;
     return {
       userId: order.userId,
       orderNumber: order.orderNumber,

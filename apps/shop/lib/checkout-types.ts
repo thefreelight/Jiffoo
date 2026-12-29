@@ -18,10 +18,20 @@ export type CartLine = {
 };
 
 export type Cart = {
+  id?: string | null;
+  revision?: string;
   items: CartLine[];
   itemCount: number;
   /** The exact amount of the cart, as the exact decimal string of the API. */
   subtotal: string | number;
+};
+
+export type FormalQuote = {
+  quoteId: string; confirmationDigest: string; expiresAt: string; currency: string;
+  lines: { productId: string; variantId: string; quantity: number; unitPriceMinor: string; discountMinor: string; taxMinor: string }[];
+  totals: { subtotalMinor: string; discountMinor: string; shippingMinor: string; taxMinor: string; totalMinor: string; taxInclusive: boolean };
+  shipping: { label: string; amountMinor: string } | null;
+  payment: { paymentMethod: string };
 };
 
 export function variantText(line: CartLine) {
@@ -87,6 +97,7 @@ export type Order = {
   paymentId?: string | null;
   paymentAttemptState?: string | null;
   refundRequired?: boolean;
+  refunds?: Array<{ status: 'completed' | 'pending'; amount: string; currency: string; occurredAt: string }>;
   items: Array<{ id: string; productId: string; variantId?: string | null; productName: string; productImages?: string[]; variantName?: string; unitPrice: number | string; quantity: number; totalPrice: number }>;
   shippingAddress: SavedAddress | null;
   currency: string;

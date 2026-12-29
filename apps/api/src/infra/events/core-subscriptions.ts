@@ -12,5 +12,6 @@ export const CORE_SUBSCRIPTION_VERSIONS = Object.freeze({
 
 export function hasCoreSubscription(type: string, version: number): boolean {
   return Object.hasOwn(CORE_SUBSCRIPTION_VERSIONS, type)
-    && CORE_SUBSCRIPTION_VERSIONS[type as keyof typeof CORE_SUBSCRIPTION_VERSIONS] === version;
+    && (CORE_SUBSCRIPTION_VERSIONS[type as keyof typeof CORE_SUBSCRIPTION_VERSIONS] === version
+      || version === 2 && (type === 'order.cancelled' || type === 'order.fulfilled' || type === 'order.refunded'));
 }

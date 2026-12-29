@@ -8,8 +8,9 @@
  */
 
 import { createHash } from 'crypto';
-import { FastifyInstance, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authMiddleware } from '@/core/auth/middleware';
+import { phase4Core } from '@/core/shared/phase4-boundaries';
 import { prisma } from '@/config/database';
 import { env } from '@/config/env';
 import { declaresContract, getAllPluginPackages, getDefaultInstance } from '@/core/extensions/registry';
@@ -168,6 +169,18 @@ function getShopLocale(successUrl?: string): string {
 }
 
 
+async function paymentBuyerMiddleware(request: FastifyRequest, reply: FastifyReply) {
+  try {
+    if (!request.headers.authorization && phase4Core().guestOrderAccessDigest(request)) return;
+    return await authMiddleware(request, reply);
+  } catch (error) { return sendKnownError(reply, error) ?? sendError(reply, 401, 'UNAUTHORIZED', 'Authentication failed'); }
+}
+
+function paymentBuyer(request: FastifyRequest) {
+  return request.user ? { userId: request.user.id, email: request.user.email }
+    : { userId: null, email: '', guestAccess: phase4Core().guestOrderAccessDigest(request) ?? undefined };
+}
+
 export async function paymentRoutes(fastify: FastifyInstance) {
   // Get available payment methods based on installed plugins
   fastify.get('/available-methods', {
@@ -204,7 +217,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/resume', {
-    onRequest: [authMiddleware],
+    onRequest: [paymentBuyerMiddleware],
     schema: {
       tags: ['payments'], security: [{ bearerAuth: [] }],
       response: paymentSchemas.createSession.response,
@@ -228,7 +241,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
         }
         if (target.origin !== origin || target.username || target.password) return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin without credentials');
       }
-      return sendSuccess(reply, await resumePaymentSession({ ...input, userId: request.user!.id, email: request.user!.email }));
+      return sendSuccess(reply, await resumePaymentSession({ ...input, ...paymentBuyer(request) }));
     } catch (error) {
       const known = sendKnownError(reply, error); if (known) return known;
       if (error instanceof SharedProtectionUnavailable) return sendProtectionUnavailable(reply);
@@ -238,7 +251,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
 
   // Create payment session
   fastify.post('/create-session', {
-    onRequest: [authMiddleware],
+    onRequest: [paymentBuyerMiddleware],
     schema: {
       tags: ['payments'],
       summary: 'Create payment session',
@@ -288,7 +301,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
       }
 
       const result = await createPaymentSession({
-        orderId, userId: request.user!.id, email: request.user!.email, pluginSlug,
+        orderId, ...paymentBuyer(request), pluginSlug,
         idempotencyKey: rawIdempotencyKey, returnUrl: successUrl || `${getShopOrigin()}/payment/return`,
         cancelUrl: cancelUrl || `${getShopOrigin()}/payment/cancel`,
       });
@@ -310,7 +323,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
   // The endpoint reconciles with the provider and reads the payment row, so it
   // is reachable only for the customer who owns the order behind the payment.
   fastify.get('/verify/:paymentId', {
-    onRequest: [authMiddleware],
+    onRequest: [paymentBuyerMiddleware],
     schema: {
       tags: ['payments'],
       summary: 'Verify a payment by its Core identity',
@@ -321,13 +334,16 @@ export async function paymentRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const { paymentId } = request.params as { paymentId: string };
-      const callerId = request.user!.id;
+      const buyer = paymentBuyer(request);
       // The payment belongs to an order, so one read carries the owning order
       // and the ownership check needs no second round trip. A payment that is
       // not the caller's is reported as missing, so the endpoint never reveals
       // that the payment exists.
-      const owned = await prisma.payment.findUnique({ where: { id: paymentId }, select: { id: true, order: { select: { userId: true } } } });
-      if (!owned || owned.order.userId !== callerId) throw new ApiError('NOT_FOUND');
+      const owned = await prisma.payment.findUnique({ where: { id: paymentId }, select: { id: true, orderId: true, order: { select: { userId: true } } } });
+      if (!owned || owned.order.userId !== buyer.userId) throw new ApiError('NOT_FOUND');
+      const callerId = buyer.userId ?? (buyer.guestAccess
+        ? (await phase4Core().requireGuestOrderAccess(prisma, owned.orderId, buyer.guestAccess)).guestPrincipalId : null);
+      if (!callerId) throw new ApiError('UNAUTHORIZED');
       const userPermit = await sharedProtection.rate(`jiffoo:payment-verify:user:${callerId}`, PAYMENT_VERIFY_USER_LIMIT.windowMs, PAYMENT_VERIFY_USER_LIMIT.maxRequests);
       if (!userPermit.allowed) throw new ApiError('RATE_LIMITED');
       const paymentPermit = await sharedProtection.rate(`jiffoo:payment-verify:payment:${paymentId}`, PAYMENT_VERIFY_PAYMENT_LIMIT.windowMs, PAYMENT_VERIFY_PAYMENT_LIMIT.maxRequests);

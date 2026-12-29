@@ -5,7 +5,10 @@ import type { prisma } from '@/config/database';
 export type HostCapabilityTransaction = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Transaction = HostCapabilityTransaction;
 export interface HostCapabilityAdapters {
+  proposePurchase(tx: Transaction, installationId: string, generation: bigint, customerId: string,
+    request: { offerRef: string; externalReference: string }): Promise<{ id: string; expiresAt: string; items: Array<{ productId: string; variantId: string; quantity: number }> }>;
   requirePluginAction(tx: Transaction, installationId: string, principal: TaskPrincipal | null, action: string): Promise<void>;
+  publishPromotion(tx: Transaction, owner: { id: string; generation: bigint }, input: unknown): Promise<{ id: string; version: string }>;
   catalogue(ids: string[], locale: string): Promise<{ items: PurchasableVariant[] }>;
   assertOperation(tx: Transaction, installationId: string): Promise<unknown>;
   principal(tx: Transaction, installationId: string): Promise<TaskPrincipal>;

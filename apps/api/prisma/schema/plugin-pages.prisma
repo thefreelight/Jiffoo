@@ -28,15 +28,22 @@ model PluginPurchaseOrigin {
   pluginSlug     String
   generation     BigInt
   customerId     String
-  pageId         String
-  canonicalPath  String
+  kind           PurchaseOriginKind @default(PAGE)
+  pageId         String?
+  canonicalPath  String?
+  contractVersion Int?
+  externalReference String?
+  offerRef       String?
+  offerDigest    Bytes?
   orderId        String?             @unique
   expiresAt      DateTime            @db.Timestamptz(3)
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
   installation   PluginInstallation? @relation(fields: [installationId], references: [id], onDelete: SetNull)
   order          Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  checkoutQuotes CheckoutQuote[]
 
+  @@unique([pluginSlug, externalReference])
   @@index([customerId, expiresAt])
   @@map("plugin_purchase_origins")
   @@schema("public")

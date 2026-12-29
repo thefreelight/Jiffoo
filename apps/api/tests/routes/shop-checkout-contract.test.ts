@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, deleteAllTestCarts, deleteAllTestOrders, deleteAllTestProducts } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { confirmQuote, purchaseFromItems, quoteFromItems, quoteInputFromItems } from '../helpers/purchase';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { prisma } from '@/config/database';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
@@ -30,10 +30,8 @@ describe('Shop checkout contract', () => {
     method: 'POST', url: '/api/v1/checkout/quote', headers: headers(),
     payload: { shippingAddress: address, shippingOptionId: 'free-shipping:free' },
   });
-  const order = (expectedTotal: string, items = [line()]) => app.inject({
-    method: 'POST', url: '/api/v1/orders', headers: headers(),
-    payload: { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: randomUUID() },
-  });
+  const fixture = (items = [line()]) => ({ items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', idempotencyKey: randomUUID() });
+  const order = (items = [line()]) => purchaseFromItems(app, token, fixture(items));
 
   beforeAll(async () => {
     await syncBuiltinPlugins(path.resolve(process.cwd(), 'builtin-plugins'));
@@ -53,10 +51,22 @@ describe('Shop checkout contract', () => {
     await app.close();
   });
 
-  it('A rejects a changed quote without creating an order or decrementing stock', async () => {
+  it('A rejects a changed cart revision even when its total returned to the quoted amount', async () => {
+    const added = await add();
+    expect(added.statusCode).toBe(200);
+    const cart = added.json().data;
+    const previous = await app.inject({
+      method: 'POST', url: '/api/v1/checkout/quotes', headers: headers(),
+      payload: { ...quoteInputFromItems(fixture()), source: { type: 'CART', cartId: cart.id, revision: cart.revision } },
+    });
+    expect(previous.statusCode, previous.payload).toBe(201);
+    expect(previous.json().data.totals.totalMinor).toBe('2000');
     expect((await add()).statusCode).toBe(200);
+    const reset = await app.inject({ method: 'PUT', url: `/api/v1/cart/items/${cart.items[0].id}`, headers: headers(), payload: { quantity: 1 } });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json().data.total).toBe('20.00');
     const count = await prisma.order.count();
-    const response = await order('0.00');
+    const response = await confirmQuote(app, token, previous.json().data, randomUUID());
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe('QUOTE_CHANGED');
     expect(await prisma.order.count()).toBe(count);
@@ -67,10 +77,9 @@ describe('Shop checkout contract', () => {
     'refuses a previously quoted basket after its %s and keeps the cart',
     async (change) => {
       expect((await add(2)).statusCode).toBe(200);
-      const previous = await quote();
-      expect(previous.statusCode).toBe(200);
-      const { total } = previous.json().data;
-      expect(total).toBe('40.00');
+      const previous = await quoteFromItems(app, token, fixture([line(2)]));
+      expect(previous.statusCode, previous.payload).toBe(201);
+      expect(previous.json().data.totals.totalMinor).toBe('4000');
 
       switch (change) {
         case 'price changed':
@@ -93,10 +102,14 @@ describe('Shop checkout contract', () => {
       ]);
       expect(cartBefore).toEqual([{ id: expect.any(String), quantity: 2 }]);
 
-      const response = await order(total, [line(2)]);
-
-      expect(response.statusCode).toBe(change === 'price changed' ? 409 : 400);
-      expect(response.json().error.code).toBe(change === 'price changed' ? 'QUOTE_CHANGED' : 'BAD_REQUEST');
+      const response = await confirmQuote(app, token, previous.json().data, randomUUID());
+      const expected = {
+        'price changed': [409, 'QUOTE_CHANGED'],
+        'stock reduced': [409, 'INSUFFICIENT_STOCK'],
+        'variant disabled': [400, 'BAD_REQUEST'],
+        'product unpublished': [400, 'BAD_REQUEST'],
+      }[change];
+      expect([response.statusCode, response.json().error.code]).toEqual(expected);
       expect(await prisma.order.count()).toBe(ordersBefore);
       expect(await prisma.cartItem.findMany({ where: { variantId }, select: { id: true, quantity: true } })).toEqual(cartBefore);
       expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock).toBe(change === 'stock reduced' ? 1 : 5);
@@ -128,10 +141,12 @@ describe('Shop checkout contract', () => {
   });
 
   it('B creates an order at the confirmed quote total', async () => {
-    const expectedTotal = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
-    const response = await order(expectedTotal);
+    const previous = await quoteFromItems(app, token, fixture());
+    expect(previous.statusCode, previous.payload).toBe(201);
+    expect(previous.json().data.totals.totalMinor).toBe('2000');
+    const response = await confirmQuote(app, token, previous.json().data, randomUUID());
     expect(response.statusCode).toBe(201);
-    expect(response.json().data.totalAmount).toBe(20);
+    expect(response.json().data).toMatchObject({ order: { totalAmount: 20 }, replayed: false });
   });
 
   it('C rejects a cart addition over available stock with its available quantity', async () => {
@@ -156,8 +171,7 @@ describe('Shop checkout contract', () => {
     expect(response.json().error.details.availableQuantity).toBe(5);
   });
 
-  it('F removes purchased quantities in the order transaction and preserves other cart lines', async () => {
-    const expectedTotal = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
+  it('F leaves the cart intact when a direct-items quotation has no cart binding', async () => {
     expect((await add()).statusCode).toBe(200);
     const other = await createTestProduct({ name: 'Other cart line', price: 7, stock: 5 });
     const second = await app.inject({
@@ -165,7 +179,7 @@ describe('Shop checkout contract', () => {
       payload: { productId: other.id, variantId: other.variants[0].id, quantity: 1 },
     });
     expect(second.statusCode).toBe(200);
-    const placed = await order(expectedTotal, [line()]);
+    const placed = await order([line()]);
     expect(placed.statusCode).toBe(201);
     const cart = (await app.inject({ method: 'GET', url: '/api/v1/cart', headers: headers() })).json().data;
     expect(cart.items).toEqual(expect.arrayContaining([
@@ -175,9 +189,25 @@ describe('Shop checkout contract', () => {
     expect(cart.items).toHaveLength(2);
   });
 
+  it('F consumes the exact cart and advances its revision when the quotation is cart-bound', async () => {
+    const added = await add(2);
+    expect(added.statusCode).toBe(200);
+    const source = added.json().data;
+    const previous = await app.inject({
+      method: 'POST', url: '/api/v1/checkout/quotes', headers: headers(),
+      payload: { ...quoteInputFromItems(fixture()), source: { type: 'CART', cartId: source.id, revision: source.revision } },
+    });
+    expect(previous.statusCode, previous.payload).toBe(201);
+    const created = await confirmQuote(app, token, previous.json().data, randomUUID());
+    expect(created.statusCode, created.payload).toBe(201);
+    expect(created.json().data.order).toMatchObject({ totalAmount: 40, items: [expect.objectContaining({ quantity: 2 })] });
+    const cart = (await app.inject({ method: 'GET', url: '/api/v1/cart', headers: headers() })).json().data;
+    expect(cart.items).toEqual([]);
+    expect(BigInt(cart.revision)).toBeGreaterThan(BigInt(source.revision));
+  });
+
   it('G exposes persisted manual instructions and session ID while unpaid', async () => {
-    const expectedTotal = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
-    const created = await order(expectedTotal);
+    const created = await order();
     const id = created.json().data.id as string;
     const session = await app.inject({
       method: 'POST', url: '/api/v1/payments/create-session', headers: headers(),
@@ -191,8 +221,7 @@ describe('Shop checkout contract', () => {
   });
 
   it('H hides manual instructions after payment is recorded', async () => {
-    const expectedTotal = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
-    const id = (await order(expectedTotal)).json().data.id as string;
+    const id = (await order()).json().data.id as string;
     await app.inject({
       method: 'POST', url: '/api/v1/payments/create-session', headers: headers(),
       payload: { orderId: id, paymentMethod: 'manual-payment', idempotencyKey: `shop-test:${id}` },
@@ -227,10 +256,12 @@ describe('Shop checkout contract', () => {
   it('P places an order at a fresh quote after a price change', async () => {
     expect((await add()).statusCode).toBe(200);
     await prisma.productVariant.update({ where: { id: variantId }, data: { salePrice: 31 } });
-    const total = (await quote()).json().data.total as string;
-    const response = await order(total);
+    const previous = await quoteFromItems(app, token, fixture());
+    expect(previous.statusCode, previous.payload).toBe(201);
+    expect(previous.json().data.totals.totalMinor).toBe('3100');
+    const response = await confirmQuote(app, token, previous.json().data, randomUUID());
     expect(response.statusCode).toBe(201);
-    expect(response.json().data.totalAmount).toBe(Number(total));
+    expect(response.json().data.order.totalAmount).toBe(31);
   });
 
   it('Q never serves an old cart price within the former cache lifetime', async () => {
@@ -243,8 +274,7 @@ describe('Shop checkout contract', () => {
   });
 
   it('SHOP-3b A rejects a payment session for a cancelled order without creating a payment', async () => {
-    const total = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
-    const id = (await order(total)).json().data.id as string;
+    const id = (await order()).json().data.id as string;
     const cancelled = await app.inject({
       method: 'POST', url: `/api/v1/orders/${id}/cancel`, headers: headers(),
       payload: { cancelReason: 'Changed my mind' },
@@ -260,8 +290,7 @@ describe('Shop checkout contract', () => {
   });
 
   it('SHOP-3b B cancels pending payments and restores stock with the customer order', async () => {
-    const total = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
-    const id = (await order(total)).json().data.id as string;
+    const id = (await order()).json().data.id as string;
     const session = await app.inject({
       method: 'POST', url: '/api/v1/payments/create-session', headers: headers(),
       payload: { orderId: id, paymentMethod: 'manual-payment' },
@@ -278,8 +307,7 @@ describe('Shop checkout contract', () => {
   });
 
   it('SHOP-3b C rejects customer cancellation after payment without changing stock, payments, or notifications', async () => {
-    const total = await checkoutTotal(app, token, [line()], address, 'free-shipping:free');
-    const created = await order(total);
+    const created = await order();
     expect(created.statusCode).toBe(201);
     const id = created.json().data.id as string;
     const session = await app.inject({

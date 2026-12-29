@@ -9,9 +9,9 @@ const { PrismaClient } = require('@prisma/client');
 const db = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const base = 'http://api-1:3001';
-async function http(path, method = 'GET', body, token, expected = 200) {
+async function http(path, method = 'GET', body, token, expected = 200, extraHeaders = {}) {
   const response = await fetch(base + path, { method, signal: AbortSignal.timeout(30000),
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}) },
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}), ...extraHeaders },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body) });
   assert.equal(response.status, expected, `${method} ${path} failed with HTTP ${response.status}`);
   return response.json();
@@ -70,10 +70,14 @@ async function seed() {
   const mediaSha256 = digest(Buffer.from(await uploaded.arrayBuffer()));
   const product = (await http('/api/v1/admin/products/', 'POST', { name: 'Backup product', requiresShipping: true, variants: [{ name: 'Default', salePrice: 12.5, stock: 10, isActive: true }] }, owner, 201)).data;
   const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }];
-  await http('/api/v1/cart/items', 'POST', items[0], customer);
+  const cart = (await http('/api/v1/cart/items', 'POST', items[0], customer)).data;
   const address = { firstName: 'Backup', lastName: 'Customer', phone: '+1-555-0101', addressLine1: '123 Test St', city: 'Test City', state: 'CA', postalCode: '94016', country: 'US' };
-  const quote = (await http('/api/v1/checkout/quote', 'POST', { shippingAddress: address, shippingOptionId: 'free-shipping:free' }, customer)).data;
-  const order = (await http('/api/v1/orders/', 'POST', { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal: quote.total, idempotencyKey: randomUUID() }, customer, 201)).data;
+  const quote = (await http('/api/v1/checkout/quotes', 'POST', {
+    source: { type: 'CART', cartId: cart.id, revision: cart.revision }, shippingAddress: { type: 'INLINE', address },
+    shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment',
+  }, customer, 201)).data;
+  const order = (await http('/api/v1/checkout/confirm', 'POST', { quoteId: quote.quoteId, confirmationDigest: quote.confirmationDigest },
+    customer, 201, { 'Idempotency-Key': randomUUID() })).data.order;
   await http('/api/v1/payments/create-session', 'POST', { orderId: order.id, paymentMethod: 'manual-payment', idempotencyKey: randomUUID() }, customer);
   await http(`/api/v1/admin/orders/${order.id}/record-manual-payment`, 'POST', { reference: 'backup-receipt' }, owner);
   assert.equal((await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus, 'PAID');

@@ -252,7 +252,9 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     // Import and register routes
     const { registerRoutes } = await import('../../src/routes');
     if (options.enableSwagger) {
+      const { integratePhase4OpenApi } = await import('../../src/phase4-openapi');
       await fastify.register(swagger, {
+        transformObject: document => 'openapiObject' in document ? integratePhase4OpenApi(document.openapiObject) : document.swaggerObject,
         openapi: {
           info: { title: 'Jiffoo API', version: '1.0.0' },
           components: {

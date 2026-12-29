@@ -58,6 +58,7 @@ export interface OrderPrintShipment {
 
 export interface OrderPrintOrder {
   orderNumber: string;
+  classification: 'NORMAL' | 'GIFT' | 'TEST' | null;
   status: string;
   paymentStatus: string | null;
   paymentMethod: string | null;
@@ -105,6 +106,7 @@ export async function createOrderPrintPayload(selection: OrderExportSelection, s
       select: {
         id: true,
         orderNumber: true,
+        classification: true,
         status: true,
         paymentStatus: true,
         paymentMethod: true,
@@ -151,6 +153,7 @@ export async function createOrderPrintPayload(selection: OrderExportSelection, s
       const email = order.user?.email ?? order.customerEmail ?? null;
       orders.push({
         orderNumber: order.orderNumber,
+        classification: order.classification,
         status: order.status,
         paymentStatus: order.paymentStatus,
         paymentMethod: order.paymentMethod,

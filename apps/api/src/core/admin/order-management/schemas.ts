@@ -16,6 +16,7 @@ const orderStatusEnum = [...orderStatusValues()];
 const paymentStatusEnum = [...paymentStatusValues()];
 
 const shipmentStatusEnum = [...shipmentStatusValues()];
+const classificationSchema = { type: 'string', enum: ['NORMAL', 'GIFT', 'TEST', null], nullable: true } as const;
 
 // ============================================================================
 // Admin Order Schemas
@@ -26,6 +27,7 @@ const adminOrderListItemSchema = {
   properties: {
     id: { type: 'string', description: 'Order ID' },
     orderNumber: { type: 'string', pattern: '^[A-Z]{2,6}-[0-9]{8}-[0-9]{4,}$' },
+    classification: classificationSchema,
     status: { type: 'string', enum: orderStatusEnum, description: 'Order status' },
     paymentStatus: { type: 'string', enum: paymentStatusEnum, nullable: true, description: 'Payment status' },
     totalAmount: { type: 'number', description: 'Total order amount' },
@@ -52,6 +54,7 @@ const adminOrderDetailSchema = {
   properties: {
     customerOrderNumber: { type: 'integer', minimum: 1 },
     customerOrderCount: { type: 'integer', minimum: 1 },
+    contactEmail: { type: 'string', nullable: true },
     amounts: {
       type: 'object', required: ['subtotal', 'shipping', 'tax', 'taxInclusive', 'total'],
       properties: { subtotal: { type: 'number' }, shipping: { type: 'number' }, tax: { type: 'number' }, taxInclusive: { type: 'boolean' }, total: { type: 'number' } },
@@ -63,6 +66,7 @@ const adminOrderDetailSchema = {
     },
     id: { type: 'string', description: 'Order ID' },
     orderNumber: { type: 'string', pattern: '^[A-Z]{2,6}-[0-9]{8}-[0-9]{4,}$' },
+    classification: classificationSchema,
     status: { type: 'string', enum: orderStatusEnum, description: 'Order status' },
     paymentStatus: { type: 'string', enum: paymentStatusEnum, nullable: true, description: 'Payment status' },
     totalAmount: { type: 'number', description: 'Total order amount' },
@@ -188,6 +192,11 @@ const adminOrderDetailSchema = {
 const adminOrderStatsSchema = {
   type: 'object',
   properties: {
+    classificationCounts: {
+      type: 'object',
+      required: ['NORMAL', 'GIFT', 'TEST', 'UNCLASSIFIED'],
+      properties: { NORMAL: { type: 'integer' }, GIFT: { type: 'integer' }, TEST: { type: 'integer' }, UNCLASSIFIED: { type: 'integer' } },
+    },
     statusCounts: { type: 'object', properties: Object.fromEntries(orderStatusEnum.map(status => [status, { type: 'integer' }])), required: orderStatusEnum },
     paymentReviewCount: { type: 'integer' },
     metrics: {
@@ -198,6 +207,7 @@ const adminOrderStatsSchema = {
         shippedOrders: { type: 'integer' },
         refundedOrders: { type: 'integer' },
         totalRevenue: { type: 'number' },
+        historicalUnclassifiedRevenue: { type: 'number' },
         currency: { type: 'string' },
         totalOrdersTrend: { type: 'number' },
         paidOrdersTrend: { type: 'number' },
@@ -228,6 +238,7 @@ const adminOrderStatsSchema = {
 // ============================================================================
 
 export const orderFilterProperties = {
+  classification: { type: 'string', enum: ['NORMAL', 'GIFT', 'TEST', 'UNCLASSIFIED'] },
   customerId: { type: 'string', minLength: 1, description: 'Exact customer user ID' },
   status: { type: 'string', enum: orderStatusEnum, description: 'Filter by order status' },
   statuses: { type: 'string', minLength: 1, maxLength: 256, description: 'Filter by a comma-separated list of order statuses; cannot be combined with status' },
@@ -278,6 +289,7 @@ const adminOrderPrintSchema = {
   type: 'object',
   properties: {
     orderNumber: { type: 'string' },
+    classification: classificationSchema,
     status: { type: 'string', enum: orderStatusEnum },
     paymentStatus: { type: 'string', enum: paymentStatusEnum, nullable: true },
     paymentMethod: { type: 'string', nullable: true },

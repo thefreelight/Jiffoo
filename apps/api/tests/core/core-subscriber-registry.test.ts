@@ -46,12 +46,14 @@ describe('the core subscriber registry', () => {
     expect(subscribed.sort()).toEqual([...published].sort());
   });
 
-  it('resolves an unknown type and a version other than 1 to null', () => {
+  it('resolves unknown types and versions to null while accepting guest cancellation events', () => {
     expect(coreSubscriberFor('does.not.exist', 1)).toBeNull();
     expect(coreSubscriberFor('order.cancelled', 0)).toBeNull();
-    expect(coreSubscriberFor('order.cancelled', 2)).toBeNull();
+    expect(coreSubscriberFor('order.cancelled', 2)).toBe(notifyOrderCancelled);
+    expect(coreSubscriberFor('order.cancelled', 3)).toBeNull();
     expect(coreSubscribersFor('does.not.exist', 1)).toEqual([]);
-    expect(coreSubscribersFor('order.cancelled', 2)).toEqual([]);
+    expect(coreSubscribersFor('order.cancelled', 2)).toEqual([notifyOrderCancelled]);
+    expect(coreSubscribersFor('order.cancelled', 3)).toEqual([]);
   });
 
   it('publishes the registry as a frozen table that the lookups read', () => {
@@ -94,6 +96,7 @@ describe('the notification vocabulary', () => {
       'password_reset',
       'staff_invite',
       'order_confirmation',
+      'guest_order_recovery',
       'payment_received',
       'shipped',
       'cancelled',

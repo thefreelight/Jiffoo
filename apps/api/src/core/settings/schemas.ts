@@ -41,6 +41,7 @@ const settingsSchema = {
       items: { type: 'string' },
       description: 'Uppercase country codes that require state and postal code when shipping address is provided',
     },
+    'checkout.guest_enabled': { type: 'boolean', description: 'Allow guest checkout and creation of new guest sessions' },
   },
   additionalProperties: settingValueSchema,
   description: 'System settings key-value map. Known keys are listed explicitly; custom keys are allowed.',

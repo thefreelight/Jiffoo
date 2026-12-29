@@ -4,6 +4,7 @@ import { classifyAvailability, type ShopAvailability } from '@/lib/availability'
 import { coreAuthRejection, safeCoreFailure } from '@/lib/core-errors';
 import { randomBytes } from 'node:crypto';
 import { IDENTITY_BINDING_COOKIE, IDENTITY_BINDING_SECONDS, identityStartPath, identityConnectionPath } from '@/lib/social-auth';
+import { GUEST_ACCESS_COOKIE, GUEST_SESSION_COOKIE, guestCookie } from '@/lib/guest-contract';
 import {
   ACCESS_COOKIE, REFRESH_COOKIE, REFRESH_SECONDS, ORIGIN_ERROR,
   allowedBffRoute, cookieOptions, stripTokens,
@@ -50,9 +51,55 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   }
   const path = `/${(await params).path.join('/')}`;
   if (!allowedBffRoute(request.method, path)) return NextResponse.json({ success: false, error: { code: 'NOT_FOUND' } }, { status: 404 });
-  const upstreamPath = `${path}${request.nextUrl.search}`;
+  const guestCartRead = path === '/cart' && request.method === 'GET' && request.nextUrl.searchParams.get('owner') === 'guest';
+  const guestPayment = path.startsWith('/payments/') && request.nextUrl.searchParams.get('owner') === 'guest';
+  const upstreamPath = guestCartRead || guestPayment ? path : `${path}${request.nextUrl.search}`;
   const payload = request.method === 'GET' ? undefined : await request.text();
   const init: RequestInit = { method: request.method, ...(payload ? { body: payload, headers: { 'Content-Type': 'application/json' } } : {}) };
+  const guestCheckout = guestCookie(GUEST_SESSION_COOKIE, request.cookies.get(GUEST_SESSION_COOKIE)?.value);
+  const guestOrder = guestCookie(GUEST_ACCESS_COOKIE, request.cookies.get(GUEST_ACCESS_COOKIE)?.value);
+  const guestOnly = guestCartRead || guestPayment || path.startsWith('/checkout/guest/') || path.endsWith('/guest');
+  const cartRoute = path === '/cart' || path.startsWith('/cart/');
+  const quoteRoute = path.startsWith('/checkout/') && !path.startsWith('/checkout/guest/');
+  const paymentRoute = path.startsWith('/payments/');
+  const addressRoute = path === '/account/addresses' || path.startsWith('/account/addresses/');
+  const phase4 = guestOnly || cartRoute || quoteRoute || paymentRoute || addressRoute || path.endsWith('/claim');
+  let quoteOrigin: unknown;
+  let confirmedQuoteId: unknown;
+  if (request.method === 'POST' && (path === '/checkout/quotes' || path === '/checkout/confirm')) {
+    try {
+      const fields = JSON.parse(payload || '{}');
+      if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('Invalid checkout body');
+      delete fields.attributionToken;
+      if (path === '/checkout/quotes') {
+        quoteOrigin = fields.pluginPurchaseOriginId;
+        // The browser never chooses the attribution token. Core verifies the
+        // signed cookie token and binds it to this quotation.
+        const attribution = request.cookies.get('shop_attribution')?.value;
+        if (attribution) fields.attributionToken = attribution;
+      } else confirmedQuoteId = fields.quoteId;
+      init.body = JSON.stringify(fields);
+      if (!init.headers) init.headers = { 'Content-Type': 'application/json' };
+    } catch {
+      return NextResponse.json({ success: false, error: { code: 'VALIDATION_ERROR' } }, { status: 400 });
+    }
+  }
+  if (phase4) {
+    const headers = new Headers(init.headers);
+    if (request.method !== 'GET') headers.set('Origin', storefrontOrigin());
+    const forwarded = cartRoute || quoteRoute || paymentRoute || path.endsWith('/guest')
+      ? [guestCheckout, ...((paymentRoute || path.endsWith('/guest')) ? [guestOrder] : [])].filter(Boolean).join('; ') : '';
+    if (forwarded) headers.set('Cookie', forwarded);
+    const key = request.headers.get('idempotency-key');
+    if (path === '/checkout/confirm' && key) headers.set('Idempotency-Key', key);
+    const revision = request.headers.get('if-match');
+    if (addressRoute && revision) headers.set('If-Match', revision);
+    init.headers = headers;
+  }
+  if ((path.endsWith('/sessions') || path.endsWith('/recovery-exchanges')) && path.startsWith('/checkout/guest/')) {
+    try { init.body = JSON.stringify({ ...JSON.parse(payload || '{}'), mode: 'browser' }); }
+    catch { return NextResponse.json({ success: false, error: { code: 'VALIDATION_ERROR' } }, { status: 400 }); }
+  }
   let identityIntent: 'login' | 'link' | undefined;
   let binding: string | undefined;
   if (identityStartPath(path)) {
@@ -98,25 +145,12 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   }
   let access = request.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
-  let submittedOrigin: string | undefined;
-  if (path === '/orders' && request.method === 'POST' && payload) {
-    try {
-      const order = JSON.parse(payload);
-      delete order.attributionToken;
-      const attributionToken = request.cookies.get('shop_attribution')?.value;
-      if (attributionToken) order.attributionToken = attributionToken;
-      // Core validates this checkout snapshot against its customer-owned durable intent.
-      // A newer intent cookie from another tab must never replace it.
-      submittedOrigin = order.pluginPurchaseOriginId;
-      init.body = JSON.stringify(order);
-    } catch { return NextResponse.json({ success: false, error: { code: 'VALIDATION_ERROR' } }, { status: 400 }); }
-  }
   if (path === '/auth/refresh') {
     if (!refresh) return NextResponse.json({ success: false, error: { code: 'UNAUTHORIZED' } }, { status: 401 });
     init.body = JSON.stringify({ refresh_token: refresh });
     init.headers = { 'Content-Type': 'application/json' };
   }
-  const send = (token?: string) => shopApi(upstreamPath, identityIntent === 'login' ? undefined : token, init);
+  const send = (token?: string) => shopApi(upstreamPath, identityIntent === 'login' || guestOnly ? undefined : token, init);
   if (path === '/auth/logout') {
     const upstream = await send(access);
     const unavailable = await classifyAvailability(upstream);
@@ -126,10 +160,10 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     clearTokens(response);
     return response;
   }
-  const authenticated = path.startsWith('/account') || path === '/auth/change-password' ||
+  const authenticated = !guestOnly && (path.startsWith('/account') || path === '/auth/change-password' ||
     path === '/auth/identity/connections' || identityConnectionPath(path) || identityIntent === 'link' || path === '/auth/identity/exchange' && Boolean(access || refresh) ||
-    path.startsWith('/cart') || path.startsWith('/checkout') || path.startsWith('/orders') ||
-    path.startsWith('/payments') || path.startsWith('/plugin-pages/') && Boolean(access || refresh);
+    ((cartRoute && path !== '/cart/merge') || quoteRoute || paymentRoute ? Boolean(access || refresh) || !guestCheckout && !(paymentRoute && guestOrder) : false) ||
+    path === '/cart/merge' || path.startsWith('/orders') || path.startsWith('/plugin-pages/') && Boolean(access || refresh));
   let renewed: Tokens | undefined;
   if (authenticated && !access && !refresh) return NextResponse.json({ success: false, error: { code: 'UNAUTHORIZED' } }, { status: 401 });
   let upstream = access || !authenticated ? await send(access) : new Response(null, { status: 401 });
@@ -173,6 +207,18 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     ? { success: true, data: { intent: 'login', returnTo: body.data.returnTo, user: body.data.auth?.user } }
     : stripTokens(body);
   const response = NextResponse.json(publicBody, { status: upstream.status });
+  if (phase4) {
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    const etag = upstream.headers.get('etag');
+    if (addressRoute && etag && /^"\d{1,19}"$/.test(etag)) response.headers.set('ETag', etag);
+    if (path === '/cart/merge' || path.startsWith('/checkout/guest/')) {
+      for (const cookie of upstream.headers.getSetCookie()) {
+        if (/^jiffoo_guest_(?:checkout|order_access)=/.test(cookie) && /;\s*HttpOnly(?:;|$)/i.test(cookie)
+          && !/;\s*Domain=/i.test(cookie)) response.headers.append('Set-Cookie', cookie);
+      }
+    }
+  }
   if (path.startsWith('/auth/identity')) response.headers.set('Cache-Control', 'no-store');
   if (identityStartPath(path) && upstream.ok && binding) {
     if (identityIntent === 'login') clearTokens(response);
@@ -189,9 +235,20 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   if (path.endsWith('/purchase-origins') && upstream.ok && typeof body.data?.id === 'string') {
     response.cookies.set(PURCHASE_ORIGIN_COOKIE, JSON.stringify({ id: body.data.id }), cookieOptions(storefrontOrigin(), 24 * 60 * 60));
   }
-  if (path === '/orders' && request.method === 'POST' && upstream.ok && submittedOrigin
-    && submittedOrigin === purchaseOriginId(request.cookies.get(PURCHASE_ORIGIN_COOKIE)?.value)) {
-    response.cookies.set(PURCHASE_ORIGIN_COOKIE, '', cookieOptions(storefrontOrigin(), 0));
+  // Bind cleanup to the quote that used the current purchase origin, never another tab's quote.
+  const boundOriginCookie = 'shop_quote_purchase_origin';
+  if (path === '/checkout/quotes' && upstream.ok && typeof body.data?.quoteId === 'string') {
+    const source = quoteOrigin;
+    if (source && source === purchaseOriginId(request.cookies.get(PURCHASE_ORIGIN_COOKIE)?.value)) {
+      response.cookies.set(boundOriginCookie, `${body.data.quoteId}:${source}`, cookieOptions(storefrontOrigin(), 3600));
+    }
+  }
+  if (path === '/checkout/confirm' && upstream.ok && typeof confirmedQuoteId === 'string') {
+    const origin = purchaseOriginId(request.cookies.get(PURCHASE_ORIGIN_COOKIE)?.value);
+    if (origin && request.cookies.get(boundOriginCookie)?.value === `${confirmedQuoteId}:${origin}`) {
+      response.cookies.set(boundOriginCookie, '', cookieOptions(storefrontOrigin(), 0));
+      response.cookies.set(PURCHASE_ORIGIN_COOKIE, '', cookieOptions(storefrontOrigin(), 0));
+    }
   }
   if (refreshRejected) clearTokens(response);
   if (upstream.ok && ['/auth/login', '/auth/register'].includes(path)) {
@@ -217,4 +274,5 @@ async function guardedHandle(request: NextRequest, context: Params): Promise<Nex
 export const GET = guardedHandle;
 export const POST = guardedHandle;
 export const PUT = guardedHandle;
+export const PATCH = guardedHandle;
 export const DELETE = guardedHandle;

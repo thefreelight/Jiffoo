@@ -20,6 +20,8 @@ const users = new Map([
   ['bob@example.test', { token: 'BOB_PRIVATE_TOKEN', username: 'Bob private profile', email: 'bob@example.test', locale: 'en', emailVerified: false, count: 7 }],
 ]);
 const orderId = 'cm9abcdefghijklmnopqrstuv';
+const quoteId = 'a32a869a-83b9-4bfd-90b4-bbf287248cb6';
+const confirmationDigest = 'a'.repeat(64);
 const address = { firstName: 'Retained', lastName: 'Buyer', phone: '+1-555-0100', addressLine1: '1 Real HTTP Road', addressLine2: '', city: 'Boston', state: 'MA', postalCode: '02101', country: 'US' };
 const orders: Array<{ id: string; owner: string }> = [];
 const sessionOrders: string[] = [];
@@ -27,7 +29,7 @@ let arrivals = new Set<string>();
 let releaseProfiles: (() => void) | undefined;
 let profileLatch: Promise<void> | undefined;
 const product = { id: 'cm8abcdefghijklmnopqrstuv', slug: 'fixture-product', name: 'Fixture product', description: null, categoryName: null, categorySlug: null, requiresShipping: true, price: 10, stock: 20, images: [], variants: [{ id: 'cm7abcdefghijklmnopqrstuv', name: 'Standard', skuCode: 'SKU', salePrice: 10, stock: 20, attributes: null }] };
-function cartFor(name: string, count: number) { return { items: [{ id: 'cm6abcdefghijklmnopqrstuv', productId: product.id, variantId: product.variants[0].id, productName: `${name} private cart`, variantName: 'Standard', requiresShipping: true, price: 10, quantity: count, maxQuantity: 20, subtotal: count * 10 }], itemCount: count, subtotal: count * 10 }; }
+function cartFor(name: string, count: number) { return { id: 'fixture-cart', revision: '1', items: [{ id: 'cm6abcdefghijklmnopqrstuv', productId: product.id, variantId: product.variants[0].id, productName: `${name} private cart`, variantName: 'Standard', requiresShipping: true, price: 10, quantity: count, maxQuantity: 20, subtotal: count * 10 }], itemCount: count, subtotal: count * 10 }; }
 function orderFor(id: string) { return { id, orderNumber: 'JF-20261005-0001', createdAt: '2026-10-05T00:00:00Z', status: 'PENDING', paymentStatus: 'PENDING', paymentInstructions: null, paymentSessionId: null, items: [], shippingAddress: address, currency: 'USD', subtotalAmount: 30, shippingAmount: 0, taxAmount: 0, totalAmount: 30, taxInclusive: false, shippingMethod: { label: 'Free shipping' }, shipments: [], cancelReason: null, cancelledAt: null, unpaidExpiresAt: null }; }
 const calls: Array<{ path: string; authorization?: string }> = [];
 
@@ -63,11 +65,26 @@ beforeAll(async () => {
         send({ username: user.username, email: user.email, locale: user.locale, emailVerified: user.emailVerified }); return;
       }
       if (path === '/api/v1/cart') { send(user ? cartFor(user.username, user.count) : null, user ? 200 : 401); return; }
-      if (path === '/api/v1/orders' && req.method === 'POST') { orders.push({ id: orderId, owner: user!.token }); send(orderFor(orderId)); return; }
+      if (path === '/api/v1/account/addresses') { send({ revision: '0', defaultAddressId: null, items: [] }); return; }
       if (path === '/api/v1/orders') { send({ items: orders.filter((order) => order.owner === user?.token).map((order) => orderFor(order.id)), page: 1, totalPages: 1, total: orders.length }); return; }
       if (path === `/api/v1/orders/${orderId}`) { send(orderFor(orderId)); return; }
       if (path === '/api/v1/checkout/quote') { send({ currency: 'USD', subtotal: '30.00', shippingOptions: [{ id: 'free', label: 'Free shipping', amount: '0.00' }], paymentMethods: [{ providerSlug: 'manual', displayName: 'Manual payment' }], tax: '0.00', total: '30.00' }); return; }
-      if (path === '/api/v1/payments/create-session') { let raw = ''; for await (const chunk of req) raw += chunk; sessionOrders.push(JSON.parse(raw).orderId); send({ action: { type: 'instructions' } }); return; }
+      if (path === '/api/v1/checkout/quotes' && req.method === 'POST') {
+        let raw = ''; for await (const chunk of req) raw += chunk;
+        expect(JSON.parse(raw).source).toEqual({ type: 'CART', cartId: 'fixture-cart', revision: '1' });
+        send({ quoteId, confirmationDigest, expiresAt: new Date(Date.now() + 60_000).toISOString(), currency: 'USD', lines: [
+          { productId: product.id, variantId: product.variants[0].id, quantity: user!.count, unitPriceMinor: '1000', discountMinor: '0', taxMinor: '0' },
+        ], totals: { subtotalMinor: '3000', discountMinor: '0', shippingMinor: '0', taxMinor: '0', totalMinor: '3000', taxInclusive: false },
+        shipping: { id: 'free', label: 'Free shipping' }, payment: { paymentMethod: 'manual' }, fulfillment: {} }, 201); return;
+      }
+      if (path === '/api/v1/checkout/confirm' && req.method === 'POST') {
+        let raw = ''; for await (const chunk of req) raw += chunk;
+        expect(JSON.parse(raw)).toEqual({ quoteId, confirmationDigest });
+        expect(req.headers['idempotency-key']).toBeTruthy();
+        orders.push({ id: orderId, owner: user!.token });
+        send({ order: orderFor(orderId), replayed: false }, 201); return;
+      }
+      if (path === '/api/v1/payments/create-session' || path === '/api/v1/payments/resume') { let raw = ''; for await (const chunk of req) raw += chunk; sessionOrders.push(JSON.parse(raw).orderId); send({ action: { type: 'instructions' } }); return; }
       send(null, 404); return;
     }
     if (refreshOnly && path !== '/api/v1/auth/refresh') {
@@ -191,7 +208,7 @@ async function quotePage(page: Page) {
   await page.getByRole('combobox', { name: 'Country', exact: true }).selectOption('US');
 }
 
-it('G2 real checkout retries a 429 or 503 payment session with exactly one HTTP-created order and the same order id', async () => {
+it('G2 real checkout recovers after a 429 or 503 payment session using the existing order', async () => {
   for (const failure of [429, 503]) {
     orders.length = 0; sessionOrders.length = 0;
     const page = await signedInPage();
@@ -200,15 +217,17 @@ it('G2 real checkout retries a 429 or 503 payment session with exactly one HTTP-
       await page.getByRole('button', { name: 'Get shipping options' }).click();
       await page.getByRole('radio', { name: /Free shipping/ }).check();
       await page.getByRole('radio', { name: 'Manual payment' }).check();
+      await page.getByRole('button', { name: 'Review purchase', exact: true }).click();
       status = failure; sessionFailure = true;
       await page.getByRole('button', { name: /^Pay /, exact: false }).click();
       await browserExpect(page.getByRole('main').getByRole('alert')).toContainText(failure === 429 ? 'Too many requests' : 'Shop temporarily unavailable');
       expect(orders).toHaveLength(1);
       expect(sessionOrders).toEqual([orderId]);
       await browserExpect(page.getByLabel('First name')).toHaveValue(address.firstName);
-      await browserExpect(page.getByRole('button', { name: /^Pay /, exact: false })).toBeEnabled({ timeout: 10000 });
+      await page.getByRole('link', { name: 'View order', exact: true }).click();
+      await browserExpect(page).toHaveURL(new RegExp(`/en/account/orders/${orderId}$`));
       expect(sessionOrders).toEqual([orderId]);
-      await page.getByRole('button', { name: /^Pay /, exact: false }).click();
+      await page.getByRole('button', { name: 'Continue payment', exact: true }).click();
       await browserExpect(page).toHaveURL(new RegExp(`/en/checkout/complete\\?order=${orderId}$`));
       const response = await page.request.get(`${shop}/bff/orders`);
       expect((await response.json()).data.items).toHaveLength(1);

@@ -57,12 +57,12 @@ def run(batch, expect_fresh):
 
     before = snapshot()
     assert before["detail"]["variantStock"] == stock and before["availability"]["present"]
-    payload = {"items": [{"productId": PRODUCT, "variantId": VARIANT, "quantity": stock}],
-               "expectedTotal": str(Decimal(price) * stock), "shippingOptionId": shipping,
-               "shippingAddress": ADDRESS, "paymentMethod": "manual-payment", "idempotencyKey": key}
+    quote = ops["purchase_quote"](shop, customer, [{"productId": PRODUCT, "variantId": VARIANT, "quantity": stock}], ADDRESS, shipping)
+    assert quote["currency"] == "USD" and Decimal(quote["totals"]["totalMinor"]) == Decimal(price) * stock * 100
+    payload = ops["confirmation_input"](quote)
     order = None
     try:
-        order = checked(shop, "/api/v1/orders", "POST", payload, customer, statuses=(201,))["data"]["id"]
+        order = checked(shop, "/api/v1/checkout/confirm", "POST", payload, customer, statuses=(201,), purchase_key=key)["data"]["order"]["id"]
         deducted = snapshot()
         deducted_stock = database_stock()
     finally:

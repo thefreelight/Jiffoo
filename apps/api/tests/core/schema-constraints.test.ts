@@ -25,7 +25,8 @@ const RAW_ONLY_BUSINESS_INDEXES = [
   'products_spucode_lower_key',
   'orders_orderNumber_trgm_idx',
   'orders_id_trgm_idx',
-  'refunds_one_completed_per_capture',
+  'refund_ledger_single_success',
+  'customer_addresses_one_explicit_default',
   'users_email_trgm_idx',
   'users_username_trgm_idx',
 ];
@@ -48,7 +49,7 @@ const NEW_INDEXES = [
   'orders_paymentStatus_status_createdAt_idx',
   'orders_status_createdAt_idx',
   'orders_totalAmount_id_idx',
-  'orders_userId_idempotencyKey_key',
+  'orders_purchasePrincipalKey_idempotencyKey_key',
   'payment_ledger_succeeded_refund_required_idx',
   'payments_orderId_createdAt_idx',
   'payments_status_reviewResolution_idx',
@@ -175,6 +176,8 @@ it('keeps the raw-only business indexes that the schema engine cannot express', 
       [RAW_ONLY_BUSINESS_INDEXES],
     )).rows.map(row => row.indexname);
     expect([...rows].sort()).toEqual([...RAW_ONLY_BUSINESS_INDEXES].sort());
+    const legacy = await client.query(`SELECT to_regclass('public.refunds_one_completed_per_capture') AS name`);
+    expect(legacy.rows[0]?.name).toBeNull();
   } finally {
     await client.end();
   }
@@ -189,10 +192,10 @@ it('creates every index of the data reliability migration', async () => {
     )).rows.map(row => row.indexname);
     expect([...rows].sort()).toEqual([...NEW_INDEXES].sort());
     const scoped = (await client.query(
-      `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'orders_userId_idempotencyKey_key'`,
+      `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'orders_purchasePrincipalKey_idempotencyKey_key'`,
     )).rows[0]?.indexdef ?? '';
     expect(scoped).toContain('UNIQUE');
-    expect(scoped).toContain('"userId"');
+    expect(scoped).toContain('"purchasePrincipalKey"');
     expect(scoped).toContain('"idempotencyKey"');
     const productSort = await indexColumns(client, 'products_createdAt_id_idx');
     expect(productSort).toEqual(['"createdAt"', 'id']);
@@ -273,8 +276,8 @@ it('scopes the order idempotency key to its customer', async () => {
     );
   const insertOrder = (id: string, userId: string) =>
     client.query(
-      `INSERT INTO orders (id, "userId", order_number, "subtotalAmount", "totalAmount", "updatedAt", "idempotencyKey")
-       VALUES ($1, $2, $3, 0, 0, now(), $4)`,
+      `INSERT INTO orders (id, "userId", order_number, "subtotalAmount", "totalAmount", "updatedAt", "idempotencyKey", "purchasePrincipalKey")
+       VALUES ($1, $2, $3, 0, 0, now(), $4, 'ACCOUNT:' || $2)`,
       [id, userId, `SCHEMA-${id}`, key],
     );
   try {

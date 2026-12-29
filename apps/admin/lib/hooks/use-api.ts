@@ -223,8 +223,8 @@ export function useOrders(params: PaginationParams = {}, resolveDates?: () => Pi
   return useQuery({
     queryKey: [...queryKeys.orders, params],
     queryFn: async () => {
-      const { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses } = { ...params, ...resolveDates?.() };
-      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, params.paymentStatus, params.paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses });
+      const { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, classification } = { ...params, ...resolveDates?.() };
+      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, params.paymentStatus, params.paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, ...(classification ? { classification } : {}) });
       const data = unwrapApiResponse(response);
       return {
         data: data.items || [],
@@ -331,31 +331,6 @@ export function useCancelOrder() {
       queryClient.invalidateQueries({ queryKey: queryKeys.orderStats });
       queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard });
       toast.success(t('merchant.orders.detailView.cancelledToast'));
-    },
-    onError: (error: unknown) => {
-      toast.error(getErrorMessage(error));
-    },
-  });
-}
-
-export function useRefundOrder() {
-  const t = useT();
-  const queryClient = useQueryClient();
-  const { getErrorMessage } = useLocalizedApiFeedback();
-
-  return useMutation({
-    mutationFn: async ({ id, data, paymentId, providerPaymentId }: { id: string; data: { reason?: string; idempotencyKey: string; reference: string }; paymentId?: string; providerPaymentId?: string }) => {
-      const response = paymentId
-        ? await ordersApi.resolveRefundRequiredPayment(id, { paymentId, providerPaymentId: providerPaymentId!, reference: data.reference, idempotencyKey: data.idempotencyKey })
-        : await ordersApi.refundOrder(id, data);
-      return unwrapApiResponse(response);
-    },
-    onSuccess: (_, { id }) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.orders });
-      queryClient.invalidateQueries({ queryKey: queryKeys.order(id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.orderStats });
-      queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard });
-      toast.success(t('merchant.orders.refund.recorded'));
     },
     onError: (error: unknown) => {
       toast.error(getErrorMessage(error));

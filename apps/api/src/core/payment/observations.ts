@@ -11,6 +11,7 @@ import { paymentNow } from './clock';
 import { paymentAttemptStatusSets, writePaymentAudit } from './service';
 import { CacheService } from '@/core/cache/service';
 import type { NotificationTransaction } from '@/core/notifications/service';
+import { readPaymentOrderAccountPolicy } from '@/core/order/payment-boundary';
 
 const clearLease = { claimToken: null, claimedBy: null, leaseUntil: null };
 /**
@@ -112,6 +113,10 @@ export async function applyPreparedPaymentFact(
   let reason = prepared.reason;
   if (identity) { await lockOrder(transaction, identity.orderId); await lockPayment(transaction, identity.id); }
   const locked = identity ? await transaction.payment.findUniqueOrThrow({ where: { id: identity.id } }) : null;
+  if (!reason && identity && fact.account.environment !== 'test') {
+    const order = await readPaymentOrderAccountPolicy(transaction, identity.orderId);
+    if (order?.classification === 'TEST') reason = 'test_order_live_payment';
+  }
   if (!reason && locked?.sessionId && locked.sessionId !== fact.sessionId) reason = 'session_mismatch';
   if (!reason && locked) for (const capture of [...fact.captures].sort((a, b) => a.providerPaymentId.localeCompare(b.providerPaymentId))) {
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${locked.providerKey + ':' + capture.providerPaymentId}, 0))::text`;

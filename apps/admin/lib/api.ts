@@ -134,9 +134,11 @@ export interface ProductStatsData {
 }
 
 export interface OrderStatsData {
+  classificationCounts?: Record<import('./order-classification').OrderClassificationFilter, number>;
   statusCounts: Record<string, number>;
   paymentReviewCount: number;
   metrics: {
+    historicalUnclassifiedRevenue?: number;
     totalOrders: number;
     paidOrders: number;
     shippedOrders: number;
@@ -177,6 +179,7 @@ export interface PaginationParams {
   search?: string;
   status?: string;
   statuses?: string;
+  classification?: import('./order-classification').OrderClassificationFilter;
   role?: string;
   productType?: string;
   paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED';
@@ -376,14 +379,22 @@ export interface OrderPrintAmounts { subtotalAmount: number; shippingAmount: num
 export interface OrderPrintShipment { carrier: string | null; trackingNumber: string | null; shippedAt: string | null }
 export interface OrderPrintOrder {
   orderNumber: string; status: string; paymentStatus: string | null; paymentMethod: string | null;
+  classification?: import('./order-classification').OrderClassification | null;
   createdAt: string; currency: string; customer: OrderPrintCustomer; shippingAddress: OrderPrintAddress | null;
   items: OrderPrintItem[]; amounts: OrderPrintAmounts; shipment: OrderPrintShipment | null; paymentRequiresReview: boolean;
 }
 export interface OrderPrintResult { matched: number; truncated: boolean; orders: OrderPrintOrder[] }
 export interface OrderPrintRequest { selection: OrderPrintSelection; sort?: { sortBy: 'createdAt' | 'totalAmount'; sortOrder: 'asc' | 'desc' } }
 export const ordersApi = {
+  refundBalances: async (id: string) => unwrapApiResponse(await apiClient.get<{ captures: import('./refund-contract').RefundCapture[] }>(`/admin/orders/${encodeURIComponent(id)}/refunds`)),
+  recordCaptureRefund: async (id: string, body: { captureId: string; amount: string; currency: string; reason?: string; reference: string; referenceNamespace: string }, key: string) =>
+    unwrapApiResponse(await apiClient.post(`/admin/orders/${encodeURIComponent(id)}/refunds`, body, { headers: { 'Idempotency-Key': key } })),
+  requestProviderRefund: async (id: string, body: { captureId: string; amount: string; currency: string; reason?: string }, key: string) =>
+    unwrapApiResponse(await apiClient.post<{ request: import('./refund-contract').RefundRequest }>(`/admin/orders/${encodeURIComponent(id)}/refund-requests`, body, { headers: { 'Idempotency-Key': key } })),
+  providerRefundRequest: async (id: string, requestId: string) =>
+    unwrapApiResponse(await apiClient.get<{ request: import('./refund-contract').RefundRequest }>(`/admin/orders/${encodeURIComponent(id)}/refund-requests/${encodeURIComponent(requestId)}`)),
   neighbors: (id: string, params: import('./order-list-state').OrderListQuery, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/orders/${id}/neighbors`, { params, signal }),
-  getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId' | 'statuses'> = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
+  getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId' | 'statuses' | 'classification'> = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
     apiClient.get('/admin/orders', { params: { page, limit, status, search, paymentStatus, paymentReview, ...options } }),
 
   export: async (selection: { mode: 'ids'; ids: string[] } | { mode: 'filter'; filter: PaginationParams; excludeIds?: string[] }, sort: Pick<PaginationParams, 'sortBy' | 'sortOrder'>, locale: string) => {
@@ -422,10 +433,6 @@ export const ordersApi = {
   cancelOrder: (id: string, cancelReason: string): Promise<ApiResponse<OrderDetail>> =>
     apiClient.post(`/admin/orders/${id}/cancel`, { cancelReason }),
 
-  refundOrder: (id: string, data: { reason?: string; idempotencyKey: string; reference: string }): Promise<ApiResponse<OrderDetail>> =>
-    apiClient.post(`/admin/orders/${id}/refund`, data),
-  resolveRefundRequiredPayment: (id: string, data: { paymentId: string; providerPaymentId: string; idempotencyKey: string; reference: string }): Promise<ApiResponse<OrderDetail>> =>
-    apiClient.post(`/admin/orders/${id}/refund-required-payment`, data),
 };
 
 // Users API

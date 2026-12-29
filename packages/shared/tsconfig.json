@@ -31,6 +31,7 @@
     "../plugin-bridge/src/**/*.ts",
     "src/**/*",
     "src/**/*.json",
+    "contracts/phase4.openapi.json",
     "config/**/*",
     "api/**/*",
     "utils/**/*",

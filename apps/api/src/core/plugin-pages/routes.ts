@@ -176,8 +176,8 @@ export async function pluginPageRoutes(app: FastifyInstance) {
       await limit(`purchase:${user.id}`, 30);
       const result = await prisma.$transaction(async tx => {
         const candidate = await currentPage(tx, request.params.slug, 'shop', request.body.pageId);
-        await tx.$queryRaw`SELECT id FROM public.plugin_installations WHERE id = ${candidate.installation.id} FOR SHARE`;
         await tx.$queryRaw`SELECT id FROM public.users WHERE id = ${user.id} FOR SHARE`;
+        await tx.$queryRaw`SELECT id FROM public.plugin_installations WHERE id = ${candidate.installation.id} FOR SHARE`;
         const live = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
         if (!live.isActive || live.removedAt || live.sessionVersion !== user.sessionVersion) throw new ApiError('SESSION_REVOKED');
         const { installation, page } = await currentPage(tx, request.params.slug, 'shop', request.body.pageId);

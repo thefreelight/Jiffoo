@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { attributionV1Methods } from '@jiffoo/shared';
+import { attributionV1Methods, isEventVersion, promotionV1Methods, refundV1Methods } from '@jiffoo/shared';
 import { ApiError } from '@/utils/api-errors';
-import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, paymentV2Methods, shippingV1Methods, taxV1Methods, isEventKey, PLUGIN_CONTRACT_VERSIONS, type PluginContext, type PluginEntryModule, type EventSubscription, type PluginEvent, type PluginEventHandler } from '@jiffoo/shared';
+import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, paymentV2Methods, shippingV1Methods, taxV1Methods, PLUGIN_CONTRACT_VERSIONS, type PluginContext, type PluginEntryModule, type EventSubscription, type PluginEvent, type PluginEventHandler } from '@jiffoo/shared';
 import { redactPluginText } from '@/core/extensions/shared/config-crypto';
 import { decodePaymentWebhook, PAYMENT_WEBHOOK_WIRE_LIMIT } from './payment-webhook-wire';
 import { assertNoLegacyPluginMigrations } from './plugin-module-loader';
@@ -27,8 +27,8 @@ type RuntimeOptions = {
   callService?: (request: PluginServiceCall) => Promise<ServiceResult<unknown>>;
   listPaidOrders?: (request: { from: string; to: string; cursor?: string | null; limit?: number }) => Promise<{ items: PaidOrder[]; nextCursor: string | null; from: string; to: string }>;
 };
-const contractMethods = { payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods } as const;
-const requiredMethods: Record<keyof typeof contractMethods, string[]> = { payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'] };
+const contractMethods = { refund: refundV1Methods, payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods, promotion: promotionV1Methods } as const;
+const requiredMethods: Record<keyof typeof contractMethods, string[]> = { refund: ['describe', 'request', 'queryByRequestKey'], payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'], promotion: ['qualify'] };
 const eventHandlers = new Map<string, Map<string, PluginEventHandler>>();
 
 export async function invokeEventHandler(installationId: string, event: PluginEvent): Promise<void> {
@@ -75,7 +75,7 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
     http: { route: (route) => app.route({ method: route.method as any, url: route.path, handler: (request, reply) => withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => route.handler(request, reply))) }) },
     events: { subscribe: (eventType, version, handler) => {
       const key = `${eventType}:${version}`;
-      if (!registering || !isEventKey(eventType) || version !== 1 || typeof handler !== 'function') throw new Error(`Invalid event registration ${key}`);
+      if (!registering || !isEventVersion(eventType, version) || typeof handler !== 'function') throw new Error(`Invalid event registration ${key}`);
       if (!options.subscriptions.some((entry) => entry.type === eventType && entry.version === version)) throw new Error(`Undeclared event subscription ${key}`);
       if (handlers.has(key)) throw new Error(`Duplicate event handler ${key}`);
       handlers.set(key, event => withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => handler(event as any))));
@@ -91,7 +91,7 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
       implemented.add(`${name}:v${version}`);
       for (const [method, handler] of Object.entries(implementation)) {
         if (!(method in methods) || typeof handler !== 'function') throw new Error(`Unknown ${name} v${version} method ${method}`);
-        const webhook = name === 'payment' && method === 'handleWebhook';
+        const webhook = (name === 'payment' || name === 'refund') && method === 'handleWebhook';
         app.post(`/__contracts/${name}/v${version}/${method}`, webhook ? { bodyLimit: PAYMENT_WEBHOOK_WIRE_LIMIT } : {}, async (request: FastifyRequest, reply: FastifyReply) => {
           try {
             return reply.send(await withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => handler(webhook ? decodePaymentWebhook(request.body) : request.body))));
@@ -137,6 +137,23 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
       },
     },
     commerce: {
+      purchase: {
+        propose: request => prisma.$transaction(async tx => {
+          const scope = await assertTaskOperation(tx, options.installationId);
+          if (scope.principal?.type !== 'customer') throw new ApiError('FORBIDDEN');
+          return hostCapabilityAdapters().proposePurchase(tx, options.installationId, options.generation, scope.principal.id, request);
+        }),
+      },
+      promotions: {
+        publish: request => prisma.$transaction(async tx => {
+          if (!options.declaredContracts.some(entry => entry.name === 'promotion' && entry.version === 1)) {
+            throw new ApiError('PLUGIN_SERVICE_DEPENDENCY_INVALID');
+          }
+          const scope = await assertTaskOperation(tx, options.installationId);
+          await hostCapabilityAdapters().requirePluginAction(tx, options.installationId, scope.principal, 'commerce.promotions.publish');
+          return hostCapabilityAdapters().publishPromotion(tx, { id: options.installationId, generation: options.generation }, request);
+        }),
+      },
       products: {
         getVariants: async request => {
           if (!options.getVariants) throw new ApiError('PLUGIN_SERVICE_DEPENDENCY_INVALID');

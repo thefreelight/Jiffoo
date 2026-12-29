@@ -112,7 +112,9 @@ export async function adminNotificationRoutes(fastify: FastifyInstance) {
     const { idempotencyKey } = request.body as { idempotencyKey: string };
     const original = await prisma.notification.findUnique({ where: { id } });
     if (!original) return sendError(reply, 404, 'NOT_FOUND', 'Notification not found');
-    if (original.type === 'password_reset') return sendError(reply, 409, 'NOT_RESENDABLE', 'Password reset notifications cannot be resent');
+    if (original.type === 'password_reset' || original.type === 'guest_order_recovery') {
+      return sendError(reply, 409, 'NOT_RESENDABLE', 'Recovery notifications cannot be resent');
+    }
     const dedupKey = `notification:resend:${id}:${idempotencyKey}`;
     const resentId = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM public.notifications WHERE id = ${id} FOR UPDATE`;

@@ -10,36 +10,53 @@ const origin = 'http://127.0.0.1:3003';
 const source = 'a89b8122-6346-4da0-b302-aec0b60b4185';
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
-async function order(cookieOrigin: string | undefined, key: string, checkoutOrigin?: string) {
+async function quote(cookieOrigin: string | undefined, checkoutOrigin?: string, cookieAttribution?: string, clientAttribution?: string) {
   vi.stubEnv('STOREFRONT_URL', origin);
-  vi.mocked(shopApi).mockResolvedValue(Response.json({ success: true, data: { id: 'order' } }));
-  const request = new NextRequest(`${origin}/bff/orders`, { method: 'POST', headers: {
+  vi.mocked(shopApi).mockResolvedValue(Response.json({ success: true, data: { quoteId: 'quote-id' } }, { status: 201 }));
+  const request = new NextRequest(`${origin}/bff/checkout/quotes`, { method: 'POST', headers: {
     Origin: origin, 'Content-Type': 'application/json',
-    Cookie: `${ACCESS_COOKIE}=core-token; ${PURCHASE_ORIGIN_COOKIE}=${encodeURIComponent(JSON.stringify({ id: cookieOrigin }))}`,
-  }, body: JSON.stringify({ idempotencyKey: key, ...(checkoutOrigin ? { pluginPurchaseOriginId: checkoutOrigin } : {}) }) });
-  const response = await POST(request, { params: Promise.resolve({ path: ['orders'] }) });
+    Cookie: `${ACCESS_COOKIE}=core-token; ${PURCHASE_ORIGIN_COOKIE}=${encodeURIComponent(JSON.stringify({ id: cookieOrigin }))}${cookieAttribution ? `; shop_attribution=${encodeURIComponent(cookieAttribution)}` : ''}`,
+  }, body: JSON.stringify({ pluginPurchaseOriginId: checkoutOrigin, attributionToken: clientAttribution }) });
+  const response = await POST(request, { params: Promise.resolve({ path: ['checkout', 'quotes'] }) });
   return { response, sent: JSON.parse(String(vi.mocked(shopApi).mock.calls.at(-1)![2]!.body)) };
 }
 
-it('retains the checkout snapshot on exact retries after clearing the consumed cookie', async () => {
-  const first = await order(source, 'first-order', source);
-  expect(first.response.status).toBe(200);
+it('binds the purchase origin on the quote and clears only the origin consumed by confirmation', async () => {
+  const first = await quote(source, source);
+  expect(first.response.status).toBe(201);
   expect(first.sent.pluginPurchaseOriginId).toBe(source);
-  expect(first.response.cookies.get(PURCHASE_ORIGIN_COOKIE)?.value).toBe('');
-  expect((await order(undefined, 'first-order', source)).sent.pluginPurchaseOriginId).toBe(source);
+  const bound = first.response.cookies.get('shop_quote_purchase_origin')!.value;
+  const request = new NextRequest(`${origin}/bff/checkout/confirm`, { method: 'POST', headers: { Origin: origin,
+    'Idempotency-Key': 'fixture-key', Cookie: `${ACCESS_COOKIE}=core-token; ${PURCHASE_ORIGIN_COOKIE}=${encodeURIComponent(JSON.stringify({ id: source }))}; shop_quote_purchase_origin=${encodeURIComponent(bound)}` },
+    body: JSON.stringify({ quoteId: 'quote-id', confirmationDigest: 'digest', attributionToken: 'forged-on-confirm' }) });
+  vi.mocked(shopApi).mockResolvedValue(Response.json({ success: true, data: { order: { id: 'existing-order' } } }, { status: 201 }));
+  const result = await POST(request, { params: Promise.resolve({ path: ['checkout', 'confirm'] }) });
+  expect(result.cookies.get(PURCHASE_ORIGIN_COOKIE)?.value).toBe('');
+  expect(new Headers(vi.mocked(shopApi).mock.calls.at(-1)![2]!.headers).get('Idempotency-Key')).toBe('fixture-key');
+  expect(JSON.parse(String(vi.mocked(shopApi).mock.calls.at(-1)![2]!.body))).toEqual({ quoteId: 'quote-id', confirmationDigest: 'digest' });
+});
+
+it('forwards only the protected cookie attribution independently of the checked-out plugin origin', async () => {
+  const result = await quote(source, source, 'signed.cookie.token', 'forged-body-token');
+  expect(result.sent).toMatchObject({ pluginPurchaseOriginId: source, attributionToken: 'signed.cookie.token' });
+  expect(result.response.cookies.get('shop_quote_purchase_origin')?.value).toBe(`quote-id:${source}`);
+  expect((await quote(source, source, undefined, 'body-only-token')).sent).not.toHaveProperty('attributionToken');
+  const ordinary = await quote(source, undefined, 'signed.cookie.token', 'forged-body-token');
+  expect(ordinary.sent).toEqual({ attributionToken: 'signed.cookie.token' });
+  expect(ordinary.response.cookies.get('shop_quote_purchase_origin')).toBeUndefined();
 });
 
 it('does not infer an ordinary order source from a different tab cookie', async () => {
-  const next = await order(source, 'second-order');
-  expect(next.response.status).toBe(200);
+  const next = await quote(source);
+  expect(next.response.status).toBe(201);
   expect(next.sent).not.toHaveProperty('pluginPurchaseOriginId');
 });
 
 it('does not replace an open checkout source or erase a newer tab intent', async () => {
   const newer = 'b89b8122-6346-4da0-b302-aec0b60b4185';
-  const first = await order(newer, 'first-order', source);
+  const first = await quote(newer, source);
   expect(first.sent.pluginPurchaseOriginId).toBe(source);
-  expect(first.response.cookies.get(PURCHASE_ORIGIN_COOKIE)).toBeUndefined();
+  expect(first.response.cookies.get('shop_quote_purchase_origin')).toBeUndefined();
 });
 
 it('ignores malformed intent cookies when taking a checkout snapshot', () => {

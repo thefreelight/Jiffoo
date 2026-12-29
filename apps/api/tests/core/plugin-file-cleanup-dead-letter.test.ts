@@ -148,6 +148,7 @@ it('a dead cleanup row is never claimed again', async () => {
 it('a cleanup row that succeeds before the budget stays pending, releases the quota and keeps the tombstone', async () => {
   const objectKey = `private/${installationId}/CUSTOMER/${randomUUID()}`;
   const { file, cleanup } = await seed(objectKey, 12);
+  await prisma.pluginFileCleanup.update({ where: { id: cleanup.id }, data: { nextAttemptAt: new Date(0) } });
   const { store, deleted } = successfulStore();
   await new PluginStorageService(store).cleanup();
   const row = await prisma.pluginFileCleanup.findUniqueOrThrow({ where: { id: cleanup.id } });

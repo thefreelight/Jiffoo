@@ -23,6 +23,17 @@ is a Git-conflict-avoidance measure only; it is not a seniority relation.
 
 ## 0. The state of the line
 
+### Phase 4 Core transaction contracts
+
+- The Shop strips client-supplied attribution and forwards the protected referral cookie only at quote creation. Core verifies and snapshots referral facts in the quote without storing the token, and copies that snapshot at confirmation. The plugin purchase origin remains a distinct authorization record.
+- Customer order detail exposes only refund amount, currency, time and customer-facing status. Admin provider actions require the Core per-capture `canRequestProviderRefund` verdict, with authorization and adapter eligibility rechecked on execution.
+
+- Contract of record: `packages/shared/contracts/phase4.openapi.json`, with reproducible consumer examples in `packages/shared/contracts/phase4.fixtures.json`. Core owns the binding quotation, order confirmation, cart revisions, address ownership and refund balances. Browser recovery navigates through the configured storefront fragment; the API does not redirect a verifier token.
+- `/checkout/quote` is a discovery preview. `POST /orders` has been removed; every order write requires `/checkout/quotes` and `/checkout/confirm` (or the authorized Admin quote and confirm routes). The Order writer locks and verifies the persisted quote independently. Existing order reads, cancellation and payment recovery remain independent of quotes.
+- Core returns inventory for new cancelled orders from the original sale ledger, including orders with both tracked and untracked lines. Historical non-quoted orders retain their existing cancellation behavior.
+- Classification is set on authorized placement and never reassigned through the API. Guest order events support version 2, while existing version 1 payloads continue to be delivered. Each partial refund has an independent event identity.
+- Campaign configuration and specialized promotion eligibility stay in the authorized extension. Provider refund `refund` v1 is opt-in and does not authorize external operations on an unverified adapter.
+
 ### Phase 4A Self-Hosted order and checkout integration
 
 - Baseline: `1b9ae3f1a539f5496cbff1a60f50c4206746c157`; certified ancestor `98e398b042a5b3c1c746ba8e28b6c8bcbc27b6bf`; read-only reference `8a470a0f3b4fc57a14c535564c8e17b8de26a82f`.

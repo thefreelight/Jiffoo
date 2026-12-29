@@ -70,13 +70,18 @@ try:
         query_window(f"quotes-{round_no}", quotes)
         query_window(f"quotesWithTax-{round_no}", lambda: quotes(shipping))
     if not exists and not args.quote_only:
+        def bind_placement_quote():
+            quote = ops["purchase_quote"](shop, token,
+                [{"productId":"perf-v1-product-4","variantId":"perf-v1-variant-4-1","quantity":1}], address, shipping)
+            assert quote["currency"] == "USD" and quote["totals"]["totalMinor"] == "121"
+            return ops["confirmation_input"](quote)
+
+        payload = query_window("bindingQuote", bind_placement_quote)
+
         def place():
-            payload = {"items":[{"productId":"perf-v1-product-4","variantId":"perf-v1-variant-4-1","quantity":1}],
-                       "expectedTotal":"1.21","shippingOptionId":shipping,"shippingAddress":address,
-                       "paymentMethod":"manual-payment","idempotencyKey":"perf-v1-placement-profile"}
-            code, ms, body = ops["request"](shop,"/api/v1/orders","POST",payload,token)
+            code, ms, body = ops["request"](shop,"/api/v1/checkout/confirm","POST",payload,token,purchase_key="perf-v1-placement-profile")
             assert code == 201
-            return {"http":code,"ms":round(ms,3),"orderNumber":json.loads(body)["data"]["orderNumber"]}
+            return {"http":code,"ms":round(ms,3),"orderNumber":json.loads(body)["data"]["order"]["orderNumber"]}
         query_window("orderPlacement", place)
 finally:
     for name in ("log_min_duration_statement","log_parameter_max_length","log_line_prefix"):
@@ -117,4 +122,4 @@ for label,start,end,data in windows:
                    "topRelationOperations":[[verb,table,n] for (verb,table),n in shapes.most_common(12)],
                    "topRepeatedShapes":[[verb,table,n] for ((verb,table),_),n in repeated.most_common(12)]})
 ops["write_result"]("checkout-sql-v2", {"source": manifest["source"], "backendImageId": manifest["services"]["api-1"]["imageId"],
-    "workload": "Golden v1, ten serial quotes per phase, unchanged placement anchor", "notes": "API SQL counts are bounded-window observations; no raw PostgreSQL logs copied. Timings can overlap and nested spans are not additive.", "results": result})
+    "workload": "Golden v1, ten serial previews per phase and separately measured binding quote and confirmation", "notes": "API SQL counts are bounded-window observations; no raw PostgreSQL logs copied. Timings can overlap and nested spans are not additive.", "results": result})

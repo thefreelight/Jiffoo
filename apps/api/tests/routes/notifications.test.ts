@@ -91,12 +91,27 @@ describe('Persisted notifications', () => {
     await fs.rm(failFile, { force: true });
   });
 
+  async function databaseNow() {
+    const [{ now }] = await prisma.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+    return now.getTime();
+  }
+
+  async function awaitDue(id: string) {
+    await vi.waitFor(async () => {
+      const [{ due }] = await prisma.$queryRaw<Array<{ due: boolean }>>`
+        SELECT "nextAttemptAt" <= clock_timestamp() AT TIME ZONE 'UTC' AS due FROM public.notifications WHERE id = ${id}`;
+      expect(due).toBe(true);
+    }, { timeout: 5000, interval: 50 });
+  }
+
   async function pending(type: NotificationType = 'payment_received', secret?: { link: string }) {
-    return prisma.$transaction((tx) => createNotification(
+    const row = await prisma.$transaction((tx) => createNotification(
       tx, type, customerId, 'notification-test@example.com',
       { orderId: 'order-notification-test', name: 'Test user' },
       { secret },
     ));
+    await awaitDue(row.id);
+    return row;
   }
   it.each(['rejected', 'unknown', 'throw'])('stops automatic retries after a %s send result', async mode => {
     await fs.writeFile(failFile, mode);
@@ -208,9 +223,8 @@ describe('Persisted notifications', () => {
 
   it('routes replayed commerce events to the order owner once per notification', async () => {
     const customer = await prisma.user.findUniqueOrThrow({ where: { id: customerId } });
-    const order = await createTestOrder({ userId: customerId, total: 19.99 });
     const contact = 'order-contact@example.test';
-    await prisma.order.update({ where: { id: order.id }, data: { customerEmail: contact } });
+    const order = await createTestOrder({ userId: customerId, total: 19.99, customerEmail: contact });
     await prisma.user.update({ where: { id: customerId }, data: { locale: 'zh-Hant' } });
     try {
       const { id, orderNumber } = order;
@@ -250,7 +264,7 @@ describe('Persisted notifications', () => {
       expect(current.attempts).toBe(attempts);
       expect(current.lastError).toContain('transport unavailable');
       expect(current.status).toBe(attempts === 5 ? 'FAILED' : 'PENDING');
-      if (attempts < 5) expect(current.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+      if (attempts < 5) expect(current.nextAttemptAt.getTime()).toBeGreaterThan(await databaseNow());
       else expect(current.secretJson).toBeNull();
     }
     expect(await calls()).toHaveLength(5);
@@ -287,8 +301,9 @@ describe('Persisted notifications', () => {
     expect(recovered.status).toBe('FAILED');
     expect(recovered.attempts).toBe(1);
     expect(recovered.lastError).toContain('UNKNOWN:');
-    expect(recovered.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
-    expect(recovered.nextAttemptAt.getTime()).toBeLessThan(Date.now() + 120_000);
+    const recoveredAt = await databaseNow();
+    expect(recovered.nextAttemptAt.getTime()).toBeGreaterThan(recoveredAt);
+    expect(recovered.nextAttemptAt.getTime()).toBeLessThan(recoveredAt + 120_000);
     // The rung passes and the recovered notification is delivered.
     await prisma.notification.update({ where: { id: item.id }, data: { nextAttemptAt: new Date(0) } });
     await deliverPendingNotifications();
@@ -359,6 +374,7 @@ describe('Persisted notifications', () => {
     });
     const responses = await Promise.all([resend(), resend()]);
     expect(responses.map(response => response.statusCode)).toEqual([201, 201]);
+    await awaitDue(responses[0].json().data.id);
     await deliverPendingNotifications();
     const copies = await prisma.notification.findMany({ where: { resentFromId: item.id } });
     expect(copies).toEqual([expect.objectContaining({ status: 'SENT', providerSlug: slug })]);
@@ -367,8 +383,9 @@ describe('Persisted notifications', () => {
 
   it('delivers a new notification when the Node clock lags behind the database', async () => {
     const item = await pending();
+    const now = await databaseNow();
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(Date.now() - 60_000));
+    vi.setSystemTime(new Date(now - 60_000));
     try {
       expect(await deliverPendingNotifications()).toBe(1);
       expect((await prisma.notification.findUniqueOrThrow({ where: { id: item.id } })).status).toBe('SENT');
@@ -460,6 +477,7 @@ describe('Persisted notifications', () => {
     expect(latestSecret.link).not.toBe(originalSecret.link);
     const invalid = await app.inject({ method: 'GET', url: `/api/v1/auth/verify-email?token=${oldToken}` });
     expect(invalid.statusCode).toBe(400);
+    await awaitDue(latest.id);
     await deliverPendingNotifications();
     expect((await calls()).some((call) => call.text.includes(latestSecret.link))).toBe(true);
     const valid = await app.inject({ method: 'GET', url: `/api/v1/auth/verify-email?token=${new URL(latestSecret.link).searchParams.get('token')}` });
@@ -485,6 +503,7 @@ describe('Persisted notifications', () => {
     expect(link).not.toBe(oldLink);
     expect(latest.resentFromId).toBe(original.id);
     expect(latest.subject + latest.html + latest.text).not.toContain(link);
+    await awaitDue(latest.id);
     await deliverPendingNotifications();
     expect((await calls()).some((call) => call.text.includes(link))).toBe(true);
     expect((await prisma.notification.findUniqueOrThrow({ where: { id: latest.id } })).secretJson).toBeNull();

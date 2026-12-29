@@ -14,8 +14,10 @@ import { createPaymentSession } from '@/core/payment/session';
 import { queryPaymentByRequestKey, recordPaymentSucceeded, recordPaymentFailed, reconcilePendingPayments } from '@/core/payment/reconciliation';
 import { withPaymentTestClock, paymentNow, PAYMENT_SESSION_LIFETIME_MS } from '@/core/payment/clock';
 import { OrderService } from '@/core/order/service';
-import { deliverCoreEvents } from '../helpers/core-events';
+import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { AdminOrderService } from '@/core/admin/order-management/service';
+import { listOrderRefunds, recordOfflineRefund } from '@/core/payment/refunds';
+import { reconcileProviderRefundRequests, reserveProviderRefund } from '@/core/payment/refund-requests';
 import { withOrderLockTestControl } from '@/core/shared/locks';
 import type { PaymentFact } from '@jiffoo/shared';
 import { cleanupPluginMigrationFixture } from '../helpers/plugin-migration-cleanup';
@@ -25,7 +27,7 @@ import { drainPluginInstallOperations } from '@/core/admin/extension-installer/p
 import { finishCoreProcess } from '@/infra/core-process';
 import { sharedProtection } from '@/infra/shared-protection';
 import { createTestApp } from '../helpers/create-test-app';
-import { createAdminWithToken, deleteTestUser } from '../helpers/auth';
+import { createAdminWithToken, createUserWithToken, deleteTestUser } from '../helpers/auth';
 import { createTestOrder, createTestOrderItem, createTestProduct, deleteTestProduct } from '../helpers/fixtures';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 import { snapshotPluginRows, assertPluginRowsUnchanged, restoreBuiltinRows } from '../helpers/plugin-db-snapshot';
@@ -53,6 +55,7 @@ const sessions = new Map<string, { orderId: string; requestKey: string; amountMi
 const alternateRequests = new Map<string, PaymentFact>();
 const blockedCreates = new Set<string>(), blockedPids = new Set<number>();
 const closedRequests = new Set<string>(), failingQueries = new Set<string>();
+const refundQueries = new Map<string, 'SUCCEEDED' | 'MISMATCH' | 'NOT_FOUND'>();
 const orderIds = new Set<string>(), productIds = new Set<string>(), clients = new Set<Client>(), bootNonces = new Set<string>();
 const reviewSessionIds = new Set<string>();
 const children = new Set<Awaited<ReturnType<typeof child>>>();
@@ -92,6 +95,13 @@ const server = createServer(async (request, response) => {
       : { account, requestKey: body.requestKey, sessionId: null, amountMinor: 2000, currency: 'USD', observedAt: new Date().toISOString(),
         status: 'not_found', captures: [], canStillBeCharged: false, requestClosed: closedRequests.has(body.requestKey) });
     if (failingQueries.has(body.requestKey)) { response.statusCode = 503; result = { error: 'Query unavailable' }; }
+  } else if (kind === 'refund-request') result = { error: 'Provider accepted the request but the response was lost' };
+  else if (kind === 'refund-query') {
+    const status = refundQueries.get(body.providerRequestKey) ?? 'NOT_FOUND';
+    const { pid: _pid, ...identity } = body;
+    result = { ...identity, amount: status === 'MISMATCH' ? '1' : identity.amount,
+      status: status === 'MISMATCH' ? 'SUCCEEDED' : status, observedAt: new Date().toISOString(),
+      providerRefundId: status === 'NOT_FOUND' ? null : 'provider:' + identity.providerRequestKey, requestClosed: status !== 'NOT_FOUND' };
   } else if (kind === 'verify') result = { verification: 'verified', events: [body.fact || { ...providerFact(body.sessionId, body.status), providerEventId: body.providerEventId }] };
   else result = { accepted: true };
   const item = { kind, body, response, result }; received.push(item); responses.add(response);
@@ -115,9 +125,17 @@ beforeAll(async () => {
       queryByRequestKey:input=>request('status',input),
       handleWebhook:input=>request('verify',JSON.parse(Buffer.from(input.rawBody).toString('utf8')))
     });
+    ctx.contracts.implement('refund',1,{
+      describe:()=>({account:${JSON.stringify(account)},idempotentSubmission:true,queryByRequestKey:true}),
+      request:input=>request('refund-request',input),
+      queryByRequestKey:input=>request('refund-query',input),
+      handleWebhook:input=>input.headers['x-fixture-refund-proof']?.[0]==='fixture-authorized'
+        ? {verification:'verified',events:[JSON.parse(Buffer.from(input.rawBody).toString('utf8'))]}
+        : {verification:'rejected'}
+    });
     ctx.events.subscribe('order.paid',1,event=>request('fulfillment',{orderId:event.data.orderId}));
   }};`;
-  await installFixturePlugin({ app, adminToken: admin.token, adminUserId: admin.user.id }, slug, 'payment', [{ name: 'payment', version: 2 }], source, { subscriptions: [{ type: 'order.paid', version: 1 }] });
+  await installFixturePlugin({ app, adminToken: admin.token, adminUserId: admin.user.id }, slug, 'payment', [{ name: 'payment', version: 2 }, { name: 'refund', version: 1 }], source, { subscriptions: [{ type: 'order.paid', version: 1 }] });
 });
 afterEach(async () => {
   if (failingQueries.size && app && admin) {
@@ -125,7 +143,7 @@ afterEach(async () => {
     const reset = await app.inject({ method: 'PATCH', url: `/api/v1/extensions/plugin/${slug}/instances/${installation.id}`, headers: admin.authHeader, payload: { config: {} } });
     expect(reset.statusCode).toBe(200);
   }
-  closedRequests.clear(); failingQueries.clear();
+  closedRequests.clear(); failingQueries.clear(); refundQueries.clear();
   alternateRequests.clear();
   blockedCreates.clear(); blockedPids.clear(); for (const request of received) respond(request);
   const stopped = await Promise.allSettled([...children].map(value => stopChild(value)));
@@ -139,7 +157,11 @@ afterEach(async () => {
   await prisma.adminAuditEvent.deleteMany({ where: { targetId: { in: [...orderIds, ...payments.map(row => row.id), ...sessions.keys(), ...reviewSessionIds] } } });
   await prisma.notification.deleteMany({ where: { relatedId: { in: [...orderIds] } } });
   await prisma.refundLedger.deleteMany({ where: { orderId: { in: [...orderIds] } } });
+  await prisma.providerRefundRequest.deleteMany({ where: { refund: { orderId: { in: [...orderIds] } } } });
+  await prisma.refundAllocation.deleteMany({ where: { orderId: { in: [...orderIds] } } });
+  await prisma.paymentLedger.deleteMany({ where: { orderId: { in: [...orderIds] }, eventType: 'REFUNDED' } });
   await prisma.refund.deleteMany({ where: { orderId: { in: [...orderIds] } } });
+  await prisma.refundObservation.deleteMany({ where: { capture: { orderId: { in: [...orderIds] } } } });
   await prisma.payment.updateMany({ where: { orderId: { in: [...orderIds] } }, data: { closureObservationId: null, closedAt: null } });
   await prisma.paymentObservation.deleteMany({ where: { OR: [{ paymentId: { in: payments.map(row => row.id) } }, { requestKey: { in: [...reviewSessionIds] } }] } }); reviewSessionIds.clear();
   await prisma.paymentLedger.deleteMany({ where: { orderId: { in: [...orderIds] } } });
@@ -363,6 +385,13 @@ it('B13 database guards reject invented, incomplete or mutated resolutions and r
   } finally { await Promise.allSettled([writer.end(), observer.end()]); clients.delete(writer); clients.delete(observer); }
 });
 async function counts(client: Client, orderId: string) {
+  const fresh = await prisma.$queryRaw<[{ count: number }]>`
+    SELECT count(*)::int AS count FROM public.event_deliveries d
+    JOIN public.event_records e ON e.id = d."eventId"
+    WHERE d."installationId" = 'core' AND d.status = 'PENDING' AND d.attempts = 0
+      AND e.type = 'payment.succeeded' AND e.data->>'orderId' = ${orderId}
+  `;
+  if (fresh[0].count === 1) await makeCoreDeliveryDue('payment.succeeded', orderId);
   await deliverCoreEvents();
   return (await client.query(`SELECT
     (SELECT count(*)::integer FROM event_records WHERE type='order.paid' AND "aggregateId"=$1) AS paid,
@@ -379,6 +408,38 @@ async function waitOrderLock(client: Client, blockerPid: number) {
   }
 }
 async function dispatch() { const engine = createWorkerEventDelivery('b11-event-worker'); try { await engine.runOnce(); await engine.drain(); } finally { await engine.stop(); } }
+async function dispatchPaidOrder(orderId: string) {
+  const installation = await prisma.pluginInstallation.findFirstOrThrow({ where: { pluginSlug: slug } });
+  const current = await prisma.eventDelivery.findMany({
+    where: { installationId: installation.id, event: { type: 'order.paid', aggregateId: orderId } },
+    select: { status: true, attempts: true },
+  });
+  expect(current).toHaveLength(1);
+  if (current[0].status === 'SUCCEEDED') {
+    expect(current[0].attempts).toBe(1);
+    return;
+  }
+  const due = await prisma.$queryRaw<Array<{ id: string }>>`
+    UPDATE public.event_deliveries AS delivery
+    SET "nextAttemptAt" = statement_timestamp() - interval '1 second'
+    FROM public.event_records AS event
+    WHERE delivery."eventId" = event.id AND delivery."installationId" = ${installation.id}
+      AND delivery.status = 'PENDING' AND delivery.attempts = 0
+      AND event.type = 'order.paid' AND event."aggregateId" = ${orderId}
+    RETURNING delivery.id
+  `;
+  expect(due).toHaveLength(1);
+  // Each worker poll can claim only one delivery per installation. Older
+  // deliveries may be ahead of this one, so observe the target, not the poll.
+  for (let poll = 0; poll < 25; poll++) {
+    await dispatch();
+    const target = await prisma.eventDelivery.findUniqueOrThrow({ where: { id: due[0].id } });
+    if (target.attempts === 0 && target.status === 'PENDING') continue;
+    expect(target).toMatchObject({ status: 'SUCCEEDED', attempts: 1 });
+    return;
+  }
+  throw new Error('The target paid-order delivery did not finish');
+}
 async function webhook(sessionId: string, status: 'succeeded' | 'failed') {
   reviewSessionIds.add(sessionId);
   return app.inject({ method: 'POST', url: '/api/v1/payments/webhook/' + slug, payload: { sessionId, status, providerEventId: 'webhook:' + randomUUID() } });
@@ -422,7 +483,7 @@ it('A two real query connections converge different success events to one paid t
     expect((await Promise.all([first,second])).filter(Boolean)).toHaveLength(1);
     expect(await counts(observer, item.id)).toEqual({ paid: 1, success: 1, notifications: 1 });
     await expect(prisma.paymentLedger.create({ data: { paymentId: row.id, orderId: item.id, eventType: 'SUCCEEDED', amount: 20, currency: 'USD', providerKey: row.providerKey, providerPaymentId: 'capture:' + row.sessionId, providerEventId: randomUUID() } })).rejects.toMatchObject({ code: 'P2002' });
-    await dispatch(); expect(received.filter(value => value.kind === 'fulfillment' && value.body.orderId === item.id)).toHaveLength(1);
+    await dispatchPaidOrder(item.id); expect(received.filter(value => value.kind === 'fulfillment' && value.body.orderId === item.id)).toHaveLength(1);
   } finally { await lock.query('ROLLBACK'); await Promise.allSettled([first,second]); }
 });
 it.each(['CREATED', 'FAILED', 'REFUNDED'])('capture identity is rejected on %s ledger facts', async eventType => {
@@ -548,7 +609,7 @@ it('C customer, admin and expiry cancellation restore inventory only once', asyn
 it('D a distinct late successful payment is ledgered for refund without more paid events or fulfillment', async () => {
   const [,observer] = await connections(), item = await order(), old = await payment(item.id);
   sessions.get(old.sessionId!)!.state = 'failed'; await queryPaymentByRequestKey(old.id);
-  const current = await payment(item.id); sessions.get(current.sessionId!)!.state = 'succeeded'; await queryPaymentByRequestKey(current.id); await dispatch();
+  const current = await payment(item.id); sessions.get(current.sessionId!)!.state = 'succeeded'; await queryPaymentByRequestKey(current.id); await dispatchPaidOrder(item.id);
   expect((await webhook(old.sessionId!,'succeeded')).statusCode).toBe(200); await dispatch();
   expect(await counts(observer,item.id)).toEqual({paid:1,success:1,notifications:1});
   expect(await prisma.paymentLedger.count({where:{orderId:item.id,eventType:'SUCCEEDED'}})).toBe(2);
@@ -638,7 +699,7 @@ it('H2 two real workers fence a stale reconciliation query without losing the su
     expect(await counts(observer,item.id)).toEqual({paid:1,success:1,notifications:1});
   } finally { blockedPids.clear();for(const request of received)respond(request);await stopChild(first);await stopChild(second); }
 });
-it('I two offline full refunds with different keys record one refund, conflict on the second key and restore inventory once', async () => {
+it('I two offline full refunds with different keys record one refund and never restore inventory', async () => {
   const [lock,observer]=await connections(),item=await order(),row=await payment(item.id);sessions.get(row.sessionId!)!.state='succeeded';await queryPaymentByRequestKey(row.id);
   const calls=received.length;await lock.query('BEGIN');await lock.query('SELECT id FROM orders WHERE id=$1 FOR UPDATE',[item.id]);
   const first=AdminOrderService.refundOrder(item.id,{idempotencyKey:randomUUID(),reference:'  offline-one  ',actorId:admin.user.id});
@@ -653,11 +714,122 @@ it('I two offline full refunds with different keys record one refund, conflict o
     expect(rejected.reason).toMatchObject({code:'PAYMENT_IDEMPOTENCY_CONFLICT'});
     expect(await prisma.refund.count({where:{paymentId:row.id,status:'COMPLETED'}})).toBe(1);
     expect(await prisma.refundLedger.count({where:{paymentId:row.id,eventType:'SUCCEEDED'}})).toBe(1);
-    expect((await observer.query('SELECT stock FROM product_variants WHERE id=$1',[item.variantId])).rows[0].stock).toBe(5);
+    expect((await observer.query('SELECT stock FROM product_variants WHERE id=$1',[item.variantId])).rows[0].stock).toBe(4);
     expect(received.length).toBe(calls);
     const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } });
-    await expect(observer.query(`INSERT INTO refunds(id,"paymentId","orderId","paymentLedgerId",amount,status,reference,"idempotencyKey","updatedAt") VALUES($1,$2,$3,$5,20,'COMPLETED','duplicate',$4,clock_timestamp())`,[randomUUID(),row.id,item.id,randomUUID(),capture.id])).rejects.toMatchObject({code:'23505'});
+    await expect(observer.query(`INSERT INTO refunds(id,"paymentId","orderId","paymentLedgerId",amount,status,reference,"idempotencyKey","updatedAt") VALUES($1,$2,$3,$5,21,'COMPLETED','invalid',$4,clock_timestamp())`,[randomUUID(),row.id,item.id,randomUUID(),capture.id])).rejects.toMatchObject({code:'23514'});
   } finally {await lock.query('ROLLBACK');await Promise.allSettled([first,second]);}
+});
+it('Phase 4 serializes partial refund writers, binds replays to inputs, and closes only after the accepted balance is returned', async () => {
+  const [lock, observer] = await connections(), item = await order(), row = await payment(item.id);
+  sessions.get(row.sessionId!)!.state = 'succeeded';
+  await queryPaymentByRequestKey(row.id);
+  const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } });
+  const input = { orderId: item.id, captureId: capture.id, currency: 'USD', amount: '1200', actorId: admin.user.id,
+    idempotencyKey: randomUUID(), reference: 'first-' + randomUUID() };
+  await lock.query('BEGIN');
+  await lock.query('SELECT id FROM orders WHERE id=$1 FOR UPDATE', [item.id]);
+  const first = recordOfflineRefund(input), second = recordOfflineRefund({ ...input, idempotencyKey: randomUUID(), reference: 'other-' + randomUUID() });
+  try {
+    await waitOrderLock(observer, (await lock.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    await lock.query('COMMIT');
+    const settled = await Promise.allSettled([first, second]);
+    expect(settled.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(settled.find(result => result.status === 'rejected')).toMatchObject({ reason: { code: 'PAYMENT_IDEMPOTENCY_CONFLICT' } });
+    if (settled[0].status === 'fulfilled') {
+      await expect(recordOfflineRefund(input)).resolves.toMatchObject({ replayed: true, refund: { id: settled[0].value.refund.id } });
+      await expect(recordOfflineRefund({ ...input, amount: '1100' })).rejects.toMatchObject({ code: 'PAYMENT_IDEMPOTENCY_CONFLICT' });
+    }
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ paymentStatus: 'PAID' });
+    const final = await recordOfflineRefund({ ...input, idempotencyKey: randomUUID(), reference: 'last-' + randomUUID(), amount: '800' });
+    expect(final.replayed).toBe(false);
+    expect(await listOrderRefunds(item.id)).toMatchObject({ captures: [{ refundedAmount: '2000', remainingRefundableAmount: '0' }] });
+    const customerRead = await app.inject({ method: 'GET', url: `/api/v1/orders/${item.id}`, headers: admin.authHeader });
+    expect(customerRead.statusCode, customerRead.body).toBe(200);
+    expect(customerRead.json().data.refunds).toEqual(expect.arrayContaining([
+      { status: 'completed', currency: 'USD', amount: '8.00', occurredAt: expect.any(String) },
+      { status: 'completed', currency: 'USD', amount: '12.00', occurredAt: expect.any(String) },
+    ]));
+    const other = await createUserWithToken();
+    try {
+      const denied = await app.inject({ method: 'GET', url: `/api/v1/orders/${item.id}`, headers: other.authHeader });
+      expect(denied.statusCode).toBe(404);
+      expect(denied.json().data).toBeUndefined();
+    } finally { await deleteTestUser(other.user.id); }
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ paymentStatus: 'REFUNDED' });
+    expect(await prisma.refundLedger.count({ where: { orderId: item.id, eventType: 'SUCCEEDED' } })).toBe(2);
+    expect(await prisma.eventRecord.count({ where: { aggregateId: item.id, type: 'order.refunded' } })).toBe(2);
+    expect((await observer.query('SELECT stock FROM product_variants WHERE id=$1', [item.variantId])).rows[0].stock).toBe(4);
+  } finally { await lock.query('ROLLBACK'); await Promise.allSettled([first, second]); }
+});
+it('Phase 4 holds provider UNKNOWN exposure and queries only the original stable request after response loss', async () => {
+  const item = await order(), row = await payment(item.id);
+  sessions.get(row.sessionId!)!.state = 'succeeded';
+  await queryPaymentByRequestKey(row.id);
+  const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } });
+  const input = { orderId: item.id, captureId: capture.id, currency: 'USD', amount: '1200', actorId: admin.user.id, idempotencyKey: randomUUID() };
+  const balances = async () => (await app.inject({ method: 'GET', url: `/api/v1/admin/orders/${item.id}/refunds`, headers: admin.authHeader })).json().data;
+  expect(await balances()).toMatchObject({ captures: [{ captureId: capture.id, canRequestProviderRefund: true }] });
+  const installation = await prisma.pluginInstallation.findFirstOrThrow({ where: { pluginSlug: slug } });
+  const binding = { installationId: installation.id, providerKey: row.providerKey };
+  await prisma.paymentProviderBinding.delete({ where: { installationId_providerKey: binding } });
+  try {
+    expect(await balances()).toMatchObject({ captures: [{ captureId: capture.id, canRequestProviderRefund: false }] });
+    await expect(reserveProviderRefund(input)).rejects.toMatchObject({ code: 'PLUGIN_DISABLED' });
+  } finally {
+    await prisma.paymentProviderBinding.create({ data: binding });
+  }
+  const queued = await reserveProviderRefund(input);
+  await expect(reserveProviderRefund(input)).resolves.toMatchObject({ replayed: true, request: { id: queued.request.id } });
+  const pendingView = await app.inject({ method: 'GET', url: `/api/v1/orders/${item.id}`, headers: admin.authHeader });
+  expect(pendingView.statusCode, pendingView.body).toBe(200);
+  expect(pendingView.json().data.refunds).toEqual([
+    { status: 'pending', amount: '12.00', currency: 'USD', occurredAt: expect.any(String) },
+  ]);
+  await expect(recordOfflineRefund({ ...input, idempotencyKey: randomUUID(), reference: 'offline', amount: '900' })).rejects.toMatchObject({ code: 'PAYMENT_IDEMPOTENCY_CONFLICT' });
+  const present = () => prisma.providerRefundRequest.findUniqueOrThrow({ where: { id: queued.request.id } });
+  // Isolate this poll from timestamp rounding and from the wall-clock schedule.
+  // Only a never-claimed fixture is made due; the persisted key, lease and
+  // transport outcome are still handled entirely by the real worker.
+  const due = await prisma.$executeRaw`
+    UPDATE public.provider_refund_requests SET "nextReconcileAt" = statement_timestamp() - interval '1 second'
+    WHERE id = ${queued.request.id}::uuid AND status = 'QUEUED' AND attempts = 0 AND "leaseUntil" IS NULL
+  `;
+  expect(due).toBe(1);
+  expect(await reconcileProviderRefundRequests('b11-refund')).toBe(1);
+  const unknown = await present();
+  expect(unknown.status).toBe('UNKNOWN');
+  expect(await listOrderRefunds(item.id)).toMatchObject({ captures: [{ pendingRefundAmount: '1200', remainingRefundableAmount: '800' }] });
+  await prisma.providerRefundRequest.update({ where: { id: unknown.id }, data: { nextReconcileAt: new Date(0) } });
+  refundQueries.set(unknown.providerRequestKey, 'MISMATCH');
+  expect(await reconcileProviderRefundRequests('b11-refund')).toBe(1);
+  expect((await present()).status).toBe('UNKNOWN');
+  await prisma.providerRefundRequest.update({ where: { id: unknown.id }, data: { nextReconcileAt: new Date(0) } });
+  refundQueries.set(unknown.providerRequestKey, 'SUCCEEDED');
+  expect(await reconcileProviderRefundRequests('b11-refund')).toBe(1);
+  expect((await present()).status).toBe('SUCCEEDED');
+  const messages = received.filter(entry => entry.body.providerRequestKey === unknown.providerRequestKey);
+  expect(messages.map(entry => entry.kind)).toEqual(['refund-request', 'refund-query', 'refund-query']);
+  expect(await prisma.refundLedger.count({ where: { refundId: unknown.refundId, eventType: 'SUCCEEDED' } })).toBe(1);
+  expect(await prisma.refundObservation.count({ where: { captureId: capture.id, verification: 'MISMATCH' } })).toBe(1);
+});
+it('Phase 4 settles externally initiated refunds only through verified provider facts and deduplicates repeated callbacks', async () => {
+  const item = await order(), row = await payment(item.id);
+  sessions.get(row.sessionId!)!.state = 'succeeded';
+  await queryPaymentByRequestKey(row.id);
+  const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } });
+  const url = `/api/v1/payments/webhook/refunds/${slug}`;
+  const body = { account, providerPaymentId: capture.providerPaymentId, providerRefundId: 'external:' + randomUUID(),
+    providerRequestKey: null, amount: '400', currency: 'USD', status: 'SUCCEEDED', observedAt: new Date().toISOString(), requestClosed: true };
+  expect((await app.inject({ method: 'POST', url, payload: body })).statusCode).toBe(401);
+  const submit = () => app.inject({ method: 'POST', url, headers: { 'x-fixture-refund-proof': 'fixture-authorized' }, payload: body });
+  expect((await submit()).statusCode).toBe(200);
+  expect((await submit()).statusCode).toBe(200);
+  expect(await prisma.refund.findMany({ where: { paymentLedgerId: capture.id } })).toMatchObject([{
+    origin: 'PROVIDER_OBSERVED', status: 'COMPLETED', providerRefundId: body.providerRefundId,
+  }]);
+  expect(await prisma.refundLedger.count({ where: { orderId: item.id, eventType: 'SUCCEEDED' } })).toBe(1);
+  expect(await listOrderRefunds(item.id)).toMatchObject({ captures: [{ refundedAmount: '400', remainingRefundableAmount: '1600' }] });
 });
 it('G/J elapsed lifetime never closes a v2 request; only a complete query supplies closure proof', async () => {
   const [, observer] = await connections(), item = await order();
@@ -787,13 +959,16 @@ it('v2 E capture identity is account-scoped and a same-account cross-order bindi
 it('v2 F a second capture on one session has its own offline resolution and no additional paid outputs', async () => {
   const [, observer] = await connections(), item = await order(), row = await payment(item.id);
   const session = sessions.get(row.sessionId!)!; session.state = 'succeeded';
-  await queryPaymentByRequestKey(row.id); await dispatch();
+  await queryPaymentByRequestKey(row.id);
+  await dispatchPaidOrder(item.id);
+  const fulfilled = () => received.filter(value => value.kind === 'fulfillment' && value.body.orderId === item.id);
+  expect(fulfilled()).toHaveLength(1);
   session.captures = ['capture:' + row.sessionId, 'second-capture'];
   await queryPaymentByRequestKey(row.id); await queryPaymentByRequestKey(row.id); await dispatch();
   expect(await prisma.paymentLedger.count({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } })).toBe(2);
   expect(await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, providerPaymentId: 'second-capture' } })).toMatchObject({ refundRequired: true });
   expect(await counts(observer, item.id)).toEqual({ paid: 1, success: 1, notifications: 1 });
-  expect(received.filter(value => value.kind === 'fulfillment' && value.body.orderId === item.id)).toHaveLength(1);
+  expect(fulfilled()).toHaveLength(1);
   const refund = await app.inject({ method: 'POST', url: '/api/v1/admin/orders/' + item.id + '/refund-required-payment', headers: admin.authHeader,
     payload: { paymentId: row.id, providerPaymentId: 'second-capture', reference: '  second-capture-proof  ', idempotencyKey: randomUUID() } });
   expect(refund.statusCode).toBe(200);

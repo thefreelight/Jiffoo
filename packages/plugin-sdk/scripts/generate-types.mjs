@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const shared = path.join(root, 'packages/shared/src');
+const contracts = ['payment', 'shipping', 'tax', 'fulfillment', 'notification', 'identity', 'attribution', 'promotion', 'refund'];
 const files = [
   'extensions/plugin-contract.ts', 'events/registry.ts',
-  ...['payment', 'shipping', 'tax', 'fulfillment', 'notification', 'identity', 'attribution'].map(name => `extensions/contracts/${name}-v${name === 'notification' ? 3 : name === 'payment' ? 2 : 1}.ts`),
+  ...contracts.map(name => `extensions/contracts/${name}-v${name === 'notification' ? 3 : name === 'payment' ? 2 : 1}.ts`),
 ].map(name => path.join(shared, name));
 const lifecyclePath = path.join(root, 'apps/api/src/core/admin/plugin-management/lifecycle-hooks.ts');
 const runtimePath = path.join(root, 'apps/api/src/core/extensions/runtime/contract-v1-runtime.ts');
@@ -49,7 +50,10 @@ export function generateSnapshot() {
   for (const event of events) lines.push(`  ${JSON.stringify(event.name)}: ${outputType(event, source(eventSource))};`);
   lines.push('}', 'declare const eventRegistry: { readonly [K in keyof EventPayloadMap]: { _output: EventPayloadMap[K] } };',
     'export type EventKey = keyof typeof eventRegistry;', "export type EventPayload<K extends EventKey> = (typeof eventRegistry)[K]['_output'];");
-  for (const name of ['EventSubscription', 'PluginEvent', 'PluginEventHandler']) lines.push(declaration(eventSource, name).getText());
+  lines.push('export interface EventPayloadV2Map {');
+  for (const event of properties(eventSource, 'eventRegistryV2')) lines.push(`  ${JSON.stringify(event.name)}: ${outputType(event, source(eventSource))};`);
+  lines.push('}', 'export type VersionedEventPayload<K extends EventKey, V extends EventVersion> = V extends 2 ? K extends keyof EventPayloadV2Map ? EventPayloadV2Map[K] : never : EventPayload<K>;');
+  for (const name of ['EventVersion', 'EventSubscription', 'PluginEvent', 'PluginEventHandler']) lines.push(declaration(eventSource, name).getText());
   for (const name of ['PluginFileReference', 'PluginStorageOptions', 'PluginStorage']) lines.push(declaration(files[0], name).getFullText().trim());
   for (const name of ['TaskPrincipal', 'TaskInput', 'TaskFinalFailureInput', 'TaskHandlerOptions', 'TaskStatus', 'PluginTasks', 'PluginDatabaseJson', 'PluginDatabaseParameter', 'PluginDatabaseOptions', 'PluginDatabaseResult', 'PluginDatabaseTransaction', 'PluginDatabase', 'PluginContext', 'PluginEntryModule', 'PluginBusinessErrorResponse', 'PluginMigrationDeclaration', 'PluginDatabaseDeclaration']) lines.push(declaration(files[0], name).getFullText().trim());
   lines.push('export declare class TaskPermanentError extends Error { readonly code: string; constructor(code: string, message: string); }');
@@ -73,8 +77,11 @@ export function generateSnapshot() {
     'PluginServiceDeclaration', 'PluginServiceDependencyDeclaration', 'PluginApiVersionRange', 'PluginLifecycleDeclaration', 'PluginManifest'])
     lines.push(declaration(files[0], name).getFullText().trim());
   // The types a generated service client compiles against.
+  const promotionSource = path.join(shared, 'extensions/contracts/promotion-v1.ts');
+  const publication = checker.getTypeAtLocation(variable(promotionSource, 'promotionPublicationSchema').name);
+  lines.push(`export type PromotionPublication = ${render(checker.getTypeOfSymbolAtLocation(publication.getProperty('_input'), source(promotionSource)))};`);
   for (const name of ['BoundPrincipal', 'ProviderOutcome', 'ServiceResult', 'ProviderInvocation', 'ProviderHandler', 'PluginServiceCall', 'PluginServices', 'PluginCommerce', 'PaidOrder', 'PurchasableVariant', 'PluginCustomer', 'PluginCustomers'])
-    lines.push(declaration(files[0], name).getFullText().trim());
+    lines.push(declaration(files[0], name).getFullText().trim().replace("import('./contracts/promotion-v1').PromotionPublication", 'PromotionPublication'));
   lines.push(`export type ApiErrorCode = ${render(checker.getTypeAtLocation(declaration(errorCodesPath, 'ApiErrorCode').name))};`);
   lines.push(declaration(lifecyclePath, 'LifecycleContext').getText());
   const hooks = checker.getTypeAtLocation(variable(files[0], 'PLUGIN_LIFECYCLE_HOOKS').name);
@@ -86,7 +93,7 @@ export function generateSnapshot() {
   lines.push('}', 'export type PluginModule = PluginEntryModule & PluginLifecycleExports;');
   const required = variable(runtimePath, 'requiredMethods').initializer;
   if (!ts.isObjectLiteralExpression(required)) throw new Error('Invalid canonical required methods');
-  for (const name of ['payment', 'shipping', 'tax', 'fulfillment', 'notification', 'identity', 'attribution']) {
+  for (const name of contracts) {
     const version = name === 'notification' ? 3 : name === 'payment' ? 2 : 1;
     const filename = path.join(shared, `extensions/contracts/${name}-v${version}.ts`);
     const title = name[0].toUpperCase() + name.slice(1);

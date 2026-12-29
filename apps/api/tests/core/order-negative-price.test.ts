@@ -12,8 +12,9 @@
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
+import { quoteFromItems } from '../helpers/purchase';
 import path from 'node:path';
-import { runOrderPlacement } from '@/core/order/pipeline';
+import { previewOrderPlacement } from '@/core/order/pipeline';
 import { CreateOrderSchema } from '@/core/order/types';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
@@ -101,23 +102,16 @@ describe('a price that is not a price', () => {
       idempotencyKey: randomUUID(),
     });
 
-    await expect(runOrderPlacement(userId, data)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(previewOrderPlacement(data, { userId, classification: 'NORMAL' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(await prisma.order.count({ where: { userId } })).toBe(0);
   });
 
   it('answers the request of a line with a negative price with the validation error', async () => {
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/v1/orders',
-      headers: { authorization: `Bearer ${userToken}` },
-      payload: {
-        items: [{ productId: negativeProduct.id, variantId: negativeProduct.variants[0].id, quantity: 1 }],
-        shippingAddress,
-        shippingOptionId: 'free-shipping:free',
-        paymentMethod: 'manual-payment',
-        expectedTotal: '0.00',
-        idempotencyKey: randomUUID(),
-      },
+    const response = await quoteFromItems(app, userToken, {
+      items: [{ productId: negativeProduct.id, variantId: negativeProduct.variants[0].id, quantity: 1 }],
+      shippingAddress,
+      shippingOptionId: 'free-shipping:free',
+      paymentMethod: 'manual-payment',
     });
 
     expect(response.statusCode).toBe(400);
@@ -142,7 +136,7 @@ describe('a price that is not a price', () => {
       idempotencyKey: randomUUID(),
     });
 
-    await expect(runOrderPlacement(userId, data)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(previewOrderPlacement(data, { userId, classification: 'NORMAL' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(await prisma.order.count({ where: { userId } })).toBe(0);
   });
 

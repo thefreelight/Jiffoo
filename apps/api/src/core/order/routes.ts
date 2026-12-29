@@ -4,40 +4,15 @@ import { sendMappedError } from '@/utils/api-errors';
  */
 
 import { FastifyInstance } from 'fastify';
-import { SharedProtectionUnavailable, sendProtectionUnavailable } from '@/infra/shared-protection';
-import { Prisma } from '@prisma/client';
 import { OrderService } from './service';
-import { InvalidOrderTransitionError } from './transition';
 import { dualAuthMiddleware } from '@/core/auth/middleware';
 import { sendSuccess, sendError } from '@/utils/response';
 import { orderSchemas } from './schemas';
-import { claimOrderPurchase, TrackingClaimError } from './tracking-claim';
-import { sendKnownError } from '@/utils/api-errors';
+import { claimOrderPurchase } from './tracking-claim';
 
 export async function orderRoutes(fastify: FastifyInstance) {
   // Apply dual auth (JWT or API token with checkout:create scope)
   fastify.addHook('onRequest', dualAuthMiddleware('checkout:create'));
-
-  // Create order
-  fastify.post('/', {
-    schema: {
-      tags: ['orders'],
-      summary: 'Create order',
-      description: 'Create a new order from the shopping cart or specified items',
-      security: [{ bearerAuth: [] }],
-      ...orderSchemas.createOrder,
-    }
-  }, async (request, reply) => {
-    try {
-      const payload = request.body as any;
-      const result = await OrderService.createOrder(
-        request.user!.id,
-        payload
-      );
-      // A replay returns the original order instead of creating a second one.
-      return sendSuccess(reply, result.order, undefined, result.replayed ? 200 : 201);
-    } catch (error) { return sendMappedError(reply, error); }
-  });
 
   // Get user orders
   fastify.get('/', {

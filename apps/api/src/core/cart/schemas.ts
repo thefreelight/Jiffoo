@@ -73,7 +73,8 @@ const cartSchema = {
   type: 'object',
   properties: {
     id: { type: 'string', description: 'Cart ID' },
-    userId: { type: 'string', description: 'User ID who owns the cart' },
+    userId: { type: ['string', 'null'], description: 'Customer account owner; null for a guest cart' },
+    revision: { type: 'string', pattern: '^(0|[1-9][0-9]*)$' },
     items: {
       type: 'array',
       items: cartItemSchema,
@@ -91,6 +92,7 @@ const cartSchema = {
   required: [
     'id',
     'userId',
+    'revision',
     'items',
     'total',
     'itemCount',

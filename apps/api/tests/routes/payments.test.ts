@@ -24,7 +24,7 @@ import { recordCoreDeliveryQueue } from '../helpers/queue-evidence';
 import { CORE_EVENT_TARGET } from '@/infra/events/core-subscriptions';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
 import { env } from '@/config/env';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { purchaseFromItems } from '../helpers/purchase';
 import * as paymentRuntime from '@/core/extensions/runtime/plugin-runtime';
 import { observePaymentFact } from '@/core/payment/observations';
 
@@ -56,13 +56,9 @@ describe('Payments Endpoints', () => {
 
   async function createOrder(paymentMethod: string, attributionToken?: string): Promise<string> {
     const items = [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }];
-    const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
-    const response = await app.inject({
-      method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` },
-      payload: {
-        items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod, expectedTotal, idempotencyKey: uuidv4(),
-        ...(attributionToken ? { attributionToken } : {}),
-      },
+    const response = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, {
+      items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod, idempotencyKey: uuidv4(),
+      ...(attributionToken ? { attributionToken } : {}),
     });
     expect(response.statusCode).toBe(201);
     return response.json().data.id as string;
@@ -118,19 +114,12 @@ describe('Payments Endpoints', () => {
       stock: 100,
     });
     const items = [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }];
-    const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
     // Create a test order
-    const orderResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/orders/',
-      headers: { authorization: `Bearer ${userToken}` },
-      payload: {
-        items,
-        shippingAddress: validShippingAddress,
-        ...checkoutSelection,
-        expectedTotal,
-        idempotencyKey: uuidv4(),
-      },
+    const orderResponse = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, {
+      items,
+      shippingAddress: validShippingAddress,
+      ...checkoutSelection,
+      idempotencyKey: uuidv4(),
     });
 
     expect(orderResponse.statusCode).toBe(201);
@@ -312,15 +301,10 @@ describe('Payments Endpoints', () => {
       const { token } = await createUserWithToken();
       const ownProduct = await createTestProduct({ name: `Return URL ${uuidv4()}`, price: 20, stock: 5 });
       const items = [{ productId: ownProduct.id, variantId: ownProduct.variants[0].id, quantity: 1 }];
-      const expectedTotal = await checkoutTotal(app, token, items, validShippingAddress, 'free-shipping:free');
-      const orderResponse = await app.inject({
-        method: 'POST', url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${token}` },
-        payload: {
-          items,
-          shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free',
-          paymentMethod: paymentFixtureSlug, expectedTotal, idempotencyKey: uuidv4(),
-        },
+      const orderResponse = await purchaseFromItems(app, { authorization: `Bearer ${token}` }, {
+        items,
+        shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free',
+        paymentMethod: paymentFixtureSlug, idempotencyKey: uuidv4(),
       });
       expect(orderResponse.statusCode).toBe(201);
       const orderId = orderResponse.json().data.id as string;

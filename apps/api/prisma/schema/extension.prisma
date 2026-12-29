@@ -383,6 +383,7 @@ model PluginInstallation {
   tasks           PluginTask[]
   pageSessions    PluginPageSession[]
   purchaseOrigins PluginPurchaseOrigin[]
+  promotions      Promotion[]
   storageQuotas   PluginStorageQuota[]
 
   @@unique([pluginSlug, instanceKey])

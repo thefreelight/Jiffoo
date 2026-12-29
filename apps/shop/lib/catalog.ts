@@ -12,6 +12,7 @@ export type StoreContext = {
   currency: string;
   timezone: string;
   checkoutCountriesRequireStatePostal?: string[];
+  guestCheckoutEnabled?: boolean;
   defaultLocale: ShopLocale;
   supportedLocales: ShopLocale[];
 };

@@ -1,9 +1,8 @@
-import { describe, expect, it, beforeAll, afterAll, vi } from 'vitest';
+import { describe, expect, it, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { orderPlacementStageNames, runOrderPlacement } from '@/core/order/pipeline';
-import { CreateOrderSchema } from '@/core/order/types';
+import { orderPlacementStageNames } from '@/core/order/pipeline';
 import {
   applyFulfillmentPolicySelection,
   clearFulfillmentPolicies,
@@ -31,7 +30,7 @@ import {
   deleteAllTestOrders,
   deleteAllTestProducts,
 } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { confirmQuote, purchaseFromItems, quoteFromItems } from '../helpers/purchase';
 import { restoreBuiltinRows, snapshotPluginRows } from '../helpers/plugin-db-snapshot';
 
 /** Model a store without tax while retaining its real shipping and payment providers. */
@@ -149,17 +148,15 @@ describe('the placement of a replayed request', () => {
     country: 'US',
   };
 
-  async function orderData(idempotencyKey: string) {
-    const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
-    const expectedTotal = await checkoutTotal(app, userToken, items, shippingAddress, 'free-shipping:free');
-    return CreateOrderSchema.parse({
-      items,
+  async function quoteOrder() {
+    const response = await quoteFromItems(app, userToken, {
+      items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }],
       shippingAddress,
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal,
-      idempotencyKey,
     });
+    expect(response.statusCode, response.payload).toBe(201);
+    return response.json().data;
   }
 
   beforeAll(async () => {
@@ -202,14 +199,18 @@ describe('the placement of a replayed request', () => {
 
   it('returns the original order for a replayed key and writes nothing twice', async () => {
     const key = randomUUID();
-    const data = await orderData(key);
+    const quote = await quoteOrder();
     const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
 
-    const created = await runOrderPlacement(userId, data);
+    const firstResponse = await confirmQuote(app, userToken, quote, key);
+    expect(firstResponse.statusCode, firstResponse.payload).toBe(201);
+    const created = firstResponse.json().data;
     expect(created.replayed).toBe(false);
     const orderId = created.order.id as string;
 
-    const replayed = await runOrderPlacement(userId, data);
+    const replayResponse = await confirmQuote(app, userToken, quote, key);
+    expect(replayResponse.statusCode, replayResponse.payload).toBe(200);
+    const replayed = replayResponse.json().data;
     expect(replayed.replayed).toBe(true);
     expect(replayed.order.id).toBe(orderId);
     expect(replayed.order.orderNumber).toBe(created.order.orderNumber);
@@ -222,7 +223,7 @@ describe('the placement of a replayed request', () => {
 
   it('bumps the order cache version after the transaction resolved', async () => {
     const key = randomUUID();
-    const data = await orderData(key);
+    const quote = await quoteOrder();
     let visibleAtBump: unknown = null;
     const bump = vi.spyOn(CacheService, 'incrementOrderVersion').mockImplementation(async () => {
       // The order is committed when the cache is bumped: the write is
@@ -232,14 +233,16 @@ describe('the placement of a replayed request', () => {
       return 1;
     });
     try {
-      const placed = await runOrderPlacement(userId, data);
-      expect(placed.replayed).toBe(false);
+      const placed = await confirmQuote(app, userToken, quote, key);
+      expect(placed.statusCode, placed.payload).toBe(201);
+      expect(placed.json().data.replayed).toBe(false);
       expect(bump).toHaveBeenCalledTimes(1);
       expect(visibleAtBump).not.toBeNull();
 
       // A replayed request writes nothing, so it leaves the cache alone.
-      const replayed = await runOrderPlacement(userId, data);
-      expect(replayed.replayed).toBe(true);
+      const replayed = await confirmQuote(app, userToken, quote, key);
+      expect(replayed.statusCode, replayed.payload).toBe(200);
+      expect(replayed.json().data.replayed).toBe(true);
       expect(bump).toHaveBeenCalledTimes(1);
     } finally {
       bump.mockRestore();
@@ -250,6 +253,7 @@ describe('the placement of a replayed request', () => {
 describe('the fulfilment plan of an order', () => {
   let app: FastifyInstance;
   let userId: string;
+  let userToken: string;
   let physicalProduct: Awaited<ReturnType<typeof createTestProduct>>;
   let physicalVariantId: string;
   let digitalProduct: Awaited<ReturnType<typeof createTestProduct>>;
@@ -282,6 +286,7 @@ describe('the fulfilment plan of an order', () => {
     app = await createTestApp();
     const buyer = await createUserWithToken();
     userId = buyer.user.id;
+    userToken = buyer.token;
     physicalProduct = await createTestProduct({ name: 'Fulfilment Plan Physical Product', price: 79.99, stock: 50 });
     physicalVariantId = physicalProduct.variants[0].id;
     digitalProduct = await createTestProduct({
@@ -316,37 +321,32 @@ describe('the fulfilment plan of an order', () => {
   });
 
   it('requires a shipping address for an order of a product that needs shipping', async () => {
-    const data = CreateOrderSchema.parse({
+    const response = await quoteFromItems(app, userToken, {
       items: [{ productId: physicalProduct.id, variantId: physicalVariantId, quantity: 1 }],
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal: '79.99',
-      idempotencyKey: randomUUID(),
     });
-
-    await expect(runOrderPlacement(userId, data)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(response.statusCode, response.payload).toBe(400);
+    expect(response.json().error.code).toBe('BAD_REQUEST');
   });
 
   it('places an order of a registered non shipping product type without an address', async () => {
     applyFulfillmentPolicySelection({ digital: 'digital' });
     const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: digitalVariantId } })).stock;
 
-    const data = CreateOrderSchema.parse({
+    const fixture = {
       items: [{ productId: digitalProduct.id, variantId: digitalVariantId, quantity: 1 }],
-      shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal: '19.99',
       idempotencyKey: randomUUID(),
-    });
+    };
 
     const tax = withoutTaxProvider();
     let placed;
-    try { placed = await runOrderPlacement(userId, data); }
+    try { placed = await purchaseFromItems(app, userToken, fixture); }
     finally { tax.mockRestore(); }
 
-    expect(placed.replayed).toBe(false);
-    expect(placed.order.shippingAddress).toBeNull();
-    expect(placed.order.shippingMethod).toBeNull();
+    expect(placed.statusCode, placed.payload).toBe(201);
+    expect(placed.json().data).toMatchObject({ shippingAddress: null, shippingMethod: null, totalAmount: 19.99 });
     // The stock of a type that does not track inventory is not decremented.
     const stockAfter = (await prisma.productVariant.findUniqueOrThrow({ where: { id: digitalVariantId } })).stock;
     expect(stockAfter).toBe(stockBefore);
@@ -363,9 +363,11 @@ describe('the fulfilment plan of an order', () => {
       const quote = await CheckoutService.quote(userId, {});
       expect(quote.shippingOptions).toEqual([]);
       expect(quote.total).toBe('12.00');
-      const result = await runOrderPlacement(userId, CreateOrderSchema.parse({ items: [{ productId: product.id, variantId, quantity: 1 }], shippingOptionId: 'none:none', paymentMethod: 'manual-payment', expectedTotal: '12.00', idempotencyKey: randomUUID() }));
-      expect(result.order.shippingAddress).toBeNull();
-      expect(result.order.shippingMethod).toBeNull();
+      const result = await purchaseFromItems(app, userToken, {
+        items: [{ productId: product.id, variantId, quantity: 1 }], paymentMethod: 'manual-payment', idempotencyKey: randomUUID(),
+      });
+      expect(result.statusCode, result.payload).toBe(201);
+      expect(result.json().data).toMatchObject({ shippingAddress: null, shippingMethod: null, totalAmount: 12 });
     } finally {
       tax.mockRestore();
       await CartService.clearCart(userId);
@@ -399,13 +401,26 @@ describe('the fulfilment plan of an order', () => {
     await CartService.addToCart(userId, digitalProduct.id, 1, digitalVariantId);
     const quote = await CheckoutService.quote(userId, { taxAddress: { country: 'US' } });
     expect(quote.total).toBe('19.99');
-    const request = CreateOrderSchema.parse({ items: [{ productId: digitalProduct.id, variantId: digitalVariantId, quantity: 1 }], taxAddress: { country: 'us' }, shippingOptionId: 'none:none', paymentMethod: 'manual-payment', expectedTotal: quote.total, idempotencyKey: randomUUID() });
-    const placed = await runOrderPlacement(userId, request);
-    expect(placed.order.shippingAddress).toBeNull();
-    expect(placed.order.shippingMethod).toBeNull();
-    const replay = await runOrderPlacement(userId, { ...request, taxAddress: { country: 'US' } });
-    expect(replay.replayed).toBe(true);
-    await expect(runOrderPlacement(userId, { ...request, taxAddress: { country: 'CA' } })).rejects.toMatchObject({ code: 'ORDER_IDEMPOTENCY_CONFLICT' });
+    const draft = (country: string) => quoteFromItems(app, userToken, {
+      items: [{ productId: digitalProduct.id, variantId: digitalVariantId, quantity: 1 }],
+      taxAddress: { country }, paymentMethod: 'manual-payment',
+    });
+    const [original, canonical, changed] = await Promise.all([draft('us'), draft('US'), draft('CA')]);
+    for (const issued of [original, canonical, changed]) expect(issued.statusCode, issued.payload).toBe(201);
+    const quoted = original.json().data;
+    expect(quoted.confirmationDigest).toBe(canonical.json().data.confirmationDigest);
+    expect(quoted.confirmationDigest).not.toBe(changed.json().data.confirmationDigest);
+    expect(quoted.totals.totalMinor).toBe(changed.json().data.totals.totalMinor);
+    const key = randomUUID();
+    const placed = await confirmQuote(app, userToken, quoted, key);
+    expect(placed.statusCode, placed.payload).toBe(201);
+    expect(placed.json().data.order).toMatchObject({ shippingAddress: null, shippingMethod: null });
+    const replay = await confirmQuote(app, userToken, quoted, key);
+    expect(replay.statusCode, replay.payload).toBe(200);
+    expect(replay.json().data).toMatchObject({ replayed: true, order: { id: placed.json().data.order.id } });
+    const conflict = await confirmQuote(app, userToken, changed.json().data, key);
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json().error.code).toBe('ORDER_IDEMPOTENCY_CONFLICT');
     await CartService.clearCart(userId);
   });
 
@@ -432,21 +447,19 @@ describe('the fulfilment plan of an order', () => {
 
     // The order of the line is placed: the line is not rejected for stock,
     // its stock is not decremented and the order needs no address.
-    const data = CreateOrderSchema.parse({
+    const fixture = {
       items: [{ productId: stockless.id, variantId: stocklessVariantId, quantity: 1 }],
-      shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal: '9.99',
       idempotencyKey: randomUUID(),
-    });
+    };
 
     const tax = withoutTaxProvider();
     let placed;
-    try { placed = await runOrderPlacement(userId, data); }
+    try { placed = await purchaseFromItems(app, userToken, fixture); }
     finally { tax.mockRestore(); }
 
-    expect(placed.replayed).toBe(false);
-    expect(placed.order.shippingAddress).toBeNull();
+    expect(placed.statusCode, placed.payload).toBe(201);
+    expect(placed.json().data).toMatchObject({ shippingAddress: null, totalAmount: 9.99 });
     const stockAfter = (await prisma.productVariant.findUniqueOrThrow({ where: { id: stocklessVariantId } })).stock;
     expect(stockAfter).toBe(0);
     await CartService.clearCart(userId);
@@ -460,7 +473,7 @@ describe('the fulfilment plan of an order', () => {
     });
     const stocklessVariantId = stockless.variants[0].id;
 
-    const data = CreateOrderSchema.parse({
+    const response = await quoteFromItems(app, userToken, {
       items: [{ productId: stockless.id, variantId: stocklessVariantId, quantity: 1 }],
       shippingAddress: {
         firstName: 'Pipeline',
@@ -474,11 +487,10 @@ describe('the fulfilment plan of an order', () => {
       },
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal: '9.99',
-      idempotencyKey: randomUUID(),
     });
 
-    await expect(runOrderPlacement(userId, data)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toMatchObject({ code: 'INSUFFICIENT_STOCK', details: { availableQuantity: 0 } });
   });
 });
 

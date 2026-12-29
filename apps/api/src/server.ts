@@ -30,6 +30,7 @@ import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
+import { integratePhase4OpenApi } from './phase4-openapi';
 import path from 'path';
 import { env } from '@/config/env';
 import { optionalAuthMiddleware } from '@/core/auth/middleware';
@@ -215,6 +216,7 @@ async function buildApp() {
 
     // Swagger documentation
     await fastify.register(swagger, {
+      transformObject: document => 'openapiObject' in document ? integratePhase4OpenApi(document.openapiObject) : document.swaggerObject,
       openapi: {
         info: {
           title: 'Jiffoo Mall API',

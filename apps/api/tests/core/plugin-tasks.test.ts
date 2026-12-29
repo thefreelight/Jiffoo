@@ -214,7 +214,7 @@ it('honors runAt, retries ordinary failures, and preserves succeeded terminal st
   expect(idle).not.toBeNull();
   const future = await f.enqueue('future', {}, { delayMs: 86_400_000 });
   const task = await f.enqueue('due');
-  await prisma.pluginTask.update({ where: { id: task.id }, data: { nextAttemptAt: new Date(Date.now() - 120_000) } });
+  await prisma.$executeRaw`UPDATE public.plugin_tasks SET "nextAttemptAt" = clock_timestamp() - interval '121 seconds' WHERE id = ${task.id}`;
   const capture = captureTaskRecords(task.id);
   let releaseFailure!:()=>void;
   const firstAttempt=new Promise<void>(resolve=>{releaseFailure=resolve;});
@@ -298,7 +298,10 @@ it('pause fences an ignored abort without consuming a retry or releasing physica
   expect(await prisma.pluginTaskFinalFailure.count({ where: { taskId: task.id } })).toBe(0);
   await prisma.pluginInstallation.update({ where: { id: f.installationId }, data: { enabled: true } });
   const next = f.worker(async (_claim, input) => { expect(input.attempt).toBe(1); expect(BigInt(input.fence)).toBeGreaterThan(claimed.fence); expect(input.claimId).not.toBe(claimed.claimId); return { resumed: true }; });
-  await next.tick(); await next.drain();
+  await eventually(async () => {
+    await next.tick(); await next.drain();
+    return (await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } })).status === 'SUCCEEDED';
+  });
   release(); await worker.drain();
   expect((await f.run(() => f.api.get(task.id))).result).toEqual({ resumed: true });
   } finally { release(); await worker.drain(); }
@@ -392,7 +395,9 @@ it('two OS workers race one live claim and a killed owned worker is reclaimed wi
     const exited = once(first.child, 'exit'); first.child.kill('SIGKILL'); await exited;
     await prisma.coreProcess.update({ where: { bootNonce: first.bootNonce }, data: { state: 'DEAD_CONFIRMED', deathConfirmedAt: new Date(), deathProof: { source: 'test-owned-child-exit', pid: first.child.pid } } });
     record('owner-death-confirmed', { pid: first.child.pid });
-    await eventually(async () => (await prisma.pluginTask.findUniqueOrThrow({ where: { id: task.id } })).leaseUntil!.getTime() <= Date.now());
+    await eventually(async () => (await prisma.$queryRaw<[{ expired: boolean }]>`
+      SELECT "leaseUntil" <= clock_timestamp() AS expired FROM public.plugin_tasks WHERE id = ${task.id}
+    `)[0].expired);
     record('lease-expired');
     phase = 'reclaim and reject stale fence';
     const survivor = children.find(child => child !== first.child)!;

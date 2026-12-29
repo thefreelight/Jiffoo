@@ -1,7 +1,7 @@
 import type { TaxV1Input } from '@jiffoo/shared';
 
 export type CommerceAddress = { country: string; state?: string; city?: string; postalCode?: string; addressLine1?: string; addressLine2?: string };
-export type PricedLine = { productId: string; variantId: string; quantity: number; unitPriceMinor: number };
+export type PricedLine = { productId: string; variantId: string; quantity: number; unitPriceMinor: number; discountMinor?: number };
 
 export class TaxAddressError extends Error {
   constructor(readonly issue: 'invalid_string' | 'TAX_ADDRESS_REQUIRED') {
@@ -33,8 +33,8 @@ export function buildTaxRequest(currency: string, items: PricedLine[], shippingA
   if (!address) throw new TaxAddressError('TAX_ADDRESS_REQUIRED');
   return {
     currency,
-    lines: items.map(({ productId, variantId, quantity, unitPriceMinor }, index) => ({
-      lineId: String(index), productId, variantId, quantity, amountMinor: unitPriceMinor * quantity,
+    lines: items.map(({ productId, variantId, quantity, unitPriceMinor, discountMinor = 0 }, index) => ({
+      lineId: String(index), productId, variantId, quantity, amountMinor: unitPriceMinor * quantity - discountMinor,
     })),
     shippingAmountMinor,
     address: { country: address.country, region: address.state, city: address.city, postalCode: address.postalCode, line1: address.addressLine1, line2: address.addressLine2 },

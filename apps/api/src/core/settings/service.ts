@@ -48,6 +48,8 @@ const SETTINGS_CACHE_KEY = 'settings:system';
 const LOCALIZATION_CACHE_KEY = 'settings:localization';
 const CACHE_TTL = 60; // 60 seconds TTL for settings cache
 const CHECKOUT_COUNTRIES_REQUIRE_STATE_POSTAL_KEY = 'checkout.address.countries_require_state_postal';
+const GUEST_CHECKOUT_KEY = 'checkout.guest_enabled';
+type SettingsTransaction = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 const DEFAULT_COUNTRIES_REQUIRE_STATE_POSTAL = ['US', 'CA', 'AU', 'CN', 'GB'] as const;
 /**
  * The key of the store setting that selects the fulfilment policies of the
@@ -359,7 +361,11 @@ export class SystemSettingsService {
      * Get all settings
      */
     async getAllSettings(): Promise<Record<string, any>> {
-        return this.withFulfillmentPolicyCatalog(await this.getSettingsObject());
+        return this.withFulfillmentPolicyCatalog({ ...await this.getSettingsObject(), [GUEST_CHECKOUT_KEY]: await this.isGuestCheckoutEnabled() });
+    }
+
+    async isGuestCheckoutEnabled(tx: Pick<SettingsTransaction, 'systemSettings'> = prisma): Promise<boolean> {
+        return (await tx.systemSettings.findUnique({ where: { id: SYSTEM_ID }, select: { guestCheckoutEnabled: true } }))?.guestCheckoutEnabled === true;
     }
 
     /**
@@ -386,6 +392,7 @@ export class SystemSettingsService {
      * Get a single setting
      */
     async getSetting(key: string): Promise<SettingValue | null> {
+        if (key === GUEST_CHECKOUT_KEY) return this.isGuestCheckoutEnabled();
         const settings = await this.getSettingsObject();
         return settings[key] ?? null;
     }
@@ -401,6 +408,7 @@ export class SystemSettingsService {
      * Set a single setting
      */
     async setSetting(key: string, value: SettingValue): Promise<void> {
+        if (key === GUEST_CHECKOUT_KEY) throw new ApiError('VALIDATION_ERROR');
         if (key === 'orders.number_prefix' && (typeof value !== 'string' || !/^[A-Z]{2,6}$(?![\s\S])/.test(value))) throw new ApiError('VALIDATION_ERROR');
         if (key === 'localization.timezone' && !isStoreTimezone(value)) throw new ApiError('VALIDATION_ERROR');
         if (key === 'branding.store_url') throw new ApiError('BAD_REQUEST');
@@ -435,6 +443,8 @@ export class SystemSettingsService {
      * Batch update settings - returns full settings Map
      */
     async batchUpdate(updates: Record<string, SettingValue>, actorId?: string): Promise<Record<string, any>> {
+        const { [GUEST_CHECKOUT_KEY]: guestCheckoutEnabled, ...jsonUpdates } = updates;
+        if (guestCheckoutEnabled !== undefined && (typeof guestCheckoutEnabled !== 'boolean' || !actorId)) throw new ApiError('VALIDATION_ERROR');
         if ('orders.number_prefix' in updates && (typeof updates['orders.number_prefix'] !== 'string' || !/^[A-Z]{2,6}$(?![\s\S])/.test(updates['orders.number_prefix']))) throw new ApiError('VALIDATION_ERROR');
         if ('localization.timezone' in updates && !isStoreTimezone(updates['localization.timezone'])) throw new ApiError('VALIDATION_ERROR');
         if ('branding.store_url' in updates) throw new ApiError('BAD_REQUEST');
@@ -453,14 +463,20 @@ export class SystemSettingsService {
             await tx.$queryRaw`SELECT id FROM public.system_settings WHERE id = 'system' FOR UPDATE`;
             const system = await tx.systemSettings.findUnique({ where: { id: SYSTEM_ID } });
             const before = this.sanitizeSettings(system?.settings && typeof system.settings === 'object' ? system.settings as Record<string, any> : {});
-            const next = this.sanitizeSettings({ ...before, ...updates });
-            await tx.systemSettings.upsert({ where: { id: SYSTEM_ID }, update: { settings: next }, create: { id: SYSTEM_ID, settings: next } });
+            const next = this.sanitizeSettings({ ...before, ...jsonUpdates });
+            delete next[GUEST_CHECKOUT_KEY];
+            const guestFlag = typeof guestCheckoutEnabled === 'boolean' ? { guestCheckoutEnabled } : {};
+            await tx.systemSettings.upsert({ where: { id: SYSTEM_ID }, update: { settings: next, ...guestFlag }, create: { id: SYSTEM_ID, settings: next, ...guestFlag } });
             if (before['localization.timezone'] !== next['localization.timezone']) {
                 if (!actorId) throw new ApiError('VALIDATION_ERROR');
                 await AuditService.write(tx, { actorId, action: 'STORE_TIMEZONE_CHANGED', targetType: 'settings', targetId: 'localization.timezone',
                     summary: { from: before['localization.timezone'], to: next['localization.timezone'] } });
             }
-            return next;
+            if (typeof guestCheckoutEnabled === 'boolean' && guestCheckoutEnabled !== (system?.guestCheckoutEnabled ?? false)) {
+                await AuditService.write(tx, { actorId: actorId!, action: 'GUEST_CHECKOUT_CHANGED', targetType: 'settings', targetId: GUEST_CHECKOUT_KEY,
+                    summary: { from: system?.guestCheckoutEnabled ?? false, to: guestCheckoutEnabled } });
+            }
+            return { ...next, [GUEST_CHECKOUT_KEY]: guestCheckoutEnabled ?? system?.guestCheckoutEnabled ?? false };
         });
         await CacheService.delete(SETTINGS_CACHE_KEY); await CacheService.delete(LOCALIZATION_CACHE_KEY);
         // The selection of the store takes effect without a restart.

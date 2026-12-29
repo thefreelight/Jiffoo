@@ -17,6 +17,7 @@ import {
   errorResponseSchema,
 } from '@/types/common-dto';
 import { readUploadContent } from '@/routes/multipart-content';
+import { addressRoutes } from './address-routes';
 
 const userProfileSchema = {
   type: 'object',
@@ -83,6 +84,7 @@ const accountSummarySchema = {
 export async function accountRoutes(fastify: FastifyInstance) {
   // Apply auth middleware to all account routes (before schema validation)
   fastify.addHook('onRequest', authMiddleware);
+  await fastify.register(addressRoutes);
 
   fastify.get('', {
     schema: {

@@ -1,17 +1,20 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import jwt from 'jsonwebtoken';
 import { buildApp } from '@/server';
 import { getTestPrisma } from '../helpers/db';
 import { createUserWithToken } from '../helpers/auth';
+import { createTestProduct } from '../helpers/fixtures';
+import { confirmQuote, quoteFromItems } from '../helpers/purchase';
 import { pageFiles, pageManifest, pageZip } from '../fixtures/plugin-pages';
 import { PAGE_SESSION_ABSOLUTE_LIFETIME_MS, pageTokenSecret, verifyPluginPageToken } from '@/core/plugin-pages/sessions';
 import { JwtUtils } from '@/utils/jwt';
 import { prisma as corePrisma } from '@/config/database';
 import { bindPurchaseOrigin, purchaseReturnTarget } from '@/core/plugin-pages/purchase-origins';
-import { orderRequestFingerprint } from '@/core/order/idempotency';
+import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import * as productQuery from '@/core/extensions/commerce/product-query';
 import * as customerQuery from '@/core/extensions/customers/customer-query';
 
@@ -265,7 +268,6 @@ it('purchase attribution rejects arbitrary paths and binds once to an order owne
     await expect(corePrisma.$transaction(tx => bindPurchaseOrigin(tx, id, customer.user.id, second.id))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(await purchaseReturnTarget(first.id, customer.user.id)).toEqual({ path: `/apps/${slug}/studio`, title: manifest.ui!.storefrontPages[0].title });
     expect(await purchaseReturnTarget(first.id, admin.user.id)).toBeUndefined();
-    expect(orderRequestFingerprint({ pluginPurchaseOriginId: id })).not.toBe(orderRequestFingerprint({ pluginPurchaseOriginId: randomUUID() }));
     await prisma.pluginInstallation.update({ where: { id: installationId }, data: { enabled: false } });
     expect(await purchaseReturnTarget(first.id, customer.user.id)).toBeUndefined();
   } finally {
@@ -273,6 +275,113 @@ it('purchase attribution rejects arbitrary paths and binds once to an order owne
     await prisma.order.deleteMany({ where: { id: { in: [first.id, second.id] } } });
   }
 });
+
+it('binds the quotation to its origin and account across replay', async () => {
+  await syncBuiltinPlugins(path.resolve(process.cwd(), 'builtin-plugins'));
+  const product = await createTestProduct({ name: 'Quotation origin fixture', price: 10, stock: 10 });
+  const other = await createUserWithToken();
+  const ids: string[] = [];
+  const quoteIds: string[] = [];
+  const orderIds: string[] = [];
+  const key = randomUUID();
+  const terms = {
+    items: [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }],
+    shippingAddress: { firstName: 'Quote', lastName: 'Fixture', phone: '+1-555-0102',
+      addressLine1: '123 Test St', city: 'Test City', state: 'CA', postalCode: '94016', country: 'US' },
+    shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment',
+  };
+  async function originForCustomer() {
+    const issued = await app.inject({ method: 'POST', url: `/api/v1/plugin-pages/${slug}/purchase-origins`,
+      headers: headers(customer.token), payload: { pageId: 'studio', path: '/studio' } });
+    expect(issued.statusCode, issued.body).toBe(200);
+    const id: string = issued.json().data.id;
+    ids.push(id);
+    return id;
+  }
+  try {
+    const firstOrigin = await originForCustomer(), secondOrigin = await originForCustomer();
+    const unauthorized = await quoteFromItems(app, other.token, { ...terms, pluginPurchaseOriginId: firstOrigin });
+    expect(unauthorized.statusCode).toBe(400);
+    const makeQuote = async (originId: string) => {
+      const response = await quoteFromItems(app, customer.token, { ...terms, pluginPurchaseOriginId: originId });
+      expect(response.statusCode, response.body).toBe(201);
+      const quote = response.json().data as { quoteId: string; confirmationDigest: string };
+      quoteIds.push(quote.quoteId);
+      return quote;
+    };
+    const first = await makeQuote(firstOrigin), second = await makeQuote(secondOrigin);
+    expect(second.confirmationDigest).not.toBe(first.confirmationDigest);
+    const order = await confirmQuote(app, customer.token, first, key);
+    expect(order.statusCode, order.body).toBe(201);
+    const orderId: string = order.json().data.order.id;
+    orderIds.push(orderId);
+    const replay = await confirmQuote(app, customer.token, first, key);
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect(replay.json().data.order.id).toBe(orderId);
+    const collision = await confirmQuote(app, customer.token, second, key);
+    expect(collision.statusCode, collision.body).toBe(409);
+    expect(collision.json().error.code).toBe('ORDER_IDEMPOTENCY_CONFLICT');
+    expect((await prisma.pluginPurchaseOrigin.findUniqueOrThrow({ where: { id: firstOrigin } })).orderId).toBe(orderId);
+    expect((await prisma.pluginPurchaseOrigin.findUniqueOrThrow({ where: { id: secondOrigin } })).orderId).toBeNull();
+
+    // Model the plugin lifecycle writer's installation → registry lock order.
+    // The registry update must not wait on a confirmation that is itself
+    // waiting for the installation lock.
+    const changingOrigin = await originForCustomer();
+    const changingQuote = await makeQuote(changingOrigin);
+    let reportLock!: (pid: number) => void;
+    let updateRegistry!: () => void;
+    const locked = new Promise<number>(resolve => { reportLock = resolve; });
+    const release = new Promise<void>(resolve => { updateRegistry = resolve; });
+    const lifecycle = prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM public.plugin_installations WHERE id = ${installationId} FOR UPDATE`;
+      const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      reportLock(pid);
+      await release;
+      await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+      await tx.systemSettings.update({ where: { id: 'system' }, data: { pluginRegistryVersion: { increment: 1 } } });
+    }, { timeout: 15_000 });
+    let pending: ReturnType<typeof confirmQuote> | undefined;
+    try {
+      const blockingPid = await Promise.race([locked, lifecycle.then(() => { throw new Error('Lifecycle transaction did not hold the installation'); })]);
+      pending = confirmQuote(app, customer.token, changingQuote, randomUUID());
+      const deadline = Date.now() + 8_000;
+      while (true) {
+        const [{ waiting }] = await prisma.$queryRaw<[{ waiting: boolean }]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND ${blockingPid}::integer = ANY(pg_blocking_pids(pid))
+              AND query LIKE '%public.plugin_installations%FOR SHARE%'
+          ) AS waiting`;
+        if (waiting) break;
+        if (Date.now() >= deadline) throw new Error('Confirmation never waited for the locked origin installation');
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
+      updateRegistry();
+      await lifecycle;
+      const rejected = await pending;
+      expect(rejected.statusCode, rejected.body).toBe(409);
+      expect(rejected.json().error.code).toBe('QUOTE_CHANGED');
+      expect(await prisma.order.count({ where: { checkoutQuoteId: changingQuote.quoteId } })).toBe(0);
+      expect((await prisma.pluginPurchaseOrigin.findUniqueOrThrow({ where: { id: changingOrigin } })).orderId).toBeNull();
+    } finally {
+      updateRegistry();
+      const [, drained] = await Promise.allSettled([lifecycle, pending]);
+      if (drained.status === 'fulfilled' && drained.value?.statusCode === 201) {
+        orderIds.push(drained.value.json().data.order.id as string);
+      }
+    }
+  } finally {
+    await prisma.eventRecord.deleteMany({ where: { aggregateId: { in: orderIds } } });
+    await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+    await prisma.checkoutQuote.deleteMany({ where: { id: { in: quoteIds } } });
+    await prisma.pluginPurchaseOrigin.deleteMany({ where: { id: { in: ids } } });
+    await prisma.inventoryAdjustment.deleteMany({ where: { referenceId: { in: orderIds } } });
+    await prisma.product.delete({ where: { id: product.id } });
+    await prisma.user.delete({ where: { id: other.user.id } });
+  }
+}, 30_000);
 
 it('concurrent orders cannot both consume one purchase origin', async () => {
   const response = await app.inject({ method: 'POST', url: `/api/v1/plugin-pages/${slug}/purchase-origins`,

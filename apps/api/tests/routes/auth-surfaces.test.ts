@@ -63,10 +63,15 @@ describe('Authentication surfaces', () => {
     for (const token of [signJwt(admin), refresh.json().data.access_token]) {
       for (const [method, url, payload] of [
         ['POST', '/cart/items', {}], ['POST', '/cart/items/batch', {}], ['PUT', '/cart/items/item', {}],
-        ['DELETE', '/cart/items/item', undefined], ['DELETE', '/cart', undefined], ['POST', '/checkout/quote', {}], ['POST', '/orders', {}],
+        ['DELETE', '/cart/items/item', undefined], ['DELETE', '/cart', undefined], ['POST', '/checkout/quote', {}],
       ] as const) {
         const result = await app.inject({ method, url: '/api/v1' + url, payload, headers: { authorization: 'Bearer ' + token } });
         expect(result.statusCode, url).toBe(403); expect(result.json().error.code).toBe('ADMIN_ACCOUNT_NOT_FOR_SHOP');
+      }
+      for (const url of ['/checkout/quotes', '/checkout/confirm']) {
+        const result = await app.inject({ method: 'POST', url: '/api/v1' + url, payload: {}, headers: { authorization: 'Bearer ' + token } });
+        expect(result.statusCode, url).toBe(403);
+        expect(result.json().error.code).toBe('FORBIDDEN');
       }
     }
   });

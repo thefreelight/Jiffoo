@@ -1,6 +1,7 @@
 import { logger } from '@/core/logger/unified-logger';
 import { reconcilePendingPayments, type PaymentReconciliationOptions, type PaymentReconciliationResult } from '@/core/payment/reconciliation';
 import { createWorkerProgress } from '@/infra/operation-stage';
+import { reconcileProviderRefundRequests } from '@/core/payment/refund-requests';
 
 type PaymentReconciliationJobOptions = PaymentReconciliationOptions & {
   intervalMs?: number;
@@ -72,6 +73,8 @@ export class PaymentReconciliationJob {
         minAgeMinutes,
         skipCounts,
       }));
+      await this.progress.run('payment.refunds', () => reconcileProviderRefundRequests(`payment-reconciliation:${process.pid}`, limit))
+        .catch(() => logger.error('Provider refund reconciliation failed', { stage: 'payment.refunds' }));
       const duration = Date.now() - startTime;
       logger.info('Payment reconciliation completed', {
         scanned,

@@ -1,0 +1,131 @@
+enum RefundOrigin {
+  OFFLINE_RECORDED
+  PROVIDER_OBSERVED
+  PROVIDER_REQUESTED
+
+  @@schema("public")
+}
+
+enum RefundObservationSource {
+  WEBHOOK
+  QUERY
+  REQUEST_RESPONSE
+
+  @@schema("public")
+}
+
+enum RefundObservationStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  NOT_FOUND
+
+  @@schema("public")
+}
+
+enum RefundObservationVerification {
+  VERIFIED
+  REJECTED
+  MISMATCH
+
+  @@schema("public")
+}
+
+enum ProviderRefundRequestStatus {
+  QUEUED
+  SUBMITTING
+  PENDING
+  UNKNOWN
+  SUCCEEDED
+  FAILED
+  CANCELLED
+
+  @@schema("public")
+}
+
+enum RefundAllocationKind {
+  ITEM_MERCHANDISE
+  ITEM_TAX
+  SHIPPING
+  ORDER_TAX
+  UNALLOCATED
+
+  @@schema("public")
+}
+
+model RefundObservation {
+  id                 String                        @id @default(uuid()) @db.Uuid
+  providerKey        String                        @db.Uuid
+  captureId          String?
+  source             RefundObservationSource
+  providerEventId    String?
+  providerPaymentId  String?
+  providerRefundId   String?
+  providerRequestKey String?
+  amount             Decimal?                      @db.Decimal(18, 2)
+  currency           String?                       @db.Char(3)
+  observedStatus     RefundObservationStatus?
+  verification       RefundObservationVerification
+  mismatchCode       String?
+  evidenceDigest     Bytes
+  evidence           Json
+  observedAt         DateTime?                     @db.Timestamptz(3)
+  receivedAt         DateTime                      @default(now()) @db.Timestamptz(3)
+  account            PaymentProviderAccount        @relation(fields: [providerKey], references: [providerKey], onDelete: Restrict)
+  capture            PaymentLedger?                @relation(fields: [captureId], references: [id], onDelete: Restrict)
+  completesRefund    Refund?
+
+  @@unique([providerKey, source, evidenceDigest])
+  @@index([providerKey, providerEventId])
+  @@index([providerKey, providerPaymentId])
+  @@index([providerKey, providerRefundId])
+  @@index([providerKey, providerRequestKey])
+  @@index([captureId, receivedAt])
+  @@map("refund_observations")
+  @@schema("public")
+}
+
+model ProviderRefundRequest {
+  id                 String                      @id @default(uuid()) @db.Uuid
+  refundId           String                      @unique
+  providerKey        String                      @db.Uuid
+  providerRequestKey String
+  status             ProviderRefundRequestStatus @default(QUEUED)
+  attempts           Int                         @default(0)
+  lastAttemptAt      DateTime?                   @db.Timestamptz(3)
+  nextReconcileAt    DateTime?                   @default(now()) @db.Timestamptz(3)
+  claimToken         String?                     @db.Uuid
+  claimedBy          String?
+  leaseUntil         DateTime?                   @db.Timestamptz(3)
+  terminalAt         DateTime?                   @db.Timestamptz(3)
+  failureCode        String?
+  createdAt          DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                    @updatedAt @db.Timestamptz(3)
+  refund             Refund                      @relation(fields: [refundId, providerKey], references: [id, providerKey], onDelete: Restrict)
+  account            PaymentProviderAccount      @relation(fields: [providerKey], references: [providerKey], onDelete: Restrict)
+
+  @@unique([refundId, providerKey])
+  @@unique([providerKey, providerRequestKey])
+  @@index([status, nextReconcileAt])
+  @@index([status, leaseUntil])
+  @@map("provider_refund_requests")
+  @@schema("public")
+}
+
+model RefundAllocation {
+  refundId     String
+  componentKey String
+  orderId      String
+  orderItemId  String?
+  kind         RefundAllocationKind
+  amount       Decimal              @db.Decimal(18, 2)
+  quantity     Int?
+  refund       Refund               @relation(fields: [refundId, orderId], references: [id, orderId], onDelete: Restrict)
+  orderItem    OrderItem?           @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict)
+
+  @@id([refundId, componentKey])
+  @@index([orderItemId, orderId])
+  @@map("refund_allocations")
+  @@schema("public")
+}

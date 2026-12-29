@@ -114,7 +114,7 @@ class LocalEdge(http.client.HTTPSConnection):
                                               server_hostname=self.host)
 
 
-def request(host, path, method="GET", data=None, token=None, connection=None, *, profile_checkout=False, timing=None):
+def request(host, path, method="GET", data=None, token=None, connection=None, *, profile_checkout=False, timing=None, purchase_key=None):
     assert host in (ADMIN, SHOP) and path.startswith("/") and not path.startswith("//")
     client = connection or LocalEdge(host, PORT, timeout=8, context=ssl.create_default_context(cafile=SITE / "edge.crt"))
     headers = {}
@@ -124,6 +124,8 @@ def request(host, path, method="GET", data=None, token=None, connection=None, *,
         headers["Content-Type"] = "application/json"
     if profile_checkout:
         headers["X-Jiffoo-Checkout-Profile"] = "1"
+    if purchase_key is not None:
+        headers["Idempotency-Key"] = purchase_key
     start = time.perf_counter()
     try:
         client.request(method, path, body=json.dumps(data) if data is not None else None, headers=headers)
@@ -137,12 +139,24 @@ def request(host, path, method="GET", data=None, token=None, connection=None, *,
             client.close()
 
 
-def checked(host, path, method="GET", data=None, token=None, statuses=(200,)):
-    code, _, raw = request(host, path, method, data, token)
+def checked(host, path, method="GET", data=None, token=None, statuses=(200,), *, purchase_key=None):
+    code, _, raw = request(host, path, method, data, token, purchase_key=purchase_key)
     body = json.loads(raw) if raw else {}
     if code not in statuses:
         raise RuntimeError(f"{method} {path}: HTTP {code}, {body.get('error', {}).get('code', 'unknown')}")
     return body
+
+
+def purchase_quote(host, token, items, address, shipping_option):
+    return checked(host, "/api/v1/checkout/quotes", "POST", {
+        "source": {"type": "ITEMS", "items": items},
+        "shippingAddress": {"type": "INLINE", "address": address},
+        "shippingOptionId": shipping_option, "paymentMethod": "manual-payment",
+    }, token, statuses=(201,))["data"]
+
+
+def confirmation_input(quote):
+    return {"quoteId": quote["quoteId"], "confirmationDigest": quote["confirmationDigest"]}
 
 
 def login(cfg, role):
@@ -391,11 +405,15 @@ def provider_anchor(cfg):
     q = checked(SHOP, "/api/v1/checkout/quote", "POST", {"shippingAddress":safe}, token)["data"]
     option = next(item for item in q["shippingOptions"] if item["providerSlug"] == "free-shipping" and item["amountMinor"] == 0)
     assert q["currency"] == "USD" and any(item["providerSlug"] == "manual-payment" for item in q["paymentMethods"])
-    order = checked(SHOP, "/api/v1/orders", "POST", {
-        "items":[{"productId":"perf-v1-product-2","variantId":"perf-v1-variant-2-1","quantity":1}],
-        "expectedTotal":"1.19","shippingOptionId":option["id"],"shippingAddress":safe,
-        "paymentMethod":"manual-payment","idempotencyKey":"perf-v1-manual-anchor",
-    }, token, statuses=(200,201))["data"]
+    existing = sql("""SELECT id FROM orders WHERE "idempotencyKey"='perf-v1-manual-anchor';""")
+    if existing:
+        order = checked(SHOP, f"/api/v1/orders/{existing}", token=token)["data"]
+    else:
+        quote = purchase_quote(SHOP, token,
+            [{"productId":"perf-v1-product-2","variantId":"perf-v1-variant-2-1","quantity":1}], safe, option["id"])
+        assert quote["currency"] == "USD" and quote["totals"]["totalMinor"] == "119"
+        order = checked(SHOP, "/api/v1/checkout/confirm", "POST", confirmation_input(quote), token,
+            statuses=(200,201), purchase_key="perf-v1-manual-anchor")["data"]["order"]
     checked(SHOP, "/api/v1/payments/create-session", "POST", {
         "orderId":order["id"],"paymentMethod":"manual-payment","idempotencyKey":"perf-v1-manual-session",
     }, token, statuses=(200,201))

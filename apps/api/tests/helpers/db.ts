@@ -82,22 +82,33 @@ export async function cleanupDatabase(): Promise<void> {
   try {
     // Delete in correct order to avoid foreign key constraints
     await client.pluginPageSession.deleteMany({});
-    await client.pluginPurchaseOrigin.deleteMany({});
+    await client.promotionRedemption.deleteMany({});
+    await client.promotion.deleteMany({});
+    await client.guestOrderCredential.deleteMany({});
+    await client.providerRefundRequest.deleteMany({});
+    await client.refundAllocation.deleteMany({});
     await client.payment.updateMany({ data: { closureObservationId: null, closedAt: null } });
     await client.paymentObservation.deleteMany({});
     await client.refundLedger.deleteMany({});
+    await client.paymentLedger.deleteMany({ where: { eventType: 'REFUNDED' } });
     await client.refund.deleteMany({});
+    await client.refundObservation.deleteMany({});
     await client.paymentLedger.deleteMany({});
     await client.payment.deleteMany({});
     await client.paymentProviderBinding.deleteMany({});
     await client.paymentProviderAccount.deleteMany({});
+    await client.shipmentItem.deleteMany({});
+    await client.shipment.deleteMany({});
     // Order: dependent tables first, then parent tables
     const tablesToClean = [
       'AdminAuditEvent',
       'OrderItem',
       'Order',
+      'CheckoutQuote',
+      'PluginPurchaseOrigin',
       'CartItem',
       'Cart',
+      'CheckoutGuestPrincipal',
       'ProductTranslation',
       'Product',
       'User',

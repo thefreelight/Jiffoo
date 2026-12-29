@@ -39,9 +39,12 @@ export const API_ENDPOINTS = {
   ORDERS: {
     LIST: '/orders',
     DETAIL: '/orders/:id',
-    CREATE: '/orders',
     UPDATE: '/orders/:id',
     CANCEL: '/orders/:id/cancel',
+  },
+  CHECKOUT: {
+    QUOTES: '/checkout/quotes',
+    CONFIRM: '/checkout/confirm',
   },
 
   // Users

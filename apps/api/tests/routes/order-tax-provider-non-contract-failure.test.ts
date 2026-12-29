@@ -10,6 +10,7 @@ import { PluginManagementService } from '@/core/admin/plugin-management/service'
 import { getDefaultInstance } from '@/core/extensions/registry';
 import { CartService } from '@/core/cart/service';
 import { prisma } from '@/config/database';
+import { purchaseFromItems } from '../helpers/purchase';
 
 /**
  * The failure modes of the tax provider of the case.
@@ -63,17 +64,12 @@ describe('a tax provider that fails the order placement', () => {
   }
 
   async function placeOrder() {
-    return app.inject({
-      method: 'POST', url: '/api/v1/orders/',
-      headers: { authorization: `Bearer ${userToken}` },
-      payload: {
-        items: [{ productId: product.id, variantId, quantity: 1 }],
-        shippingAddress: address,
-        shippingOptionId: 'free-shipping:free',
-        paymentMethod: 'manual-payment',
-        expectedTotal: '25.00',
-        idempotencyKey: randomUUID(),
-      },
+    return purchaseFromItems(app, userToken, {
+      items: [{ productId: product.id, variantId, quantity: 1 }],
+      shippingAddress: address,
+      shippingOptionId: 'free-shipping:free',
+      paymentMethod: 'manual-payment',
+      idempotencyKey: randomUUID(),
     });
   }
 

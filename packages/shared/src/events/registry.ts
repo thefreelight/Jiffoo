@@ -83,10 +83,23 @@ export const eventRegistry = {
 
 export type EventKey = keyof typeof eventRegistry;
 export type EventPayload<K extends EventKey> = z.infer<(typeof eventRegistry)[K]>;
-export type EventSubscription = { type: EventKey; version: 1 };
-export type PluginEvent<K extends EventKey = EventKey> = {
-  id: string; type: K; version: 1; aggregateId: string;
-  occurredAt: string; attempt: number; data: EventPayload<K>;
+const orderPaid = eventRegistry['order.paid'];
+const guestOrderFields = { userId: id.nullable(), buyerKind: z.enum(['ACCOUNT', 'GUEST']).optional() };
+const eventRegistryV2 = {
+  'order.created': eventRegistry['order.created'].extend(guestOrderFields),
+  'order.cancelled': eventRegistry['order.cancelled'].extend(guestOrderFields),
+  'order.fulfilled': eventRegistry['order.fulfilled'].extend(guestOrderFields),
+  'order.refunded': eventRegistry['order.refunded'].extend(guestOrderFields),
+  'order.paid': orderPaid.extend({ ...guestOrderFields, order: orderPaid.shape.order.extend({ userId: id.nullable() }) }),
+};
+export type EventVersion = 1 | 2;
+export type EventPayloadV2Map = { [K in keyof typeof eventRegistryV2]: z.infer<(typeof eventRegistryV2)[K]> };
+export type VersionedEventPayload<K extends EventKey, V extends EventVersion> =
+  V extends 2 ? K extends keyof EventPayloadV2Map ? EventPayloadV2Map[K] : never : EventPayload<K>;
+export type EventSubscription = { type: EventKey; version: EventVersion };
+export type PluginEvent<K extends EventKey = EventKey, V extends EventVersion = EventVersion> = {
+  id: string; type: K; version: V; aggregateId: string;
+  occurredAt: string; attempt: number; data: VersionedEventPayload<K, V>;
 };
 export type PluginEventHandler = (event: PluginEvent) => unknown | Promise<unknown>;
 
@@ -94,9 +107,18 @@ export function isEventKey(type: unknown): type is EventKey {
   return typeof type === 'string' && Object.prototype.hasOwnProperty.call(eventRegistry, type);
 }
 
-export function parseEventPayload<K extends EventKey>(type: K, version: number, data: unknown): EventPayload<K> {
-  if (!isEventKey(type) || version !== 1) throw new Error(`Unknown event ${String(type)} v${version}`);
-  const parsed = eventRegistry[type].parse(data);
+export function isEventVersion(type: unknown, version: unknown): version is EventVersion {
+  return isEventKey(type) && (version === 1 || version === 2 && Object.prototype.hasOwnProperty.call(eventRegistryV2, type));
+}
+
+export function parseEventPayload<K extends EventKey, V extends EventVersion>(type: K, version: V, data: unknown): VersionedEventPayload<K, V>;
+export function parseEventPayload<K extends EventKey>(type: K, version: number, data: unknown): VersionedEventPayload<K, EventVersion>;
+export function parseEventPayload<K extends EventKey>(type: K, version: number, data: unknown): VersionedEventPayload<K, EventVersion> {
+  if (!isEventVersion(type, version)) throw new Error(`Unknown event ${String(type)} v${version}`);
+  const parser = version === 1 ? eventRegistry[type] : eventRegistryV2[type as keyof typeof eventRegistryV2];
+  const parsed = parser.parse(data);
   // Strip optional undefined properties before writing the immutable JSON snapshot.
-  return JSON.parse(JSON.stringify(parsed)) as EventPayload<K>;
+  return JSON.parse(JSON.stringify(version === 2 ? { ...parsed,
+    buyerKind: 'userId' in parsed && parsed.userId === null ? 'GUEST' : 'ACCOUNT',
+  } : parsed)) as VersionedEventPayload<K, EventVersion>;
 }

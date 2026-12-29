@@ -9,6 +9,7 @@ import { formatStoreDate } from 'shared';
 import { paymentStatusLabel } from '@/lib/order-labels';
 import { OrderCancellation } from './order-cancellation';
 import { OrderPaymentResume } from './order-payment-resume';
+import { OrderRefundHistory } from './order-refunds';
 import { AccountNav } from './account-nav';
 import { OrderStatus } from './order-status';
 import { ShopImage } from './shop-image';
@@ -31,6 +32,7 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
         {order.paymentAttemptState === 'UNKNOWN' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentOutcomeUnknown}</p>}
         {order.paymentAttemptState === 'REQUIRES_REVIEW' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRequiresReview}</p>}
         {order.refundRequired && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRefundRequired}</p>}
+        <OrderRefundHistory refunds={order.refunds} locale={locale} timezone={timezone} />
         {!!order.shipments?.length && <section className="rounded-lg border border-line p-5"><h3 className="mb-2 text-base font-semibold">{t.orders.shipments}</h3>
           {order.shipments.map((shipment) => <p key={shipment.id} className="mt-2">{shipment.carrier && <span>{shipment.carrier} </span>}{shipment.trackingNumber && <span className="break-all font-mono">{shipment.trackingNumber}</span>}</p>)}
         </section>}

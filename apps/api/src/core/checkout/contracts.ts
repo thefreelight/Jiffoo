@@ -1,6 +1,7 @@
 export type { CommerceAddress, PricedLine } from './tax-request';
 
 export type OrderPricing = {
+  paymentAccount?: PaymentAccountIdentity;
   shipping: { id: string; providerSlug: string; label: string; amountMinor: number } | null;
   unpaidTimeoutMinutes: number;
   tax: {
@@ -9,3 +10,5 @@ export type OrderPricing = {
     lines: Array<{ lineId: string; taxMinor: number }>;
   };
 };
+import type { PaymentAccountIdentity } from '@jiffoo/shared';
+

@@ -1,0 +1,70 @@
+enum PromotionDiscountKind {
+  FIXED
+  PERCENT
+
+  @@schema("public")
+}
+
+enum PromotionRedemptionStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+
+  @@schema("public")
+}
+
+model Promotion {
+  id                  String                @id @default(uuid()) @db.Uuid
+  installationId      String?
+  ownerKey            String
+  campaignRef         String
+  eligibilityRevision String
+  code                String                @unique
+  version             BigInt                @default(1)
+  enabled             Boolean               @default(false)
+  startsAt            DateTime              @db.Timestamptz(3)
+  endsAt              DateTime?             @db.Timestamptz(3)
+  currency            String                @db.Char(3)
+  discountKind        PromotionDiscountKind
+  fixedAmount         Decimal?              @db.Decimal(18, 2)
+  rateBps             Int?
+  minEligibleSubtotal Decimal               @default(0) @db.Decimal(18, 2)
+  priority            Int                   @default(0)
+  stackable           Boolean               @default(false)
+  totalLimit          Int?
+  perCustomerLimit    Int?
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+  installation        PluginInstallation?   @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  redemptions         PromotionRedemption[]
+
+  @@unique([ownerKey, campaignRef])
+  @@index([installationId])
+  @@map("promotions")
+  @@schema("public")
+}
+
+model PromotionRedemption {
+  orderId             String
+  promotionId         String                    @db.Uuid
+  promotionVersion    BigInt
+  eligibilityUserId   String?
+  status              PromotionRedemptionStatus @default(RESERVED)
+  discountAmount      Decimal                   @db.Decimal(18, 2)
+  currency            String                    @db.Char(3)
+  allocation          Json
+  reservedAt          DateTime                  @default(now()) @db.Timestamptz(3)
+  resolvedAt          DateTime?                 @db.Timestamptz(3)
+  captureId           String?
+  order               Order                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  promotion           Promotion                 @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  eligibilityUser     User?                     @relation(fields: [eligibilityUserId], references: [id], onDelete: Restrict)
+  capture             PaymentLedger?            @relation(fields: [captureId, orderId], references: [id, orderId], onDelete: Restrict)
+
+  @@id([orderId, promotionId])
+  @@index([promotionId, status])
+  @@index([promotionId, eligibilityUserId, status])
+  @@index([captureId])
+  @@map("promotion_redemptions")
+  @@schema("public")
+}

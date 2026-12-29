@@ -46,6 +46,7 @@ describe('worker payment reconciliation shared protection', () => {
     });
     const exited = once(child, 'exit');
     let heartbeatKey: string | undefined; let userId: string | undefined; let orderId: string | undefined; let scope: string | undefined;
+    let providerKey: string | undefined;
     try {
       const ready = await new Promise<any>((resolve, reject) => {
         child.once('message', resolve); child.once('error', reject); child.once('exit', (code) => reject(new Error(`Worker exited before ready: ${code}`)));
@@ -57,7 +58,7 @@ describe('worker payment reconciliation shared protection', () => {
       await fs.mkdir(path.join(directory, 'server'));
       await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
       await fs.writeFile(path.join(directory, 'server/index.js'), `const fs = require('node:fs/promises'); module.exports = { register(ctx) { ctx.contracts.implement('payment', 2, {
-        describe: () => ({ displayName: 'Worker payment', requiresManualConfirmation: false, unpaidTimeoutMinutes: 10080, supportedCurrencies: ['USD'], account: { namespace: 'fixture', merchantAccount: 'fixture', environment: 'test' } }),
+        describe: () => ({ displayName: 'Worker payment', requiresManualConfirmation: false, unpaidTimeoutMinutes: 10080, supportedCurrencies: ['USD'], account: { namespace: 'fixture', merchantAccount: ${JSON.stringify(slug)}, environment: 'test' } }),
         createSession: () => ({ sessionId: 'unused', action: { type: 'instructions', text: 'Test payment' } }),
         queryByRequestKey: async ({ requestKey, account }) => { await fs.appendFile(${JSON.stringify(marker)}, 'invoked\\n'); const sessionId=requestKey,observedAt=new Date().toISOString(); return { account,requestKey,sessionId,amountMinor:1000,currency:'USD',observedAt,status:'succeeded',canStillBeCharged:true,requestClosed:false,captures:[{account,requestKey,sessionId,providerPaymentId:'worker-success:'+sessionId,amountMinor:1000,currency:'USD',observedAt}] }; }
       }); } };`);
@@ -68,10 +69,12 @@ describe('worker payment reconciliation shared protection', () => {
       const user = await createTestUser(); userId = user.id;
       const order = await createTestOrder({ userId, total: 10 }); orderId = order.id;
       await prisma.order.update({ where: { id: orderId }, data: { paymentMethod: slug } });
-      const account = await prisma.paymentProviderAccount.create({ data: { namespace: 'fixture', merchantAccount: 'fixture', environment: 'test' } });
+      const account = await prisma.paymentProviderAccount.create({ data: { namespace: 'fixture', merchantAccount: slug, environment: 'test' } });
+      providerKey = account.providerKey;
       await prisma.paymentProviderBinding.create({ data: { installationId: installation.id, providerKey: account.providerKey } });
       const sessionId = randomUUID();
       const payment = await prisma.payment.create({ data: { providerKey: account.providerKey, idempotencyKey: sessionId, orderId, paymentMethod: slug, amount: 10, sessionId, status: 'PENDING', attempts: 9, createdAt: new Date(Date.now() - 6 * 24 * 60 * 60000) } });
+      await prisma.$executeRaw`UPDATE public.payments SET "nextReconcileAt" = clock_timestamp() - interval '1 second' WHERE id = ${payment.id}`;
       await relay.drop();
       const unavailable = await command(child, { kind: 'reconcile' });
       expect(unavailable.result).toEqual({ scanned: 1, updated: 0, failed: 0, skipped: 1 });
@@ -101,11 +104,19 @@ describe('worker payment reconciliation shared protection', () => {
       if (keys.length) await client.del(...keys); client.disconnect();
       if (orderId) {
         const rows = await prisma.payment.findMany({ where: { orderId }, select: { id: true } });
+        const eventWhere = { OR: [{ aggregateId: orderId }, { data: { path: ['orderId'], equals: orderId } }] };
+        await prisma.eventDelivery.deleteMany({ where: { event: eventWhere } });
+        await prisma.eventRecord.deleteMany({ where: eventWhere });
         await prisma.notification.deleteMany({ where: { relatedId: orderId } });
         await prisma.paymentObservation.deleteMany({ where: { paymentId: { in: rows.map(row => row.id) } } });
+        await prisma.paymentLedger.deleteMany({ where: { orderId } });
         await prisma.payment.deleteMany({ where: { orderId } }); await prisma.order.delete({ where: { id: orderId } });
       }
       if (userId) await deleteTestUser(userId);
+      if (providerKey) {
+        await prisma.paymentProviderBinding.deleteMany({ where: { providerKey } });
+        await prisma.paymentProviderAccount.delete({ where: { providerKey } });
+      }
       await prisma.pluginInstallation.deleteMany({ where: { pluginSlug: slug } }); await prisma.pluginInstall.deleteMany({ where: { slug } });
       await clearTestPluginCache(slug); await restoreBuiltinRows(before, slugs); await fs.rm(directory, { recursive: true, force: true });
     }

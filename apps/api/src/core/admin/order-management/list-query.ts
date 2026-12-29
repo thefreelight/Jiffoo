@@ -4,6 +4,7 @@ import { orderStatusValues, PaymentStatus } from '@/core/order/policy';
 
 export interface OrderFilter {
   customerId?: string;
+  classification?: 'NORMAL' | 'GIFT' | 'TEST' | 'UNCLASSIFIED';
   status?: string;
   statuses?: string;
   search?: string;
@@ -36,8 +37,12 @@ export function orderWhere(filter: OrderFilter): Prisma.OrderWhereInput {
   }
   const search = filter.search?.trim();
   const status = orderStatusWhere(filter);
+  if (filter.classification !== undefined && !['NORMAL', 'GIFT', 'TEST', 'UNCLASSIFIED'].includes(filter.classification)) {
+    throw new ApiError('VALIDATION_ERROR');
+  }
   return {
     ...(filter.customerId ? { userId: filter.customerId } : {}),
+    ...(filter.classification ? { classification: filter.classification === 'UNCLASSIFIED' ? null : filter.classification } : {}),
     ...(status ? { status } : {}),
     ...(filter.paymentStatus ? { paymentStatus: filter.paymentStatus === 'UNPAID' ? { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] } : filter.paymentStatus } : {}),
     ...(filter.paymentReview ? { payments: { some: { status: 'REQUIRES_REVIEW', reviewResolution: null } } } : {}),
@@ -48,6 +53,7 @@ export function orderWhere(filter: OrderFilter): Prisma.OrderWhereInput {
     ...(search ? { OR: [
       { id: { contains: search, mode: 'insensitive' } },
       { orderNumber: { contains: search, mode: 'insensitive' } },
+      { customerEmail: { contains: search, mode: 'insensitive' } },
       { user: { email: { contains: search, mode: 'insensitive' } } },
       { user: { username: { contains: search, mode: 'insensitive' } } },
     ] } : {}),

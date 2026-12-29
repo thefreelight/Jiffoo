@@ -15,10 +15,11 @@ export function requiredHookStatuses(method: string, url: string, authenticated 
   // Plugin-backed handlers must declare runtime failures as well as hook failures.
   if (pluginGatewayPath.test(url)
     || /^\/api\/v1\/payments\/(?:create-session|webhook\/[^/]+|verify\/[^/]+)$/.test(url)
-    || method === 'POST' && /^\/api\/v1\/(?:checkout\/quote|orders\/?)$/.test(url)
+    || method === 'POST' && /^\/api\/v1\/(?:admin\/)?checkout\/(?:quote|quotes|confirm)$/.test(url)
     || method === 'GET' && /^\/api\/v1\/admin\/orders\/[^/]+$/.test(url)
     || method === 'POST' && /^\/api\/v1\/admin\/orders\/[^/]+\/record-manual-payment$/.test(url)) statuses.push(404, 502, 504);
-  if (url === '/api/v1/checkout/quote') statuses.push(409);
+  if (/^\/api\/v1\/(?:admin\/)?checkout\/(?:quote|quotes|confirm)$/.test(url)) statuses.push(409);
+  if (/^\/api\/v1\/(?:admin\/)?checkout\/confirm$/.test(url) || /^\/api\/v1\/checkout\/quotes\/[^/]+$/.test(url)) statuses.push(404, 410);
   return statuses;
 }
 

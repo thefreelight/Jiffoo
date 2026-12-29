@@ -25,6 +25,7 @@ const englishCopy = {
   password_reset: { subject: 'Reset your password', body: 'Hello {name}, use this link to reset your password.', linkLabel: 'Reset password' },
   staff_invite: { subject: 'Staff invitation', body: 'Hello {name}, you have been invited to the staff team.', linkLabel: 'Activate account' },
   order_confirmation: { subject: 'Order confirmation', body: 'Order {orderId} is confirmed. {instructions}' },
+  guest_order_recovery: { subject: 'Access your guest order', body: 'Continue to order {orderId}. This link expires soon.', linkLabel: 'Access order' },
   payment_received: { subject: 'Payment received', body: 'We received payment for order {orderId}.' },
   shipped: { subject: 'Order shipped', body: 'Order {orderId} has shipped.' },
   cancelled: { subject: 'Order cancelled', body: 'Order {orderId} was cancelled. {reason}' },
@@ -42,6 +43,7 @@ const translations: Record<NotificationLocale, LocaleCopy> = {
     password_reset: { subject: '重置密码', body: '{name}，请使用此链接重置密码。', linkLabel: '重置密码' },
     staff_invite: { subject: '员工邀请', body: '{name}，您已获邀加入管理团队。', linkLabel: '激活账户' },
     order_confirmation: { subject: '订单确认', body: '订单 {orderId} 已确认。{instructions}' },
+    guest_order_recovery: { subject: '访问游客订单', body: '继续查看订单 {orderId}。此链接即将过期。', linkLabel: '访问订单' },
     payment_received: { subject: '已收到付款', body: '我们已收到订单 {orderId} 的付款。' },
     shipped: { subject: '订单已发货', body: '订单 {orderId} 已发货。' },
     cancelled: { subject: '订单已取消', body: '订单 {orderId} 已取消。{reason}' },
@@ -52,6 +54,7 @@ const translations: Record<NotificationLocale, LocaleCopy> = {
     password_reset: { subject: '重設密碼', body: '{name}，請使用此連結重設密碼。', linkLabel: '重設密碼' },
     staff_invite: { subject: '員工邀請', body: '{name}，您已獲邀加入管理團隊。', linkLabel: '啟用帳戶' },
     order_confirmation: { subject: '訂單確認', body: '訂單 {orderId} 已確認。{instructions}' },
+    guest_order_recovery: { subject: '存取訪客訂單', body: '繼續查看訂單 {orderId}。此連結即將過期。', linkLabel: '存取訂單' },
     payment_received: { subject: '已收到付款', body: '我們已收到訂單 {orderId} 的付款。' },
     shipped: { subject: '訂單已出貨', body: '訂單 {orderId} 已出貨。' },
     cancelled: { subject: '訂單已取消', body: '訂單 {orderId} 已取消。{reason}' },
@@ -141,18 +144,18 @@ export function renderNotification(
 export async function createNotification(
   tx: NotificationTransaction,
   type: NotificationType,
-  recipientUserId: string,
+  recipientUserId: string | null,
   toAddress: string,
   values: { name?: string; orderId?: string; instructions?: string; reason?: string },
   options: { secret?: { link?: string; code?: string }; relatedType?: string; relatedId?: string; resentFromId?: string; dedupKey?: string } = {},
 ) {
   const [identity, system] = await Promise.all([
-    AuthIdentityService.requireProfile(tx, recipientUserId),
+    recipientUserId ? AuthIdentityService.requireProfile(tx, recipientUserId) : Promise.resolve(null),
     tx.systemSettings.findUnique({ where: { id: 'system' }, select: { settings: true } }),
   ]);
   const settings = system?.settings && typeof system.settings === 'object' && !Array.isArray(system.settings)
     ? system.settings as Record<string, unknown> : {};
-  const locale = normalizeNotificationLocale(identity.locale)
+  const locale = normalizeNotificationLocale(identity?.locale)
     || normalizeNotificationLocale(settings['localization.locale']) || 'en';
   const storeName = typeof settings['branding.platform_name'] === 'string' && settings['branding.platform_name'].trim()
     ? settings['branding.platform_name'] : 'Jiffoo Mall';
@@ -226,12 +229,14 @@ export async function resendNotification(
 async function writeOrderNotification(
   tx: NotificationTransaction,
   type: Extract<NotificationType, 'order_confirmation' | 'payment_received' | 'shipped' | 'cancelled' | 'refunded'>,
-  order: { userId: string; orderNumber: string; customerEmail: string | null; accountEmail: string | null },
+  order: { userId: string | null; orderNumber: string; customerEmail: string | null; accountEmail: string | null },
   orderId: string,
   values: { instructions?: string; reason?: string },
   options: { dedupKey?: string },
 ): Promise<void> {
-  await createNotification(tx, type, order.userId, order.customerEmail || order.accountEmail || '', {
+  const to = order.customerEmail || order.accountEmail;
+  if (!to) return;
+  await createNotification(tx, type, order.userId, to, {
     orderId: order.orderNumber, ...values,
   }, { relatedType: 'order', relatedId: orderId, dedupKey: options.dedupKey });
 }

@@ -1,5 +1,5 @@
 import { ApiError } from '@/utils/api-errors';
-import { CartService } from '@/core/cart/service';
+import { CartService, type CartOwner } from '@/core/cart/service';
 import { systemSettingsService } from '@/core/settings/service';
 import { createCheckoutProviderDiscovery, resolveSingleProvider } from '@/core/extensions/registry';
 import { PLUGIN_CONTRACT_VERSIONS, type PaymentV2Output, type TaxV1Output } from '@jiffoo/shared';
@@ -81,9 +81,9 @@ export class CheckoutService {
     catch (error) { if (error instanceof MoneyError) throw new ApiError('VALIDATION_ERROR'); throw error; }
   }
 
-  static async quote(userId: string, input: { shippingAddress?: Address; taxAddress?: Address; shippingOptionId?: string }, timing?: CheckoutStageObserver) {
+  static async quote(owner: CartOwner, input: { shippingAddress?: Address; taxAddress?: Address; shippingOptionId?: string }, timing?: CheckoutStageObserver) {
     const [lines, currency] = await Promise.all([
-      timed(timing, 'cart', () => CartService.getCheckoutLines(userId)),
+      timed(timing, 'cart', () => CartService.getCheckoutLines(owner)),
       timed(timing, 'currency', () => systemSettingsService.getShopCurrency()),
     ]);
     if (!lines.length) throw new ApiError('BAD_REQUEST');
@@ -158,7 +158,7 @@ export class CheckoutService {
     const amounts = tax ?? { pricesIncludeTax: false, lines: items.map((_, index) => ({ lineId: String(index), taxMinor: 0 })), totalTaxMinor: 0 };
     this.assertNonNegativePluginAmount(amounts.totalTaxMinor, 'tax');
     for (const line of amounts.lines) this.assertNonNegativePluginAmount(line.taxMinor, 'tax');
-    return { shipping: shipping ?? null, unpaidTimeoutMinutes: payment.unpaidTimeoutMinutes, tax: amounts };
+    return { shipping: shipping ?? null, paymentAccount: payment.account, unpaidTimeoutMinutes: payment.unpaidTimeoutMinutes, tax: amounts };
   }
 
   private static async describePayment(slug: string, currency: string, timing?: CheckoutStageObserver): Promise<PaymentV2Output<'describe'> | null> {

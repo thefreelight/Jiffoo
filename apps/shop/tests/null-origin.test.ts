@@ -11,6 +11,10 @@ import { GET as assetGet, HEAD as assetHead } from '../app/api/v1/plugin-assets/
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 describe('Shop opaque-origin cookie isolation inventory', () => {
+  it('does not offer the retired order write through the BFF', () => {
+    expect(allowedBffRoute('POST', '/orders')).toBe(false);
+    expect(allowedBffRoute('GET', '/orders')).toBe(true);
+  });
   it.each(inventory.shopBff)('%s %s rejects cookies and Bearer before any Core call', async (method, path) => {
     vi.stubEnv('STOREFRONT_URL', 'http://127.0.0.1:3003');
     const fetcher = vi.fn();

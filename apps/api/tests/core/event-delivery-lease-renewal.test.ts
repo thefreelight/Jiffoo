@@ -179,11 +179,12 @@ describe('the lease of a running event delivery', () => {
       // released; the rows of a peer that may still be alive keep their lease.
       expect(await releaseEventDeliveryLeases(owners.self)).toBe(3);
       const leaseOf = async (name: string) => (await prisma.eventDelivery.findUniqueOrThrow({ where: { id: rows.get(name)! } })).leaseUntil!.getTime();
+      const [{ now }] = await prisma.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
       for (const name of ['self', 'unregistered', 'dead']) {
-        expect(await leaseOf(name), `the row of ${name} must be released`).toBeLessThan(Date.now());
+        expect(await leaseOf(name), `the row of ${name} must be released`).toBeLessThanOrEqual(now.getTime());
       }
       for (const name of ['alive', 'draining', 'suspect']) {
-        expect(await leaseOf(name), `the row of ${name} must keep its lease`).toBeGreaterThan(Date.now() + 300_000);
+        expect(await leaseOf(name), `the row of ${name} must keep its lease`).toBeGreaterThan(now.getTime() + 300_000);
       }
     } finally {
       await prisma.eventDelivery.deleteMany({ where: { id: { in: [...rows.values()] } } });

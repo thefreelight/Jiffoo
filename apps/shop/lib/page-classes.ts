@@ -23,6 +23,9 @@ export const pageClasses = {
   '/[locale]/cart': 'storefront',
   '/[locale]/checkout': 'payment',
   '/[locale]/checkout/cancel': 'payment',
+  '/guest-order/recover': 'payment',
+  '/[locale]/guest-order': 'payment',
+  '/[locale]/guest-order/[id]': 'payment',
   '/[locale]/checkout/complete': 'confirmation',
   '/[locale]/checkout/return': 'confirmation',
 } as const satisfies Record<string, PageClass>;

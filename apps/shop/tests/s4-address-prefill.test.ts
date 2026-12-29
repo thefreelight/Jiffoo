@@ -6,6 +6,7 @@ import { CheckoutView } from '../components/checkout-view';
 import type { SavedAddress } from '../lib/checkout-types';
 
 const state = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('../lib/client-availability', () => ({ availabilityFetch: state.fetch, useShopAvailability: () => ({ blocked: false, message: '', clear: vi.fn(), capture: () => false }) }));
 afterEach(() => vi.clearAllMocks());
 

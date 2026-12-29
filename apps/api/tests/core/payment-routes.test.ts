@@ -252,6 +252,7 @@ describe('Payment Routes', () => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/v1/payments/create-session',
+        headers: { authorization: 'Bearer fixture-customer' },
         payload: {
           paymentMethod: 'test-gateway-payment',
           orderId: 'order-1',
@@ -263,8 +264,8 @@ describe('Payment Routes', () => {
     });
 
     it('should call authMiddleware for authentication', async () => {
-      // Even though the request will fail for other reasons, authMiddleware
-      // must be invoked as the route declares onRequest: [authMiddleware].
+      // A supplied customer credential must use the ordinary auth middleware,
+      // rather than the guest-order access branch.
       (CacheService.getPluginVersion as ReturnType<typeof vi.fn>).mockResolvedValue('1');
       (CacheService.get as ReturnType<typeof vi.fn>).mockResolvedValue(null);
       (CacheService.set as ReturnType<typeof vi.fn>).mockResolvedValue(true);
@@ -275,6 +276,7 @@ describe('Payment Routes', () => {
       await app.inject({
         method: 'POST',
         url: '/api/v1/payments/create-session',
+        headers: { authorization: 'Bearer fixture-customer' },
         payload: {
           paymentMethod: 'test-gateway-payment',
           orderId: 'order-1',
@@ -328,6 +330,7 @@ describe('Payment Routes', () => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/v1/payments/create-session',
+        headers: { authorization: 'Bearer fixture-customer' },
         payload: { paymentMethod: 'test-gateway-payment', orderId: 'order-1' },
       });
 
@@ -415,6 +418,7 @@ describe('Payment Routes', () => {
       const response = await app.inject({
         method: 'GET',
         url: '/api/v1/payments/verify/pay-1',
+        headers: { authorization: 'Bearer fixture-customer' },
       });
 
       expect(response.statusCode).toBe(200);
@@ -436,6 +440,7 @@ describe('Payment Routes', () => {
       const response = await app.inject({
         method: 'GET',
         url: '/api/v1/payments/verify/sess-unknown',
+        headers: { authorization: 'Bearer fixture-customer' },
       });
 
       expect(response.statusCode).toBe(404);
@@ -458,6 +463,7 @@ describe('Payment Routes', () => {
       const response = await app.inject({
         method: 'GET',
         url: '/api/v1/payments/verify/pay-1',
+        headers: { authorization: 'Bearer fixture-customer' },
       });
 
       expect(response.statusCode).toBe(404);

@@ -107,7 +107,8 @@ export interface OrderProjectionItem {
 export interface OrderProjection {
   id: string;
   orderNumber: string;
-  userId: string;
+  checkoutQuoteId: string | null;
+  userId: string | null;
   customerEmail: string | null;
   status: OrderStatusType;
   paymentStatus: PaymentStatusType;
@@ -135,7 +136,7 @@ export interface OrderPaidPayload {
   taxAmount: string;
   id: string;
   orderNumber: string;
-  userId: string;
+  userId: string | null;
   customerEmail: string | null;
   totalAmount: number;
   currency: string;
@@ -176,7 +177,7 @@ export interface OrderResponse {
   pluginReturnTarget?: { path: string; title: { en: string; 'zh-Hans': string; 'zh-Hant': string } };
   orderNumber: string;
   id: string;
-  userId: string;
+  userId: string | null;
   status: OrderStatusType;
   paymentStatus: PaymentStatusType;
   subtotalAmount?: number;
@@ -191,6 +192,7 @@ export interface OrderResponse {
   paymentId?: string | null;
   paymentAttemptState?: string | null;
   refundRequired?: boolean;
+  refunds?: Array<{ status: 'completed' | 'pending'; amount: string; currency: string; occurredAt: string }>;
   unpaidExpiresAt: string | null;
   currency: string;
   shippingAddress: ShippingAddressResponse | null;

@@ -10,6 +10,7 @@ import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-syn
 import { getDefaultInstance } from '@/core/extensions/registry';
 import { CartService } from '@/core/cart/service';
 import { prisma } from '@/config/database';
+import { confirmQuote, purchaseFromItems, quoteFromItems } from '../helpers/purchase';
 
 /**
  * A tax provider that fails its contract call.
@@ -77,21 +78,12 @@ describe('the degradation of a failed tax provider', () => {
     });
   }
 
-  async function placeOrder(expectedTotal: string, taxAddress?: { country: string; state?: string }, idempotencyKey = randomUUID()) {
-    return app.inject({
-      method: 'POST', url: '/api/v1/orders/',
-      headers: { authorization: `Bearer ${userToken}` },
-      payload: {
-        items: [{ productId: product.id, variantId: variantId, quantity: 1 }],
-        shippingAddress: address,
-        taxAddress,
-        shippingOptionId: 'free-shipping:free',
-        paymentMethod: 'manual-payment',
-        expectedTotal,
-        idempotencyKey,
-      },
-    });
-  }
+  const purchaseFixture = (taxAddress?: { country: string; state?: string }) => ({
+    items: [{ productId: product.id, variantId, quantity: 1 }],
+    shippingAddress: address, taxAddress, shippingOptionId: 'free-shipping:free',
+    paymentMethod: 'manual-payment', idempotencyKey: randomUUID(),
+  });
+  const placeOrder = () => purchaseFromItems(app, userToken, purchaseFixture());
 
   async function failureRecorded(slug: string) {
     const instance = await prisma.pluginInstallation.findUniqueOrThrow({
@@ -165,9 +157,9 @@ describe('the degradation of a failed tax provider', () => {
   });
 
   it.each([
-    ['ON', '3.25', '28.25', '26.25'],
-    ['BC', '1.25', '26.25', '28.25'],
-  ])('prices and places against tax jurisdiction %s and replays without re-evaluating it', async (state, tax, total, otherTotal) => {
+    ['ON', '3.25', '28.25', 'BC'],
+    ['BC', '1.25', '26.25', 'ON'],
+  ])('prices and places against tax jurisdiction %s and replays without re-evaluating it', async (state, tax, total, otherState) => {
     const slug = `tax-jurisdiction-${state.toLowerCase()}`;
     await installTax(slug, 'jurisdiction');
     const before = await prisma.order.count({ where: { userId } });
@@ -176,12 +168,23 @@ describe('the degradation of a failed tax provider', () => {
     expect(quoted.statusCode).toBe(200);
     expect(quoted.json().data).toMatchObject({ tax, total });
 
-    const changed = await placeOrder(otherTotal, taxAddress);
+    const binding = await quoteFromItems(app, userToken, purchaseFixture(taxAddress));
+    const alternate = await quoteFromItems(app, userToken, purchaseFixture({ country: 'CA', state: otherState }));
+    expect(binding.statusCode, binding.payload).toBe(201);
+    expect(alternate.statusCode, alternate.payload).toBe(201);
+    const confirmedQuote = binding.json().data;
+    const alternateQuote = alternate.json().data;
+    expect(confirmedQuote.totals.taxMinor).toBe(String(Number(tax) * 100));
+    expect(alternateQuote.totals.totalMinor).not.toBe(confirmedQuote.totals.totalMinor);
+    const changed = await confirmQuote(app, userToken, {
+      quoteId: confirmedQuote.quoteId, confirmationDigest: alternateQuote.confirmationDigest,
+    }, randomUUID());
+    expect(changed.statusCode).toBe(409);
     expect(changed.json().error.code).toBe('QUOTE_CHANGED');
     expect(await prisma.order.count({ where: { userId } })).toBe(before);
 
     const key = randomUUID();
-    const placed = await placeOrder(total, taxAddress, key);
+    const placed = await confirmQuote(app, userToken, confirmedQuote, key);
     expect(placed.statusCode).toBe(201);
     const stored = await prisma.order.findFirstOrThrow({ where: { userId, idempotencyKey: key } });
     expect(Number(stored.taxAmount)).toBe(Number(tax));
@@ -189,9 +192,9 @@ describe('the degradation of a failed tax provider', () => {
 
     await toggle('zero-tax', true);
     await toggle(slug, false);
-    const replay = await placeOrder(total, { country: 'CA', state }, key);
-    expect(replay.statusCode).toBeLessThan(300);
-    expect(replay.json().data.id).toBe(stored.id);
+    const replay = await confirmQuote(app, userToken, confirmedQuote, key);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().data).toMatchObject({ replayed: true, order: { id: stored.id } });
     expect(await prisma.order.count({ where: { userId } })).toBe(before + 1);
   });
 
@@ -230,7 +233,7 @@ describe('the degradation of a failed tax provider', () => {
     const stock = (await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock;
     const captured = captureLog();
     let response: Awaited<ReturnType<typeof placeOrder>>;
-    try { response = await placeOrder('25.00'); } finally { captured.restore(); }
+    try { response = await placeOrder(); } finally { captured.restore(); }
 
     // The placement is refused with the clear error of the provider, not with
     // an unhandled contract error and not with an order of an unknown tax.
@@ -265,7 +268,7 @@ describe('the degradation of a failed tax provider', () => {
     const orderCount = await prisma.order.count({ where: { userId } });
     const stock = (await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock;
 
-    const response = await placeOrder('25.00');
+    const response = await placeOrder();
 
     // A timeout keeps its own code, so the caller can tell a hanging
     // provider from a failing one.
@@ -288,7 +291,7 @@ describe('the degradation of a failed tax provider', () => {
     const total = response.json().data.total;
     expect(total).toBe('25.00');
 
-    const order = await placeOrder(total);
+    const order = await placeOrder();
     expect(order.statusCode).toBe(201);
   });
 });

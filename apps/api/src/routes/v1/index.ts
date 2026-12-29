@@ -20,7 +20,8 @@ import { productRoutes } from '@/core/product/routes';
 import { cartRoutes } from '@/core/cart/routes';
 import { orderRoutes } from '@/core/order/routes';
 import { paymentRoutes } from '@/core/payment/routes';
-import { checkoutRoutes } from '@/core/checkout/routes';
+import { checkoutRoutes, adminCheckoutRoutes } from '@/core/checkout/routes';
+import { guestRoutes } from '@/core/guest/routes';
 
 // Admin routes
 import { adminUserRoutes } from '@/core/admin/user-management/routes';
@@ -74,6 +75,7 @@ export async function registerV1Routes(fastify: FastifyInstance) {
     await admin.register(customerPasswordResetLinkRoutes, { prefix: '/customers' });
     await admin.register(adminProductRoutes, { prefix: '/products' });
     await admin.register(adminOrderRoutes, { prefix: '/orders' });
+    await admin.register(adminCheckoutRoutes, { prefix: '/checkout' });
     await admin.register(adminNotificationRoutes, { prefix: '/notifications' });
     await admin.register(adminAuditEventRoutes, { prefix: '/audit-events' });
     await admin.register(adminStorefrontCodeRoutes, { prefix: '/storefront-code' });
@@ -96,6 +98,7 @@ export async function registerV1Routes(fastify: FastifyInstance) {
   await fastify.register(orderRoutes, { prefix: '/orders' });
   await fastify.register(paymentRoutes, { prefix: '/payments' });
   await fastify.register(checkoutRoutes, { prefix: '/checkout' });
+  await fastify.register(guestRoutes);
 
 
   // Extension installer routes

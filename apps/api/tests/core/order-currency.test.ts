@@ -10,8 +10,6 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { runOrderPlacement } from '@/core/order/pipeline';
-import { CreateOrderSchema } from '@/core/order/types';
 import { systemSettingsService } from '@/core/settings/service';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
@@ -25,12 +23,11 @@ import {
   deleteAllTestOrders,
   deleteAllTestProducts,
 } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { confirmQuote, quoteFromItems, quoteInputFromItems } from '../helpers/purchase';
 import { restoreBuiltinRows, snapshotPluginRows } from '../helpers/plugin-db-snapshot';
 
 describe('the currency of an order', () => {
   let app: FastifyInstance;
-  let userId: string;
   let userToken: string;
   let firstProduct: Awaited<ReturnType<typeof createTestProduct>>;
   let secondProduct: Awaited<ReturnType<typeof createTestProduct>>;
@@ -65,7 +62,6 @@ describe('the currency of an order', () => {
     }
     app = await createTestApp();
     const buyer = await createUserWithToken();
-    userId = buyer.user.id;
     userToken = buyer.token;
     firstProduct = await createTestProduct({ name: 'Order Currency Test Product', price: 79.99, stock: 50 });
     secondProduct = await createTestProduct({ name: 'Order Currency Second Product', price: 19.99, stock: 50 });
@@ -90,17 +86,18 @@ describe('the currency of an order', () => {
       { productId: firstProduct.id, variantId: firstProduct.variants[0].id, quantity: 1 },
       { productId: secondProduct.id, variantId: secondProduct.variants[0].id, quantity: 2 },
     ];
-    const expectedTotal = await checkoutTotal(app, userToken, items, shippingAddress, 'free-shipping:free');
-    const data = CreateOrderSchema.parse({
+    const quoted = await quoteFromItems(app, userToken, {
       items,
       shippingAddress,
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal,
-      idempotencyKey: randomUUID(),
     });
-
-    const placed = await runOrderPlacement(userId, data);
+    expect(quoted.statusCode, quoted.body).toBe(201);
+    const quote = quoted.json().data;
+    expect(quote.currency).toBe('EUR');
+    const confirmed = await confirmQuote(app, userToken, quote, randomUUID());
+    expect(confirmed.statusCode, confirmed.body).toBe(201);
+    const placed = confirmed.json().data;
     expect(placed.replayed).toBe(false);
     const orderId = placed.order.id as string;
     expect(placed.order.currency).toBe('EUR');
@@ -113,27 +110,42 @@ describe('the currency of an order', () => {
     expect(lines.map((line) => line.currency)).toEqual(['EUR', 'EUR']);
   });
 
-  it('refuses a request that names a currency the store does not use', async () => {
+  it('refuses client-supplied currency in the canonical quote request', async () => {
     await systemSettingsService.setSetting('localization.currency', 'EUR');
     const buyer = await createUserWithToken();
     const items = [
       { productId: firstProduct.id, variantId: firstProduct.variants[0].id, quantity: 1 },
     ];
-    const expectedTotal = await checkoutTotal(app, buyer.token, items, shippingAddress, 'free-shipping:free');
-    const data = CreateOrderSchema.parse({
+    const terms = {
       items,
       shippingAddress,
       shippingOptionId: 'free-shipping:free',
       paymentMethod: 'manual-payment',
-      expectedTotal,
-      idempotencyKey: randomUUID(),
-      currency: 'USD',
+    };
+    const rejected = await app.inject({
+      method: 'POST', url: '/api/v1/checkout/quotes', headers: buyer.authHeader,
+      payload: { ...quoteInputFromItems(terms), currency: 'USD' },
     });
+    expect(rejected.statusCode, rejected.body).toBe(400);
+    expect(rejected.json().error.code).toBe('VALIDATION_ERROR');
+    expect(await prisma.order.count({ where: { userId: buyer.user.id } })).toBe(0);
+  });
 
-    // The currency of the request is an assertion: the store is in EUR, so a
-    // request that asks for USD is refused instead of being answered with an
-    // order in a currency the customer did not ask for.
-    await expect(runOrderPlacement(buyer.user.id, data)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  it('rejects a quote when the store changes currency before confirmation', async () => {
+    await systemSettingsService.setSetting('localization.currency', 'EUR');
+    const buyer = await createUserWithToken();
+    const quoted = await quoteFromItems(app, buyer.token, {
+      items: [{ productId: firstProduct.id, variantId: firstProduct.variants[0].id, quantity: 1 }],
+      shippingAddress,
+      shippingOptionId: 'free-shipping:free',
+      paymentMethod: 'manual-payment',
+    });
+    expect(quoted.statusCode, quoted.body).toBe(201);
+    expect(quoted.json().data.currency).toBe('EUR');
+    await systemSettingsService.setSetting('localization.currency', 'USD');
+    const rejected = await confirmQuote(app, buyer.token, quoted.json().data, randomUUID());
+    expect(rejected.statusCode, rejected.body).toBe(409);
+    expect(rejected.json().error.code).toBe('QUOTE_CHANGED');
     expect(await prisma.order.count({ where: { userId: buyer.user.id } })).toBe(0);
   });
 });

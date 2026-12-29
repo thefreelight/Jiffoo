@@ -1,14 +1,13 @@
 import { ApiError } from '@/utils/api-errors';
 import { prisma } from '@/config/database';
-import { createAttributionService } from '@/core/attribution/service';
-import { attributionProviderAdapter } from '@/core/extensions/runtime/attribution-provider';
+import type { AttributionSnapshot } from '@/core/attribution/service';
 import {
   Prisma,
   OrderStatus as PrismaOrderStatus,
   OrderPaymentStatus as PrismaOrderPaymentStatus,
 } from '@prisma/client';
 import { CartService } from '@/core/cart/service';
-import { CheckoutService } from '@/core/checkout';
+import { CheckoutService, lockCheckoutConfirmation, normalizeTaxAddress } from '@/core/checkout';
 import type { OrderPricing } from '@/core/checkout/contracts';
 import { CacheService } from '@/core/cache/service';
 import { ProductService } from '@/core/product';
@@ -24,9 +23,11 @@ import { fulfillmentPlanForLines, fulfillmentPolicyFor, orderRequiresShippingAdd
 import { allocateOrderNumber } from '@/core/order/number';
 import { recordOrderStatusHistory } from '@/core/order/status-history';
 import { createCatalogSnapshot } from '@/core/order/catalog-snapshot';
-import { normalizeOrderIdempotencyKey, orderRequestFingerprint } from '@/core/order/idempotency';
+import { normalizeOrderIdempotencyKey } from '@/core/order/idempotency';
 import { OrderStatus, PaymentStatus } from '@/core/order/policy';
 import { countryRequiresStatePostal, normalizeCountryCode, type CreateOrderRequest } from '@/core/order/types';
+import { confirmationDigest } from '@/core/shared/confirmation-digest';
+import { pricePromotions, reservePromotions, type PromotionPricing } from '@/core/promotion/service';
 
 /**
  * The order placement pipeline.
@@ -59,6 +60,7 @@ type OrderItemDraft = {
    * from it stays exact.
    */
   unitPriceMinor: number;
+  discountMinor?: number;
 };
 
 /** A line whose stock is decremented when the order is placed. */
@@ -99,8 +101,13 @@ type OrderItemFulfillment = {
 
 /** The shared context of one order placement. */
 export type OrderPlacementContext = {
-  userId: string;
+  userId: string | null;
   data: CreateOrderRequest;
+  binding: OrderPlacementPreparation;
+  confirmation?: OrderPlacementBinding;
+  promotions?: PromotionPricing;
+  buyerVerified?: boolean;
+  paymentAccount?: OrderPricing['paymentAccount'];
   normalizedShippingAddress?: NonNullable<CreateOrderRequest['shippingAddress']>;
   identity: { email: string; locale: string | null } | null;
   currency: string;
@@ -133,6 +140,29 @@ export type OrderPlacementContext = {
   transactionError: unknown;
   stopped: boolean;
 };
+
+export type OrderPlacementBuyer = {
+  userId?: string;
+  guestPrincipalId?: string;
+  staffId?: string;
+  classification: 'NORMAL' | 'GIFT' | 'TEST';
+  promotionCodes?: string[];
+};
+
+type OrderPlacementPreparation = OrderPlacementBuyer & {
+  attribution?: AttributionSnapshot | null;
+  cart?: { id: string; revision: string };
+};
+
+export type OrderPlacementBinding = OrderPlacementPreparation & {
+  quoteId: string;
+  transactionDigest: string;
+  beforeWrite: (tx: OrderPlacementTransaction) => Promise<void>;
+  validateWrite: (tx: OrderPlacementTransaction) => Promise<void>;
+  fencePricingAuthority: (tx: OrderPlacementTransaction) => Promise<void>;
+};
+
+type OrderPlacementTransaction = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 /** One named stage of the order placement. */
 export type OrderPlacementStage = {
@@ -247,24 +277,56 @@ async function validateShippingAddress(address: NonNullable<CreateOrderRequest['
  */
 async function findOrderByIdempotencyKey(
   idempotencyKey: string,
-  userId: string,
+  principal: string,
   requestFingerprint: string,
 ): Promise<{ order: any; replayed: true } | null> {
-  const existing = await prisma.order.findFirst({ where: { userId, idempotencyKey }, include: orderResponseInclude() });
+  const existing = await prisma.order.findFirst({ where: { purchasePrincipalKey: principal, idempotencyKey }, include: orderResponseInclude() });
   if (!existing) return null;
-  assertIdempotentReplay(existing, userId, requestFingerprint);
+  if (principal.startsWith('GUEST:') && existing.userId) throw new ApiError('NOT_FOUND');
+  assertIdempotentReplay(existing, requestFingerprint);
   return { order: existing, replayed: true };
 }
 
 /** Reject an idempotency key that is reused with a different request. */
 function assertIdempotentReplay(
-  existing: { userId: string; idempotencyFingerprint: string | null },
-  userId: string,
+  existing: { idempotencyFingerprint: string | null },
   requestFingerprint: string,
 ): void {
-  if (existing.userId !== userId || existing.idempotencyFingerprint !== requestFingerprint) {
+  if (existing.idempotencyFingerprint !== requestFingerprint) {
     throw new ApiError('ORDER_IDEMPOTENCY_CONFLICT');
   }
+}
+
+function principalKey(context: OrderPlacementContext) {
+  if (context.binding?.staffId) return `STAFF:${context.binding.staffId}`;
+  if (context.binding?.guestPrincipalId) return `GUEST:${context.binding.guestPrincipalId}`;
+  return `ACCOUNT:${context.userId}`;
+}
+
+function catalogDigest(context: OrderPlacementContext, catalog = context.catalog) {
+  return confirmationDigest(context.orderItems.map(item => {
+    const product = catalog.get(item.productId);
+    const variant = product?.variants.find(row => row.id === item.variantId);
+    if (!product?.isActive || !variant?.isActive) throw new ApiError('QUOTE_CHANGED');
+    const { stock: _stock, ...variantFacts } = variant;
+    const { variants: _variants, ...productFacts } = product;
+    return { productFacts, variantFacts };
+  }));
+}
+
+function transactionDigest(context: OrderPlacementContext) {
+  const { data, binding } = context;
+  return confirmationDigest({
+    catalog: catalogDigest(context), currency: context.currency, cart: binding?.cart,
+    userId: context.userId, guestPrincipalId: binding?.guestPrincipalId, staffId: binding?.staffId,
+    classification: binding?.classification,
+    items: data.items, contactEmail: data.customerEmail ?? context.identity?.email,
+    shippingAddress: context.normalizedShippingAddress, taxAddress: data.taxAddress,
+    shipping: context.selectedShipping, tax: context.tax,
+    paymentMethod: data.paymentMethod, paymentAccount: context.paymentAccount,
+    unpaidTimeoutMinutes: context.unpaidTimeoutMinutes, fulfillmentPlan: context.fulfillmentPlan,
+    promotions: context.promotions, purchaseOriginId: data.pluginPurchaseOriginId, attribution: binding.attribution ?? null,
+  });
 }
 
 /**
@@ -301,6 +363,11 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
     {
       name: 'read-account-identity',
       run: async context => {
+        if (!context.userId && context.binding?.guestPrincipalId && context.data.customerEmail) {
+          context.identity = { email: context.data.customerEmail, locale: null };
+          return;
+        }
+        if (!context.userId) throw new ApiError('BAD_REQUEST');
         const identity = await AuthIdentityService.readProfile(prisma, context.userId);
         if (!identity) {
           throw new ApiError('BAD_REQUEST');
@@ -327,7 +394,9 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
         const idempotencyKey = normalizeOrderIdempotencyKey(context.data.idempotencyKey);
         if (!idempotencyKey) throw new ApiError('BAD_REQUEST');
         context.idempotencyKey = idempotencyKey;
-        context.requestFingerprint = orderRequestFingerprint(context.data);
+        if (context.confirmation) context.requestFingerprint = confirmationDigest({
+          quoteId: context.confirmation.quoteId, confirmationDigest: context.confirmation.transactionDigest,
+        });
       },
     },
     {
@@ -336,7 +405,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
         // A replay must return the original order before any pricing or provider work runs.
         const replay = await findOrderByIdempotencyKey(
           context.idempotencyKey,
-          context.userId,
+          principalKey(context),
           context.requestFingerprint,
         );
         if (!replay) return;
@@ -384,6 +453,10 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
           if (!product.isActive) {
             throw new ApiError('BAD_REQUEST');
           }
+          const requirements = parseJsonRecord(product.typeData);
+          if (context.binding?.guestPrincipalId && (requirements?.requiresAccount === true || requirements?.requiresCustomer === true)) {
+            throw new ApiError('FORBIDDEN');
+          }
 
           const variantId = item.variantId;
 
@@ -420,7 +493,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
           // a product type whose policy does not track the inventory is not
           // rejected for stock, because its stock is not tracked.
           if (policy.tracksInventory && stock < requestedQuantity) {
-            throw Object.assign(new ApiError('BAD_REQUEST'), { message: `Insufficient stock for variant ${variant.name} of product: ${product.name}` });
+            throw new ApiError('INSUFFICIENT_STOCK', { availableQuantity: stock });
           }
 
           // The subtotal is summed in the minor units of the currency, so the
@@ -472,10 +545,25 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
       name: 'price-order',
       run: async context => {
         const { data, normalizedShippingAddress, fulfillmentPlan } = context;
+        if (context.binding?.promotionCodes?.length) {
+          if (context.userId) context.buyerVerified = (await prisma.user.findUnique({
+            where: { id: context.userId }, select: { emailVerified: true },
+          }))?.emailVerified;
+          context.promotions = await pricePromotions({
+            codes: context.binding.promotionCodes, currency: context.currency,
+            buyer: { userId: context.userId ?? undefined, emailVerified: context.buyerVerified },
+            lines: context.orderItems.map((item, index) => ({ ...item, lineId: String(index) })),
+          });
+          context.orderItems.forEach((item, index) => { item.discountMinor = context.promotions?.lineDiscounts[String(index)] ?? 0; });
+        }
         const pricing = await CheckoutService.priceOrder(context.currency, context.orderItems, {
           shippingAddress: normalizedShippingAddress ? { ...normalizedShippingAddress, country: normalizedShippingAddress.country ?? '' } : undefined,
           taxAddress: data.taxAddress, shippingOptionId: data.shippingOptionId, paymentMethod: data.paymentMethod,
         }, fulfillmentPlan.requiresShippingQuote);
+        context.paymentAccount = pricing.paymentAccount;
+        if (context.binding?.classification === 'TEST' && pricing.paymentAccount?.environment !== 'test') {
+          throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
+        }
         context.selectedShipping = pricing.shipping;
         context.shippingMinor = pricing.shipping?.amountMinor ?? 0;
         context.unpaidTimeoutMinutes = pricing.unpaidTimeoutMinutes;
@@ -490,8 +578,16 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
         // expected total of the request is compared with it exactly.
         const subtotalMinor = context.totalMinor;
         const taxMinor = context.tax.pricesIncludeTax ? 0 : context.tax.totalTaxMinor;
-        const totalMinor = subtotalMinor + context.shippingMinor + taxMinor;
-        if (decimalToMinor(context.data.expectedTotal, context.currency) !== totalMinor) {
+        const totalMinor = subtotalMinor - (context.promotions?.discountMinor ?? 0) + context.shippingMinor + taxMinor;
+        if (context.confirmation && transactionDigest(context) !== context.confirmation.transactionDigest) {
+          throw new ApiError('QUOTE_CHANGED');
+        }
+        if (context.confirmation) {
+          if (decimalToMinor(context.data.expectedTotal, context.currency) !== totalMinor) {
+            throw new ApiError('QUOTE_CHANGED');
+          }
+        }
+        if (!Number.isSafeInteger(totalMinor) || totalMinor < 0) {
           throw new ApiError('QUOTE_CHANGED');
         }
         context.subtotalAmount = Number(minorToDecimal(subtotalMinor, context.currency));
@@ -510,28 +606,54 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
       name: 'write-order',
       run: async context => {
         const { userId, data, currency } = context;
+        const confirmation = context.confirmation;
+        if (!confirmation) throw new ApiError('VALIDATION_ERROR');
         const stockChanges: Awaited<ReturnType<typeof InventoryService.decrementStock>>[] = [];
         let placement: { order: any; replayed: boolean };
         try {
           // Create order + deduct stock atomically
           placement = await prisma.$transaction(async (tx) => {
-            const existing = await tx.order.findFirst({ where: { userId, idempotencyKey: context.idempotencyKey }, include: orderResponseInclude() });
+            await confirmation.beforeWrite(tx);
+            const permit = await lockCheckoutConfirmation(tx, { ...confirmation, userId });
+            const principal = principalKey(context);
+            const existing = await tx.order.findFirst({ where: { purchasePrincipalKey: principal, idempotencyKey: context.idempotencyKey }, include: orderResponseInclude() });
             if (existing) {
-              assertIdempotentReplay(existing, userId, context.requestFingerprint);
+              if (principal.startsWith('GUEST:') && existing.userId) throw new ApiError('NOT_FOUND');
+              assertIdempotentReplay(existing, context.requestFingerprint);
               return { order: existing, replayed: true };
             }
+            await permit.assertFresh();
+            await confirmation.validateWrite(tx);
+            if (userId) {
+              const current = await tx.user.findUnique({ where: { id: userId }, select: { email: true, emailVerified: true } });
+              if (!current || (!data.customerEmail && current.email !== context.identity?.email)
+                || (context.promotions && current.emailVerified !== context.buyerVerified)) throw new ApiError('QUOTE_CHANGED');
+            }
+            await tx.$queryRaw`SELECT id FROM public.products WHERE id IN (${Prisma.join(context.productIds)}) ORDER BY id FOR SHARE`;
+            await tx.$queryRaw`SELECT id FROM public.product_variants WHERE id IN (${Prisma.join(context.orderItems.map(item => item.variantId))}) ORDER BY id COLLATE "C" FOR NO KEY UPDATE`;
             const catalogMap = await ProductService.getSellableCatalog(tx, context.productIds);
+            if (catalogDigest(context, catalogMap) !== catalogDigest(context)) throw new ApiError('QUOTE_CHANGED');
             const created = await tx.order.create({
               data: {
                 ...await allocateOrderNumber(tx),
-                user: { connect: { id: userId } },
+                user: userId ? { connect: { id: userId } } : undefined,
+                guestPrincipal: context.binding?.guestPrincipalId ? { connect: { id: context.binding.guestPrincipalId } } : undefined,
+                checkoutQuote: { connect: { id: confirmation.quoteId } },
+                classification: confirmation.classification,
+                purchasePrincipalKey: principal,
+                checkoutTerms: JSON.parse(JSON.stringify({
+                  version: 1, paymentAccount: context.paymentAccount, fulfillment: context.fulfillmentPlan,
+                  taxAddress: { source: data.taxAddress ? 'EXPLICIT' : context.normalizedShippingAddress ? 'SHIPPING' : 'NOT_APPLICABLE',
+                    address: normalizeTaxAddress(data.taxAddress, context.normalizedShippingAddress) },
+                })),
                 customerEmail: data.customerEmail?.trim() || context.identity!.email,
-                attribution: (await createAttributionService(attributionProviderAdapter).orderAttribution(data.attributionToken, tx)) ?? undefined,
+                attribution: confirmation.attribution ?? undefined,
                 idempotencyKey: context.idempotencyKey,
                 idempotencyFingerprint: context.requestFingerprint,
                 status: OrderStatus.PENDING,
                 paymentStatus: PaymentStatus.PENDING,
                 subtotalAmount: context.subtotalAmount,
+                discountAmount: minorToDecimal(context.promotions?.discountMinor ?? 0, currency),
                 shippingAmount: context.shippingAmount,
                 shippingMethod: context.selectedShipping
                   ? {
@@ -576,6 +698,9 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
                       productId: item.productId,
                       variantId: item.variantId,
                       quantity: item.quantity,
+                      discountAmount: minorToDecimal(item.discountMinor ?? 0, currency),
+                      fulfillmentData: data.items[index]?.fulfillmentData
+                        ? JSON.parse(JSON.stringify(data.items[index].fulfillmentData)) : undefined,
                       // The line carries the exact amount of its price, so the
                       // line and the total of the order agree exactly.
                       unitPrice: Number(minorToDecimal(item.unitPriceMinor, currency)),
@@ -606,7 +731,14 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
               }
             });
 
-            if (data.pluginPurchaseOriginId) await bindPurchaseOrigin(tx, data.pluginPurchaseOriginId, userId, created.id);
+            if (data.pluginPurchaseOriginId) {
+              if (!userId) throw new ApiError('FORBIDDEN');
+              await bindPurchaseOrigin(tx, data.pluginPurchaseOriginId, userId, created.id, context.orderItems);
+            }
+            if (context.promotions) await reservePromotions(tx, { orderId: created.id,
+              buyer: { userId: userId ?? undefined, emailVerified: context.buyerVerified }, pricing: context.promotions, currency });
+            // Configuration updates lock installations before changing the registry version.
+            await confirmation.fencePricingAuthority(tx);
             // The stock rows are deducted in the ascending order of their
             // variant id, the order every other writer of those rows takes:
             // the admin product path locks the variants of a product by
@@ -624,11 +756,13 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
                 type: 'sale',
                 reason: 'order_placed',
                 referenceId: created.id,
-                userId,
+                userId: userId ?? undefined,
                 metadata: { orderNumber: created.orderNumber },
               }));
             }
-            await CartService.consumePurchasedItems(tx, userId, context.orderItems);
+            if (context.binding?.cart) {
+              await CartService.consumePurchasedItems(tx, userId ?? { guestPrincipalId: context.binding.guestPrincipalId! }, context.orderItems, context.binding.cart);
+            }
 
             await recordOrderStatusHistory(tx, {
               orderId: created.id,
@@ -636,12 +770,12 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
               toStatus: created.status as PrismaOrderStatus,
               fromPaymentStatus: null,
               toPaymentStatus: created.paymentStatus as PrismaOrderPaymentStatus,
-              actorType: 'user',
-              actorId: userId,
+              actorType: context.binding?.staffId ? 'admin' : userId ? 'user' : 'guest',
+              actorId: context.binding?.staffId ?? userId ?? context.binding?.guestPrincipalId,
               reason: 'order_created',
             });
 
-            await emitEvent(tx, 'order.created', 1, created.id, {
+            await emitEvent(tx, 'order.created', created.userId ? 1 : 2, created.id, {
               id: created.id,
               orderNumber: created.orderNumber,
               userId: created.userId,
@@ -691,7 +825,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
           // A concurrent request with the same key won the unique index race.
           const replay = await findOrderByIdempotencyKey(
             context.idempotencyKey,
-            context.userId,
+            principalKey(context),
             context.requestFingerprint,
           );
           if (replay) {
@@ -717,10 +851,12 @@ export function orderPlacementStageNames(): string[] {
 }
 
 /** The context of a fresh order placement. */
-function createOrderPlacementContext(userId: string, data: CreateOrderRequest): OrderPlacementContext {
+function createOrderPlacementContext(data: CreateOrderRequest, binding: OrderPlacementPreparation, confirmation?: OrderPlacementBinding): OrderPlacementContext {
   return {
-    userId,
+    userId: binding.userId ?? null,
     data,
+    binding,
+    confirmation,
     identity: null,
     currency: '',
     idempotencyKey: '',
@@ -759,8 +895,9 @@ function createOrderPlacementContext(userId: string, data: CreateOrderRequest): 
  * A stage that stops the pipeline ends the placement, so the idempotent
  * replay returns the original order before any provider work runs.
  */
-export async function runOrderPlacement(userId: string, data: CreateOrderRequest): Promise<OrderPlacementOutcome> {
-  const context = createOrderPlacementContext(userId, data);
+export async function runOrderPlacement(data: CreateOrderRequest, binding: OrderPlacementBinding): Promise<OrderPlacementOutcome> {
+  if (!binding?.quoteId || !/^[\da-f]{64}$/.test(binding.transactionDigest)) throw new ApiError('VALIDATION_ERROR');
+  const context = createOrderPlacementContext(data, binding, binding);
   const stages = createOrderPlacementStages();
   try {
     for (const stage of stages) {
@@ -781,5 +918,32 @@ export async function runOrderPlacement(userId: string, data: CreateOrderRequest
     replayed: result.replayed,
     currency: context.currency,
     locale: context.identity?.locale ?? null,
+  };
+}
+
+export async function previewOrderPlacement(data: CreateOrderRequest, binding: OrderPlacementPreparation) {
+  const context = createOrderPlacementContext(data, binding);
+  for (const stage of createOrderPlacementStages()) {
+    if (stage.name === 'resolve-idempotent-replay') continue;
+    await stage.run(context);
+    if (stage.name === 'compute-totals') break;
+  }
+  return {
+    digest: transactionDigest(context),
+    currency: context.currency,
+    lines: context.orderItems.map((item, index) => ({
+      productId: item.productId, variantId: item.variantId, quantity: item.quantity,
+      unitPriceMinor: String(item.unitPriceMinor), discountMinor: String(item.discountMinor ?? 0),
+      taxMinor: String(context.tax.lines.find(line => line.lineId === String(index))?.taxMinor ?? 0),
+    })),
+    totals: {
+      subtotalMinor: String(context.totalMinor), discountMinor: String(context.promotions?.discountMinor ?? 0),
+      shippingMinor: String(context.shippingMinor), taxMinor: String(context.tax.totalTaxMinor),
+      totalMinor: String(decimalToMinor(String(context.totalAmount), context.currency)), taxInclusive: context.tax.pricesIncludeTax,
+    },
+    total: minorToDecimal(decimalToMinor(String(context.totalAmount), context.currency), context.currency),
+    shipping: context.selectedShipping && { ...context.selectedShipping, amountMinor: String(context.selectedShipping.amountMinor) },
+    payment: { paymentMethod: data.paymentMethod },
+    fulfillment: context.fulfillmentPlan,
   };
 }

@@ -1,10 +1,12 @@
 import { Prisma } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
 import { prisma } from '@/config/database';
 import { ApiError } from '@/utils/api-errors';
 import { ProductService } from '@/core/product';
 import { systemSettingsService } from '@/core/settings/service';
 import { currencyExponent } from '@/core/shared/money';
 import { lineRequiresShippingAddress, stockCeilingFor } from '@/core/shared/fulfillment-policy';
+import { phase4Core } from '@/core/shared/phase4-boundaries';
 
 /**
  * A cart line, read under the row lock of the line.
@@ -24,6 +26,7 @@ type LockedCartLine = {
 type CartLineLockTx = {
   $queryRaw: (...args: any[]) => Promise<any>;
 };
+type CartTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 /**
  * Transaction surface required to consume purchased cart lines. A Prisma
@@ -33,12 +36,23 @@ type CartLineLockTx = {
 export type CartPurchaseTx = CartLineLockTx & {
   cart: {
     findUnique(args: any): Promise<any>;
+    updateMany(args: any): Promise<{ count: number }>;
   };
   cartItem: {
     delete(args: any): Promise<any>;
     update(args: any): Promise<any>;
   };
 };
+
+export type CartOwner = string | { guestPrincipalId: string };
+
+function ownerWhere(owner: CartOwner) {
+  return typeof owner === 'string' ? { userId: owner } : { guestPrincipalId: owner.guestPrincipalId };
+}
+
+function ownerKey(owner: CartOwner): string {
+  return typeof owner === 'string' ? `customer:${owner}` : `guest:${owner.guestPrincipalId}`;
+}
 
 export class InsufficientCartStockError extends ApiError {
 
@@ -132,7 +146,8 @@ export interface CartLineFulfillment {
 
 export interface Cart {
   id: string;
-  userId: string;
+  userId: string | null;
+  revision: string;
   items: CartItem[];
   /**
    * The exact amount of the cart.
@@ -177,7 +192,7 @@ export class CartService {
    *
    * Error handling: Returns empty cart on any errors to ensure a valid response
    */
-  static async getCart(userId: string): Promise<Cart> {
+  static async getCart(userId: CartOwner): Promise<Cart> {
     // The currency of the store is the scale of the amounts of the cart, so
     // it is read once per read of the cart, before the cart is read.
     const currency = await this.storeCurrency();
@@ -214,7 +229,7 @@ export class CartService {
    * - Database errors: Propagated to caller
    */
   static async addToCart(
-    userId: string,
+    userId: CartOwner,
     productId: string,
     quantity: number = 1,
     variantId?: string,
@@ -277,9 +292,14 @@ export class CartService {
             productId,
             variantId: variant.id,
             quantity,
+            ...(fulfillmentData ? { fulfillmentData: fulfillmentData as Prisma.InputJsonObject } : {}),
           },
-          update: { quantity: { increment: quantity } },
+          update: {
+            quantity: { increment: quantity },
+            ...(fulfillmentData ? { fulfillmentData: fulfillmentData as Prisma.InputJsonObject } : {}),
+          },
         });
+        await tx.cart.update({ where: { id: cart.id }, data: { revision: { increment: 1 } } });
       });
 
       // Invalidate cache and return updated cart
@@ -300,7 +320,7 @@ export class CartService {
    * batch.
    */
   static async batchAddToCart(
-    userId: string,
+    userId: CartOwner,
     items: Array<{
       productId: string;
       quantity?: number;
@@ -410,6 +430,7 @@ export class CartService {
           update: { quantity: { increment: line.quantity } },
         });
       }
+      if (lines.length) await tx.cart.update({ where: { id: cart.id }, data: { revision: { increment: 1 } } });
     });
 
     return this.getCart(userId);
@@ -439,7 +460,7 @@ export class CartService {
    * - Cart item not found: Throws 'Cart item not found'
    */
   static async updateCartItem(
-    userId: string,
+    userId: CartOwner,
     itemId: string,
     quantity: number
   ): Promise<Cart> {
@@ -447,7 +468,7 @@ export class CartService {
       await this.runCartWrite(async (tx) => {
         await this.lockCartWrites(tx, userId);
         const cart = await tx.cart.findUnique({
-          where: { userId }
+          where: ownerWhere(userId)
         });
 
         if (!cart) {
@@ -497,6 +518,7 @@ export class CartService {
             data: { quantity }
           });
         }
+        await tx.cart.update({ where: { id: cart.id }, data: { revision: { increment: 1 } } });
       });
 
       return this.getCart(userId);
@@ -524,7 +546,7 @@ export class CartService {
    * Error scenarios:
    * - Cart item not found: Database error propagated to caller
    */
-  static async removeFromCart(userId: string, itemId: string): Promise<Cart> {
+  static async removeFromCart(userId: CartOwner, itemId: string): Promise<Cart> {
     try {
       await this.runCartWrite(async (tx) => {
         await this.lockCartWrites(tx, userId);
@@ -535,7 +557,7 @@ export class CartService {
         // locks a single line has no order of its own, so it is consistent
         // with the global order of the line locks of a cart.
         const deleted = await tx.cartItem.deleteMany({
-          where: { id: itemId, cart: { userId } },
+          where: { id: itemId, cart: ownerWhere(userId) },
         });
         if (deleted.count === 0) {
           // Nothing was deleted. A line that does not exist at all keeps the
@@ -545,6 +567,8 @@ export class CartService {
           if (other) {
             throw new ApiError('NOT_FOUND');
           }
+        } else {
+          await tx.cart.update({ where: ownerWhere(userId), data: { revision: { increment: 1 } } });
         }
       });
 
@@ -572,14 +596,14 @@ export class CartService {
    *
    * Error handling: Logs errors and returns empty cart to ensure valid response
    */
-  static async clearCart(userId: string): Promise<Cart> {
+  static async clearCart(userId: CartOwner): Promise<Cart> {
     try {
       await this.runCartWrite(async (tx) => {
         // The clear of a cart is a write of that cart, so it joins the
         // protocol of the writers of the cart: the clear and an add of a line
         // cannot interleave.
         await this.lockCartWrites(tx, userId);
-        const cart = await tx.cart.findUnique({ where: { userId } });
+        const cart = await tx.cart.findUnique({ where: ownerWhere(userId) });
         if (cart) {
           // The clear writes every line of the cart, so it takes the row lock
           // of every line of the cart before it deletes them. The delete
@@ -588,10 +612,11 @@ export class CartService {
           // locks of a cart, so the clear cannot deadlock with the
           // consumption of the purchased lines.
           await this.lockCartLines(tx, cart.id);
-          await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+          const deleted = await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+          if (deleted.count) await tx.cart.update({ where: { id: cart.id }, data: { revision: { increment: 1 } } });
         }
       });
-      return this.createEmptyCart(userId, await this.storeCurrency());
+      return this.getCart(userId);
     } catch (error) {
       console.error('Error clearing cart:', error);
       throw error;
@@ -626,8 +651,9 @@ export class CartService {
    */
   static async consumePurchasedItems(
     tx: CartPurchaseTx,
-    userId: string,
-    purchasedLines: Array<{ productId: string; variantId: string; quantity: number }>
+    userId: CartOwner,
+    purchasedLines: Array<{ productId: string; variantId: string; quantity: number }>,
+    expected?: { id: string; revision: string },
   ): Promise<void> {
     const purchased = new Map<string, number>();
     for (const line of purchasedLines) {
@@ -647,7 +673,10 @@ export class CartService {
     // same order every read of the lines of a cart uses: the identifier of a
     // line is a cuid, so the order of the identifiers is the order of the
     // insertion of the lines in practice.
-    const cart = await tx.cart.findUnique({ where: { userId }, include: { items: { orderBy: { id: 'asc' } } } });
+    const cart = await tx.cart.findUnique({ where: ownerWhere(userId), include: { items: { orderBy: { id: 'asc' } } } });
+    if (expected && (!cart || cart.id !== expected.id || String(cart.revision) !== expected.revision)) {
+      throw new ApiError('QUOTE_CHANGED');
+    }
     if (!cart) return;
 
     // The purchased lines of the cart, with the quantity that is purchased
@@ -678,6 +707,21 @@ export class CartService {
         await tx.cartItem.update({ where: { id: line.id }, data: { quantity: { decrement: quantity } } });
       }
     }
+    if (locked.length) {
+      const advanced = await tx.cart.updateMany({
+        where: { id: cart.id, ...(expected ? { revision: BigInt(expected.revision) } : {}) },
+        data: { revision: { increment: 1 } },
+      });
+      if (expected && advanced.count !== 1) throw new ApiError('QUOTE_CHANGED');
+    }
+  }
+
+  static async checkoutSnapshot(tx: Pick<CartTx, 'cart'>, owner: CartOwner, cartId: string, revision: string) {
+    const cart = await tx.cart.findUnique({ where: ownerWhere(owner), include: { items: { orderBy: { id: 'asc' } } } });
+    if (!cart || cart.id !== cartId || String(cart.revision) !== revision || !cart.items.length) {
+      throw new ApiError('QUOTE_CHANGED');
+    }
+    return cart.items;
   }
 
   /**
@@ -691,13 +735,13 @@ export class CartService {
    * @param userId - The unique identifier of the user whose cart is projected
    * @returns Promise resolving to the fulfilment projection of every cart line
    */
-  static async getCheckoutLines(userId: string): Promise<Array<CartLineFulfillment & { price: string }>> {
+  static async getCheckoutLines(userId: CartOwner): Promise<Array<CartLineFulfillment & { price: string }>> {
     // The lines of the cart are read in the order of their identifiers, the
     // same order every read of the lines of a cart uses: the answer of the
     // cart and the consumption of the lines agree on it.
     try {
       const cart = await prisma.cart.findUnique({
-        where: { userId },
+        where: ownerWhere(userId),
         select: { items: { orderBy: { id: 'asc' }, select: { productId: true, variantId: true, quantity: true } } },
       });
       if (!cart?.items.length) return [];
@@ -809,8 +853,19 @@ export class CartService {
    * @param userId The unique identifier of the owner of the cart
    * @private
    */
-  private static async lockCartWrites(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`jiffoo:cart:${userId}`}, 0))::text`;
+  private static async lockCartWrites(tx: Prisma.TransactionClient, owner: CartOwner): Promise<void> {
+    await this.lockCartPrincipal(tx, owner);
+  }
+
+  static async lockCartPrincipal(tx: Pick<CartTx, '$queryRaw'>, owner: CartOwner): Promise<void> {
+    if (typeof owner === 'string') {
+      const active = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM public.users WHERE id = ${owner} AND "isActive" AND "closedAt" IS NULL FOR NO KEY UPDATE`;
+      if (!active.length) throw new ApiError('NOT_FOUND');
+    } else {
+      await phase4Core().lockGuestCartPrincipal(tx, owner.guestPrincipalId);
+    }
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`jiffoo:cart:${ownerKey(owner)}`}, 0))::text`;
   }
 
   /**
@@ -821,10 +876,60 @@ export class CartService {
    * @returns Promise resolving to the cart of the customer
    * @private
    */
-  private static async ensureCart(tx: Prisma.TransactionClient, userId: string) {
-    const cart = await tx.cart.findUnique({ where: { userId } });
+  private static async ensureCart(tx: Prisma.TransactionClient, userId: CartOwner) {
+    const cart = await tx.cart.findUnique({ where: ownerWhere(userId) });
     if (cart) return cart;
-    return tx.cart.create({ data: { userId, status: 'ACTIVE' } });
+    return tx.cart.create({ data: { ...ownerWhere(userId), status: 'ACTIVE' } });
+  }
+
+  static async closeCart(tx: Pick<CartTx, 'cart'>, userId: string): Promise<void> {
+    // Account closure already holds the account row. Cart writers obtain the
+    // same row before the cart lock, so no post-closure write can race this delete.
+    await tx.cart.deleteMany({ where: { userId } });
+  }
+
+  static async mergeGuestCart(userId: string, guestPrincipalId: string, guestRevision: string, customerRevision: string): Promise<Cart> {
+    await this.runCartWrite(async tx => {
+      await this.lockCartPrincipal(tx, userId);
+      if (await phase4Core().wasGuestCartMerged(tx, guestPrincipalId, userId)) return;
+      const guest = { guestPrincipalId };
+      await this.lockCartPrincipal(tx, guest);
+      const from = await tx.cart.findUnique({ where: guest, include: { items: true } });
+      const to = await tx.cart.findUnique({ where: { userId }, include: { items: true } });
+      if (String(from?.revision ?? 0n) !== guestRevision || String(to?.revision ?? 0n) !== customerRevision) {
+        throw new ApiError('QUOTE_CHANGED');
+      }
+      if (from) {
+        const owned = to ?? await this.ensureCart(tx, userId);
+        if (to) await this.lockCartLines(tx, to.id);
+        await this.lockCartLines(tx, from.id);
+        const catalog = await ProductService.getSellableCatalog(tx, from.items.map(item => item.productId));
+        const existing = new Map<string, (typeof from.items)[number]>((to?.items ?? []).map(item => [item.variantId, item]));
+        for (const item of from.items) {
+          const previous = existing.get(item.variantId);
+          const shipping = (line: typeof item) => [
+            line.shippingFirstName, line.shippingLastName, line.shippingPhone, line.shippingEmail,
+            line.shippingAddressLine1, line.shippingAddressLine2, line.shippingCity, line.shippingState,
+            line.shippingCountry, line.shippingPostalCode, line.fulfillmentData,
+          ];
+          if (previous && !isDeepStrictEqual(shipping(previous), shipping(item))) throw new ApiError('QUOTE_CHANGED');
+          const product = catalog.get(item.productId);
+          const variant = product?.variants.find(value => value.id === item.variantId);
+          if (!product || !variant) throw new ApiError('QUOTE_CHANGED');
+          const available = stockCeilingFor(product.productType, variant.stock);
+          if (item.quantity + (previous?.quantity ?? 0) > available) throw new InsufficientCartStockError(available);
+          if (previous) {
+            await tx.cartItem.update({ where: { id: previous.id }, data: { quantity: { increment: item.quantity } } });
+          } else {
+            await tx.cartItem.update({ where: { id: item.id }, data: { cartId: owned.id } });
+          }
+        }
+        await tx.cart.delete({ where: { id: from.id } });
+        await tx.cart.update({ where: { id: owned.id }, data: { revision: { increment: 1 } } });
+      }
+      await phase4Core().finishGuestCartMerge(tx, guestPrincipalId, userId);
+    });
+    return this.getCart(userId);
   }
 
   /**
@@ -954,12 +1059,12 @@ export class CartService {
    *
    * Note: Parses product images from typeData JSON field
    */
-  private static async getCartFromDatabase(userId: string, currency: string): Promise<Cart | null> {
+  private static async getCartFromDatabase(userId: CartOwner, currency: string): Promise<Cart | null> {
     // The lines of the cart are read in the order of their identifiers, the
     // same order every read of the lines of a cart uses: the answer of the
     // cart and the consumption of the lines agree on it.
     const cart = await prisma.cart.findUnique({
-      where: { userId },
+      where: ownerWhere(userId),
       include: { items: { orderBy: { id: 'asc' } } }
     });
 
@@ -1027,6 +1132,7 @@ export class CartService {
     return {
       id: cart.id,
       userId: cart.userId,
+      revision: String(cart.revision ?? 0n),
       items,
       subtotal,
       tax: 0,
@@ -1050,7 +1156,7 @@ export class CartService {
    * @returns Empty Cart object with current timestamp
    * @private
    */
-  private static async createEmptyCart(userId: string, currency: string): Promise<Cart> {
+  private static async createEmptyCart(userId: CartOwner, currency: string): Promise<Cart> {
     const now = new Date().toISOString();
     // The empty cart carries the same exact amounts as a cart with lines:
     // the amount of the cart is an exact decimal string, never a float, and
@@ -1058,7 +1164,8 @@ export class CartService {
     const zero = scaleAmount(new Prisma.Decimal(0), currencyExponent(currency));
     return {
       id: '',
-      userId,
+      userId: typeof userId === 'string' ? userId : null,
+      revision: '0',
       items: [],
       total: zero,
       itemCount: 0,

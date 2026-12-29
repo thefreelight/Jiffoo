@@ -9,7 +9,9 @@ import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-pl
 import { clearTestPluginCache } from '../helpers/plugin-cache';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
+import { listProviders } from '@/core/extensions/registry';
 import { prisma } from '@/config/database';
+import { confirmQuote, quoteFromItems } from '../helpers/purchase';
 
 const paymentSource = (fail: boolean) => `module.exports = { register(ctx) {
   ctx.contracts.implement('payment', 2, {
@@ -150,16 +152,19 @@ describe('Checkout provider failure containment', () => {
 
   it('C returns 502 when all payment providers fail and separately when all shipping providers fail', async () => {
     await install('contain-all-payment-fail', 'payment', true);
-    await disableBuiltin('manual-payment');
+    for (const provider of await listProviders('payment')) {
+      if (provider.pluginSlug !== 'contain-all-payment-fail') await disableBuiltin(provider.pluginSlug);
+    }
     const payment = await quote();
     expect(payment.statusCode).toBe(502);
     expect(payment.json().error).toMatchObject({
       code: 'CONTRACT_CALL_FAILED', message: 'Provider is temporarily unavailable',
     });
-    await toggle('manual-payment', true);
-    disabledBuiltins.pop();
+    while (disabledBuiltins.length) await toggle(disabledBuiltins.pop()!, true);
     await install('contain-all-shipping-fail', 'shipping', true);
-    await disableBuiltin('free-shipping');
+    for (const provider of await listProviders('shipping')) {
+      if (provider.pluginSlug !== 'contain-all-shipping-fail') await disableBuiltin(provider.pluginSlug);
+    }
     const shipping = await quote();
     expect(shipping.statusCode).toBe(502);
     expect(shipping.json().error).toMatchObject({
@@ -171,25 +176,18 @@ describe('Checkout provider failure containment', () => {
     for (const category of ['payment', 'shipping'] as const) {
       const slug = `contain-order-${category}`;
       await install(slug, category);
-      const initial = await quote(category === 'shipping' ? `${slug}:standard` : 'free-shipping:free');
-      expect(initial.statusCode).toBe(200);
-      const selected = initial.json().data;
+      const initial = await quoteFromItems(app, userToken, {
+        items: [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }],
+        shippingAddress: address,
+        shippingOptionId: category === 'shipping' ? `${slug}:standard` : 'free-shipping:free',
+        paymentMethod: category === 'payment' ? slug : 'manual-payment',
+      });
+      expect(initial.statusCode, initial.payload).toBe(201);
       const orderCount = await prisma.order.count({ where: { userId } });
       const stock = (await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock;
       const notifications = await prisma.notification.count({ where: { recipientUserId: userId } });
       await corrupt(slug);
-      const response = await app.inject({
-        method: 'POST', url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items: [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }],
-          shippingAddress: address,
-          shippingOptionId: category === 'shipping' ? `${slug}:standard` : 'free-shipping:free',
-          paymentMethod: category === 'payment' ? slug : 'manual-payment',
-          expectedTotal: selected.total,
-          idempotencyKey: randomUUID(),
-        },
-      });
+      const response = await confirmQuote(app, userToken, initial.json().data, randomUUID());
       expect(response.statusCode).toBe(409);
       expect(response.json().error.code).toBe(category === 'payment' ? 'PAYMENT_METHOD_UNAVAILABLE' : 'SHIPPING_METHOD_UNAVAILABLE');
       expect(await prisma.order.count({ where: { userId } })).toBe(orderCount);

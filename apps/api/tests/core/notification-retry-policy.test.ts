@@ -25,6 +25,7 @@ async function notification(): Promise<{ id: string }> {
   return prisma.notification.create({ data: {
     id, type: 'payment_received', toAddress: 'policy@example.test', locale: 'en',
     subject: 'Retry policy', html: 'Retry policy', text: 'Retry policy', secretJson: { code: 'fixture-only' },
+    nextAttemptAt: new Date(0),
   } });
 }
 

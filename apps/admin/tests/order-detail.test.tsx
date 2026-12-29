@@ -9,6 +9,7 @@ import { merchant } from '../../../packages/shared/src/i18n/messages/en/merchant
 
 const state = vi.hoisted(() => ({ order: {} as any, neighbors: { position: 1, total: 1, previousId: null, nextId: null } as any, neighborReads: vi.fn(), cancel: vi.fn(), payment: vi.fn(), ship: vi.fn(), refund: vi.fn(), deliver: vi.fn(), pending: false, error: null as unknown, refetch: vi.fn() }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'order-1' }) }));
+vi.mock('../components/orders/OrderRefundsPanel', () => ({ OrderRefundsPanel: () => null }));
 vi.mock('next/link', () => ({ default: ({ children, ...props }: any) => <a {...props}>{children}</a> }));
 vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => (key: string, params?: Record<string, string | number>) => {
   const value = key.split('.').slice(1).reduce<any>((value, part) => value?.[part], merchant);
@@ -91,7 +92,7 @@ it.each(cases)('preserves action gates: $status / $payment / manual=$canRecord /
   expect(labels.includes('Ship order')).toBe(status === 'PROCESSING');
   expect(labels.includes('Mark as delivered')).toBe(status === 'SHIPPED');
   expect(labels.includes('Record payment')).toBe(['PENDING', 'CANCELLED'].includes(status) && canRecord);
-  expect(labels.includes('Refund')).toBe(canRefund && payment === 'PAID' && ['PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].includes(status));
+  expect(labels).not.toContain('Refund');
   expect(labels.includes('Cancel order')).toBe(status === 'PENDING');
   if (!labels.length) expect(actions.querySelector('button')).toBeNull();
 });

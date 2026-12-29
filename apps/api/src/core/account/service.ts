@@ -5,6 +5,8 @@ import { PasswordUtils } from '@/utils/password';
 import { UpdateEmailRequest, UpdateProfileRequest } from './types';
 import { EmailVerificationService } from '@/core/auth/email-verification.service';
 import { AuthIdentityService } from '@/core/auth/identity-service';
+import { AddressBookService, lockActiveCustomer } from './address-book';
+import { phase4Core } from '@/core/shared/phase4-boundaries';
 
 /**
  * User Account Service
@@ -23,8 +25,12 @@ export class AccountService {
         const settings = await tx.systemSettings.findUnique({ where: { id: 'system' }, select: { installedBy: true } });
         throw new ApiError(settings?.installedBy === userId ? 'INSTALL_ADMIN_PROTECTED' : 'SELF_REMOVAL_FORBIDDEN');
       }
-      await AuthIdentityService.deactivateCustomer(tx, userId);
+      await lockActiveCustomer(tx, userId);
+      await AuthIdentityService.closeCustomer(tx, userId);
       await PluginPageService.revokePrincipalSessions(tx, userId);
+      await AddressBookService.close(tx, userId);
+      await phase4Core().closeCart(tx, userId);
+      await phase4Core().invalidateCustomerQuotes(tx, userId);
     }), { notFound: 'NOT_FOUND' });
   }
   private static readonly profileSelect = {

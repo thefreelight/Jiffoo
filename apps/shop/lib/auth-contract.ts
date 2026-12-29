@@ -76,6 +76,9 @@ export function allowedBffRoute(method: string, path: string): boolean {
   if (/^\/plugin-pages\/[a-z][a-z0-9-]*\/sessions\/[0-9a-f-]{36}$/.test(path)) return method === 'DELETE';
   if (/^\/cart\/items\/c[a-z0-9]{24}$/.test(path)) return ['PUT', 'DELETE'].includes(method);
   if (/^\/orders\/c[a-z0-9]{24}$/.test(path)) return method === 'GET';
+  if (/^\/orders\/[A-Za-z0-9_-]{1,128}\/(guest|claim)$/.test(path)) return method === (path.endsWith('/guest') ? 'GET' : 'POST');
+  if (/^\/checkout\/quotes\/[a-f0-9-]{36}$/i.test(path)) return method === 'GET';
+  if (/^\/account\/addresses\/[a-zA-Z0-9_-]{1,128}(?:\/default)?$/.test(path)) return path.endsWith('/default') ? method === 'PUT' : ['PATCH', 'DELETE'].includes(method);
   if (/^\/orders\/c[a-z0-9]{24}\/cancel$/.test(path)) return method === 'POST';
   if (/^\/orders\/c[a-z0-9]{24}\/tracking-claim$/.test(path)) return method === 'POST';
   if (/^\/payments\/verify\/c[a-z0-9]{24}$/.test(path)) return method === 'GET';
@@ -87,7 +90,9 @@ export function allowedBffRoute(method: string, path: string): boolean {
     'PUT /account/profile', 'PUT /account/email',
     'POST /auth/change-password', 'DELETE /account',
     'GET /cart', 'POST /cart/items', 'DELETE /cart',
-    'POST /checkout/quote', 'POST /orders', 'GET /orders',
+    'POST /checkout/quote', 'POST /checkout/quotes', 'POST /checkout/confirm', 'GET /orders',
+    'POST /checkout/guest/sessions', 'POST /checkout/guest/recovery-requests', 'POST /checkout/guest/recovery-exchanges',
+    'POST /cart/merge', 'GET /account/addresses', 'POST /account/addresses',
     'GET /payments/available-methods', 'POST /payments/create-session', 'POST /payments/resume',
   ]).has(`${method} ${path}`);
 }

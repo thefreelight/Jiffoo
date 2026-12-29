@@ -49,7 +49,9 @@ describe('the release of the notification leases that are in flight', () => {
     expect(await releaseNotificationLeases(owners.self)).toBeGreaterThanOrEqual(3);
     const leaseOf = async (name: string) => (await prisma.notification.findUniqueOrThrow({ where: { id: rows.get(name)! } })).leaseUntil!.getTime();
     for (const name of ['self', 'unregistered', 'dead']) {
-      expect(await leaseOf(name), `the row of ${name} must be released`).toBeLessThan(Date.now());
+      const [{ expired }] = await prisma.$queryRaw<Array<{ expired: boolean }>>`
+        SELECT "leaseUntil" < clock_timestamp() AS expired FROM public.notifications WHERE id = ${rows.get(name)!}`;
+      expect(expired, `the row of ${name} must be released`).toBe(true);
     }
     for (const name of ['alive', 'draining', 'suspect']) {
       expect(await leaseOf(name), `the row of ${name} must keep its lease`).toBe(initialLeases.get(name));

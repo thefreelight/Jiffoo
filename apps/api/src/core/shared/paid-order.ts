@@ -25,7 +25,7 @@ function jsonRecord(value: unknown): Record<string, unknown> | null {
  */
 export function paidOrderItems(items: Array<{
   id: string; productId: string; variantId: string; quantity: number;
-  unitPrice: unknown; lineTotal: unknown; fulfillmentData: unknown; catalogSnapshot: unknown;
+  unitPrice: unknown; lineTotal: unknown; discountAmount?: unknown; fulfillmentData: unknown; catalogSnapshot: unknown;
 }>): PaidOrderItem[] {
   return items.map(item => {
     const snapshot = jsonRecord(item.catalogSnapshot) ?? {};
@@ -41,7 +41,7 @@ export function paidOrderItems(items: Array<{
       ...(typeof skuCode === 'string' ? { skuCode } : {}),
       quantity: item.quantity,
       unitPrice: Number(item.unitPrice),
-      merchandiseAmount: new Prisma.Decimal(String(item.lineTotal)).toFixed(2),
+      merchandiseAmount: new Prisma.Decimal(String(item.lineTotal)).minus(String(item.discountAmount ?? 0)).toFixed(2),
       fulfillmentData: jsonRecord(item.fulfillmentData) ?? {},
       productTypeData: jsonRecord(snapshot.productTypeData) ?? {},
     };

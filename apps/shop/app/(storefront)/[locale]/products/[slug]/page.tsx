@@ -46,7 +46,7 @@ export default async function ProductPage({ params, searchParams }: {
         <div className="mt-7">
           {product.variants?.length
             ? <VariantPicker key={JSON.stringify([product.id, requestedVariant])} variants={product.variants} locale={locale} currency={context.currency} labels={t.product}
-                productId={product.id} slug={slug} loggedIn={loggedIn} requestedVariant={requestedVariant} />
+                productId={product.id} slug={slug} loggedIn={loggedIn} guestAllowed={context.guestCheckoutEnabled} requestedVariant={requestedVariant} />
             : <><p className="text-2xl font-semibold">{formatPrice(product.price, locale, context.currency)}</p><p>{product.stock > 5 ? t.product.stock : product.stock > 0 ? t.shop.lowStock.replace('{count}', String(product.stock)) : t.shop.soldOut}</p><button disabled className="mt-4 h-12 w-full rounded-md bg-action text-action-ink opacity-45">{t.shop.soldOut}</button></>}
         </div>
         {product.description && <details open className="mt-8 border-y border-line py-4">

@@ -22,6 +22,7 @@ import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteTestUser } from '../helpers/auth';
 import { createTestProduct, deleteTestProduct } from '../helpers/fixtures';
 import { checkoutTotal } from '../helpers/checkout-total';
+import { purchaseFromItems } from '../helpers/purchase';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { snapshotPluginRows, restoreBuiltinRows, assertPluginRowsUnchanged } from '../helpers/plugin-db-snapshot';
@@ -395,10 +396,7 @@ module.exports = { register(ctx) {
       const total = await checkoutTotal(app, buyer.token, items, address, 'free-shipping:free');
       await prisma.$executeRawUnsafe(`ALTER TABLE event_records ADD CONSTRAINT event_test_rejection CHECK (data->>'userId' <> '${buyer.user.id}')`);
       constraintAdded = true;
-      const response = await app.inject({
-        method: 'POST', url: '/api/v1/orders', headers: buyer.authHeader,
-        payload: { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal: total, idempotencyKey: randomUUID() },
-      });
+      const response = await purchaseFromItems(app, buyer.authHeader, { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal: total, idempotencyKey: randomUUID() });
       responseBody = { statusCode: response.statusCode, body: response.body };
       expect(response.statusCode).toBe(500);
       expect(response.json().success).toBe(false);
@@ -428,7 +426,7 @@ module.exports = { register(ctx) {
   it('C: rejects unknown events, unknown versions and invalid payloads before any event or delivery write', async () => {
     const aggregateId = randomUUID();
     await expect(prisma.$transaction((tx) => emitEvent(tx, 'unknown.event' as EventKey, 1, aggregateId, payload))).rejects.toThrow('Unknown event');
-    await expect(prisma.$transaction((tx) => emitEvent(tx, 'order.created', 2 as 1, aggregateId, payload))).rejects.toThrow('Unknown event');
+    await expect(prisma.$transaction((tx) => emitEvent(tx, 'order.created', 3 as 1, aggregateId, payload))).rejects.toThrow('Unknown event');
     await expect(prisma.$transaction((tx) => emitEvent(tx, 'order.created', 1, aggregateId, { ...payload, totalAmount: Infinity }))).rejects.toThrow();
     await expect(prisma.$transaction((tx) => emitEvent(tx, 'order.created', 1, aggregateId, { ...payload, items: [{ id: 'x', productId: 'x', variantId: 'x', quantity: 1, unitPrice: 1, fulfillmentData: { invalid: () => undefined } }] }))).rejects.toThrow();
     expect(await prisma.eventRecord.count({ where: { aggregateId } })).toBe(0);

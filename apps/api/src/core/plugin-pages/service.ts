@@ -46,4 +46,4 @@ export class PluginPageService {
   }
 }
 
-export { bindPurchaseOrigin, purchaseReturnTarget } from './purchase-origins';
+export { bindPurchaseOrigin, purchaseReturnTarget, validatePurchaseOrigin, proposePurchaseOrigin } from './purchase-origins';

@@ -406,6 +406,9 @@ module.exports = {
     const emit = async () => {
       const event = await prisma.$transaction((tx) => emitEvent(tx, 'order.created', 1, 'test', { id: 'test', userId: 'test', totalAmount: 1, currency: 'USD', items: [] }));
       eventIds.push(event.id);
+      await prisma.$executeRaw`UPDATE public.event_deliveries
+        SET "nextAttemptAt" = statement_timestamp() - interval '1 second'
+        WHERE "eventId" = ${event.id} AND "installationId" IN (${failingId}, ${healthyId}) AND status = 'PENDING' AND attempts = 0`;
       return event;
     };
     const firstEvent = await emit();

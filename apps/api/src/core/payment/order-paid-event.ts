@@ -42,8 +42,8 @@ export async function emitOrderPaidEvent(
     metadata: input.metadata || {},
   };
 
-  await emitEvent(tx, 'order.paid', 1, order.id, payload, {
-    actorId: input.actorId || order.userId,
+  await emitEvent(tx, 'order.paid', order.userId ? 1 : 2, order.id, payload, {
+    actorId: input.actorId || order.userId || undefined,
   });
 
   return payload;

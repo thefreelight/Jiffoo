@@ -12,12 +12,22 @@ import { paymentNow, PAYMENT_SESSION_LIFETIME_MS } from './clock';
 import { decimalToMinor } from '@/core/shared/money';
 import { observePaymentReservationForTest } from './session-test-control';
 import { bindPaymentProviderAccount } from './provider-account';
+import { assertOrderPaymentAccount } from './order-account-policy';
 import { observePaymentFact } from './observations';
 import { paymentAttemptStatusSets, writePaymentAudit } from './service';
 import { CacheService } from '@/core/cache/service';
 import { LoggerService } from '@/core/logger/unified-logger';
+import { phase4Core } from '@/core/shared/phase4-boundaries';
+import type { GuestAccess, Phase4CoreCapabilities } from '@/phase4-core-capabilities';
 
-type SessionInput = { orderId: string; userId: string; email: string; pluginSlug: string; idempotencyKey?: string; returnUrl: string; cancelUrl: string };
+type SessionInput = { orderId: string; userId: string | null; email: string; guestAccess?: GuestAccess; pluginSlug: string; idempotencyKey?: string; returnUrl: string; cancelUrl: string };
+
+async function authorizeSessionBuyer(tx: Parameters<Phase4CoreCapabilities['requireGuestOrderAccess']>[0], input: Pick<SessionInput, 'orderId' | 'userId' | 'email' | 'guestAccess'>) {
+  if (input.userId) return { id: input.userId, email: input.email };
+  if (!input.guestAccess) throw new ApiError('UNAUTHORIZED');
+  const order = await phase4Core().requireGuestOrderAccess(tx, input.orderId, input.guestAccess);
+  return { id: `guest:${order.guestPrincipalId}`, email: order.customerEmail };
+}
 
 /**
  * The payment status to API error table.
@@ -74,14 +84,14 @@ function orderConfirmationEvent(confirmation: { orderId: string; instructions: s
  * second event, and the notification of the subscriber is deduplicated by its
  * own key.
  */
-async function repairOrderConfirmationEvent(tx: EventTransaction, input: { orderId: string; payment: Payment; userId: string }) {
+async function repairOrderConfirmationEvent(tx: EventTransaction, input: { orderId: string; payment: Payment; userId: string | null }) {
   if (!input.payment.sessionId || !input.payment.actionJson) return;
   const recorded = await tx.eventRecord.findFirst({ where: { type: 'order.confirmed', aggregateId: input.orderId } });
   if (recorded) return;
   const action = input.payment.actionJson as NonNullable<PaymentV2Output<'createSession'>['action']>;
   await emitEvent(tx, 'order.confirmed', 1, input.orderId, orderConfirmationEvent({
     orderId: input.orderId, instructions: action?.type === 'instructions' ? action.text : '',
-  }), { actorId: input.userId });
+  }), { actorId: input.userId ?? undefined });
 }
 
 /**
@@ -129,6 +139,7 @@ const PAYMENT_SESSION_TRANSACTION_TIMEOUT_MS = 30_000;
 export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug' | 'idempotencyKey'>) {
   const selection = await prisma.$transaction(async tx => {
     await lockOrder(tx, input.orderId);
+    await authorizeSessionBuyer(tx, input);
     const order = await readPayableOrder(tx, input.orderId, input.userId);
     const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
     if (previous) {
@@ -136,6 +147,10 @@ export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug
       const error = paymentAttemptStatusSets().previousAttemptErrorCodes[previous.status];
       if (error) throw new ApiError(error);
       if (previous.status === 'PENDING') {
+        if (order.checkoutQuoteId || order.classification === 'TEST') {
+          const account = await tx.paymentProviderAccount.findUniqueOrThrow({ where: { providerKey: previous.providerKey } });
+          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' });
+        }
         if (!previous.expiresAt || previous.expiresAt <= await paymentNow(tx)) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
         const restored = response(previous);
         if (restored.action.type === 'redirect') {
@@ -158,15 +173,19 @@ export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug
 }
 
 export async function createPaymentSession(input: SessionInput) {
+  await authorizeSessionBuyer(prisma, input);
   const orderIdentity = await readPaymentOrderCurrency(prisma, input.orderId, input.userId);
   if (!orderIdentity) throw new ApiError('NOT_FOUND');
-  const { account } = await bindPaymentProviderAccount(input.pluginSlug, orderIdentity.currency);
+  const { account } = await bindPaymentProviderAccount(input.pluginSlug, orderIdentity.currency, account => assertOrderPaymentAccount(orderIdentity, account));
   const accountIdentity = { namespace: account.namespace, merchantAccount: account.merchantAccount, environment: account.environment as 'live' | 'test' };
+  assertOrderPaymentAccount(orderIdentity, accountIdentity);
   const requestKey = input.idempotencyKey?.trim() || randomUUID();
   const reservation = await prisma.$transaction(async tx => {
     await lockOrder(tx, input.orderId);
+    const customer = await authorizeSessionBuyer(tx, input);
     const order = await readPayableOrder(tx, input.orderId, input.userId);
     if (order.paymentMethod !== input.pluginSlug) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+    assertOrderPaymentAccount(order, accountIdentity);
     const existing = await tx.payment.findUnique({ where: { idempotencyKey: requestKey } });
     if (existing) {
       if (existing.orderId !== order.id || existing.paymentMethod !== input.pluginSlug || existing.providerKey !== account.providerKey) throw new ApiError('PAYMENT_IDEMPOTENCY_CONFLICT');
@@ -175,7 +194,7 @@ export async function createPaymentSession(input: SessionInput) {
       // A committed session without its confirmation event is repaired by the
       // replay, so the customer receives the confirmation of the session.
       await repairOrderConfirmationEvent(tx, { orderId: order.id, payment: existing, userId: input.userId });
-      return { payment: existing, order, owner: false };
+      return { payment: existing, order, customer, owner: false };
     }
     const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
     if (previous) {
@@ -195,7 +214,7 @@ export async function createPaymentSession(input: SessionInput) {
     } });
     await tx.paymentLedger.create({ data: { paymentId: payment.id, orderId: order.id, eventType: 'CREATED', amount: payment.amount, currency: payment.currency, provider: payment.paymentMethod, idempotencyKey: requestKey, createdAt: now } });
     await recordPaymentAttempt(tx, { orderId: order.id, attemptNumber, at: now, method: input.pluginSlug });
-    return { payment, order, owner: true };
+    return { payment, order, customer, owner: true };
   });
   if (!reservation.owner) return response(reservation.payment);
   await observePaymentReservationForTest(reservation.payment.id);
@@ -203,7 +222,7 @@ export async function createPaymentSession(input: SessionInput) {
   try {
     fact = await callContract(input.pluginSlug, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'createSession', {
       orderId: reservation.order.id, amountMinor: decimalToMinor(reservation.payment.amount.toString(), reservation.payment.currency), currency: reservation.payment.currency,
-      account: accountIdentity, customer: { id: input.userId, email: input.email }, returnUrl: input.returnUrl, cancelUrl: input.cancelUrl, idempotencyKey: requestKey,
+      account: accountIdentity, customer: reservation.customer, returnUrl: input.returnUrl, cancelUrl: input.cancelUrl, idempotencyKey: requestKey,
     }) as PaymentFact;
   } catch (error) {
     // The failure of the contract call is recorded, not swallowed: the code,
@@ -253,7 +272,7 @@ export async function createPaymentSession(input: SessionInput) {
       orderConfirmationEvent({
         orderId: input.orderId,
         instructions: fact.action?.type === 'instructions' ? fact.action.text : '',
-      }), { actorId: input.userId });
+      }), { actorId: input.userId ?? undefined });
     return current;
   }, { maxWait: PAYMENT_SESSION_TRANSACTION_MAX_WAIT_MS, timeout: PAYMENT_SESSION_TRANSACTION_TIMEOUT_MS });
   // The transaction of the caller owns the bump of the cached order version:

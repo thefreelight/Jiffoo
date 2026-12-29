@@ -12,10 +12,10 @@ const checks = new AcceptanceChecks();
 const mode = process.argv[2];
 const require = createRequire(resolve('package.json'));
 const bases = ['http://api-1:3001', 'http://api-2:3001'];
-async function http(base, path, method = 'GET', body, token, expected = 200) {
+async function http(base, path, method = 'GET', body, token, expected = 200, extraHeaders = {}) {
   const response = await fetch(base + path, {
     method, signal: AbortSignal.timeout(30000),
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}) },
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}), ...extraHeaders },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
   });
   const text = await response.text();
@@ -151,10 +151,14 @@ async function state() {
 
       const product = (await http(bases[0], '/api/v1/admin/products/', 'POST', { name: 'Compose product', requiresShipping: true, variants: [{ name: 'Default', salePrice: 12.5, stock: 10, isActive: true }] }, owner, 201)).data;
       const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }];
-      await http(bases[1], '/api/v1/cart/items', 'POST', items[0], customer);
+      const cart = (await http(bases[1], '/api/v1/cart/items', 'POST', items[0], customer)).data;
       const address = { firstName: 'Compose', lastName: 'Customer', phone: '+1-555-0101', addressLine1: '123 Test St', city: 'Test City', state: 'CA', postalCode: '94016', country: 'US' };
-      const quote = (await http(bases[1], '/api/v1/checkout/quote', 'POST', { shippingAddress: address, shippingOptionId: 'free-shipping:free' }, customer)).data;
-      const order = (await http(bases[0], '/api/v1/orders/', 'POST', { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal: quote.total, idempotencyKey: randomUUID() }, customer, 201)).data;
+      const quote = (await http(bases[1], '/api/v1/checkout/quotes', 'POST', {
+        source: { type: 'CART', cartId: cart.id, revision: cart.revision }, shippingAddress: { type: 'INLINE', address },
+        shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment',
+      }, customer, 201)).data;
+      const order = (await http(bases[0], '/api/v1/checkout/confirm', 'POST', { quoteId: quote.quoteId, confirmationDigest: quote.confirmationDigest },
+        customer, 201, { 'Idempotency-Key': randomUUID() })).data.order;
       return order;
     });
     const order = checks.value('Product cart and order creation');

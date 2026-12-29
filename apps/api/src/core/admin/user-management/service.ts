@@ -153,9 +153,10 @@ export class AdminUserService {
     }
     const user = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM public.users WHERE id = ${userId} FOR UPDATE`);
-      const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true, email: true, username: true, isActive: true } });
+      const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true, email: true, username: true, isActive: true, closedAt: true } });
       if (!target) throw new ApiError('NOT_FOUND');
       if (target?.role === 'ADMIN') throw new CustomerManagementError('Administrator accounts are managed separately', 'ADMIN_ACCOUNT_PROTECTED', 409);
+      if (data.isActive === true && target.closedAt) throw new ApiError('CONFLICT');
       const updated = await AuthIdentityService.updateCustomer(tx, userId, {
         username: data.username,
         isActive: data.isActive,

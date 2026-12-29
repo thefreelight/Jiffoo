@@ -211,6 +211,9 @@ describe('plugin secret configuration', () => {
       expect(failed.lastFailureMessage).toContain('***');
       expect(failed.lastFailureMessage).not.toContain(secret);
       const event = await emit();
+      await prisma.$executeRaw`UPDATE public.event_deliveries
+        SET "nextAttemptAt" = statement_timestamp() - interval '1 second'
+        WHERE "eventId" = ${event.id} AND "installationId" = ${row.id} AND status = 'PENDING' AND attempts = 0`;
       const engine = createWorkerEventDelivery(randomUUID());
       await engine.runOnce();
       await engine.drain();

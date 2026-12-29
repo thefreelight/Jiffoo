@@ -277,7 +277,7 @@ describe('Account Endpoints', () => {
     });
   });
 
-  it('keeps pre-deactivation access and refresh tokens revoked after an administrator reactivates a self-deactivated account', async () => {
+  it('prevents reactivation of a closed account and keeps its old access and refresh tokens revoked', async () => {
     const { user } = await createUserWithToken();
     const admin = await createAdminWithToken();
     const login = await app.inject({
@@ -296,15 +296,16 @@ describe('Account Endpoints', () => {
     });
     expect(removed.statusCode).toBe(200);
     expect(await getTestPrisma().user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({
-      isActive: false, sessionVersion: before.sessionVersion + 1,
+      isActive: false, closedAt: expect.any(Date), sessionVersion: before.sessionVersion + 1,
     });
     const reactivated = await app.inject({
       method: 'PUT', url: `/api/v1/admin/users/${user.id}`,
       headers: { authorization: `Bearer ${admin.token}` }, payload: { isActive: true },
     });
-    expect(reactivated.statusCode).toBe(200);
+    expect(reactivated.statusCode).toBe(409);
+    expect(reactivated.json().error.code).toBe('CONFLICT');
     expect(await getTestPrisma().user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({
-      isActive: true, sessionVersion: before.sessionVersion + 1,
+      isActive: false, closedAt: expect.any(Date), sessionVersion: before.sessionVersion + 1,
     });
     expect((await app.inject({ method: 'GET', url: '/api/v1/account/profile', headers })).statusCode).toBe(401);
     expect((await app.inject({

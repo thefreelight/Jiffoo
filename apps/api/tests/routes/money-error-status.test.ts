@@ -13,7 +13,7 @@
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import { quoteFromItems } from '../helpers/purchase';
 import path from 'node:path';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { PluginManagementService } from '@/core/admin/plugin-management/service';
@@ -103,18 +103,11 @@ describe('the money error contract of the order and the checkout quote', () => {
     // computed in the minor units of the currency, so a price the currency
     // cannot express is rejected.
     await systemSettingsService.setSetting('localization.currency', 'JPY');
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/v1/orders',
-      headers: { authorization: `Bearer ${token}` },
-      payload: {
-        items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 3 }],
-        shippingAddress,
-        shippingOptionId: 'free-shipping:free',
-        paymentMethod: 'manual-payment',
-        expectedTotal: '239.97',
-        idempotencyKey: randomUUID(),
-      },
+    const response = await quoteFromItems(app, token, {
+      items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 3 }],
+      shippingAddress,
+      shippingOptionId: 'free-shipping:free',
+      paymentMethod: 'manual-payment',
     });
     expect(response.statusCode).toBe(400);
     expect(response.statusCode).toBeLessThan(500);

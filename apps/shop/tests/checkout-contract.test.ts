@@ -47,9 +47,15 @@ describe('Shop checkout boundaries', () => {
     const order = { id: 'order-1', orderNumber: 'JF-20261010-0001', createdAt: '2026-10-10T00:00:00Z', status: 'PENDING', paymentStatus: 'PENDING',
       paymentInstructions: null, paymentSessionId: null, items: [], shippingAddress: null, currency: 'USD', subtotalAmount: 20,
       shippingAmount: 0, taxAmount: 0, taxInclusive: false, totalAmount: 20, shippingMethod: null, shipments: [], cancelReason: null, cancelledAt: null, unpaidExpiresAt: null };
-    const unknown = renderToStaticMarkup(createElement(OrderDetail, { initialOrder: { ...order, paymentAttemptState: 'UNKNOWN', refundRequired: true }, locale, timezone: 'UTC' }));
+    const unknown = renderToStaticMarkup(createElement(OrderDetail, { initialOrder: { ...order, paymentAttemptState: 'UNKNOWN', refundRequired: true,
+      refunds: [
+        { status: 'completed', currency: 'USD', amount: '4.00', occurredAt: '2026-10-10T01:00:00Z' },
+        { status: 'pending', currency: 'USD', amount: '2.00', occurredAt: '2026-10-10T02:00:00Z' },
+      ] }, locale, timezone: 'UTC' }));
     expect(unknown).toContain(copy.errors.paymentOutcomeUnknown.replaceAll("'", '&#x27;'));
     expect(unknown).toContain(copy.errors.paymentRefundRequired);
+    expect(unknown).toContain('4.00 USD');
+    expect(unknown).toContain('2.00 USD');
     const review = renderToStaticMarkup(createElement(OrderDetail, { initialOrder: { ...order, paymentAttemptState: 'REQUIRES_REVIEW' }, locale, timezone: 'UTC' }));
     expect(review).toContain(copy.errors.paymentRequiresReview);
   });
@@ -58,7 +64,7 @@ describe('Shop checkout boundaries', () => {
       ['GET', '/cart'], ['POST', '/cart/items'],
       ['PUT', '/cart/items/cm9abcdefghijklmnopqrstuv'],
       ['DELETE', '/cart/items/cm9abcdefghijklmnopqrstuv'], ['DELETE', '/cart'],
-      ['POST', '/checkout/quote'], ['POST', '/orders'], ['GET', '/orders'],
+      ['POST', '/checkout/quote'], ['POST', '/checkout/quotes'], ['POST', '/checkout/confirm'], ['GET', '/orders'],
       ['GET', '/orders/cm9abcdefghijklmnopqrstuv'], ['GET', '/payments/available-methods'],
       ['POST', '/payments/create-session'], ['POST', '/payments/resume'], ['GET', '/payments/verify/cm9abcdefghijklmnopqrstuv'],
     ];
@@ -69,6 +75,7 @@ describe('Shop checkout boundaries', () => {
       '/payments/verify/../other', '/payments/verify/manual_cm9_123:shop', '/cart//items/a', '/cart/items/a%2fb',
     ]) expect(allowedBffRoute('GET', route) || allowedBffRoute('PUT', route), route).toBe(false);
     expect(allowedBffRoute('POST', '/orders/a')).toBe(false);
+    expect(allowedBffRoute('POST', '/orders')).toBe(false);
   });
 
   it('A normalizes route groups into the exact classified URL set without duplicate pages', () => {

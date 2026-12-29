@@ -7,7 +7,7 @@ import type { ShopLocale } from '@/lib/locale';
 import type { Order } from '@/lib/checkout-types';
 import { paymentPollDelay, paymentResult } from '@/lib/payment-result';
 
-export function PaymentRefresh({ order, locale }: { order: Order; locale: ShopLocale }) {
+export function PaymentRefresh({ order, locale, guest = false }: { order: Order; locale: ShopLocale; guest?: boolean }) {
   const router = useRouter();
   const availability = useShopAvailability(locale);
   const capture = useEffectEvent((error: unknown) => { availability.capture(error); });
@@ -26,12 +26,12 @@ export function PaymentRefresh({ order, locale }: { order: Order; locale: ShopLo
       try {
         if (order.paymentId && !order.paymentInstructions) {
           try {
-            const status = await availabilityFetch(`/bff/payments/verify/${encodeURIComponent(order.paymentId)}`, { cache: 'no-store', signal: controller.signal });
+            const status = await availabilityFetch(`/bff/payments/verify/${encodeURIComponent(order.paymentId)}${guest ? '?owner=guest' : ''}`, { cache: 'no-store', signal: controller.signal });
             if (!status.ok) throw new Error('Payment status read failed');
           } catch (error) { if (!stopped) capture(error); }
         }
         if (stopped) return;
-        const response = await availabilityFetch(`/bff/orders/${encodeURIComponent(order.id)}`, { cache: 'no-store', signal: controller.signal });
+        const response = await availabilityFetch(`/bff/orders/${encodeURIComponent(order.id)}${guest ? '/guest' : ''}`, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('Order status read failed');
         const next = (await response.json()).data as Order;
         if (!stopped && (next.paymentStatus !== order.paymentStatus || next.paymentAttemptState !== order.paymentAttemptState || next.status !== order.status || next.paymentInstructions !== order.paymentInstructions)) {
@@ -48,6 +48,6 @@ export function PaymentRefresh({ order, locale }: { order: Order; locale: ShopLo
     window.addEventListener('focus', resume);
     timer = setTimeout(() => void poll(), paymentPollDelay());
     return () => { stopped = true; clearTimeout(timer); controller.abort(); document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); };
-  }, [order.id, order.paymentId, order.paymentStatus, order.paymentAttemptState, order.paymentInstructions, order.status, router]);
+  }, [guest, order.id, order.paymentId, order.paymentStatus, order.paymentAttemptState, order.paymentInstructions, order.status, router]);
   return availability.message ? <p role="status" className="mx-auto max-w-[560px] px-4 text-[13px]">{availability.message}</p> : null;
 }

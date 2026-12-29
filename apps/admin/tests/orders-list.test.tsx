@@ -103,6 +103,17 @@ it('combines actual order statuses, resets pagination, and exports the same filt
   expect(state.params).toMatchObject({ status: undefined, paymentStatus: 'PAID', search: 'buyer', page: 1 });
   expect(state.params.statuses).toBeUndefined();
 });
+it('uses a supplied classification, preserving payment and resetting pagination for list and export', async () => {
+  const exportOrders = vi.spyOn(ordersApi, 'export').mockRejectedValue(new Error('Fixture transport'));
+  state.data.data.data[0].classification = 'TEST';
+  state.url = 'payment=paid&page=2';
+  const container = await mount();
+  expect(container.textContent).toContain('Test order');
+  await chooseFilter('Order classification', 'Test order');
+  expect(state.params).toMatchObject({ classification: 'TEST', paymentStatus: 'PAID', page: 1 });
+  await act(async () => button(en.orders.list.export).click());
+  expect(exportOrders).toHaveBeenCalledWith({ mode: 'filter', filter: expect.objectContaining({ classification: 'TEST', paymentStatus: 'PAID' }) }, expect.any(Object), 'en');
+});
 it('wires tabs, review banner, supported payment options, search and pagination to the list query', async () => {
   await mount();
   await act(async () => button('Next').click()); expect(state.params.page).toBe(2);

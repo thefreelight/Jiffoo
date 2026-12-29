@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatCurrency, cn } from '@/lib/utils';
 import { orderListFields as fields, orderListFilter, orderStatuses, orderStatusSelection } from '@/lib/order-list-state';
+import { classificationCopy, orderClassifications, projectedClassification } from '@/lib/order-classification';
 
 type OrderColumn = { key: string; labelKey: string; className: string; sortable?: boolean; field?: string; align?: 'left' | 'right' };
 
@@ -59,6 +60,9 @@ export default function OrdersPage() {
   const filter = { ...orderListFilter(state), ...dates };
   const { data, isLoading, error, refetch } = useOrders({ ...filter, ...sort, page, limit: pageSize }, () => invalidDates ? {} : listDateRange(date, start, end, timezone));
   const stats = useOrderStats(), orders = invalidDates ? emptyRows : data?.data ?? emptyRows, total = invalidDates ? 0 : data?.pagination?.total ?? 0;
+  const classCopy = classificationCopy(locale);
+  const classificationCounts = stats.data?.classificationCounts;
+  const hasClassification = Boolean(classificationCounts || filter.classification) || orders.some(order => projectedClassification(order) !== undefined);
   useEffect(() => {
     if (data?.pagination?.page === page && page > Math.max(1, Math.ceil(total / pageSize))) update({ page: '1' });
   }, [data?.pagination?.page, page, pageSize, total]);
@@ -74,7 +78,7 @@ export default function OrdersPage() {
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch { setExportError(true); } finally { setExporting(false); }
   };
-  const clear = () => change({ statuses: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '' });
+  const clear = () => change({ statuses: '', classification: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '' });
   const printHref = () => {
     const current = selection.selection;
     const params = new URLSearchParams(url.split('?')[1] ?? '');
@@ -85,7 +89,7 @@ export default function OrdersPage() {
     }
     return '/' + locale + '/orders/print?' + params.toString();
   };
-  const filtered = !!search || !!customerId || !!selectedStatuses.length || payment !== 'all' || date !== 'all';
+  const filtered = !!search || !!customerId || !!selectedStatuses.length || !!filter.classification || payment !== 'all' || date !== 'all';
   const statusTabs = ['All', ...orderStatuses].map(value => ({ value, label: statusLabel(value),
     count: stats.data ? value === 'All' ? Object.values(stats.data.statusCounts).reduce((sum, count) => sum + count, 0) : stats.data.statusCounts[value] : undefined,
   }));
@@ -93,6 +97,7 @@ export default function OrdersPage() {
   const paymentLabel = payment === 'all' ? copy('all') : payment === 'review' ? copy('requiresReview') : payment === 'unpaid' ? copy('unpaid') : t('merchant.orders.' + payment);
   const dateLabel = date === 'custom' ? [start, end].filter(Boolean).join(' – ') || copy('custom') : copy(date);
   const chips = [
+    ...(filter.classification ? [{ key: 'classification', name: classCopy.title, value: classCopy[filter.classification], remove: () => change({ classification: '' }) }] : []),
     ...(customerId ? [{ key: 'customer', name: copy('customer'), value: customerEmail || orders[0]?.customer.email || customerId, remove: () => change({ customerId: '', customerEmail: '' }) }] : []),
     ...(payment !== 'all' ? [{ key: 'payment', name: copy('payment'), value: paymentLabel, remove: () => change({ payment: 'all' }) }] : []),
     ...(date !== 'all' ? [{ key: 'date', name: copy('placed'), value: dateLabel, remove: () => change({ date: 'all', start: '', end: '' }) }] : []),
@@ -102,7 +107,11 @@ export default function OrdersPage() {
     if ((event.target as HTMLElement).closest('a,button,input,label')) return;
     router.push(detailUrl(order));
   };
-  const orderLink = (order: Order) => <Link href={detailUrl(order)} aria-label={copy('detail', { id: order.orderNumber })} title={order.orderNumber} className="break-all font-mono text-xs font-medium text-foreground hover:underline min-[769px]:block min-[769px]:max-w-[150px] min-[769px]:truncate">{order.orderNumber}</Link>;
+  const orderLink = (order: Order) => {
+    const classification = projectedClassification(order);
+    return <><Link href={detailUrl(order)} aria-label={copy('detail', { id: order.orderNumber })} title={order.orderNumber} className="break-all font-mono text-xs font-medium text-foreground hover:underline min-[769px]:block min-[769px]:max-w-[150px] min-[769px]:truncate">{order.orderNumber}</Link>
+      {classification && <span className={cn('text-xs', classification === 'TEST' ? 'font-semibold text-attention' : 'text-muted-foreground')}>{classCopy[classification]}</span>}</>;
+  };
   const checkbox = (order: Order) => <input type="checkbox" aria-label={copy('selectOrder', { id: order.orderNumber })} checked={selection.checked(order.id)} onChange={() => selection.toggle(order.id)} className="size-[15px] shrink-0 cursor-pointer accent-foreground focus-visible:outline-2 focus-visible:outline-ring" />;
   const statusText = (order: Order) => <span className="inline-flex items-center gap-[7px] whitespace-nowrap"><StatusShape status={order.status} />{statusLabel(order.status)}</span>;
   const pageCheckbox = <input type="checkbox" aria-label={copy('selectPage')} checked={selection.pageChecked} onChange={selection.togglePage} disabled={!orders.length} className="size-[15px] cursor-pointer accent-foreground focus-visible:outline-2 focus-visible:outline-ring" />;
@@ -131,9 +140,18 @@ export default function OrdersPage() {
     <header className="flex items-center justify-between gap-3"><h1 className="text-[26px] font-semibold tracking-[-0.025em]">{t('merchant.orders.title')}</h1><Button variant="outline" size="sm" className="bg-ground" disabled={exporting || invalidDates || renderingPending} onClick={() => exportOrders(false)}><Download aria-hidden="true" className="mr-1.5 size-3.5" />{copy('export')}</Button></header>
     <StatusTabs label={copy('status')} value={groupedStatuses.length ? 'group' : status} onChange={value => { if (value !== 'group') change({ status: value, statuses: '' }); }} tabs={statusTabs} />
     {stats.error && <p role="status" className="text-muted-foreground">{copy('statsError')}</p>}
+    {classificationCounts && <dl aria-label={classCopy.title} className="flex flex-wrap gap-4 text-sm">
+      {orderClassifications.map(value => <div key={value}><dt>{classCopy[value]}</dt><dd className="tabular-nums">{classificationCounts[value]}</dd></div>)}
+      {typeof stats.data?.metrics.historicalUnclassifiedRevenue === 'number' && stats.data.metrics.currency && <div>
+        <dt>{({ en: 'Historical unclassified revenue', 'zh-Hans': '历史未分类收入', 'zh-Hant': '歷史未分類收入' })[locale as 'en' | 'zh-Hans' | 'zh-Hant']}</dt>
+        <dd className="tabular-nums">{formatCurrency(stats.data.metrics.historicalUnclassifiedRevenue, stats.data.metrics.currency)}</dd>
+      </div>}
+    </dl>}
     {!!stats.data?.paymentReviewCount && <div role="status" className="flex flex-wrap items-center gap-2.5 rounded-lg border border-attention-line bg-attention-soft px-3.5 py-3 text-attention"><AlertTriangle aria-hidden="true" className="size-4 shrink-0" /><p className="min-w-0 flex-1 basis-[320px]">{copy('reviewBanner', { count: stats.data.paymentReviewCount })}</p><Button variant="outline" size="sm" className="h-[30px] border-attention-line bg-transparent text-attention" onClick={() => change({ status: 'All', statuses: '', payment: 'review' })}>{copy('reviewAction')}</Button></div>}
     <div className="flex flex-wrap gap-2">
       <ListSearch label={copy('search')} value={search} onChange={value => change({ search: value })} />
+      {hasClassification && <ListFilter label={classCopy.title} value={filter.classification ?? ''} onChange={classification => change({ classification })}
+        options={[{ value: '', label: copy('all') }, ...orderClassifications.map(value => ({ value, label: classCopy[value] }))]} />}
       <details className="relative">
         <summary className="flex h-[34px] cursor-pointer items-center rounded-md border border-border bg-ground px-3 text-[13px] focus-visible:outline-2 focus-visible:outline-ring">{copy('status')}</summary>
         <fieldset aria-label={copy('status')} className="absolute z-30 mt-1 grid min-w-40 gap-2 rounded-md border border-border bg-ground p-3 shadow-lg">
@@ -157,7 +175,7 @@ export default function OrdersPage() {
         {(selection.pageChecked || selection.selection.mode === 'filter') && <SelectionBanner all={selection.selection.mode === 'filter'} count={selection.selection.mode === 'filter' ? selection.count : orders.length} total={total} copy={copy} selectAll={selection.allMatching} onlyPage={selection.onlyPage} />}
         {!compactViewport && <div className="overflow-x-auto"><table className="w-full text-left text-[13px]"><thead className="bg-raised text-xs text-faint"><tr><th scope="col" className="w-10 py-2.5 pl-4">{pageCheckbox}</th>{visibleColumns.map(column => column.sortable ? <SortHeader key={column.key} label={t(column.labelKey, { timezone })} field={column.field ?? column.key} {...sort} onSort={(sortBy, sortOrder) => change({ sortBy, sortOrder })} align={column.align} /> : <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">{t(column.labelKey, { timezone })}</th>)}</tr></thead><tbody>{deferredRows.map(order => <tr key={order.id} onClick={event => openRow(event, order)} className={cn('cursor-pointer border-t border-border hover:bg-active', selection.checked(order.id) && 'bg-active')}><td className="py-2.5 pl-4">{checkbox(order)}</td>{visibleColumns.map(column => <td key={column.key} className={column.className}>{orderCell(column.key, order)}</td>)}</tr>)}</tbody></table></div>}
         {compactViewport && <div aria-label={t('merchant.orders.title')} className="divide-y divide-border"><p className="px-4 py-2 text-xs text-faint">{copy('placedAt', { timezone })}</p>{!!orders.length && <label className="flex items-center gap-2 px-4 py-3 text-xs">{pageCheckbox}{copy('selectPage')}</label>}{deferredRows.map(order => <article key={order.id} aria-label={copy('detail', { id: order.orderNumber })} onClick={event => openRow(event, order)} className={cn('min-w-0 cursor-pointer space-y-3 p-4', selection.checked(order.id) && 'bg-active')}><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-2">{checkbox(order)}<div>{orderLink(order)}<p className="mt-1 text-xs text-faint">{copy('items', { count: order.itemQuantitySum })}</p></div></div><span className="shrink-0 font-mono">{display.get(order.id)?.money}</span></div><p className="break-all text-muted-foreground">{order.customer.email || t('merchant.orders.noEmail')}</p><div className="flex flex-wrap items-center justify-between gap-2">{statusText(order)}<PaymentPill {...order} /></div><p className="flex flex-wrap justify-between gap-1 text-xs text-faint"><span>{copy('placed')}</span><time dateTime={order.createdAt}>{display.get(order.id)?.created}</time></p></article>)}</div>}
-        {!orders.length && <ListEmpty filtered={filtered} copy={copy} clear={() => change({ status: 'All', statuses: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '' })} />}
+        {!orders.length && <ListEmpty filtered={filtered} copy={copy} clear={() => change({ status: 'All', statuses: '', classification: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '' })} />}
       </div>
     </>}
     <PaginationBar page={page} pageSize={pageSize} total={total} copy={copy} onPage={value => update({ page: String(value) })} onPageSize={value => change({ pageSize: String(value) })}>

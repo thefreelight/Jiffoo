@@ -2,7 +2,7 @@
  * OrderService Unit Tests
  *
  * Coverage:
- * - createOrder: success path, empty items error, insufficient stock error
+ * - quote-backed placement and invalid purchase preparation
  * - cancelOrder: success (restores stock), order not found, non-pending order
  * - completeOrder: success (updates status, sends push, fires hooks), order not found, already completed
  * - refundOrder: success (creates refund, restores stock, fires hooks), order not found, already refunded
@@ -75,8 +75,10 @@ vi.mock('@/core/inventory/service', () => ({
   },
 }));
 
-vi.mock('@/core/checkout', () => ({
+vi.mock('@/core/checkout', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/checkout')>(),
   CheckoutService: { priceOrder: vi.fn() },
+  lockCheckoutConfirmation: vi.fn(async () => ({ assertFresh: vi.fn() })),
 }));
 
 vi.mock('@/core/extensions/registry', () => ({
@@ -92,11 +94,12 @@ vi.mock('@/core/extensions/runtime/plugin-runtime', () => ({
 // ---------------------------------------------------------------------------
 
 import { OrderService } from '@/core/order/service';
+import { previewOrderPlacement } from '@/core/order/pipeline';
 import { applyPaymentFailed, applyPaymentSucceeded } from '@/core/order/payment-boundary';
 import { systemSettingsService } from '@/core/settings/service';
 import { prisma } from '@/config/database';
 import { InventoryService } from '@/core/inventory/service';
-import { CheckoutService } from '@/core/checkout';
+import { CheckoutService, lockCheckoutConfirmation } from '@/core/checkout';
 import { resolveSingleProvider } from '@/core/extensions/registry';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 
@@ -202,10 +205,10 @@ describe('OrderService', () => {
   });
 
   // -----------------------------------------------------------------------
-  // createOrder
+  // Quote-backed placement
   // -----------------------------------------------------------------------
 
-  describe('createOrder', () => {
+  describe('placeConfirmedOrder', () => {
     const orderData = {
       items: [{ productId: 'prod-1', variantId: 'var-1', quantity: 2 }],
       shippingAddress: { firstName: 'Buyer', lastName: 'One', phone: '+1', addressLine1: '1 Test St', city: 'Test', state: 'CA', postalCode: '94016', country: 'US' },
@@ -214,18 +217,24 @@ describe('OrderService', () => {
       expectedTotal: '50.00',
       idempotencyKey: 'idem-order-1',
     };
+    const buyer = { userId: 'user-1', classification: 'NORMAL' as const };
+    async function place(data = orderData) {
+      const preview = await previewOrderPlacement(data, buyer);
+      return OrderService.placeConfirmedOrder(data, { ...buyer, quoteId: 'a44c9fc9-2b22-4323-9600-77bb30b12364',
+        transactionDigest: preview.digest, beforeWrite: async () => {}, validateWrite: async () => {}, fencePricingAuthority: async () => {} });
+    }
     it.each([[[]], [['DE']]])('allows omitted state and postal code when the configured list %j excludes the destination', async countries => {
-      vi.mocked(systemSettingsService.getCheckoutCountriesRequireStatePostal).mockResolvedValueOnce(countries);
+      vi.mocked(systemSettingsService.getCheckoutCountriesRequireStatePostal).mockResolvedValueOnce(countries).mockResolvedValueOnce(countries);
       mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
       mockPrisma.product.findMany.mockResolvedValue([TEST_PRODUCT]);
       mockPrisma.order.create.mockResolvedValue(makeCreatedOrder());
-      await expect(OrderService.createOrder('user-1', { ...orderData, shippingAddress: { ...orderData.shippingAddress, state: '', postalCode: '' } })).resolves.toMatchObject({ order: { id: 'order-1' }, replayed: false });
+      await expect(place({ ...orderData, shippingAddress: { ...orderData.shippingAddress, state: '', postalCode: '' } })).resolves.toMatchObject({ order: { id: 'order-1' }, replayed: false });
     });
     it('requires both state and postal code for a configured destination', async () => {
       vi.mocked(systemSettingsService.getCheckoutCountriesRequireStatePostal).mockResolvedValueOnce(['US']);
       mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
       mockPrisma.product.findMany.mockResolvedValue([TEST_PRODUCT]);
-      await expect(OrderService.createOrder('user-1', { ...orderData, shippingAddress: { ...orderData.shippingAddress, state: '', postalCode: '' } })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      await expect(previewOrderPlacement({ ...orderData, shippingAddress: { ...orderData.shippingAddress, state: '', postalCode: '' } }, buyer)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
       expect(mockPrisma.order.create).not.toHaveBeenCalled();
     });
 
@@ -237,7 +246,10 @@ describe('OrderService', () => {
       mockPrisma.order.create.mockResolvedValue(createdOrder);
       mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map([['var-1', 10]]));
 
-      const result = await OrderService.createOrder('user-1', orderData);
+      const result = await place();
+      expect(lockCheckoutConfirmation).toHaveBeenCalledWith(mockPrisma, expect.objectContaining({
+        quoteId: 'a44c9fc9-2b22-4323-9600-77bb30b12364', userId: 'user-1',
+      }));
 
       // Verified user exists (read through the auth module's public identity projection)
       expect(mockPrisma.user.findUnique).toHaveBeenCalledWith(
@@ -258,6 +270,7 @@ describe('OrderService', () => {
             totalAmount: 50,
             status: 'PENDING',
             paymentStatus: 'PENDING',
+            checkoutQuote: { connect: { id: 'a44c9fc9-2b22-4323-9600-77bb30b12364' } },
           }),
         })
       );
@@ -285,7 +298,7 @@ describe('OrderService', () => {
       mockPrisma.user.findUnique.mockResolvedValue(TEST_USER);
 
       await expect(
-        OrderService.createOrder('user-1', { items: [], expectedTotal: '0.00', idempotencyKey: 'empty-order' } as any)
+        previewOrderPlacement({ ...orderData, items: [], expectedTotal: '0.00', idempotencyKey: 'empty-order' }, buyer)
       ).rejects.toThrow('Order must contain at least one item');
 
       expect(mockPrisma.order.create).not.toHaveBeenCalled();
@@ -304,15 +317,15 @@ describe('OrderService', () => {
       mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map([['var-1', 1]]));
 
       await expect(
-        OrderService.createOrder('user-1', {
+        previewOrderPlacement({
           items: [{ productId: 'prod-1', variantId: 'var-1', quantity: 5 }],
           shippingAddress: orderData.shippingAddress,
           shippingOptionId: 'free-shipping:free',
           paymentMethod: 'manual-payment',
           expectedTotal: '125.00',
           idempotencyKey: 'idem-order-2',
-        })
-      ).rejects.toThrow('Insufficient stock for variant Default of product: Widget');
+        }, buyer)
+      ).rejects.toMatchObject({ code: 'INSUFFICIENT_STOCK' });
 
       expect(mockPrisma.order.create).not.toHaveBeenCalled();
     });

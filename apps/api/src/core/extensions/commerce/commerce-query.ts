@@ -209,11 +209,12 @@ export async function listPaidOrders(installationId: string, request: {
       SELECT o."id" AS "orderId", o."order_number" AS "orderNumber", o."userId" AS "userId",
         to_char(MIN(l."createdAt"), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "paidAt",
         o."currency" AS "currency", o."paymentStatus"::text AS "paymentStatus",
-        o."subtotalAmount"::text AS "subtotal", o."shippingAmount"::text AS "shipping",
+        (o."subtotalAmount" - o."discountAmount")::text AS "subtotal", o."shippingAmount"::text AS "shipping",
         o."taxAmount"::text AS "tax", o."totalAmount"::text AS "total"
       FROM public.payment_ledger l
       JOIN public.orders o ON o."id" = l."orderId"
       WHERE l."eventType" = 'SUCCEEDED' AND l."refundRequired" = false
+        AND o."userId" IS NOT NULL
         AND l."createdAt" >= (${from}::timestamptz AT TIME ZONE 'UTC')
         AND l."createdAt" < (${to}::timestamptz AT TIME ZONE 'UTC')
         AND (o."cancelledAt" IS NULL OR l."createdAt" <= o."cancelledAt")

@@ -32,10 +32,13 @@ const snapshot = () => Promise.all([
   prisma.cart.findMany({ orderBy: { id: 'asc' } }), prisma.cartItem.findMany({ orderBy: { id: 'asc' } }),
   prisma.order.findMany({ orderBy: { id: 'asc' } }), prisma.payment.findMany({ orderBy: { id: 'asc' } }),
   prisma.paymentLedger.findMany({ orderBy: { id: 'asc' } }),
+  prisma.checkoutQuote.findMany({ orderBy: { id: 'asc' } }),
+  prisma.checkoutGuestPrincipal.findMany({ orderBy: { id: 'asc' } }),
   prisma.systemSettings.findMany({ orderBy: { id: 'asc' } }),
 ]);
 const pluginToken = jwt.sign({ typ: 'plugin-page-v1', aud: 'jiffoo-plugin-gateway', userId: 'forged', sv: 0 }, env.JWT_SECRET);
-it.each(inventory.shopBff)('Core %s %s rejects null Origin before mutation even for simple requests', async (method, path) => {
+const coreShopRequests = inventory.shopBff;
+it.each(coreShopRequests)('Core %s %s rejects null Origin before mutation even for simple requests', async (method, path) => {
   const before = await snapshot();
   for (const credential of [{ cookie: `shop_access=${ordinaryToken}` }, { authorization: `Bearer ${ordinaryToken}` }]) {
     const response = await app.inject({ method: method as 'POST', url: `/api/v1${path}`,
@@ -67,6 +70,12 @@ it.each(['/api/v1/products', '/api/v1/cart', '/api/v1/account/profile', '/api/v1
   const response = await app.inject({ url, headers: { authorization: `Bearer ${pluginToken}` } });
   expect(response.statusCode).toBe(403);
   expect(() => JwtUtils.verify(pluginToken)).toThrow('Plugin page tokens cannot authenticate Core APIs');
+});
+it.each(['/api/v1/checkout/quotes', '/api/v1/checkout/confirm'])('rejects plugin credentials before purchase admission at %s', async url => {
+  const before = await snapshot();
+  const response = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${pluginToken}` }, payload: {} });
+  expect(response.statusCode).toBe(403);
+  expect(await snapshot()).toEqual(before);
 });
 it.each([true, false])('enforces null Origin even with reflection and CORS enabled=%s', async enabled => {
   const isolated = Fastify();

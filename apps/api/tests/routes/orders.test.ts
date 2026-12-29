@@ -2,7 +2,7 @@
  * Orders Endpoints Tests
  * 
  * Coverage:
- * - POST /api/v1/orders/
+ * - POST /api/v1/checkout/quotes and /api/v1/checkout/confirm
  * - GET /api/v1/orders/
  * - GET /api/v1/orders/:id
  * - POST /api/v1/orders/:id/cancel
@@ -27,6 +27,7 @@ import { checkoutPaymentFixtureSource, installFixturePlugin, removeFixturePlugin
 import { OrderService } from '@/core/order/service';
 import { applyNormalizedPluginWebhook } from '@/core/payment/plugin-webhook';
 import { checkoutTotal } from '../helpers/checkout-total';
+import { confirmQuote, purchaseFromItems, quoteFromItems, quoteInputFromItems } from '../helpers/purchase';
 import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { getPluginManifestIssues } from '@jiffoo/shared';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
@@ -84,10 +85,7 @@ describe('Orders Endpoints', () => {
   async function createCheckoutOrder(paymentMethod = 'manual-payment'): Promise<string> {
     const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
     const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
-    const response = await app.inject({
-      method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` },
-      payload: { items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod, expectedTotal, idempotencyKey: uuidv4() },
-    });
+    const response = await purchaseFromItems(app, userToken, { items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod, expectedTotal, idempotencyKey: uuidv4() });
     expect(response.statusCode).toBe(201);
     return response.json().data.id as string;
   }
@@ -133,7 +131,7 @@ describe('Orders Endpoints', () => {
     await prisma.product.update({ where: { id: product.id }, data: { typeData: { images: ['original.png', 7] }, translations: { create: { locale: 'zh-Hans', name: '原始商品' } } } });
     const items = [{ productId: product.id, variantId: variant.id, quantity: 3 }];
     const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
-    const created = await app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${userToken}` }, payload: { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() } });
+    const created = await purchaseFromItems(app, userToken, { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() });
     expect(created.statusCode).toBe(201);
     const orderId = created.json().data.id;
     const orderNumber = created.json().data.orderNumber;
@@ -173,7 +171,7 @@ describe('Orders Endpoints', () => {
     const variant = ordered.variants[0];
     const items = [{ productId: ordered.id, variantId: variant.id, quantity: 1 }];
     const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
-    expect((await app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${userToken}` }, payload: { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() } })).statusCode).toBe(201);
+    expect((await purchaseFromItems(app, userToken, { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() })).statusCode).toBe(201);
     const rejected = await app.inject({ method: 'DELETE', url: `/api/v1/admin/products/${ordered.id}`, headers: { authorization: `Bearer ${adminToken}` } });
     expect(rejected.statusCode).toBe(409);
     expect(rejected.json().error.code).toBe('PRODUCT_HAS_ORDERS');
@@ -203,11 +201,10 @@ describe('Orders Endpoints', () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       const product = await createTestProduct({ name: 'Concurrent Test Product', price: 10, stock: 10 });
       const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }];
-      const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
-      // The quote helper populates the cart; isolate this race to order references.
-      await prisma.cartItem.deleteMany({ where: { productId: product.id } });
+      const quote = await quoteFromItems(app, userToken, { items, shippingAddress: validShippingAddress, ...checkoutSelection });
+      expect(quote.statusCode, quote.body).toBe(201);
       const [created, deleted] = await Promise.all([
-        app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${userToken}` }, payload: { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() } }),
+        confirmQuote(app, userToken, quote.json().data, uuidv4()),
         app.inject({ method: 'DELETE', url: `/api/v1/admin/products/${product.id}`, headers: { authorization: `Bearer ${adminToken}` } }),
       ]);
       if (created.statusCode === 201) {
@@ -223,40 +220,26 @@ describe('Orders Endpoints', () => {
     }
   });
 
-  describe('POST /api/v1/orders/', () => {
+  describe('Authoritative HTTP purchase', () => {
     it('should return 401 without token', async () => {
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        payload: {
-          items: [
-            { productId: testProduct.id, variantId: testVariantId, quantity: 1 },
-          ],
-        },
+      const response = await purchaseFromItems(app, {}, {
+        items: [
+          { productId: testProduct.id, variantId: testVariantId, quantity: 1 },
+        ],
       });
 
       expect(response.statusCode).toBe(401);
     });
 
     it('should return 400 for missing items', async () => {
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {},
-      });
+      const response = await purchaseFromItems(app, userToken, {});
 
       expect(response.statusCode).toBe(400);
     });
 
     it('should return 400 for empty items array', async () => {
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items: [],
-        },
+      const response = await purchaseFromItems(app, userToken, {
+        items: [],
       });
 
       // Empty items should fail validation
@@ -266,17 +249,12 @@ describe('Orders Endpoints', () => {
     it('should create order with valid items', async () => {
       const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 2 }];
       const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items,
-          shippingAddress: validShippingAddress,
-          ...checkoutSelection,
-          expectedTotal,
-          idempotencyKey: uuidv4(),
-        },
+      const response = await purchaseFromItems(app, userToken, {
+        items,
+        shippingAddress: validShippingAddress,
+        ...checkoutSelection,
+        expectedTotal,
+        idempotencyKey: uuidv4(),
       });
 
       expect([200, 201]).toContain(response.statusCode);
@@ -290,15 +268,12 @@ describe('Orders Endpoints', () => {
     it('should return 400/404 for non-existent product', async () => {
       const fakeProductId = uuidv4();
 
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items: [
-            { productId: fakeProductId, variantId: uuidv4(), quantity: 1 },
-          ],
-        },
+      const response = await purchaseFromItems(app, userToken, {
+        items: [
+          { productId: fakeProductId, variantId: uuidv4(), quantity: 1 },
+        ],
+          shippingAddress: validShippingAddress,
+          ...checkoutSelection,
       });
 
       expect([400, 404]).toContain(response.statusCode);
@@ -307,17 +282,12 @@ describe('Orders Endpoints', () => {
     it('should support shipping address', async () => {
       const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
       const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items,
-          shippingAddress: validShippingAddress,
-          ...checkoutSelection,
-          expectedTotal,
-          idempotencyKey: uuidv4(),
-        },
+      const response = await purchaseFromItems(app, userToken, {
+        items,
+        shippingAddress: validShippingAddress,
+        ...checkoutSelection,
+        expectedTotal,
+        idempotencyKey: uuidv4(),
       });
 
       expect([200, 201]).toContain(response.statusCode);
@@ -474,17 +444,12 @@ describe('Orders Endpoints', () => {
       expect(quoteResponse.statusCode).toBe(200);
       const quote = quoteResponse.json().data as { subtotal: string; tax: string; taxInclusive: boolean; total: string };
 
-      const orderResponse = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }],
-          shippingAddress: validShippingAddress,
-          ...checkoutSelection,
-          expectedTotal: quote.total,
-          idempotencyKey: uuidv4(),
-        },
+      const orderResponse = await purchaseFromItems(app, userToken, {
+        items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }],
+        shippingAddress: validShippingAddress,
+        ...checkoutSelection,
+        expectedTotal: quote.total,
+        idempotencyKey: uuidv4(),
       });
       expect(orderResponse.statusCode).toBe(201);
       const order = await prisma.order.findUniqueOrThrow({
@@ -508,7 +473,7 @@ describe('Orders Endpoints', () => {
         const quoteResponse = await app.inject({ method: 'POST', url: '/api/v1/checkout/quote', headers: { authorization: `Bearer ${userToken}` }, payload: { shippingAddress: validShippingAddress, shippingOptionId: 'checkout-paid-shipping:standard' } });
         expect(quoteResponse.statusCode).toBe(200);
         expect(quoteResponse.json().data).toMatchObject({ subtotal: '79.99', tax: '8.50', taxInclusive: false, total: '93.49' });
-        const response = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'checkout-paid-shipping:standard', paymentMethod: 'manual-payment', expectedTotal: quoteResponse.json().data.total, idempotencyKey: uuidv4() } });
+        const response = await purchaseFromItems(app, userToken, { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'checkout-paid-shipping:standard', paymentMethod: 'manual-payment', expectedTotal: quoteResponse.json().data.total, idempotencyKey: uuidv4() });
         expect(response.statusCode).toBe(201);
         expect(response.json().data).toMatchObject({
           subtotalAmount: 79.99, shippingAmount: 5, taxAmount: 8.5, taxInclusive: false,
@@ -534,7 +499,7 @@ describe('Orders Endpoints', () => {
       try {
         const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
         const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
-        const response = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() } });
+        const response = await purchaseFromItems(app, userToken, { items, shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal, idempotencyKey: uuidv4() });
         expect(response.statusCode).toBe(201);
         expect(response.json().data).toMatchObject({ taxInclusive: true, taxAmount: 7.72, totalAmount: 79.99, items: [expect.objectContaining({ taxAmount: 7.27 })] });
         const order = await prisma.order.findUniqueOrThrow({ where: { id: response.json().data.id }, include: { items: true } });
@@ -545,10 +510,17 @@ describe('Orders Endpoints', () => {
       } finally { await resetFixtures(); }
     });
 
-    it('ignores client-sent amounts and persists product and contract amounts', async () => {
+    it('rejects client-sent monetary amounts and persists product and contract amounts from a valid quote', async () => {
       const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
-      const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
-      const response = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items: [{ ...items[0], unitPrice: 0 }], shippingAddress: validShippingAddress, ...checkoutSelection, subtotalAmount: 0, totalAmount: 0, shippingAmount: 999, expectedTotal, idempotencyKey: uuidv4() } });
+      const payload = { items, shippingAddress: validShippingAddress, ...checkoutSelection };
+      const countBefore = await prisma.order.count();
+      const unsolicited = await app.inject({ method: 'POST', url: '/api/v1/checkout/quotes',
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { ...quoteInputFromItems({ ...payload, items: [{ ...items[0], unitPrice: 0 }] }), subtotalAmount: 0, totalAmount: 0, shippingAmount: 999 },
+      });
+      expect(unsolicited.statusCode).toBe(400);
+      expect(await prisma.order.count()).toBe(countBefore);
+      const response = await purchaseFromItems(app, userToken, { ...payload, idempotencyKey: uuidv4() });
       expect(response.statusCode).toBe(201);
       const order = await prisma.order.findUniqueOrThrow({ where: { id: response.json().data.id } });
       expect(order.subtotalAmount.toString()).toBe('79.99');
@@ -559,7 +531,7 @@ describe('Orders Endpoints', () => {
       const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
       const countBefore = await prisma.order.count();
       const eventsBefore = await prisma.eventRecord.count();
-      const response = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:missing', paymentMethod: 'manual-payment', expectedTotal: '0.00', idempotencyKey: uuidv4() } });
+      const response = await purchaseFromItems(app, userToken, { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:missing', paymentMethod: 'manual-payment', expectedTotal: '0.00', idempotencyKey: uuidv4() });
       expect(response.statusCode).toBe(409);
       expect(response.json().error.code).toBe('SHIPPING_OPTION_UNAVAILABLE');
       expect(await prisma.order.count()).toBe(countBefore);
@@ -572,7 +544,7 @@ describe('Orders Endpoints', () => {
       const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
       const countBefore = await prisma.order.count();
       try {
-        const response = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal: '0.00', idempotencyKey: uuidv4() } });
+        const response = await purchaseFromItems(app, userToken, { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, ...checkoutSelection, expectedTotal: '0.00', idempotencyKey: uuidv4() });
         expect(response.statusCode).toBe(502);
         expect(response.json().error.code).toBe('CONTRACT_CALL_FAILED');
         expect(response.json().error.message).toBe('Provider is temporarily unavailable');
@@ -592,12 +564,12 @@ describe('Orders Endpoints', () => {
         const instance = await prisma.pluginInstallation.findUniqueOrThrow({ where: { pluginSlug_instanceKey: { pluginSlug: 'checkout-card-payment', instanceKey: 'default' } } });
         const configResponse = await app.inject({ method: 'PATCH', url: `/api/v1/extensions/plugin/checkout-card-payment/instances/${instance.id}`, headers: { authorization: `Bearer ${adminToken}` }, payload: { config: { supported: false } } });
         expect(configResponse.statusCode).toBe(200);
-        const unsupported = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'checkout-card-payment', expectedTotal: '0.00', idempotencyKey: uuidv4() } });
+        const unsupported = await purchaseFromItems(app, userToken, { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'checkout-card-payment', expectedTotal: '0.00', idempotencyKey: uuidv4() });
         expect(unsupported.statusCode).toBe(409);
         expect(unsupported.json().error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
         const disabled = await app.inject({ method: 'PATCH', url: `/api/v1/extensions/plugin/checkout-card-payment/instances/${instance.id}`, headers: { authorization: `Bearer ${adminToken}` }, payload: { enabled: false } });
         expect(disabled.statusCode).toBe(200);
-        const unavailable = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'checkout-card-payment', expectedTotal: '0.00', idempotencyKey: uuidv4() } });
+        const unavailable = await purchaseFromItems(app, userToken, { items: [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }], shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'checkout-card-payment', expectedTotal: '0.00', idempotencyKey: uuidv4() });
         expect(unavailable.statusCode).toBe(409);
         expect(unavailable.json().error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
         expect(await prisma.order.count()).toBe(ordersBefore);
@@ -664,17 +636,14 @@ describe('Orders Endpoints', () => {
       const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
       const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
       // Create an order for testing
-      await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items,
-          shippingAddress: validShippingAddress,
-          ...checkoutSelection,
-          expectedTotal,
-        },
+      const createResponse = await purchaseFromItems(app, userToken, {
+        items,
+        shippingAddress: validShippingAddress,
+        ...checkoutSelection,
+        expectedTotal,
+        idempotencyKey: uuidv4(),
       });
+      expect(createResponse.statusCode, createResponse.body).toBe(201);
     });
 
     it('should return 401 without token', async () => {
@@ -749,22 +718,15 @@ describe('Orders Endpoints', () => {
     beforeEach(async () => {
       const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
       const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
-      const createResponse = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items,
-          shippingAddress: validShippingAddress,
-          ...checkoutSelection,
-          expectedTotal,
-        },
+      const createResponse = await purchaseFromItems(app, userToken, {
+        items,
+        shippingAddress: validShippingAddress,
+        ...checkoutSelection,
+        expectedTotal,
+        idempotencyKey: uuidv4(),
       });
-
-      if (createResponse.statusCode === 200 || createResponse.statusCode === 201) {
-        const body = createResponse.json();
-        orderId = body.data.id;
-      }
+      expect(createResponse.statusCode, createResponse.body).toBe(201);
+      orderId = createResponse.json().data.id;
     });
 
     it('should return 401 without token', async () => {
@@ -825,22 +787,15 @@ describe('Orders Endpoints', () => {
     beforeEach(async () => {
       const items = [{ productId: testProduct.id, variantId: testVariantId, quantity: 1 }];
       const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, checkoutSelection.shippingOptionId);
-      const createResponse = await app.inject({
-        method: 'POST',
-        url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items,
-          shippingAddress: validShippingAddress,
-          ...checkoutSelection,
-          expectedTotal,
-        },
+      const createResponse = await purchaseFromItems(app, userToken, {
+        items,
+        shippingAddress: validShippingAddress,
+        ...checkoutSelection,
+        expectedTotal,
+        idempotencyKey: uuidv4(),
       });
-
-      if (createResponse.statusCode === 200 || createResponse.statusCode === 201) {
-        const body = createResponse.json();
-        orderId = body.data.id;
-      }
+      expect(createResponse.statusCode, createResponse.body).toBe(201);
+      orderId = createResponse.json().data.id;
     });
 
     it('should return 401 without token', async () => {

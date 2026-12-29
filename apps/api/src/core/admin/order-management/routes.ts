@@ -11,8 +11,76 @@ import { createOrderExport } from './export';
 import { createOrderPrintPayload } from './print';
 import type { OrderExportSelection, OrderSort, OrderFilter } from './list-query';
 import { getLocaleFromRequest } from '@/utils/i18n';
+import { CacheService } from '@/core/cache/service';
+import { recordOfflineRefund, refundDto, refundRequestKey, type RefundInput } from '@/core/payment/refunds';
+import { getProviderRefundRequest, listOrderRefundsWithCapabilities, reserveProviderRefund } from '@/core/payment/refund-requests';
+
+const refundAmountSchema = { type: 'string', pattern: '^[1-9][0-9]{0,15}$' } as const;
+const refundFields = {
+  captureId: { type: 'string', minLength: 1, maxLength: 255 }, amount: refundAmountSchema,
+  currency: { type: 'string', pattern: '^[A-Z]{3}$' }, reason: { type: 'string', maxLength: 500 },
+  allocations: { type: 'array', maxItems: 100, items: {
+    type: 'object', additionalProperties: false, required: ['kind', 'amount'],
+    properties: {
+      kind: { enum: ['ITEM_MERCHANDISE', 'ITEM_TAX', 'SHIPPING', 'ORDER_TAX', 'UNALLOCATED'] },
+      amount: refundAmountSchema, orderItemId: { type: 'string', minLength: 1, maxLength: 255 },
+      quantity: { type: 'integer', minimum: 1 },
+    },
+  } },
+} as const;
+const orderParams = { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1, maxLength: 255 } } } as const;
+const refundHeaders = { type: 'object', required: ['idempotency-key'], properties: {
+  'idempotency-key': { type: 'string', minLength: 1, maxLength: 128 },
+} } as const;
+type RequiredRefundInput = Pick<RefundInput, 'captureId' | 'reason' | 'allocations'> & { amount: string; currency: string };
 
 export async function adminOrderRoutes(fastify: FastifyInstance) {
+  fastify.get<{ Params: { id: string } }>('/:id/refunds', {
+    schema: { tags: ['admin-orders'], summary: 'List refunds and available balances by capture', params: orderParams },
+  }, async (request, reply) => {
+    try { return sendSuccess(reply.header('Cache-Control', 'private, no-store'), await listOrderRefundsWithCapabilities(request.params.id)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.post<{ Params: { id: string }; Body: RequiredRefundInput & { reference: string; referenceNamespace: string } }>('/:id/refunds', {
+    schema: {
+      tags: ['admin-orders'], summary: 'Record a completed external refund', params: orderParams, headers: refundHeaders,
+      body: { type: 'object', additionalProperties: false, required: ['captureId', 'amount', 'currency', 'reference', 'referenceNamespace'], properties: {
+        ...refundFields, reference: { type: 'string', minLength: 1, maxLength: 256 },
+        referenceNamespace: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,96}$' },
+      } },
+    },
+  }, async (request, reply) => {
+    try {
+      const result = await recordOfflineRefund({ ...request.body, orderId: request.params.id,
+        idempotencyKey: refundRequestKey(request.headers['idempotency-key'] as string), actorId: request.user!.id });
+      if (!result.replayed) await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: request.params.id });
+      return sendSuccess(reply, { refund: refundDto(result.refund), replayed: result.replayed }, undefined, result.replayed ? 200 : 201);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.post<{ Params: { id: string }; Body: RequiredRefundInput }>('/:id/refund-requests', {
+    schema: {
+      tags: ['admin-orders'], summary: 'Reserve and queue a compatible provider refund', params: orderParams, headers: refundHeaders,
+      body: { type: 'object', additionalProperties: false, required: ['captureId', 'amount', 'currency'], properties: refundFields },
+    },
+  }, async (request, reply) => {
+    try {
+      const result = await reserveProviderRefund({ ...request.body, orderId: request.params.id,
+        idempotencyKey: refundRequestKey(request.headers['idempotency-key'] as string), actorId: request.user!.id });
+      return sendSuccess(reply, result, undefined, result.replayed ? 200 : 202);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.get<{ Params: { id: string; requestId: string } }>('/:id/refund-requests/:requestId', {
+    schema: {
+      tags: ['admin-orders'], summary: 'Read a provider refund request',
+      params: { ...orderParams, required: ['id', 'requestId'], properties: { ...orderParams.properties, requestId: { type: 'string', format: 'uuid' } } },
+    },
+  }, async (request, reply) => {
+    try { return sendSuccess(reply, await getProviderRefundRequest(request.params.id, request.params.requestId)); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
   fastify.get('/:id/neighbors', {
     schema: { tags: ['admin-orders'], summary: 'Get adjacent orders in the current list', security: [{ bearerAuth: [] }], ...adminOrderSchemas.neighbors },
   }, async (request, reply) => {
@@ -72,8 +140,8 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit, status, statuses, search, paymentStatus, paymentReview, sortBy, sortOrder, createdFrom, createdTo, customerId } = request.query as OrderFilter & OrderSort & { page?: number; limit?: number };
-      const result = await AdminOrderService.getOrders(page, limit, status, search, paymentStatus, paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses });
+      const { page, limit, status, statuses, search, paymentStatus, paymentReview, sortBy, sortOrder, createdFrom, createdTo, customerId, classification } = request.query as OrderFilter & OrderSort & { page?: number; limit?: number };
+      const result = await AdminOrderService.getOrders(page, limit, status, search, paymentStatus, paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, classification });
       return sendSuccess(reply, result);
     } catch (error) { return sendMappedError(reply, error); }
   });

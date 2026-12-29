@@ -31,7 +31,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { prisma } from '@/config/database';
 import path from 'path';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { purchaseFromItems } from '../helpers/purchase';
 import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { CacheService } from '@/core/cache/service';
 import { sharedProtection } from '@/infra/shared-protection';
@@ -154,26 +154,17 @@ describe('Admin Orders Endpoints', () => {
       stock: 100,
     });
     protectionDiagnostics.record('after-product-fixture');
-    protectionDiagnostics.record('before-checkout-total');
-    const expectedTotal = await checkoutTotal(app, userToken,
-      [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
-      validShippingAddress, 'free-shipping:free');
-    protectionDiagnostics.record('after-checkout-total');
+    protectionDiagnostics.record('before-purchase');
 
     // Create a test order
-    const orderResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/orders/',
-      headers: { authorization: `Bearer ${userToken}` },
-      payload: {
-        items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
-        shippingAddress: validShippingAddress,
-        shippingOptionId: 'free-shipping:free',
-        paymentMethod: 'manual-payment',
-        expectedTotal,
-        idempotencyKey: uuidv4(),
-      },
+    const orderResponse = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, {
+      items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
+      shippingAddress: validShippingAddress,
+      shippingOptionId: 'free-shipping:free',
+      paymentMethod: 'manual-payment',
+      idempotencyKey: uuidv4(),
     });
+    protectionDiagnostics.record('after-purchase');
 
     expect(orderResponse.statusCode).toBe(201);
     if (orderResponse.statusCode === 200 || orderResponse.statusCode === 201) {
@@ -328,12 +319,11 @@ describe('Admin Orders Endpoints', () => {
   describe('GET /api/v1/admin/orders/:id', () => {
     it('projects real amounts, private timeline fields and customer snapshot email after payment and shipment', async () => {
       const headers = { authorization: `Bearer ${adminToken}` };
-      const expectedTotal = await checkoutTotal(app, userToken,
-        [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }], validShippingAddress, 'free-shipping:free');
-      const created = await app.inject({ method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` }, payload: {
+      const contactEmail = 'snapshot@u3.example';
+      const created = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, {
         items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }], shippingAddress: validShippingAddress,
-        shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: uuidv4(),
-      } });
+        shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', idempotencyKey: uuidv4(), customerEmail: contactEmail,
+      });
       expect(created.statusCode).toBe(201);
       const id = created.json().data.id;
       const original = await prisma.order.findUniqueOrThrow({ where: { id }, include: { user: true } });
@@ -359,10 +349,14 @@ describe('Admin Orders Endpoints', () => {
       expect(data.timeline.map((row: any) => row.toStatus)).toEqual(['PENDING', 'PROCESSING', 'SHIPPED']);
       expect(data.timeline[1]).toMatchObject({ fromStatus: 'PENDING', toStatus: 'PROCESSING', toPaymentStatus: 'PAID', actorType: 'admin' });
       expect(data.timeline.every((row: any) => !('actorId' in row) && !('metadata' in row) && !('reason' in row))).toBe(true);
+      expect(original.customerEmail).toBe(contactEmail);
+      expect(data.contactEmail).toBe(contactEmail);
+      expect(data.customer.email).toBe(original.user.email);
       try {
-        await prisma.order.update({ where: { id }, data: { customerEmail: 'snapshot@u3.example' } });
         await prisma.user.update({ where: { id: original.userId }, data: { email: '' } });
-        expect((await app.inject({ method: 'GET', url: `/api/v1/admin/orders/${id}`, headers })).json().data.customer.email).toBe('snapshot@u3.example');
+        const refreshed = await app.inject({ method: 'GET', url: `/api/v1/admin/orders/${id}`, headers });
+        expect(refreshed.statusCode).toBe(200);
+        expect(refreshed.json().data).toMatchObject({ contactEmail, customer: { email: contactEmail } });
       } finally {
         await prisma.user.update({ where: { id: original.userId }, data: { email: original.user.email } });
       }
@@ -422,11 +416,7 @@ describe('Admin Orders Endpoints', () => {
   describe('POST /api/v1/admin/orders/:id/record-manual-payment', () => {
     it('records one payment effect for concurrent confirmation of a pending order', async () => {
       const items = [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }];
-      const expectedTotal = await checkoutTotal(app, userToken, items, validShippingAddress, 'free-shipping:free');
-      const created = await app.inject({
-        method: 'POST', url: '/api/v1/orders/', headers: { authorization: `Bearer ${userToken}` },
-        payload: { items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: uuidv4() },
-      });
+      const created = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, { items, shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', idempotencyKey: uuidv4() });
       expect(created.statusCode).toBe(201);
       const id = created.json().data.id as string;
       const session = await app.inject({
@@ -559,16 +549,9 @@ describe('Admin Orders Endpoints', () => {
 
   describe('POST /api/v1/admin/orders/:id/ship', () => {
     it('queues one shipped notification on the shipped transition', async () => {
-      const expectedTotal = await checkoutTotal(app, userToken,
-        [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
-        validShippingAddress, 'free-shipping:free');
-      const created = await app.inject({
-        method: 'POST', url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
-          shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: uuidv4(),
-        },
+      const created = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, {
+        items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
+        shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', idempotencyKey: uuidv4(),
       });
       expect(created.statusCode).toBe(201);
       const id = created.json().data.id as string;
@@ -736,16 +719,9 @@ describe('Admin Orders Endpoints', () => {
 
   describe('POST /api/v1/admin/orders/:id/cancel', () => {
     it('queues a cancellation notification on Admin cancellation', async () => {
-      const expectedTotal = await checkoutTotal(app, userToken,
-        [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
-        validShippingAddress, 'free-shipping:free');
-      const created = await app.inject({
-        method: 'POST', url: '/api/v1/orders/',
-        headers: { authorization: `Bearer ${userToken}` },
-        payload: {
-          items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
-          shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey: uuidv4(),
-        },
+      const created = await purchaseFromItems(app, { authorization: `Bearer ${userToken}` }, {
+        items: [{ productId: testProduct.id, variantId: testProduct.variants[0].id, quantity: 1 }],
+        shippingAddress: validShippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', idempotencyKey: uuidv4(),
       });
       expect(created.statusCode).toBe(201);
       const id = created.json().data.id as string;

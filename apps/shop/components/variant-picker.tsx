@@ -10,8 +10,9 @@ import { storefrontMessages } from '@/lib/storefront-messages';
 import { useCartUI } from '@/lib/cart-ui';
 import { productSelectionPath, selectProductVariant } from '@/lib/product-selection';
 import { QuantityStepper } from './quantity-stepper';
+import { guestCopy, startGuestCart } from './guest-checkout-actions';
 
-export function VariantPicker({ variants, locale, currency, labels, productId, slug, loggedIn, requestedVariant }: {
+export function VariantPicker({ variants, locale, currency, labels, productId, slug, loggedIn, guestAllowed = false, requestedVariant }: {
   variants: NonNullable<Product['variants']>;
   locale: ShopLocale;
   currency: string;
@@ -19,6 +20,7 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
   productId: string;
   slug: string;
   loggedIn: boolean;
+  guestAllowed?: boolean;
   requestedVariant?: string;
 }) {
   const router = useRouter();
@@ -40,26 +42,29 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
     url.searchParams.set('variant', variantId);
     window.history.replaceState(null, '', url);
   }
-  async function add() {
+  async function add(asGuest = false) {
     if (!current || current.stock < quantity || busy || availability.blocked) return;
     availability.clear();
-    if (!loggedIn) {
+    if (!loggedIn && !asGuest) {
       router.push(`/${locale}/login?next=${encodeURIComponent(productSelectionPath(locale, slug, current.id))}`);
       return;
     }
     setBusy(true);
     setError('');
     try {
-      const response = await availabilityFetch('/bff/cart/items', {
+      const request = () => availabilityFetch('/bff/cart/items', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productId, variantId: current.id, quantity }),
       });
+      let response = await request();
+      if (asGuest && response.status === 401) { await startGuestCart(); response = await request(); }
       const body = await response.json();
       if (response.ok) {
         const refreshed = await availabilityFetch('/bff/cart', { cache: 'no-store' });
         if (!refreshed.ok) { setError(t.shop.error); return; }
         const cart = (await refreshed.json()).data;
         added(current.name, cart.itemCount);
+        if (asGuest) router.push(`/${locale}/cart`);
       }
       else if (body.error?.code === 'ADMIN_ACCOUNT_NOT_FOR_SHOP') setError(storefrontMessages(locale).account.adminAccountNotForShop);
       else if (body.error?.code === 'INSUFFICIENT_STOCK') setError(`${labels.stockAvailable} ${body.error.details?.availableQuantity}`);
@@ -102,6 +107,8 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
       {!current && <p role="alert" className="rounded-md border border-[var(--shop-core-destructive-line)] bg-[var(--shop-core-destructive-soft)] p-3 text-sm">{t.shop.variantSoldOut}</p>}
       <div className="flex items-center gap-2.5">
       <QuantityStepper value={quantity} max={stock} disabled={busy || availability.blocked} locale={locale} onChange={setQuantity} />
+      {!loggedIn && guestAllowed && <button type="button" disabled={busy || availability.blocked || stock < quantity}
+        onClick={() => void add(true)} className="rounded border border-line px-4 py-2">{guestCopy[locale].guest}</button>}
       <button type="button" onClick={() => void add()} aria-busy={busy} disabled={busy || availability.blocked || stock < quantity}
         className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-md bg-action px-5 text-action-ink disabled:opacity-45">{current && stock < 1 ? t.shop.soldOut : labels.addToCart}</button>
       </div>

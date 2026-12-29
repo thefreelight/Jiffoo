@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { PLUGIN_CONTRACT_VERSIONS, type PaymentWebhookInput, type WebhookOutcome } from '@jiffoo/shared';
+import { PLUGIN_CONTRACT_VERSIONS, refundWebhookOutcomeSchema, type PaymentWebhookInput, type WebhookOutcome } from '@jiffoo/shared';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
-import { getDefaultInstallationRowWithPackage } from '@/core/extensions/registry';
+import { getDefaultInstallationRowWithPackage, getDefaultInstance } from '@/core/extensions/registry';
 import { ApiError, sendMappedError } from '@/utils/api-errors';
 import { sendSuccess } from '@/utils/response';
 import { paymentSchemas } from './schemas';
@@ -9,6 +9,7 @@ import { preparePaymentFact, applyPreparedPaymentFact } from './observations';
 import { LoggerService } from '@/core/logger/unified-logger';
 import { prisma } from '@/config/database';
 import { CacheService } from '@/core/cache/service';
+import { applyVerifiedRefundWebhook } from './refund-webhooks';
 
 const BODY_LIMIT = 1024 * 1024;
 const mediaTypes = new Set(['application/json', 'application/x-www-form-urlencoded', 'application/xml', 'text/xml', 'text/plain']);
@@ -107,6 +108,27 @@ export async function paymentWebhookRoutes(app: FastifyInstance): Promise<void> 
       // the new version with the state the write replaced.
       if (changed) await CacheService.incrementOrderVersion();
       if (result.response) return reply.code(200).type(result.response.contentType).send(Buffer.from(result.response.body, 'utf8'));
+      return sendSuccess(reply, { received: true });
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+  app.post<{ Params: { provider: string } }>('/webhook/refunds/:provider', {
+    bodyLimit: BODY_LIMIT, schema: { tags: ['payments'], summary: 'Receive a signed provider refund observation' },
+  }, async (request, reply) => {
+    try {
+      const installation = await getDefaultInstance(request.params.provider);
+      if (!installation?.enabled || installation.deletedAt || installation.taskDependencyUnavailable) throw new ApiError('PLUGIN_DISABLED');
+      const headers = originalHeaders(request.raw.rawHeaders);
+      const input: PaymentWebhookInput = {
+        rawBody: request.body === undefined ? Buffer.alloc(0) : request.body as Buffer,
+        contentType: headers['content-type'][0], headers, query: request.query as PaymentWebhookInput['query'],
+      };
+      const result = refundWebhookOutcomeSchema.parse(await callContract(
+        request.params.provider, 'refund', PLUGIN_CONTRACT_VERSIONS.refund, 'handleWebhook', input,
+      ));
+      if (result.verification === 'rejected') throw new ApiError('PAYMENT_WEBHOOK_AUTHENTICATION_FAILED');
+      for (const fact of result.events) {
+        if (await applyVerifiedRefundWebhook(request.params.provider, fact, installation)) await CacheService.incrementOrderVersion();
+      }
       return sendSuccess(reply, { received: true });
     } catch (error) { return sendMappedError(reply, error); }
   });

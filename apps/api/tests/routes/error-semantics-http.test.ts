@@ -92,7 +92,8 @@ it('G real OpenAPI declares the statuses produced by every registered Core hook'
   for (const [path, method] of [
     ['/api/v1/payments/create-session', 'post'], ['/api/v1/payments/webhook/{provider}', 'post'],
     ['/api/v1/payments/verify/{paymentId}', 'get'], ['/api/v1/checkout/quote', 'post'],
-    ['/api/v1/orders/', 'post'], ['/api/v1/admin/orders/{id}', 'get'],
+    ['/api/v1/checkout/quotes', 'post'], ['/api/v1/checkout/confirm', 'post'],
+    ['/api/v1/admin/orders/{id}', 'get'],
     ['/api/v1/admin/orders/{id}/record-manual-payment', 'post'],
     ['/api/v1/extensions/plugin/{slug}/health', 'get'], ['/api/v1/extensions/plugin/{slug}/manifest', 'get'],
   ]) {
@@ -101,6 +102,9 @@ it('G real OpenAPI declares the statuses produced by every registered Core hook'
     for (const status of ['404', '502', '504']) expect(operation.responses[status]).toBeDefined();
   }
   expect(document.paths['/api/v1/checkout/quote'].post.responses['409']).toBeDefined();
+  expect(document.paths['/api/v1/checkout/quotes'].post.responses['409']).toBeDefined();
+  expect(document.paths['/api/v1/checkout/confirm'].post.responses['409']).toBeDefined();
+  expect(document.paths['/api/v1/checkout/confirm'].post.responses['410']).toBeDefined();
   const missing = structuredClone(document);
   delete missing.paths['/api/v1/payments/create-session'].post.responses['504'];
   expect(checkErrorSchemas(missing)).toContain('POST /api/v1/payments/create-session: missing 504');

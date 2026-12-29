@@ -6,7 +6,7 @@ export type OperationStage =
   | 'event.cleanup' | 'event.cleanup.deliveries' | 'event.cleanup.records'
   | 'plugin_task.poll' | 'plugin_task.recover' | 'plugin_task.scan' | 'plugin_task.claim' | 'plugin_task.execute'
   | 'notification.batch' | 'notification.claim' | 'notification.recover'
-  | 'payment.round' | 'payment.claim' | 'payment.admission' | 'payment.provider' | 'payment.settle' | 'payment.release'
+  | 'payment.round' | 'payment.claim' | 'payment.admission' | 'payment.provider' | 'payment.settle' | 'payment.release' | 'payment.refunds'
   | 'worker.private_files' | 'worker.unpaid_orders' | 'worker.heartbeat' | 'worker.heartbeat_cleanup'
   | 'diagnostics.queue';
 

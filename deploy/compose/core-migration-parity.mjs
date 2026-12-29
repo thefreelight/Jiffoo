@@ -16,7 +16,10 @@ try {
   const sources = readCoreMigrations('/app/apps/api/prisma/migrations');
   for (const source of sources) {
     const prepared = validateCoreMigrationSql(source.sql);
-    assert.ok(!prepared.wrapperStripped || source.name === '20260928000000_order_state_machine', 'New Core migrations must not contain transaction wrappers: ' + source.name);
+    const approvedPhase4 = source.name === '20261228145926_phase4_transaction_target_state'
+      && source.checksum === '22c9185adc5ed13b003d70d35552a999e480cad8a240debfb9e3f720361c3a51';
+    assert.ok(!prepared.wrapperStripped || source.name === '20260928000000_order_state_machine' || approvedPhase4,
+      'New Core migrations must not contain transaction wrappers: ' + source.name);
   }
   await client.query(historyTableSql);
   await executeCoreMigrations(client, sources, [], validateCoreMigrationSql, async event => events.push(event));

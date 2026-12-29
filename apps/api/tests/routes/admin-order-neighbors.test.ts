@@ -33,10 +33,12 @@ it('filters both list and export by exact customer id without sharing cached lis
   for (const [customer, expected] of [[buyer, ids], [other, [prefix + '-other']]] as const) {
     const response = await app.inject({ method: 'GET', url: '/api/v1/admin/orders?customerId=' + customer.user.id, headers: headers() });
     expect(response.statusCode).toBe(200); expect(response.json().data.items.map((item: any) => item.id).sort()).toEqual([...expected].sort());
-    const cached = await CacheService.getOrderList(1, 20, { paymentStatus: null, paymentReview: null, sortBy: 'createdAt', sortOrder: 'desc', customerId: customer.user.id });
+    const cached = await CacheService.getOrderList(1, 20, { contractVersion: 2, paymentStatus: null, paymentReview: null, sortBy: 'createdAt', sortOrder: 'desc', customerId: customer.user.id });
     expect(cached?.items.map((item: any) => item.id).sort()).toEqual([...expected].sort());
-    const csv = await app.inject({ method: 'POST', url: '/api/v1/admin/orders/export', headers: headers(), payload: { selection: { mode: 'filter', filter: { customerId: customer.user.id } } } });
+    const csv = await app.inject({ method: 'POST', url: '/api/v1/admin/orders/export', headers: { ...headers(), 'accept-language': 'en' },
+      payload: { selection: { mode: 'filter', filter: { customerId: customer.user.id } } } });
     expect(csv.statusCode).toBe(200);
+    expect(csv.body.split('\r\n')[0]).toMatch(/,Classification$/);
     const numbered = new Map((await prisma.order.findMany({ where: { id: { in: [...ids, prefix + '-other'] } }, select: { id: true, orderNumber: true } })).map(order => [order.id, order.orderNumber]));
     for (const id of [...ids, prefix + '-other']) expect(csv.body.includes(numbered.get(id)! + ',')).toBe(expected.includes(id as never));
   }
@@ -61,7 +63,7 @@ it('applies the same grouped status filter to lists, navigation, CSV and print',
   const grouped = await list(filter);
   expect(grouped.statusCode).toBe(200);
   expect(grouped.json().data.items.map((order: { id: string }) => order.id)).toEqual([...ids].reverse());
-  const cached = await CacheService.getOrderList(1, 20, { paymentStatus: null, paymentReview: null, sortBy: 'createdAt', sortOrder: 'desc',
+  const cached = await CacheService.getOrderList(1, 20, { contractVersion: 2, paymentStatus: null, paymentReview: null, sortBy: 'createdAt', sortOrder: 'desc',
     customerId: buyer.user.id, statuses: ['PENDING', 'PROCESSING'] });
   expect(cached?.total).toBe(5);
 

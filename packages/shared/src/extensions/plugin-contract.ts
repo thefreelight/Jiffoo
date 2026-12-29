@@ -1,4 +1,4 @@
-import { isEventKey, type EventKey, type EventPayload, type EventSubscription, type PluginEvent } from '../events/registry';
+import { isEventVersion, type EventKey, type EventVersion, type EventPayload, type EventSubscription, type PluginEvent } from '../events/registry';
 import { parsePluginConfigSchema } from './plugin-config-schema';
 
 export const PLUGIN_CATEGORIES = [
@@ -69,21 +69,23 @@ export type LifecycleHookName = (typeof PLUGIN_LIFECYCLE_HOOKS)[number];
  */
 export const PLUGIN_CONTRACT_VERSIONS = {
   payment: 2,
+  refund: 1,
   shipping: 1,
   tax: 1,
   fulfillment: 1,
   notification: 3,
   identity: 1,
   attribution: 1,
+  promotion: 1,
 } as const;
 
 /** The name of a published capability contract. */
 export type PluginContractName = keyof typeof PLUGIN_CONTRACT_VERSIONS;
 
 export type PluginContractDeclaration = { name: 'payment'; version: 2 }
-  | { name: 'shipping' | 'tax' | 'fulfillment'; version: 1 }
+  | { name: 'shipping' | 'tax' | 'fulfillment' | 'refund'; version: 1 }
   | { name: 'notification'; version: 3 }
-  | { name: 'identity' | 'attribution'; version: 1 };
+  | { name: 'identity' | 'attribution' | 'promotion'; version: 1 };
 
 export type PluginDatabaseJson = null | boolean | number | string | readonly PluginDatabaseJson[] | { readonly [key: string]: PluginDatabaseJson };
 export type PluginDatabaseParameter = PluginDatabaseJson | Date | Uint8Array;
@@ -237,7 +239,7 @@ export interface PluginContext {
   readonly storage: PluginStorage;
   logger: { info(message: string, data?: unknown): void; warn(message: string, data?: unknown): void; error(message: string, data?: unknown): void };
   http: { route(route: { method: string; path: string; handler: (...args: any[]) => unknown }): void };
-  events: { subscribe<K extends EventKey>(eventType: K, version: 1, handler: (event: PluginEvent<K>) => Promise<unknown> | unknown): void };
+  events: { subscribe<K extends EventKey, V extends EventVersion>(eventType: K, version: V, handler: (event: PluginEvent<K, V>) => Promise<unknown> | unknown): void };
   contracts: { implement(name: string, version: number, implementation: Record<string, (input: unknown) => Promise<unknown> | unknown>): void };
   /** The core-mediated service contract of G4. */
   readonly services: PluginServices;
@@ -336,6 +338,14 @@ export interface PluginCustomers {
   search(request: { query: string; afterId?: string; limit?: number }): Promise<{ items: PluginCustomer[]; nextCursor: string | null }>;
 }
 export interface PluginCommerce {
+  purchase?: {
+    propose(request: { offerRef: string; externalReference: string }): Promise<{
+      id: string; expiresAt: string; items: Array<{ productId: string; variantId: string; quantity: number }>;
+    }>;
+  };
+  promotions?: {
+    publish(request: import('./contracts/promotion-v1').PromotionPublication): Promise<{ id: string; version: string }>;
+  };
   products: {
     getVariants(request: { variantIds: string[]; locale: string }): Promise<{ items: PurchasableVariant[] }>;
   };
@@ -899,9 +909,9 @@ export function getPluginManifestIssues(manifest: unknown): PluginManifestIssue[
     } else {
       const seen = new Set<string>();
       manifest.subscriptions.forEach((declaration, index) => {
-        if (!isRecord(declaration) || !isEventKey(declaration.type) || declaration.version !== 1
+        if (!isRecord(declaration) || !isEventVersion(declaration.type, declaration.version)
           || Object.keys(declaration).some((key) => key !== 'type' && key !== 'version')) {
-          pushIssue(issues, `subscriptions[${index}]`, 'only known event type and version 1 are allowed', 'INVALID_SUBSCRIPTIONS');
+          pushIssue(issues, `subscriptions[${index}]`, 'only known event types and supported versions are allowed', 'INVALID_SUBSCRIPTIONS');
           return;
         }
         const key = `${declaration.type}:${declaration.version}`;

@@ -103,6 +103,15 @@ const INVENTORY_WRITE_TRANSACTION_TIMEOUT_MS = 30_000;
 const INVENTORY_WRITE_TRANSACTION_MAX_WAIT_MS = 10_000;
 
 export class InventoryService {
+  static async readOrderDeductions(tx: { inventoryAdjustment: { findMany(args: any): Promise<Array<{ variantId: string; quantity: number }>> } }, orderId: string) {
+    const rows = await tx.inventoryAdjustment.findMany({
+      where: { referenceId: orderId, type: 'sale', reason: 'order_placed', quantity: { lt: 0 } },
+      select: { variantId: true, quantity: true },
+    });
+    const totals = new Map<string, number>();
+    for (const row of rows) totals.set(row.variantId, (totals.get(row.variantId) ?? 0) - row.quantity);
+    return [...totals].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([variantId, quantity]) => ({ variantId, quantity }));
+  }
   /**
    * Apply an absolute stock level to a variant and return the stored level.
    *

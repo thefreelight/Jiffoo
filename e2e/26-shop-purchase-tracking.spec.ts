@@ -201,21 +201,19 @@ test('J an order cancelled from the account page cannot claim or send a purchase
   // Create through the real cookie-authenticated BFF without running a confirmation document.
   const cart = await page.request.get(`${shop}/bff/cart`);
   expect(cart.ok()).toBe(true);
-  const items = (await cart.json()).data.items.map((item: { productId: string; variantId: string; quantity: number }) => ({
-    productId: item.productId, variantId: item.variantId, quantity: item.quantity,
-  }));
+  const { id: cartId, revision } = (await cart.json()).data;
   const headers = { origin: shop };
-  const quote = await page.request.post(`${shop}/bff/checkout/quote`, {
-    headers, data: { shippingAddress: address, shippingOptionId: 'free-shipping:free' },
+  const quote = await page.request.post(`${shop}/bff/checkout/quotes`, {
+    headers, data: { source: { type: 'CART', cartId, revision }, shippingAddress: { type: 'INLINE', address },
+      shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment' },
   });
-  expect(quote.ok()).toBe(true);
-  const created = await page.request.post(`${shop}/bff/orders`, { headers, data: {
-    items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment',
-    expectedTotal: (await quote.json()).data.total,
-    idempotencyKey: randomUUID(),
-  } });
+  expect(quote.status(), await quote.text()).toBe(201);
+  const { quoteId, confirmationDigest } = (await quote.json()).data;
+  const created = await page.request.post(`${shop}/bff/checkout/confirm`, {
+    headers: { ...headers, 'idempotency-key': randomUUID() }, data: { quoteId, confirmationDigest },
+  });
   expect(created.status()).toBe(201);
-  const order = (await created.json()).data as Order;
+  const order = (await created.json()).data.order as Order;
   const claims = observeClaims(page);
   await page.goto(`${shop}/en/account/orders`);
   await page.getByRole('link', { name: /^View details/ }).filter({ visible: true }).click();

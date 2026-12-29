@@ -8,6 +8,7 @@ import { useLocale, useT } from 'shared/src/i18n/react';
 import { formatStoreTimestamp } from 'shared/store-time';
 import { useStoreDate } from '@/lib/store-time';
 import { orderListQuery } from '@/lib/order-list-state';
+import { classificationCopy, projectedClassification } from '@/lib/order-classification';
 import { ordersApi, type OrderPrintOrder, type OrderPrintResult } from '@/lib/api';
 import { resolveApiErrorMessage } from '@/lib/error-utils';
 import { formatCurrency } from '@/lib/utils';
@@ -99,6 +100,7 @@ export default function OrderPrintPage() {
         <time dateTime={order.createdAt} className="text-xs text-muted-foreground">{formatStoreTimestamp(order.createdAt, timezone)}</time>
       </header>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+        {projectedClassification(order) && <div><dt className="text-xs text-faint">{classificationCopy(locale).title}</dt><dd>{classificationCopy(locale)[projectedClassification(order)!]}</dd></div>}
         <div><dt className="text-xs text-faint">{c('status')}</dt><dd>{order.status}</dd></div>
         <div><dt className="text-xs text-faint">{c('paymentStatus')}</dt><dd>{order.paymentStatus ?? c('unknown')}</dd></div>
         <div><dt className="text-xs text-faint">{c('paymentMethod')}</dt><dd>{order.paymentMethod ?? c('unknown')}</dd></div>

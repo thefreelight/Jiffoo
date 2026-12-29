@@ -39,6 +39,7 @@ const storeContextSchema = {
         status: { type: 'string' },
         currency: { type: 'string' },
         timezone: { type: 'string' },
+        guestCheckoutEnabled: { type: 'boolean' },
         checkoutCountriesRequireStatePostal: {
             type: 'array',
             items: { type: 'string', pattern: '^[A-Z]{2}$' },
@@ -81,13 +82,14 @@ export async function storeRoutes(fastify: FastifyInstance) {
         }
     }, async (request, reply) => {
         try {
-            const [platformName, currency, logo, defaultLocale, timezone, checkoutCountriesRequireStatePostal] = await Promise.all([
+            const [platformName, currency, logo, defaultLocale, timezone, checkoutCountriesRequireStatePostal, guestCheckoutEnabled] = await Promise.all([
                 systemSettingsService.getString('branding.platform_name', 'Jiffoo Store'),
                 systemSettingsService.getShopCurrency(),
                 systemSettingsService.getString('branding.logo', null),
                 systemSettingsService.getShopLocale(),
                 systemSettingsService.getTimezone(),
                 systemSettingsService.getCheckoutCountriesRequireStatePostal(),
+                systemSettingsService.isGuestCheckoutEnabled(),
             ]);
 
             const contextData = {
@@ -104,6 +106,7 @@ export async function storeRoutes(fastify: FastifyInstance) {
                 currency,
                 timezone,
                 checkoutCountriesRequireStatePostal,
+                guestCheckoutEnabled,
                 defaultLocale,
                 supportedLocales: STORE_SUPPORTED_LOCALES,
                 settings: null, // Reserved for future use

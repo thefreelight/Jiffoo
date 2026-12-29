@@ -34,7 +34,7 @@ export class AdminDashboardService {
         // is recomputed instead of being served from an entry that nothing
         // invalidates. The store timezone is part of the key because the
         // daily boundaries follow it. The TTL stays as the backstop.
-        const cacheKey = `stats:admin-dashboard:v2:metrics:order-v${orderVersion}:product-v${productVersion}:tz-${timezone}`;
+        const cacheKey = `stats:admin-dashboard:v3:metrics:order-v${orderVersion}:product-v${productVersion}:tz-${timezone}:currency-${currency}`;
         const cached = await CacheService.get<any>(cacheKey);
         if (cached) return cached;
 
@@ -65,6 +65,7 @@ export class AdminDashboardService {
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
                 where: {
+                    classification: 'NORMAL', currency,
                     paymentStatus: PaymentStatus.PAID,
                     status: { notIn: closedOrderStatuses() }
                 }
@@ -75,6 +76,7 @@ export class AdminDashboardService {
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
                 where: {
+                    classification: 'NORMAL', currency,
                     paymentStatus: PaymentStatus.PAID,
                     status: { notIn: closedOrderStatuses() },
                     createdAt: { gte: startOfTodayUtc, lt: endUtc }
@@ -83,6 +85,7 @@ export class AdminDashboardService {
             prisma.order.aggregate({
                 _sum: { totalAmount: true },
                 where: {
+                    classification: 'NORMAL', currency,
                     paymentStatus: PaymentStatus.PAID,
                     status: { notIn: closedOrderStatuses() },
                     createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc }
@@ -109,7 +112,8 @@ export class AdminDashboardService {
             // Prisma stores createdAt as a UTC timestamp without time zone.
             prisma.$queryRaw<Array<{ date: string; paidSales: unknown; orders: number }>>`
                 SELECT to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${normalizeTimezone(timezone)})::date, 'YYYY-MM-DD') AS date,
-                    COALESCE(SUM(CASE WHEN "paymentStatus" = ${Prisma.raw(`'${PaymentStatus.PAID}'`)} AND status NOT IN (${Prisma.raw(closedStatusList)})
+                    COALESCE(SUM(CASE WHEN classification = 'NORMAL' AND currency = ${currency}
+                        AND "paymentStatus" = ${Prisma.raw(`'${PaymentStatus.PAID}'`)} AND status NOT IN (${Prisma.raw(closedStatusList)})
                         THEN "totalAmount" ELSE 0 END), 0) AS "paidSales", COUNT(*)::integer AS orders
                 FROM public.orders
                 WHERE "createdAt" >= (${days[0].startUtc}::timestamptz AT TIME ZONE 'UTC')
@@ -156,7 +160,7 @@ export class AdminDashboardService {
             CacheService.getProductVersion(),
             systemSettingsService.getTimezone(),
         ]);
-        const cacheKey = `stats:admin-dashboard:v3:order-v${orderVersion}:product-v${productVersion}:tz-${timezone}:${include.slice().sort().join(',')}`;
+        const cacheKey = `stats:admin-dashboard:v4:order-v${orderVersion}:product-v${productVersion}:tz-${timezone}:${include.slice().sort().join(',')}`;
         const cached = await CacheService.get<any>(cacheKey);
         if (cached) return cached;
 

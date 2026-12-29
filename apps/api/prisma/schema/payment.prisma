@@ -68,19 +68,36 @@ model Refund {
   reason           String?
   reference        String?
   provider         String?
-  providerRefundId String?      @unique
+  providerRefundId String?
+  providerKey      String?      @db.Uuid
+  origin           RefundOrigin @default(OFFLINE_RECORDED)
+  requestFingerprint Bytes?
+  manualReferenceNamespace String?
+  completionObservationId String? @unique @db.Uuid
+  completedAt      DateTime?    @db.Timestamptz(3)
   idempotencyKey   String       @unique
   metadata         Json?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
-  payment Payment        @relation(fields: [paymentId], references: [id])
-  order   Order          @relation(fields: [orderId], references: [id])
+  payment Payment        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  order   Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
   ledger  RefundLedger[]
-  capture PaymentLedger  @relation(fields: [paymentLedgerId], references: [id], onDelete: Restrict)
+  capture PaymentLedger  @relation(fields: [paymentLedgerId, paymentId, orderId, currency], references: [id, paymentId, orderId, currency], onDelete: Restrict)
+  providerAccount PaymentProviderAccount? @relation(fields: [providerKey], references: [providerKey], onDelete: Restrict)
+  completionObservation RefundObservation? @relation(fields: [completionObservationId], references: [id], onDelete: Restrict)
+  paymentLedgerEntry PaymentLedger? @relation("RefundPaymentEntry")
+  providerRequest ProviderRefundRequest?
+  allocations RefundAllocation[]
 
+  @@unique([providerKey, providerRefundId])
+  @@unique([manualReferenceNamespace, reference])
+  @@unique([id, orderId])
+  @@unique([id, paymentId, orderId, currency])
+  @@unique([id, providerKey])
   @@index([paymentId])
   @@index([orderId])
+  @@index([paymentLedgerId, status])
   @@map("refunds")
   @@schema("public")
 }
@@ -105,15 +122,22 @@ model PaymentLedger {
   refundReason      String?
   manualReference   String?
   actorType         String?
+  refundId          String?                @unique
   createdAt         DateTime               @default(now())
 
-  payment         Payment                 @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  order           Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  payment         Payment                 @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  order           Order                   @relation(fields: [orderId], references: [id], onDelete: Restrict)
   refunds         Refund[]
+  refund          Refund?                 @relation("RefundPaymentEntry", fields: [refundId, paymentId, orderId, currency], references: [id, paymentId, orderId, currency], onDelete: Restrict)
+  refundObservations RefundObservation[]
+  promotionRedemptions PromotionRedemption[]
   providerAccount PaymentProviderAccount? @relation(fields: [providerKey], references: [providerKey], onDelete: Restrict)
 
   @@unique([providerKey, providerPaymentId])
   @@unique([idempotencyKey])
+  @@unique([id, orderId])
+  @@unique([id, paymentId, orderId, currency])
+  @@unique([refundId, paymentId, orderId, currency])
   @@index([paymentId])
   @@index([orderId])
   @@map("payment_ledger")
@@ -130,6 +154,9 @@ model PaymentProviderAccount {
   payments        Payment[]
   ledger          PaymentLedger[]
   observations    PaymentObservation[]
+  refunds         Refund[]
+  refundObservations RefundObservation[]
+  refundRequests  ProviderRefundRequest[]
 
   @@unique([namespace, merchantAccount, environment])
   @@map("payment_provider_accounts")
@@ -188,11 +215,10 @@ model RefundLedger {
   metadata         Json?
   createdAt        DateTime              @default(now())
 
-  refund  Refund  @relation(fields: [refundId], references: [id], onDelete: Cascade)
-  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refund  Refund  @relation(fields: [refundId, paymentId, orderId, currency], references: [id, paymentId, orderId, currency], onDelete: Restrict)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
-  @@unique([providerRefundId])
   @@unique([idempotencyKey])
   @@index([refundId])
   @@index([paymentId])

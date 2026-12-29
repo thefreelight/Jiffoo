@@ -202,6 +202,15 @@ export class AuthIdentityService {
     });
   }
 
+  static async closeCustomer(tx: AuthIdentityTx, userId: string): Promise<void> {
+    const now = new Date();
+    await tx.user.update({
+      where: { id: userId, role: 'USER', closedAt: null },
+      data: { isActive: false, closedAt: now, sessionVersion: { increment: 1 } },
+    });
+    await tx.authToken.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: now } });
+  }
+
   /**
    * Create a customer account.
    */
@@ -234,7 +243,7 @@ export class AuthIdentityService {
     select: S,
   ): Promise<Prisma.UserGetPayload<{ select: S }>> {
     const updated = await tx.user.update({
-      where: { id: userId, role: 'USER' },
+      where: { id: userId, role: 'USER', ...(data.isActive === true ? { closedAt: null } : {}) },
       data: {
         ...(data.username !== undefined ? { username: data.username } : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),

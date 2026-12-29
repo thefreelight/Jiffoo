@@ -286,7 +286,7 @@ export class EventDeliveryEngine {
     const invoke = async () => {
       const record = await prisma.eventRecord.findUniqueOrThrow({ where: { id: delivery.eventId } });
       const event: PluginEvent = {
-        id: record.id, type: record.type as EventKey, version: 1, aggregateId: record.aggregateId,
+        id: record.id, type: record.type as EventKey, version: record.version as 1 | 2, aggregateId: record.aggregateId,
         occurredAt: record.occurredAt.toISOString(), attempt: delivery.attempts,
         data: parseEventPayload(record.type as EventKey, record.version, record.data),
       };

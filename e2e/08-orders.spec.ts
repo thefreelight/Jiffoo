@@ -95,14 +95,19 @@ test('record payment, ship a Shop checkout order, and resend its notification', 
     let companionId: string, companionNumber: string;
     try {
       const product = await db.product.findFirstOrThrow({ where: { name: 'E2E Product' }, include: { variants: true } });
-      const created = await shop.request.post('/bff/orders', { headers: { origin: 'http://127.0.0.1:3003' }, data: {
-        items: [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }],
-        shippingAddress: { firstName: 'E2E', lastName: 'Customer', phone: '+1-555-0102', addressLine1: '1 Test Street', city: 'San Francisco', state: 'CA', postalCode: '94105', country: 'US' },
-        shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal: product.variants[0].salePrice.toFixed(2),
-        idempotencyKey: randomUUID(),
+      const headers = { origin: 'http://127.0.0.1:3003' };
+      const quote = await shop.request.post('/bff/checkout/quotes', { headers, data: {
+        source: { type: 'ITEMS', items: [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }] },
+        shippingAddress: { type: 'INLINE', address: { firstName: 'E2E', lastName: 'Customer', phone: '+1-555-0102', addressLine1: '1 Test Street', city: 'San Francisco', state: 'CA', postalCode: '94105', country: 'US' } },
+        shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment',
       } });
+      expect(quote.status(), await quote.text()).toBe(201);
+      const { quoteId, confirmationDigest } = (await quote.json()).data;
+      const created = await shop.request.post('/bff/checkout/confirm', {
+        headers: { ...headers, 'idempotency-key': randomUUID() }, data: { quoteId, confirmationDigest },
+      });
       expect(created.status(), await created.text()).toBe(201);
-      const companion = (await created.json()).data;
+      const companion = (await created.json()).data.order;
       companionId = companion.id;
       companionNumber = companion.orderNumber;
       expect(companionNumber).toMatch(/^SHOP-[0-9]{8}-[0-9]{4,}$/);

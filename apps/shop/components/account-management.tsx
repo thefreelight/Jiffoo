@@ -10,12 +10,13 @@ import { SocialLogin } from './social-login';
 
 type Profile = { username: string; email: string; locale: string | null; emailVerified: boolean; hasPassword: boolean };
 
-export function AccountManagement({ locale, profile: initial, labels, locales, navigation }: {
+export function AccountManagement({ locale, profile: initial, labels, locales, navigation, addressBook }: {
   locale: ShopLocale;
   profile: Profile;
   labels: Record<string, string>;
   locales: ShopLocale[];
   navigation: React.ReactNode;
+  addressBook?: React.ReactNode;
 }) {
   const [profile, setProfile] = useState(initial);
   const [message, setMessage] = useState('');
@@ -74,6 +75,7 @@ export function AccountManagement({ locale, profile: initial, labels, locales, n
       maxLength={name === 'username' ? 50 : undefined} className="mt-1 h-10 w-full rounded-md border border-[var(--shop-border-strong)] bg-canvas px-3 text-ink" /></label>;
   const primary = <>
     <SocialLogin locale={locale} next={`/${locale}/account`} linking />
+    {addressBook}
     <div className="max-w-[520px] space-y-6">
     {!profile.emailVerified && <section aria-label={labels.unverified} className="border-l-2 border-action pl-4">
       <p>{labels.unverified}</p>

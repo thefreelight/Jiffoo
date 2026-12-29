@@ -4,15 +4,52 @@ import { sendMappedError } from '@/utils/api-errors';
  */
 
 import { FastifyInstance } from 'fastify';
-import { CartService, InsufficientCartStockError } from './service';
-import { dualAuthMiddleware } from '@/core/auth/middleware';
+import { CartService, type CartOwner } from './service';
+import { authMiddleware, dualAuthMiddleware } from '@/core/auth/middleware';
+import { phase4Core } from '@/core/shared/phase4-boundaries';
 import { sendSuccess, sendError } from '@/utils/response';
 import { cartSchemas } from './schemas';
-import { sendKnownError } from '@/utils/api-errors';
+import { ApiError } from '@/utils/api-errors';
+
+async function cartOwner(request: import('fastify').FastifyRequest): Promise<CartOwner> {
+  if (request.user && request.headers.authorization) return request.user.id;
+  return { guestPrincipalId: (await phase4Core().requireGuestSession(request)).id };
+}
 
 export async function cartRoutes(fastify: FastifyInstance) {
   // Apply dual auth (JWT or API token with cart:write scope)
-  fastify.addHook('onRequest', dualAuthMiddleware('cart:write'));
+  fastify.addHook('onRequest', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    if (request.routeOptions.url.endsWith('/merge')) return;
+    try {
+      if (!request.headers.authorization && phase4Core().guestSessionDigest(request)) return;
+      await dualAuthMiddleware('cart:write')(request, reply);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
+
+  fastify.post<{ Body: { guestRevision: string; customerRevision: string } }>('/merge', {
+    onRequest: [authMiddleware],
+    schema: {
+      tags: ['cart'], security: [{ bearerAuth: [] }], body: {
+        type: 'object', additionalProperties: false, required: ['guestRevision', 'customerRevision'],
+        properties: {
+          guestRevision: { type: 'string', pattern: '^(0|[1-9][0-9]{0,18})$' },
+          customerRevision: { type: 'string', pattern: '^(0|[1-9][0-9]{0,18})$' },
+        },
+      }, response: cartSchemas.getCart.response,
+    },
+  }, async (request, reply) => {
+    try {
+      if (request.user!.role !== 'USER') throw new ApiError('FORBIDDEN');
+      const guest = await phase4Core().resolveGuestMerge(request, request.user!.id);
+      const cart = await CartService.mergeGuestCart(request.user!.id, guest, request.body.guestRevision, request.body.customerRevision);
+      if (request.headers.cookie) {
+        const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        reply.header('Set-Cookie', `${phase4Core().guestSessionCookie}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
+      }
+      return sendSuccess(reply.header('Cache-Control', 'private, no-store'), cart);
+    } catch (error) { return sendMappedError(reply, error); }
+  });
 
   // Get cart
   fastify.get('/', {
@@ -25,7 +62,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const cart = await CartService.getCart(request.user!.id);
+      const cart = await CartService.getCart(await cartOwner(request));
       return sendSuccess(reply, cart);
     } catch (error) { return sendMappedError(reply, error); }
   });
@@ -43,7 +80,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
     try {
       const { productId, quantity, variantId, fulfillmentData } = request.body as any;
       const cart = await CartService.addToCart(
-        request.user!.id,
+        await cartOwner(request),
         productId,
         quantity,
         variantId,
@@ -65,7 +102,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const { items } = request.body as any;
-      const cart = await (CartService as any).batchAddToCart(request.user!.id, items);
+      const cart = await CartService.batchAddToCart(await cartOwner(request), items);
       return sendSuccess(reply, cart);
     } catch (error) { return sendMappedError(reply, error); }
   });
@@ -84,7 +121,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
       const { itemId } = request.params as any;
       const { quantity } = request.body as any;
       const cart = await CartService.updateCartItem(
-        request.user!.id,
+        await cartOwner(request),
         itemId,
         quantity
       );
@@ -104,7 +141,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const { itemId } = request.params as any;
-      const cart = await CartService.removeFromCart(request.user!.id, itemId);
+      const cart = await CartService.removeFromCart(await cartOwner(request), itemId);
       return sendSuccess(reply, cart);
     } catch (error) { return sendMappedError(reply, error); }
   });
@@ -120,7 +157,7 @@ export async function cartRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const cart = await CartService.clearCart(request.user!.id);
+      const cart = await CartService.clearCart(await cartOwner(request));
       return sendSuccess(reply, cart);
     } catch (error) { return sendMappedError(reply, error); }
   });

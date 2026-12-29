@@ -6,11 +6,9 @@
 
 import {
   createTypedCrudResponses,
-  createTypedCreateResponses,
   createTypedReadResponses,
   createTypedUpdateResponses,
   createPageResultSchema,
-  createSuccessResponseSchema,
   errorResponseSchema,
 } from '@/types/common-dto';
 import {
@@ -93,7 +91,7 @@ const orderResponseSchema = {
         properties: { en: { type: 'string' }, 'zh-Hans': { type: 'string' }, 'zh-Hant': { type: 'string' } } } } },
     orderNumber: { type: 'string', pattern: '^[A-Z]{2,6}-[0-9]{8}-[0-9]{4,}$' },
     id: { type: 'string', description: 'Order ID' },
-    userId: { type: 'string', description: 'User ID who placed the order' },
+    userId: { type: ['string', 'null'], description: 'User account owning the order; null for an unclaimed guest order' },
     status: { type: 'string', enum: orderStatusEnum, description: 'Order status' },
     paymentStatus: { type: 'string', enum: paymentStatusEnum, description: 'Payment status' },
     subtotalAmount: { type: 'number', description: 'Subtotal before tax/shipping' },
@@ -115,6 +113,13 @@ const orderResponseSchema = {
     paymentId: { type: 'string', nullable: true },
     paymentAttemptState: { type: 'string', nullable: true },
     refundRequired: { type: 'boolean' },
+    refunds: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['status', 'amount', 'currency', 'occurredAt'],
+      properties: {
+        status: { type: 'string', enum: ['completed', 'pending'] }, amount: { type: 'string' },
+        currency: { type: 'string' }, occurredAt: { type: 'string', format: 'date-time' },
+      },
+    } },
     unpaidExpiresAt: { type: 'string', format: 'date-time', nullable: true },
     currency: { type: 'string', description: 'Currency code (e.g., USD)' },
     shippingAddress: { type: 'object', nullable: true, additionalProperties: true, description: 'Shipping address snapshot' },
@@ -149,75 +154,6 @@ export const orderSchemas = {
       409: errorResponseSchema,
     },
   },
-  // POST /api/orders/
-  createOrder: {
-    body: {
-      type: 'object',
-      required: ['items', 'shippingOptionId', 'paymentMethod', 'expectedTotal', 'idempotencyKey'],
-      properties: {
-        items: {
-          type: 'array',
-          minItems: 1,
-          items: {
-            type: 'object',
-            required: ['productId', 'variantId', 'quantity'],
-            properties: {
-              productId: { type: 'string', description: 'Product ID to order' },
-              variantId: { type: 'string', description: 'Product variant ID' },
-              quantity: { type: 'integer', minimum: 1, description: 'Quantity to order' },
-            },
-          },
-          description: 'List of items to order',
-        },
-        shippingAddress: {
-          type: 'object',
-          nullable: true,
-          additionalProperties: true,
-          required: ['addressLine1', 'city', 'country'],
-          properties: {
-            firstName: { type: 'string', minLength: 1, description: 'Recipient first name' },
-            lastName: { type: 'string', minLength: 1, description: 'Recipient last name' },
-            fullName: { type: 'string', minLength: 1, description: 'Legacy full name field' },
-            phone: { type: 'string', minLength: 1, description: 'Recipient phone number (optional for legacy payloads)' },
-            addressLine1: { type: 'string', minLength: 1, description: 'Street address line 1' },
-            addressLine2: { type: 'string', nullable: true, description: 'Street address line 2 (optional)' },
-            city: { type: 'string', minLength: 1, description: 'City' },
-            state: { type: 'string', nullable: true, description: 'State / Province / Region (required for some countries)' },
-            postalCode: { type: 'string', nullable: true, description: 'Postal / ZIP code (required for some countries)' },
-            country: { type: 'string', minLength: 1, description: 'Country / Region' },
-            email: { type: 'string', format: 'email', nullable: true, description: 'Address contact email (optional)' },
-          },
-          description: 'Shipping address for the order',
-        },
-        taxAddress: { type: 'object', required: ['country'], additionalProperties: false, properties: { country: { type: 'string', pattern: '^[A-Za-z]{2}$' }, state: { type: 'string' }, city: { type: 'string' }, postalCode: { type: 'string' }, addressLine1: { type: 'string' }, addressLine2: { type: 'string' } } },
-        customerEmail: {
-          type: 'string',
-          format: 'email',
-          description: 'Customer contact email (optional, defaults to authenticated user email)',
-        },
-        pluginPurchaseOriginId: { type: 'string', format: 'uuid' },
-        attributionToken: { type: 'string', maxLength: 4096 },
-        shippingOptionId: { type: 'string', minLength: 1, description: 'Selected shipping option ID' },
-        paymentMethod: { type: 'string', minLength: 1, description: 'Selected payment provider slug' },
-        expectedTotal: { type: 'string', pattern: '^\\d+(?:\\.\\d+)?$', description: 'Confirmed quote total' },
-        currency: { type: 'string', description: 'Optional assertion of the currency of the store; a currency that differs from the store is refused' },
-        idempotencyKey: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 200,
-          pattern: '^.*\\S.*$',
-          description: 'Client generated key that makes a repeated request return the original order',
-        },
-      },
-    },
-    response: {
-      ...createTypedCreateResponses(orderResponseSchema),
-      200: createSuccessResponseSchema(orderResponseSchema),
-      500: { ...errorResponseSchema, description: 'Includes PLUGIN_PACKAGE_CORRUPT' },
-      503: { ...errorResponseSchema, description: 'PLUGIN_PACKAGE_UNAVAILABLE or PLUGIN_PACKAGE_MATERIALIZATION_TIMEOUT' },
-    },
-  },
-
   // GET /api/orders/ (paginated)
   listOrders: {
     querystring: {

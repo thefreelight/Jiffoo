@@ -8,7 +8,7 @@ import { prisma } from '@/config/database';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, deleteAllTestOrders, deleteAllTestProducts } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { purchaseFromItems } from '../helpers/purchase';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { warmPluginInstanceRuntime } from '@/core/extensions/runtime/plugin-runtime';
@@ -80,11 +80,7 @@ module.exports = { register(ctx) {
   }
   async function order(slug: string) {
     const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }];
-    const expectedTotal = await checkoutTotal(app, customer, items, address, 'free-shipping:free');
-    const created = await app.inject({
-      method: 'POST', url: '/api/v1/orders/', headers: auth(customer),
-      payload: { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: slug, expectedTotal, idempotencyKey: randomUUID() },
-    });
+    const created = await purchaseFromItems(app, auth(customer), { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: slug, idempotencyKey: randomUUID() });
     expect(created.statusCode, created.payload).toBe(201);
     const id = created.json().data.id as string;
     const session = await app.inject({

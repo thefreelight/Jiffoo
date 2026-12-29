@@ -136,7 +136,7 @@ afterAll(async () => {
 });
 async function notification() {
   const id = `b10-${randomUUID()}`; notificationIds.add(id);
-  return prisma.notification.create({ data: { id, type: 'payment_received', toAddress: 'b10@example.test', locale: 'en', subject: 'B10', html: 'B10', text: 'B10', secretJson: { code: 'fixture-only' } } });
+  return prisma.notification.create({ data: { id, type: 'payment_received', toAddress: 'b10@example.test', locale: 'en', subject: 'B10', html: 'B10', text: 'B10', secretJson: { code: 'fixture-only' }, nextAttemptAt: new Date(0) } });
 }
 /**
  * The rungs of the delivery ladder, in seconds.

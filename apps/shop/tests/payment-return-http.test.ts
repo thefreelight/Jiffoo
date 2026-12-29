@@ -40,6 +40,7 @@ beforeAll(async () => {
     if (path === '/api/v1/products/by-slug/fixture' || path === '/api/v1/products/fixture-product') return send(product);
     if (path === '/api/v1/plugin-pages') return send([]);
     if (path === '/api/v1/account/profile') return send({ id: 'buyer', username: shopper, email: 'buyer@example.test', locale: 'en', emailVerified: true });
+    if (path === '/api/v1/account/addresses') return send({ revision: '0', defaultAddressId: null, items: [] });
     if (path === '/api/v1/cart') {
       return send({ items: authorization ? [{ id: 'line', productId: product.id, variantId: 'variant', productName: `${shopper} cart item`,
         productImage: '', quantity: 1, maxQuantity: 8, price: 10, subtotal: 10, requiresShipping: false }] : [], itemCount: authorization ? 1 : 0, subtotal: authorization ? 10 : 0 });
@@ -125,7 +126,8 @@ it.each(['/en/cart', '/en/checkout'])('reads a fresh profile and cart once for %
   expect(await response.text()).toContain('Shopper A cart item');
   expect(requests.filter((row) => row.path === '/api/v1/account/profile')).toHaveLength(1);
   expect(requests.filter((row) => row.path === '/api/v1/cart')).toHaveLength(1);
-  expect(requests.filter((row) => row.path === '/api/v1/orders')).toHaveLength(path.endsWith('/checkout') ? 1 : 0);
+  expect(requests.filter((row) => row.path === '/api/v1/orders')).toHaveLength(0);
+  expect(requests.filter((row) => row.path === '/api/v1/account/addresses')).toHaveLength(path.endsWith('/checkout') ? 1 : 0);
 }, 180000);
 
 it('keeps retry and no-store behavior when a shared catalog read fails', async () => {

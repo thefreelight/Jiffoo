@@ -14,5 +14,9 @@ export function paymentScriptPolicy(nonce: string, environment = process.env.NOD
 export function isPaymentPath(pathname: string) {
   const normalized = pathname.replace(/\/$/, '');
   return Object.entries(pageClasses).some(([route, pageClass]) =>
-    pageClass === 'payment' && locales.some((locale) => normalized === route.replace('[locale]', locale)));
+    pageClass === 'payment' && locales.some((locale) => {
+      const local = route.replace('[locale]', locale);
+      const prefix = local.slice(0, -4);
+      return local.endsWith('/[id]') ? normalized.startsWith(prefix) && /^[A-Za-z0-9_-]{1,128}$/.test(normalized.slice(prefix.length)) : normalized === local;
+    }));
 }

@@ -59,3 +59,21 @@ it('does not treat quoted words or DO bodies as transaction wrappers', () => {
     expect(validateCoreMigrationSql(sql).wrapperStripped).toBe(false);
   }
 });
+
+it('rolls back wrapped DDL and a PL/pgSQL transform when the ledger write fails', async () => {
+  const sql = 'BEGIN; CREATE TABLE public.probe (id int); DO $$ BEGIN INSERT INTO public.probe VALUES (1); END $$; COMMIT;';
+  const events: any[] = [];
+  const failLedgerWrite = async (statement: string, values?: unknown[]) => {
+    if (statement.startsWith('INSERT INTO public._prisma_migrations')) {
+      expect((await query('SELECT * FROM public.probe')).rows).toEqual([{ id: 1 }]);
+      return query('SELECT 1/0');
+    }
+    return query(statement, values);
+  };
+  const item = source('001', sql);
+  await expect(executeCoreMigrations({ query: failLedgerWrite }, [item], [], validateCoreMigrationSql,
+    async (event: any) => events.push(event))).rejects.toMatchObject({ code: '22012' });
+  expect(events.map(event => event.status)).toEqual(['intent', 'aborted']);
+  expect((await query('SELECT count(*) FROM public._prisma_migrations')).rows[0].count).toBe('0');
+  expect((await client.query('SELECT to_regclass($1) AS name', [`${schema}.probe`])).rows[0].name).toBeNull();
+});

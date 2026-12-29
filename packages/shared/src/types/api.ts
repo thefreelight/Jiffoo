@@ -91,7 +91,8 @@ export interface ApiEndpoints {
   // Orders
   orders: '/orders';
   orderById: '/orders/:id';
-  orderCreate: '/orders';
+  purchaseQuotes: '/checkout/quotes';
+  purchaseConfirm: '/checkout/confirm';
   orderUpdate: '/orders/:id';
 
   // Users

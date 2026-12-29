@@ -28,7 +28,7 @@ import {
   deleteAllTestOrders,
   deleteAllTestProducts,
 } from '../helpers/fixtures';
-import { checkoutTotal } from '../helpers/checkout-total';
+import { confirmQuote, quoteFromItems } from '../helpers/purchase';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { prisma } from '@/config/database';
 
@@ -52,15 +52,14 @@ describe('Order creation idempotency', () => {
     country: 'US',
   };
 
-  async function orderPayload(idempotencyKey: string, quantity = 1, token: string = userToken) {
+  async function quotation(quantity = 1, token: string = userToken) {
     const items = [{ productId: testProduct.id, variantId: testVariantId, quantity }];
-    const expectedTotal = await checkoutTotal(app, token, items, shippingAddress, 'free-shipping:free');
-    return { items, shippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment', expectedTotal, idempotencyKey };
+    const response = await quoteFromItems(app, token, { items, shippingAddress, shippingOptionId: 'free-shipping:free', paymentMethod: 'manual-payment' });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json().data as { quoteId: string; confirmationDigest: string };
   }
 
-  function post(token: string, payload: unknown) {
-    return app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${token}` }, payload });
-  }
+  const confirmedOrder = (response: Awaited<ReturnType<typeof confirmQuote>>) => response.json().data?.order;
 
   beforeAll(async () => {
     await syncBuiltinPlugins(path.resolve(process.cwd(), 'builtin-plugins'));
@@ -85,51 +84,49 @@ describe('Order creation idempotency', () => {
 
   it('returns the original order when the same key is replayed', async () => {
     const key = randomUUID();
-    const payload = await orderPayload(key);
+    const quote = await quotation();
     const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
 
-    const created = await post(userToken, payload);
+    const created = await confirmQuote(app, userToken, quote, key);
     expect(created.statusCode).toBe(201);
-    const orderId = created.json().data.id as string;
+    const orderId = confirmedOrder(created).id as string;
 
-    const replayed = await post(userToken, payload);
+    const replayed = await confirmQuote(app, userToken, quote, key);
     expect(replayed.statusCode).toBe(200);
-    expect(replayed.json().data.id).toBe(orderId);
-    expect(replayed.json().data.orderNumber).toBe(created.json().data.orderNumber);
+    expect(confirmedOrder(replayed).id).toBe(orderId);
+    expect(confirmedOrder(replayed).orderNumber).toBe(confirmedOrder(created).orderNumber);
 
     expect(await prisma.order.count({ where: { userId, idempotencyKey: key } })).toBe(1);
     const stockAfter = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
     expect(stockAfter).toBe(stockBefore - 1);
   });
 
-  it('replays the original order and attribution when the browser referral changes', async () => {
+  it('replays the original order without replacing persisted server-owned attribution', async () => {
     const key = randomUUID();
-    const payload = await orderPayload(key);
+    const quote = await quotation();
     const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
-    const created = await post(userToken, { ...payload, attributionToken: 'first-browser-referral' });
+    const created = await confirmQuote(app, userToken, quote, key);
     expect(created.statusCode).toBe(201);
-    const orderId = created.json().data.id as string;
+    const orderId = confirmedOrder(created).id as string;
     const originalAttribution = { installationId: randomUUID(), pluginSlug: 'promotion-provider',
       reference: 'original-order-reference', capturedAt: new Date().toISOString() };
     // Arrange the persisted server-owned attribution to verify replay never replaces it.
     await prisma.order.update({ where: { id: orderId }, data: { attribution: originalAttribution } });
 
-    for (const attributionToken of ['another-browser-referral', undefined]) {
-      const replayed = await post(userToken, { ...payload, attributionToken });
-      expect(replayed.statusCode).toBe(200);
-      expect(replayed.json().data.id).toBe(orderId);
-      expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).attribution).toEqual(originalAttribution);
-    }
+    const replayed = await confirmQuote(app, userToken, quote, key);
+    expect(replayed.statusCode).toBe(200);
+    expect(confirmedOrder(replayed).id).toBe(orderId);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).attribution).toEqual(originalAttribution);
     expect(await prisma.order.count({ where: { userId, idempotencyKey: key } })).toBe(1);
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock).toBe(stockBefore - 1);
   });
 
   it('rejects a reused key that carries a different request', async () => {
     const key = randomUUID();
-    const created = await post(userToken, await orderPayload(key));
+    const created = await confirmQuote(app, userToken, await quotation(), key);
     expect(created.statusCode).toBe(201);
 
-    const conflicting = await post(userToken, await orderPayload(key, 2));
+    const conflicting = await confirmQuote(app, userToken, await quotation(2), key);
     expect(conflicting.statusCode).toBe(409);
     expect(conflicting.json().error.code).toBe('ORDER_IDEMPOTENCY_CONFLICT');
     expect(await prisma.order.count({ where: { userId, idempotencyKey: key } })).toBe(1);
@@ -138,20 +135,23 @@ describe('Order creation idempotency', () => {
   it('lets two customers own the same idempotency key', async () => {
     const key = randomUUID();
 
-    const first = await post(userToken, await orderPayload(key));
+    const firstQuote = await quotation();
+    const first = await confirmQuote(app, userToken, firstQuote, key);
     expect(first.statusCode).toBe(201);
-    const firstOrderId = first.json().data.id as string;
-    const firstOrderNumber = first.json().data.orderNumber as string;
-    const firstStatus = first.json().data.status as string;
+    const firstOrderId = confirmedOrder(first).id as string;
+    const firstOrderNumber = confirmedOrder(first).orderNumber as string;
+    const firstStatus = confirmedOrder(first).status as string;
 
     // The key is scoped to the customer, so the second customer may use the
     // key of the first customer and gets their own order.
-    const second = await post(otherToken, await orderPayload(key, 1, otherToken));
+    const denied = await confirmQuote(app, otherToken, firstQuote, key);
+    expect(denied.statusCode).toBe(404);
+    const second = await confirmQuote(app, otherToken, await quotation(1, otherToken), key);
     expect(second.statusCode).toBe(201);
-    const secondOrderId = second.json().data.id as string;
-    const secondOrderNumber = second.json().data.orderNumber as string;
+    const secondOrderId = confirmedOrder(second).id as string;
+    const secondOrderNumber = confirmedOrder(second).orderNumber as string;
 
-    expect(second.json().data.userId).toBe(otherUserId);
+    expect(confirmedOrder(second).userId).toBe(otherUserId);
     expect(secondOrderId).not.toBe(firstOrderId);
     expect(secondOrderNumber).not.toBe(firstOrderNumber);
 
@@ -176,11 +176,11 @@ describe('Order creation idempotency', () => {
 
   it('creates exactly one order for concurrent requests that share a key', async () => {
     const key = randomUUID();
-    const payload = await orderPayload(key);
+    const quote = await quotation();
     const stockBefore = (await prisma.productVariant.findUniqueOrThrow({ where: { id: testVariantId } })).stock;
 
-    const responses = await Promise.all([post(userToken, payload), post(userToken, payload), post(userToken, payload)]);
-    const ids = new Set(responses.map((response) => response.json().data?.id as string | undefined));
+    const responses = await Promise.all(Array.from({ length: 3 }, () => confirmQuote(app, userToken, quote, key)));
+    const ids = new Set(responses.map((response) => confirmedOrder(response)?.id as string | undefined));
     expect(responses.every((response) => response.statusCode === 200 || response.statusCode === 201)).toBe(true);
     expect(ids.size).toBe(1);
     expect([...ids][0]).toBeTruthy();
@@ -190,9 +190,7 @@ describe('Order creation idempotency', () => {
   });
 
   it('rejects a request without an idempotency key', async () => {
-    const payload = await orderPayload(randomUUID());
-    const { idempotencyKey: _omitted, ...withoutKey } = payload;
-    const response = await post(userToken, withoutKey);
+    const response = await confirmQuote(app, userToken, await quotation());
     expect(response.statusCode).toBe(400);
   });
 });

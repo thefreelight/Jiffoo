@@ -1,0 +1,137 @@
+enum OrderClassification {
+  NORMAL
+  GIFT
+  TEST
+
+  @@schema("public")
+}
+
+enum CheckoutQuoteSource {
+  CART
+  ITEMS
+
+  @@schema("public")
+}
+
+enum GuestOrderCredentialPurpose {
+  RECOVER
+  CLAIM
+  ACCESS
+
+  @@schema("public")
+}
+
+enum PurchaseOriginKind {
+  PAGE
+  SERVICE_OFFER
+
+  @@schema("public")
+}
+
+model CheckoutGuestPrincipal {
+  id                   String    @id @default(uuid()) @db.Uuid
+  sessionDigest        Bytes     @unique
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt            DateTime  @db.Timestamptz(3)
+  revokedAt            DateTime? @db.Timestamptz(3)
+  cartMergedAt         DateTime? @db.Timestamptz(3)
+  mergedIntoCustomerId String?
+  mergedIntoCustomer   User?     @relation(fields: [mergedIntoCustomerId], references: [id], onDelete: SetNull)
+  cart                 Cart?
+  orders               Order[]
+  quotes               CheckoutQuote[]
+
+  @@index([expiresAt])
+  @@index([mergedIntoCustomerId])
+  @@map("checkout_guest_principals")
+  @@schema("public")
+}
+
+model CheckoutQuote {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  customerId         String?
+  guestPrincipalId   String?                @db.Uuid
+  createdByStaffId   String?
+  source             CheckoutQuoteSource
+  cartId             String?
+  cartRevision       BigInt?
+  purchaseOriginId   String?
+  snapshotVersion    Int                    @default(1)
+  confirmationDigest Bytes
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  expiresAt          DateTime               @db.Timestamptz(3)
+  invalidatedAt      DateTime?              @db.Timestamptz(3)
+  customer           User?                  @relation("QuoteCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  staff              User?                  @relation("QuoteStaff", fields: [createdByStaffId], references: [id], onDelete: SetNull)
+  guest              CheckoutGuestPrincipal? @relation(fields: [guestPrincipalId], references: [id], onDelete: Restrict)
+  purchaseOrigin     PluginPurchaseOrigin?   @relation(fields: [purchaseOriginId], references: [id], onDelete: Restrict)
+  payload            CheckoutQuotePayload?
+  order              Order?
+
+  @@index([customerId, createdAt])
+  @@index([guestPrincipalId, createdAt])
+  @@index([purchaseOriginId])
+  @@index([expiresAt])
+  @@map("checkout_quotes")
+  @@schema("public")
+}
+
+model CheckoutQuotePayload {
+  quoteId  String        @id @db.Uuid
+  snapshot Json
+  quote    CheckoutQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@map("checkout_quote_payloads")
+  @@schema("public")
+}
+
+model GuestOrderCredential {
+  id        String                      @id @default(uuid()) @db.Uuid
+  orderId   String
+  purpose   GuestOrderCredentialPurpose
+  digest    Bytes                       @unique
+  createdAt DateTime                    @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime                    @db.Timestamptz(3)
+  usedAt    DateTime?                   @db.Timestamptz(3)
+  revokedAt DateTime?                   @db.Timestamptz(3)
+  order     Order                       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, purpose, expiresAt])
+  @@index([expiresAt])
+  @@map("guest_order_credentials")
+  @@schema("public")
+}
+
+model CustomerAddressBook {
+  userId    String            @id
+  revision  BigInt            @default(0)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addresses CustomerAddress[]
+
+  @@map("customer_address_books")
+  @@schema("public")
+}
+
+model CustomerAddress {
+  id           String              @id @default(cuid())
+  userId       String
+  version      BigInt              @default(1)
+  label        String?
+  firstName    String
+  lastName     String
+  phone        String?
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String?
+  postalCode   String?
+  country      String              @db.Char(2)
+  isDefault    Boolean             @default(false)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime            @updatedAt @db.Timestamptz(3)
+  book         CustomerAddressBook @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId, isDefault])
+  @@map("customer_addresses")
+  @@schema("public")
+}
