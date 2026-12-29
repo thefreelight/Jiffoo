@@ -23,6 +23,12 @@ is a Git-conflict-avoidance measure only; it is not a seniority relation.
 
 ## 0. The state of the line
 
+### Verification performance Phase 2
+
+- Tooling baseline: `d12349570896e371b25dda3f2d6181c8856ecf12`, above accepted local candidate `cb421bea2431b9cc8719d15b986e33728a0e5fd3`. Scope: local test selection, API prerequisites, reuse of the database-free Vitest config and the fixtures needed to prove service independence. No runtime or migration inputs changed.
+- Local tooling gate: the selection and reachability tests cover the reviewed impact rules and the split; the CI runner tests protect the existing CI catalogue; the API Tax, identity, advanced-order runtime and API standards suites cover the database-free and serial paths, including the retained generated prerequisites.
+- Historical joint logs put 232 API files at 36.86–41.24 minutes, with the top 20 consuming 18.19 minutes in the faster run. Those runs failed and are timing evidence only. The paired targeted timings and coverage are in the verification runbook. Full release certification remains pending.
+
 ### Phase 5 local candidate acceptance (Option B)
 
 - The product owner accepted the local candidate for a local commit on `dev` from `d7b426ff3b7ec92a0db88f4ece685209abeed776`. Full joint certification, remote CI and browser E2E are pending separate authorization against the candidate commit. This acceptance does not authorize a push, a deployment or a release.

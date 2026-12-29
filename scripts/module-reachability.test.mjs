@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { buildImportGraph, affectedSuites, affectedTests } from './module-reachability.mjs';
 
 const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let workspaceGraph;
+const getWorkspaceGraph = () => workspaceGraph ??= buildImportGraph(workspace);
 
 /** A small workspace: a shared barrel, a shared leaf, and two API suites. */
 async function fixture() {
@@ -115,14 +117,14 @@ test('cold graph maps a configured built alias while leaving ordinary missing de
 });
 
 test('the workspace graph resolves every TypeScript import of the applications and the packages', { timeout: 600_000 }, () => {
-  const graph = buildImportGraph(workspace);
+  const graph = getWorkspaceGraph();
   const unresolvedTypescript = graph.unresolved.filter(entry => /\.(?:ts|tsx|mts|cts)(?:\s|$)/.test(entry));
   assert.deepEqual(unresolvedTypescript, []);
   assert.ok(graph.files.length > 500);
 });
 
 test('the API reads the record labels and not the assembled message catalogue', { timeout: 600_000 }, () => {
-  const graph = buildImportGraph(workspace);
+  const graph = getWorkspaceGraph();
   const importers = new Map();
   for (const [file, targets] of graph.imports) {
     for (const target of targets) {

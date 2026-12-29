@@ -5,18 +5,18 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { startUploadTestStorage } from './upload-test-storage.mjs';
 import { resetTestPluginSchemas } from './reset-test-plugin-schemas.mjs';
-import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
+import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan, prepareVerificationSteps, augmentImplicitQuickSteps, splitScopedApiSteps, apiNoDbStage, apiStaticStep } from './verify-steps.mjs';
 import { apiVerificationEnvironment, progressLines, runVerificationProcess, verificationCleanup, withNotRunStages } from './verify-run-support.mjs';
 import { parseShardArgs, resolvePnpmEntry } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
-import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests, vitestSuitePath } from './verify-selection.mjs';
-import { buildImportGraph, affectedSuites } from './module-reachability.mjs';
+import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests, vitestSuitePath, impactFeedback, scopedApiTests } from './verify-selection.mjs';
 import { assertIdleVerificationResources, assertMigrationFiles, assertPreResetLedger, assertReplayedMigrations, reserveVerificationPorts } from './verify-database-resources.mjs';
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 const quick = process.argv.includes('--quick');
 const planOnly = process.argv.includes('--plan');
 const selectedArgument = process.argv.slice(2).filter(value => value.startsWith('--test-files='));
+const impact = process.argv.includes('--impact');
 // The optional local shard mode: `pnpm verify:quick --shards=N` replaces the API suite step of
 // the approved runner with the sharded API run of scripts/verify-lane-shards.mjs. It is explicit
 // and it is mutually exclusive with the explicit file selection.
@@ -86,9 +86,23 @@ if (shardMode) {
     process.exit(1);
   }
 }
+function gitFiles(args) {
+  const result = spawnSync('git', args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error('Cannot inspect changed files for mandatory suites.');
+  return result.stdout.split('\0').filter(Boolean).map(file => file.replaceAll('\\', '/'));
+}
+const changed = quick ? [...new Set([...gitFiles(['diff', '--name-only', '-z', 'HEAD']), ...gitFiles(['ls-files', '--others', '--exclude-standard', '-z'])])] : [];
 let selection;
 try {
-  selection = parseSelection(process.argv.slice(2), file => existsSync(resolve(file)));
+  const args = process.argv.slice(2);
+  const exists = file => existsSync(resolve(file));
+  if (impact) {
+    if (!quick || !diagnosticRequested || selectedArgument.length || args.some(value => value.startsWith('--scope='))) {
+      throw new Error('--impact requires --quick --diagnostic and cannot be combined with --scope or --test-files.');
+    }
+    selectedArgument.push(`--test-files=${impactFeedback(changed, exists).join(',')}`);
+  }
+  selection = parseSelection(impact ? [...args, ...selectedArgument] : args, exists);
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -104,20 +118,15 @@ if (group && selection.scopes.length) throw new Error('CI cannot use local scope
 const selectedFiles = selection.files;
 const requestedFiles = Object.fromEntries(Object.entries(selectedFiles).map(([scope, files]) => [scope, [...files]]));
 const config = laneConfig();
-function gitFiles(args) {
-  const result = spawnSync('git', args, { encoding: 'utf8' });
-  if (result.status !== 0) throw new Error('Cannot inspect changed files for mandatory suites.');
-  return result.stdout.split('\0').filter(Boolean).map(file => file.replaceAll('\\', '/'));
-}
-const changed = quick ? [...new Set([...gitFiles(['diff', '--name-only', '-z', 'HEAD']), ...gitFiles(['ls-files', '--others', '--exclude-standard', '-z'])])] : [];
 const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/admin/lib', 'apps/shop/tests', 'packages/shared/src/versioning/__tests__']))].filter(vitestSuitePath) : [];
-function sharedReachability() {
+async function sharedReachability() {
   // The application suites a shared contract or extension package change reaches. The workspace import graph decides it: a suite that
   // cannot reach the changed module cannot be affected by it. The graph is built only when a
   // shared file changed, and an unresolved import keeps its application conservative.
   const changedExtensions = changed.filter(isExtensionSourceChange);
   if (!changedExtensions.length) return null;
   try {
+    const { buildImportGraph, affectedSuites } = await import('./module-reachability.mjs');
     const graph = buildImportGraph(process.cwd());
     return affectedSuites(graph, changedExtensions, catalogue);
   } catch (error) {
@@ -126,7 +135,7 @@ function sharedReachability() {
     return null;
   }
 }
-const plannedSuites = mandatorySuites(changed, selection.scopes, catalogue, { sharedSuites: sharedReachability() });
+const plannedSuites = mandatorySuites(changed, selection.scopes, catalogue, { sharedSuites: await sharedReachability() });
 // The shard mode runs the whole API catalogue and the whole Admin and Shop suites, so the
 // planner's mandatory suites are covered by those runs and nothing is added to a selection.
 // The diagnostic mode runs exactly the requested selection, so it adds nothing either; it prints
@@ -161,12 +170,13 @@ if (!group && quick && !selection.diagnostic) {
   }
 }
 const requirements = quickRequirements(selection);
-const scoped = !shardMode && quick && (selection.scopes.length || selection.explicit && (selectedFiles.scripts.length || selectedFiles.shared.length) || added.length);
+const scoped = !shardMode && quick && (selection.scopes.length || selection.explicit || added.length);
 const needsDatabase = !scoped || requirements.database;
 const parallelPlan = !shardMode && !pinnedPostgres && quick && !selection.diagnostic ? parallelApiPlan(selectedFiles.api) : null;
 const selectionPath = resolve('tmp', 'verify-api-selection.json');
 const useParallelPlan = Boolean(parallelPlan && !planOnly && dockerAvailable());
 const steps = verificationSteps(useParallelPlan);
+const separateApiQuality = steps.some(([name]) => name === apiNoDbStage);
 const plan = describeVerificationPlan();
 if (planOnly) {
   await new Promise(resolve => process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`, resolve));
@@ -224,15 +234,17 @@ try {
   preflightFailed(`DATABASE_URL_TEST guard failed: ${error.message}`);
 }
 
-console.log(`DATABASE_URL_TEST database: ${databaseName}`);
+if (needsDatabase) console.log(`DATABASE_URL_TEST database: ${databaseName}`);
 if (group && databaseName !== 'jiffoo_core_test') {
   preflightFailed('GUARD failed: DATABASE_URL_TEST must target exactly jiffoo_core_test.');
 }
 
 const childEnv = { ...process.env, DATABASE_URL: databaseUrl, DATABASE_URL_TEST: databaseUrl };
 delete childEnv.JIFFOO_VERIFY_API_ORDER;
+delete childEnv.JIFFOO_VERIFY_SEPARATE_API_QUALITY;
 if (selection.diagnostic && selectedFiles.api.length) {
-  childEnv.JIFFOO_VERIFY_API_ORDER = JSON.stringify(selectedFiles.api);
+  childEnv.JIFFOO_VERIFY_API_ORDER = JSON.stringify(separateApiQuality
+    ? scopedApiTests(selectedFiles.api).integration : selectedFiles.api);
 }
 for (const [name, value] of Object.entries(testDefaults)) {
   childEnv[name] ??= value;
@@ -358,7 +370,9 @@ function verificationSteps(useShards) {
   if (useShards) result = result.map(step => step[0] === 'Run API tests'
     ? [`Run API tests in ${parallelPlan.shards} shards`, [['__lane_shards__', `--shards=${parallelPlan.shards}`, `--files=${selectionPath}`]]]
     : step);
-  return group ? result : prepareVerificationSteps(result);
+  const split = scoped && selection.explicit && !useShards && selectedFiles.api.length;
+  if (split) result = splitScopedApiSteps(result, selectedFiles.api);
+  return group ? result : prepareVerificationSteps(result, { apiArtifacts: !split || scopedApiTests(selectedFiles.api).artifacts });
 }
 
 function endpoint(value, defaultPort) {
@@ -371,7 +385,7 @@ function endpoint(value, defaultPort) {
 
 function describeVerificationPlan() {
   return {
-    mode: group ? `CI ${group}${shard ? ` ${shard}` : ''}` : selection.diagnostic ? 'diagnostic (not certification)'
+    mode: group ? `CI ${group}${shard ? ` ${shard}` : ''}` : impact ? 'impact diagnostic (not certification)' : selection.diagnostic ? 'diagnostic (not certification)'
       : selection.scopes.includes('extensions') ? 'standalone extensions' : quick ? 'local quick gate' : 'full local gate',
     requested: { scopes: selection.scopes, files: requestedFiles },
     appended: [...added, ...scriptAdditions],
@@ -404,6 +418,14 @@ if (!group && steps.some(([, commands]) => commands.some(args => args.includes('
   console.log('Local Shop verification excludes tests/availability-http.test.ts: browser suites run in CI only.');
 }
 const apiChildEnv = apiVerificationEnvironment(childEnv);
+const noDbApiEnv = { ...apiChildEnv };
+for (const key of Object.keys(noDbApiEnv)) {
+  if (/^(?:DATABASE_URL|REDIS_URL)(?:_|$)/i.test(key) || key === 'JIFFOO_VERIFY_API_ORDER') delete noDbApiEnv[key];
+}
+function stageEnv(name, env) {
+  return separateApiQuality && (name === apiStaticStep[0] || name === 'Run script tests')
+    ? { ...env, JIFFOO_VERIFY_SEPARATE_API_QUALITY: '1' } : env;
+}
 
 /** Whether the container runtime of the parallel shards is reachable. */
 function dockerAvailable() {
@@ -484,7 +506,7 @@ for (const [name, commands] of steps) {
     if (args[0] === '__node_test__') {
       const started = new Date().toISOString();
       const result = await runVerificationProcess(process.execPath, ['--test', '--test-reporter=spec', ...args.slice(1)], {
-        cwd: process.cwd(), env: childEnv, onOutput: (stream, bytes) => process[stream].write(bytes),
+        cwd: process.cwd(), env: stageEnv(name, childEnv), onOutput: (stream, bytes) => process[stream].write(bytes),
       });
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
       testOutputs.push({ name, kind: 'node', output: `Node test start time: ${started}\n${output}` });
@@ -537,9 +559,9 @@ for (const [name, commands] of steps) {
     const command = [...pnpmPrefix, ...executableStepArgs(args, resolveVitestEntry)];
     const options = {
       cwd: process.cwd(),
-      env: args[0] === '--filter' && args[1] === 'api'
+      env: name === apiNoDbStage ? { ...noDbApiEnv, VITEST_MAX_WORKERS: childEnv.VITEST_MAX_WORKERS === '1' ? '1' : '2' } : args[0] === '--filter' && args[1] === 'api'
         ? (args[3] === 'vitest' ? { ...apiChildEnv, VITEST_MAX_WORKERS: '1' } : apiChildEnv)
-        : childEnv,
+        : stageEnv(name, childEnv),
     };
     const result = vitestRun
       ? await runVerificationProcess(pnpm, command, { ...options, onOutput: (stream, bytes) => { if (stream === 'stdout') progress.push(bytes); } })

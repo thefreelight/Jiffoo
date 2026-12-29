@@ -6,8 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions, orderRuntimeRegressionSuites } from './verify-selection.mjs';
-import { apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
+import { apiQualitySuites, extensionConsumerTests, impactFeedback, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions, orderRuntimeRegressionSuites } from './verify-selection.mjs';
+import { apiNoDbStage, apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
 import { apiVerificationEnvironment, progressLines, runVerificationProcess, verificationCleanup, withNotRunStages } from './verify-run-support.mjs';
 import VerificationProgress from './verify-progress.mjs';
 
@@ -124,17 +124,17 @@ test('plan inspection reports exact selectors and resources without preflight, c
   const before = lastWrite();
   const env = { ...process.env, LANE_ID: '', VERIFY_POSTGRES_SYSTEM_ID: 'test-only-pin',
     DATABASE_URL_TEST: 'postgresql://example:preview-secret@127.0.0.1:55432/wrong', REDIS_URL: 'redis://:cache-secret@127.0.0.1:56379/15' };
-  const args = ['--quick', '--scope=api', '--test-files=apps/api/tests/core/tax-request.test.ts'];
+  const args = ['--quick', '--scope=api', '--test-files=apps/api/tests/contract/api-standards.test.ts'];
   const result = spawnSync(process.execPath, [runner, '--plan', '--diagnostic', ...args], { cwd, env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const plan = JSON.parse(result.stdout);
   assert.match(plan.mode, /diagnostic/);
-  assert.deepEqual(plan.requested.files.api, ['tests/core/tax-request.test.ts']);
+  assert.deepEqual(plan.requested.files.api, ['tests/contract/api-standards.test.ts']);
   assert.deepEqual(plan.appended, []);
   assert.deepEqual(plan.resources.postgres, { database: 'jiffoo_core_test', endpoint: '127.0.0.1:55432', pinnedSystem: 'test-only-pin' });
   assert.equal(plan.resources.redis.database, 15);
   assert.ok(plan.stages.some(stage => stage.name === 'Build plugin SDK'));
-  assert.ok(plan.stages.some(stage => stage.name === 'Run API tests' && stage.tests[0].selector.includes('tests/core/tax-request.test.ts')));
+  assert.ok(plan.stages.some(stage => stage.name === 'Run API tests' && stage.tests[0].selector.includes('tests/contract/api-standards.test.ts')));
   assert.doesNotMatch(result.stdout, /preview-secret|cache-secret/);
   assert.equal(lastWrite(), before);
   const packages = spawnSync(process.execPath, [runner, '--quick', '--plan', '--scope=extensions'], { cwd, env, encoding: 'utf8' });
@@ -149,6 +149,42 @@ test('plan inspection reports exact selectors and resources without preflight, c
   assert.match(denied.stderr, /DATABASE_URL_TEST guard failed/);
   assert.match(denied.stderr, /NOT_RUN: Run API tests/);
   assert.equal(lastWrite(), before);
+});
+
+test('only reviewed suites bypass service setup, and the API quality suite is executed once', () => {
+  const runner = fileURLToPath(new URL('./verify.mjs', import.meta.url));
+  const cwd = new URL('../', import.meta.url);
+  const tax = 'tests/core/tax-request.test.ts';
+  const identity = 'tests/routes/phase4-identity.test.ts';
+  const plan = (...files) => {
+    const result = spawnSync(process.execPath, [runner, '--quick', '--diagnostic', '--plan',
+      `--test-files=${files.map(file => `apps/api/${file}`).join(',')}`], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const pure = plan(tax);
+  assert.equal(pure.resources.postgres, null);
+  assert.equal(pure.resources.redis, null);
+  assert.equal(pure.resources.uploadStorage, false);
+  assert.deepEqual(pure.stages.find(stage => stage.name === apiNoDbStage).tests[0].selector.slice(1).sort(), [...apiQualitySuites].sort());
+  assert.ok(!pure.stages.some(stage => ['Reset test database', 'Build plugin SDK', 'Export OpenAPI', 'Run API tests'].includes(stage.name)));
+  const mixed = plan(tax, identity);
+  assert.equal(mixed.resources.postgres.database, 'jiffoo_core_test');
+  assert.ok(mixed.stages.some(stage => stage.name === 'Reset test database'));
+  assert.ok(!mixed.stages.some(stage => ['Build plugin SDK', 'Export OpenAPI'].includes(stage.name)));
+  assert.deepEqual(mixed.stages.find(stage => stage.name === 'Run API tests').tests[0].selector.filter(arg => !arg.startsWith('--')), [identity]);
+});
+
+test('impact feedback covers the registered order behavior and refuses unmapped inputs', () => {
+  const changed = 'packages/shared/src/advanced-orders.ts';
+  const explicit = 'apps/api/tests/core/tax-request.test.ts';
+  const unrelated = 'apps/api/src/core/settings/service.ts';
+  const files = [changed, explicit, unrelated, ...orderRuntimeRegressionSuites];
+  const exists = file => files.includes(file);
+  assert.deepEqual(impactFeedback([changed, explicit, 'docs/verification.md'], exists), [...orderRuntimeRegressionSuites, explicit]);
+  assert.throws(() => impactFeedback([changed, unrelated], exists), /No reviewed impact selection/);
+  assert.throws(() => impactFeedback([changed], file => file !== orderRuntimeRegressionSuites[0]), /Missing order behavior suite/);
+  assert.throws(() => impactFeedback([explicit], () => false), /No reviewed impact selection/);
 });
 
 test('API prerequisites work on a fresh checkout for scoped quick, default, shard, and full plans', () => {
@@ -430,7 +466,7 @@ test('a wide API selection runs in parallel shards and a narrow one stays serial
 });
 test('existing invocation catalogues retain their behavior apart from explicit quality steps', async () => {
   const original = execFileSync('git', ['show', 'HEAD:scripts/verify-steps.mjs'], { encoding: 'utf8' });
-  const executable = original.replace(/^import \{ localQuickVitestExclusions \} from '\.\/verify-selection\.mjs';\r?\n/m, '');
+  const executable = original.replace(/^import .* from '\.\/verify-selection\.mjs';\r?\n/m, '');
   const previous = await import(`data:text/javascript;base64,${Buffer.from('const localQuickVitestExclusions = () => [];\n' + executable).toString('base64')}`);
   const withoutExclusions = plan => plan.filter(([name]) => !['Build Shop application', 'Check standalone extension packages', 'Lint Admin', 'Run verification script tests', 'Run Shared tests', apiStaticStep[0]].includes(name)).map(([name, commands]) => [name, commands.map(args => args.filter(arg => !arg.startsWith('--exclude=')))]);
   assert.deepEqual(withoutExclusions(localSteps('url')), withoutExclusions(previous.localSteps('url')));

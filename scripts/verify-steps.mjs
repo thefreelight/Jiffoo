@@ -1,6 +1,7 @@
-import { localQuickVitestExclusions } from './verify-selection.mjs';
+import { apiQualitySuites, localQuickVitestExclusions, scopedApiTests } from './verify-selection.mjs';
 
 export const apiStaticStep = ['Check API lint and architecture', [['exec', 'node', '--test', 'scripts/backend-quality.test.mjs']]];
+export const apiNoDbStage = 'Run database-free API tests';
 
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
@@ -21,18 +22,35 @@ const scriptTestsStep = ['Run verification script tests', [['__node_test__',
   'scripts/visual-compare.test.mjs',
 ]]];
 
-export function prepareVerificationSteps(steps) {
+export function prepareVerificationSteps(steps, { apiArtifacts = true } = {}) {
   const result = [...steps];
   const quality = result.findIndex(([name]) => name === apiStaticStep[0]);
   const shared = result.findIndex(([name]) => name === 'Build shared package' || name.startsWith('Type-check'));
   if (quality >= 0 && shared > quality) result.splice(shared, 0, ...result.splice(quality, 1));
 
   const apiRun = result.findIndex(([name]) => /^Run (?:changed )?API tests\b/.test(name));
-  if (apiRun >= 0) {
+  if (apiArtifacts && apiRun >= 0) {
     const generated = [pluginSdkBuildStep, exportOpenApiStep]
       .filter(([name]) => !result.some(([step]) => step === name));
     result.splice(apiRun, 0, ...generated);
   }
+  return result;
+}
+
+export function splitScopedApiSteps(steps, files) {
+  const { pure, integration } = scopedApiTests(files);
+  const includesQuality = steps.some(([name, commands]) => name === apiStaticStep[0]
+    || name === 'Run script tests' && commands.some(args => args.includes('scripts/backend-quality.test.mjs')));
+  const noDb = [...new Set([...pure, ...(includesQuality ? apiQualitySuites : [])])];
+  const apiIndex = steps.findIndex(([name]) => name === 'Run API tests');
+  if (apiIndex < 0) return steps;
+  const apiStep = steps[apiIndex];
+  const [name, [args]] = apiStep;
+  const remaining = args.filter(arg => !pure.includes(arg));
+  const result = [...steps.slice(0, apiIndex),
+    ...(noDb.length ? [[apiNoDbStage, [['--filter', 'api', 'exec', 'vitest', 'run', '--config=vitest.nodb.config.ts', ...noDb]]]] : []),
+    ...(integration.length ? [[name, [remaining]]] : []),
+    ...steps.slice(apiIndex + 1)];
   return result;
 }
 
@@ -88,11 +106,11 @@ if (quick && options) {
     ...(selectedFiles.scripts?.length ? [['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]] : []),
     ...(apps.includes('api') && !selectedFiles.scripts?.includes('scripts/backend-quality.test.mjs') ? [apiStaticStep] : []),
     // Shop type-check includes HTTP fixtures that import the API Prisma client.
-    ...(database || apps.includes('shop') ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
+    ...(database || apps.includes('api') || apps.includes('shop') ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
     ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...[...new Set([...apps, 'shared'])].map(app => `--filter=${app}`)]]]] : []),
     ...(apps.includes('admin') ? [adminLintStep] : []),
     ...(apps.includes('shop') ? [['Lint Shop', [['--filter', 'shop', 'lint']]]] : []),
-    ...(database ? [['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed']]]] : []),
+    ...(database ? [['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed', '--skip-generate']]]] : []),
     ...(database && options.drift ? [['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]]] : []),
     ...(options.shopBuild ? [['Build Shop application', [['--filter', 'shop', 'build']]]] : []),
     ...apps.filter(app => selectedFiles[app]?.length || !selectedArgument.length).map(app =>

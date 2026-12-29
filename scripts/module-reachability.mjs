@@ -156,14 +156,18 @@ export function buildImportGraph(root) {
   const imports = new Map();
   const unresolved = new Set();
   const optionCache = new Map();
+  const canonicalName = ts.sys.useCaseSensitiveFileNames ? value => value : value => value.toLowerCase();
   for (const file of files) {
     const absolute = path.join(root, file);
     const text = readFileSync(absolute, 'utf8');
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false,
       file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const owner = ownerOf(file);
-    if (!optionCache.has(owner)) optionCache.set(owner, projectOptions(root, owner));
-    const compilerOptions = optionCache.get(owner);
+    if (!optionCache.has(owner)) {
+      const options = projectOptions(root, owner);
+      optionCache.set(owner, { options, resolutionCache: ts.createModuleResolutionCache(root, canonicalName, options) });
+    }
+    const { options: compilerOptions, resolutionCache } = optionCache.get(owner);
     const edges = new Set();
     for (const specifier of specifiersOf(source, file)) {
       // Next owns this generated route declaration, which is not part of the
@@ -172,7 +176,7 @@ export function buildImportGraph(root) {
       // Only a workspace specifier can name a file of this graph. A bare
       // package name is an external dependency and contributes no edge.
       if (!isWorkspaceSpecifier(specifier)) continue;
-      const resolution = ts.resolveModuleName(specifier, absolute, compilerOptions, ts.sys).resolvedModule;
+      const resolution = ts.resolveModuleName(specifier, absolute, compilerOptions, ts.sys, resolutionCache).resolvedModule;
       if (!resolution || !resolution.resolvedFileName) {
         if (isNonSourceSpecifier(specifier)) continue;
         const aliases = compilerOptions.paths?.[specifier] ?? [];

@@ -10,6 +10,7 @@ clean up after either. The rules are in `AGENTS.md`; this file holds the steps a
 | `pnpm verify:quick` | the Prisma client, the type check, the lint, the database reset, the changed API tests and the shop suite | the default local check |
 | `pnpm verify:quick --scope=admin --diagnostic` | exactly the admin suite, marked as a diagnostic run | localising a failure, in seconds |
 | `pnpm verify:quick --test-files=<files>` | those files, plus the suites the planner adds for the change | a narrow local check |
+| `pnpm verify:quick --diagnostic --impact` | changed test files and registered order behavior suites, based on changes since HEAD | developer feedback for inputs covered by the impact selector |
 | `pnpm verify:quick --scope=shared` | the Shared versioning suites and the Shared type check | local package verification without PostgreSQL or Redis |
 | `pnpm verify:quick --shards=4` | the local quick API catalogue in four isolated databases, plus the local Admin and Shop suites | the certifying gate of a widened batch |
 | `pnpm verify` | the serial API, Admin, local Shop and script suites, and then standard browser E2E | authorised full local verification in the integration worktree |
@@ -18,9 +19,13 @@ clean up after either. The rules are in `AGENTS.md`; this file holds the steps a
 | `pnpm --filter api export:openapi` | regenerate the OpenAPI document | after a route or schema change |
 | `prisma migrate diff --from-url $DATABASE_URL_TEST --to-schema-datamodel prisma/schema --script` | the SQL of a new migration | after a schema change |
 
-An explicit API file selection in `--diagnostic` mode runs serially in the listed order. Use
-this to replay predecessor tests while investigating fixture isolation. The runner builds the
-standalone SDK and exports OpenAPI before starting API tests, including on a cold source archive.
+Explicit integration API files in `--diagnostic` mode run serially in the listed order. Use
+this to replay predecessors while investigating fixture isolation. The audited database-free
+files run separately, with up to two workers and without database or Redis connection URLs.
+Their four API quality suites run once in that stage. Other explicit API selections retain
+SDK build and OpenAPI export unless every integration file is audited to use neither. API
+type checking still generates Prisma Client when necessary. Scoped database reset reuses that
+client; the migration replay, drift check and integration cleanup are unchanged.
 
 The local full command excludes the Shop availability browser wrapper. The quick catalogue also
 excludes five API wrappers for delivery tooling. The CI quality job includes Shop availability; the
@@ -44,6 +49,13 @@ will actually run. Omit `--plan` to execute; the initial log states the mode, re
 # Developer feedback: audited script tests without PostgreSQL or Redis.
 pnpm verify:quick --diagnostic '--test-files=scripts/verify-selection.test.mjs,scripts/verify-ci.test.mjs'
 
+# Developer feedback: API assertions without PostgreSQL or Redis.
+pnpm verify:quick --diagnostic '--test-files=apps/api/tests/core/tax-request.test.ts,apps/api/tests/core/advanced-promotion-allocation.test.ts'
+
+# Developer feedback from the current diff. Inspect before running.
+pnpm verify:quick --diagnostic --impact --plan
+pnpm verify:quick --diagnostic --impact
+
 # Developer feedback: one targeted API file (requires the dedicated API test resources).
 pnpm verify:quick --plan --diagnostic --scope=api '--test-files=apps/api/tests/routes/phase4-identity.test.ts'
 pnpm verify:quick --diagnostic --scope=api '--test-files=apps/api/tests/routes/phase4-identity.test.ts'
@@ -54,11 +66,34 @@ pnpm verify:quick --plan '--scope=api,admin,shop' "--test-files=$moduleSuites"
 pnpm verify:quick '--scope=api,admin,shop' "--test-files=$moduleSuites"
 ```
 
+Aim for 1–5 minutes for developer feedback and 5–15 minutes for a module acceptance run. Inspect
+the plan when inputs are shared or include slow integration fixtures. Use impact diagnostics
+for changed tests and the reviewed order behavior map. Unknown inputs or deleted tests stop
+automatic selection; use an explicit relevant diagnostic or the regular gate. The plan still
+shows import-reachable certification candidates separately. For example, the advanced-order
+contract reaches hundreds of files through shared barrels; the 28 behavior seeds cover the
+order paths for feedback, while the regular gate retains transitive and cross-scope coverage.
 Developer diagnostics and isolated consumer runs are evidence only for their selected inputs.
 Module acceptance retains every planner addition, even across the requested application scopes.
 Release certification still uses the complete `.github/workflows/ci.yml` gate: API shard
 reconciliation, quality, browser E2E, Compose, release verification, backup and both update jobs.
 It requires separate authorization for CI and cannot be inferred from local staged results.
+
+Phase 2 Windows samples, timed from `pnpm` invocation through cleanup and exit against
+`d12349570896e371b25dda3f2d6181c8856ecf12`:
+
+| Selection | Before | After | Distinct assertions |
+| --- | ---: | ---: | ---: |
+| Six requested pure API files plus the mandatory API quality checks | 64.61 s | 54.20 s | 97 across seven files |
+| Phase 4 identity integration plus the mandatory API quality checks | 67.53 s | 50.64 s | 24 across five files |
+
+The pure sample no longer initializes a database, runs database hooks, or checks drift; the
+baseline reset and diff stages took 7.51 s. For the identity sample, reset and diff went from
+7.26 s to 5.74 s. Its standalone SDK build and OpenAPI export previously took 15.72 s.
+Local type check caching and worker startup varied during these runs; treat the wall times as
+samples. The database-free stage passed the same 97 assertions in 15.48 s at one worker and
+10.74 s at two workers on this machine. Shared database fixtures still run in one worker.
+Tests that validate real process, lock, recovery or timeout behavior keep those fixtures.
 
 Script results and Vitest file progress stream before the child exits. The latter reports file
 starts and terminal results, elapsed wall-clock time, completed and remaining files, test counts

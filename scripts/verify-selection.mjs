@@ -30,6 +30,33 @@ export const ciOnlyVitestWrappers = new Set([
   'apps/api/tests/core/update-delivery.test.ts',
 ]);
 
+// These four suites already run from the standalone backend quality check.
+export const apiQualitySuites = [
+  'tests/core/module-boundary-audit.test.ts',
+  'tests/core/tax-request.test.ts',
+  'tests/core/checkout-provider-selection.test.ts',
+  'tests/core/plugin-migration-gate-cleanup.test.ts',
+];
+
+// Reviewed in the database-free config with service URLs removed. All other
+// API suites keep the integration setup and serial cleanup by default.
+export const apiNoDatabaseSuites = [
+  ...apiQualitySuites,
+  'tests/core/advanced-promotion-allocation.test.ts',
+  'tests/core/version-utils.test.ts',
+  'tests/utils/api-version.test.ts',
+];
+
+// Exact integration selections audited not to consume either generated
+// artifact. New or unknown suites keep both prerequisites.
+const apiWithoutGeneratedArtifacts = new Set(['tests/routes/phase4-identity.test.ts']);
+
+export function scopedApiTests(files) {
+  const pure = files.filter(file => apiNoDatabaseSuites.includes(file));
+  const integration = files.filter(file => !apiNoDatabaseSuites.includes(file));
+  return { pure, integration, artifacts: integration.some(file => !apiWithoutGeneratedArtifacts.has(file)) };
+}
+
 export function localQuickVitestExclusions(app) {
   const prefix = `apps/${app}/`;
   return [...ciOnlyVitestWrappers].filter(file => file.startsWith(prefix)).map(file => `--exclude=${file.slice(prefix.length)}`);
@@ -80,7 +107,7 @@ export function parseSelection(args, exists) {
     if (/^scripts\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.test\.mjs$/.test(file)) {
       if (ciOnlyScriptTests.has(file)) throw new Error(`${file} is CI-only and cannot run through local quick verification.`);
       if (!localScriptTests.has(file)) throw new Error(`${file} has not been audited for database/container-free local execution.`);
-      files.scripts.push(file);
+      if (!files.scripts.includes(file)) files.scripts.push(file);
     } else {
       const suite = vitestSuitePath(file);
       if (!suite) throw new Error(`Invalid explicit test file: ${file}`);
@@ -146,6 +173,27 @@ function changesOrderRuntime(file) {
     || /^packages\/shared\/(?:contracts\/(?:advanced-order|phase4)|src\/(?:advanced-orders\.ts|events\/registry\.ts|extensions\/contracts\/(?:fulfillment|promotion|payment|refund)-v\d))/.test(file);
 }
 
+export function impactFeedback(changed, exists) {
+  const files = new Set();
+  const unsupported = [];
+  for (const file of changed) {
+    if (/^docs\/.*\.md$/.test(file)) continue;
+    if (exists(file) && !ciOnlyVitestWrappers.has(file) && (vitestSuitePath(file) || localScriptTests.has(file))) {
+      files.add(file);
+    } else if (exists(file) && changesOrderRuntime(file)) {
+      for (const suite of orderRuntimeRegressionSuites) {
+        if (!exists(suite)) throw new Error(`Missing order behavior suite: ${suite}`);
+        files.add(suite);
+      }
+    } else {
+      unsupported.push(file);
+    }
+  }
+  if (unsupported.length) throw new Error(`No reviewed impact selection for: ${unsupported.join(', ')}. Use an explicit diagnostic selection or the regular gate.`);
+  if (!files.size) throw new Error('No test inputs changed for impact feedback.');
+  return [...files];
+}
+
 export function mandatorySuites(changed, scopes, catalogue, options = {}) {
   const { sharedConsumerApps = ['api', 'admin', 'shop'], sharedSuites = null } = Array.isArray(options)
     ? { sharedConsumerApps: options }
@@ -178,7 +226,7 @@ export function mandatorySuites(changed, scopes, catalogue, options = {}) {
       add(file, 'Shared versioning changed');
     }
   }
-  if (changed.some(file => /(?:auth|permission|session|account-recovery|admin-removal|user-management|password-reset|rbac)/i.test(file))) {
+  if (changed.some(file => !file.startsWith('docs/') && /(?:auth|permission|session|account-recovery|admin-removal|user-management|password-reset|rbac)/i.test(file))) {
     for (const file of catalogue.filter(file => /(?:auth|session|account-recovery|admin-removal)/i.test(file))) add(file, 'Authentication or permissions changed');
   }
   if (changed.some(file => /^apps\/api\/prisma\/(?:schema(?:\/|\.)|migrations\/)/.test(file))) {
@@ -204,12 +252,14 @@ export function plannedSuiteLines(suites) {
 export function quickRequirements(selection) {
   if (selection.scopes.includes('extensions')) return { apps: [], database: false, scriptOnly: true };
   const scriptOnly = selection.explicit && selection.files.scripts.length > 0 && !vitestScopes.some(app => selection.files[app].length) && !selection.scopes.length;
-  const fallbackScopes = selection.files.shared.length && !applicationScopes.some(app => selection.files[app].length) ? ['shared'] : applicationScopes;
+  const selectedApps = vitestScopes.filter(app => selection.files[app].length);
+  const fallbackScopes = selection.explicit && selectedApps.length ? selectedApps : applicationScopes;
   const apps = scriptOnly ? [] : [...new Set([...(selection.scopes.length ? selection.scopes : fallbackScopes), ...vitestScopes.filter(app => selection.files[app].length)])];
   const shopFiles = selection.files.shop;
   const runsShop = apps.includes('shop') && (!selection.explicit || shopFiles.length > 0);
   const includesShopSuite = file => runsShop && (!selection.explicit || shopFiles.includes(file));
   const shopBuild = ['tests/error-semantics-http.test.ts', 'tests/payment-return-http.test.ts', 'tests/availability-http.test.ts'].some(includesShopSuite);
-  return { apps, database: apps.includes('api') || includesShopSuite('tests/error-semantics-http.test.ts'), scriptOnly, ...(shopBuild ? { shopBuild: true } : {}) };
+  const runsApi = apps.includes('api') && (!selection.explicit || scopedApiTests(selection.files.api).integration.length > 0);
+  return { apps, database: runsApi || includesShopSuite('tests/error-semantics-http.test.ts'), scriptOnly, ...(shopBuild ? { shopBuild: true } : {}) };
 }
 

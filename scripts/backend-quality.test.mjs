@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
 import { checkPilotBoundaries } from './architecture-fitness.mjs';
+import { apiQualitySuites } from './verify-selection.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const api = join(root, 'apps/api');
@@ -92,17 +93,14 @@ test('Outbox producers use only pure subscription metadata and the Worker owns t
   assert.ok(!valueImports('infra/events/delivery.ts').some(name => name.includes('core-subscribers')));
 });
 
-test('Module boundaries, checkout, Tax and lease cleanup checks run without database setup', t => {
+if (process.env.JIFFOO_VERIFY_SEPARATE_API_QUALITY !== '1') test('Module boundaries, checkout, Tax and lease cleanup checks run without database setup', t => {
   const require = createRequire(join(api, 'package.json'));
   const vitest = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs');
   const env = { ...process.env, VITEST_MAX_WORKERS: '1' };
   for (const name of ['DATABASE_URL', 'DATABASE_URL_TEST', 'REDIS_URL', 'REDIS_URL_TEST']) delete env[name];
   const output = execFileSync(process.execPath, [
     vitest, 'run', '--config', 'vitest.nodb.config.ts',
-    'tests/core/module-boundary-audit.test.ts',
-    'tests/core/tax-request.test.ts',
-    'tests/core/checkout-provider-selection.test.ts',
-    'tests/core/plugin-migration-gate-cleanup.test.ts',
+    ...apiQualitySuites,
   ], { cwd: api, env, encoding: 'utf8', timeout: 120_000 });
   t.diagnostic(output.trim());
 });

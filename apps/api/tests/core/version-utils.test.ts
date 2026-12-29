@@ -4,7 +4,7 @@
  * Tests the semver range matching logic used for plugin compatibility validation.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   compareVersions,
   validateVersionFormat,
@@ -12,6 +12,9 @@ import {
   validateVersionRange,
 } from '@/core/extensions/shared/version-utils';
 import { ExtensionInstallerError } from '@/core/extensions/shared/errors';
+
+// ApiError imports this Redis boundary only for error classification.
+vi.mock('@/infra/shared-protection', () => ({ SharedProtectionUnavailable: class extends Error {} }));
 
 describe('Version Utilities', () => {
   // ── compareVersions ──────────────────────────────────────────

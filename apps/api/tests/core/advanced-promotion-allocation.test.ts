@@ -12,6 +12,7 @@ vi.mock('@/config/database', () => ({ prisma: {
   ] },
 } }));
 vi.mock('@/core/promotion/qualification', () => ({ qualifyPromotion: f.qualify, qualifyScopedPromotion: f.scope }));
+vi.mock('@/infra/shared-protection', () => ({ SharedProtectionUnavailable: class extends Error {} }));
 
 const lines = [
   { lineId: 'a', productId: 'product-a', variantId: 'variant-a', quantity: 3, unitPriceMinor: 100 },
