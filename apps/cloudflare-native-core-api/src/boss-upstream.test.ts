@@ -75,3 +75,17 @@ describe('BOSS catalog customer-facing copy', () => {
     expect(bossPackageToShopProduct({ ...pkg, name: NAME })?.name).toBe(NAME);
   });
 });
+
+describe('BOKMOO local eSIM coverage', () => {
+  const product = (defaultCode: string) => bossPackageToShopProduct({ ...pkg, defaultCode });
+  it('preserves legacy bundles and distinguishes local Australia', () => {
+    expect(product('AU-1GB-7D')?.typeData.esim.destinations).toEqual(['AU', 'NZ']);
+    expect(product('LOC-AU-1GB-7D')?.typeData.esim.destinations).toEqual(['AU']);
+    expect(product('LOC-EG-3GB-30D')?.typeData.esim).toMatchObject({
+      destinations: ['EG'], validityDays: 30, data: { gb: 3 },
+    });
+  });
+  it.each(['LOC-FJ-1GB-7D', 'LOC-ZZ-1GB-7D', 'LOC-EG-0GB-30D', 'LOC-EG-X-3GB-30D'])(
+    'rejects uncovered or malformed %s', code => expect(product(code)).toBeNull(),
+  );
+});

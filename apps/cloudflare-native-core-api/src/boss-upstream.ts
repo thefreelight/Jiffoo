@@ -118,9 +118,23 @@ function parseDataGb(code: string): number | null {
   return match ? Number.parseInt(match[1], 10) || null : null;
 }
 
-function regionOf(code: string): string | null {
+// Verified BOKMOO single-destination markets on Dashi area 168. An isolated
+// LOC-AU plan must not inherit the legacy AU (Australia + New Zealand) bundle.
+const LOCAL_MARKETS = new Set([
+  'AL', 'AM', 'AR', 'AT', 'AU', 'AZ', 'BA', 'BD', 'BE', 'BG', 'BO', 'CH',
+  'CR', 'CY', 'CZ', 'DE', 'DK', 'DZ', 'EE', 'EG', 'ES', 'FI', 'FR', 'GE',
+  'GF', 'GG', 'GH', 'GP', 'GR', 'HK', 'HR', 'HU', 'ID', 'IE', 'IL', 'IS',
+  'IT', 'JE', 'JO', 'KG', 'KH', 'KW', 'KZ', 'LI', 'LK', 'LT', 'LU', 'LV',
+  'MD', 'ME', 'MO', 'MT', 'MY', 'NG', 'NL', 'NO', 'NZ', 'OM', 'PH', 'PK',
+  'PL', 'PT', 'QA', 'RE', 'RO', 'RS', 'SE', 'SI', 'SK', 'TJ', 'TW', 'UY',
+  'UZ', 'VE', 'VN',
+]);
+
+function destinationsFor(code: string): string[] | undefined {
+  const local = /^LOC-([A-Z]{2})-[1-9]\d*GB-[1-9]\d*D$/.exec(code);
+  if (local && LOCAL_MARKETS.has(local[1])) return [local[1]];
   const prefix = code.split('-')[0];
-  return REGION_DESTINATIONS[prefix] ? prefix : null;
+  return Object.hasOwn(REGION_DESTINATIONS, prefix) ? REGION_DESTINATIONS[prefix] : undefined;
 }
 
 // Odoo product names historically embed the SKU as a "[CODE] " prefix;
@@ -173,9 +187,8 @@ export interface BossShopProduct {
 
 export function bossPackageToShopProduct(pkg: BossPackage): BossShopProduct | null {
   if (!isDigitalEsimPackage(pkg)) return null;
-  const region = regionOf(pkg.defaultCode);
-  if (!region) return null;
-  const destinations = REGION_DESTINATIONS[region];
+  const destinations = destinationsFor(pkg.defaultCode);
+  if (!destinations) return null;
   const validityDays = parseValidityDays(pkg.defaultCode);
   const gb = parseDataGb(pkg.defaultCode);
   const esim = {
