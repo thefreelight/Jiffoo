@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const notify = vi.hoisted(() => vi.fn(async () => []));
+vi.mock('./native-plugin-modules/runtime', async (original) => ({
+  ...await original<typeof import('./native-plugin-modules/runtime')>(), notifyNativePluginModules: notify,
+}));
+
 const authenticateNativeAdmin = vi.fn();
 vi.mock('./auth', () => ({ authenticateNativeAdmin }));
 const isNativePluginEnabled = vi.fn();
@@ -517,7 +522,10 @@ describe('native support hub 0.0.4 chat', () => {
     const background: Array<Promise<unknown>> = [];
     const sent = await chatPost(db, { visitorToken: 'visitor_12345678', message: 'hello bot' }, (promise) => background.push(promise));
     expect(sent?.status).toBe(200);
-    expect(background).toHaveLength(1);
+    expect(background).toHaveLength(2);
+    expect(notify).toHaveBeenCalledWith(expect.anything(), {
+      type: 'support.message.received', id: expect.stringMatching(/^shmsg_/), payload: {},
+    });
     await Promise.all(background);
     const webhookCalls = calls.filter((call) => call.url === WEBHOOK_URL);
     expect(webhookCalls).toHaveLength(1);

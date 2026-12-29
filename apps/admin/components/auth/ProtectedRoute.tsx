@@ -10,6 +10,7 @@
 
 import { useEffect, ReactNode, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
+import { supportReturnPath } from '@/lib/support-inbox'
 import { useAuthStore } from '@/lib/store'
 import {
   canAccessAnyPermission,
@@ -68,7 +69,7 @@ export default function ProtectedRoute({
       if (!isAuthenticated) {
         // Save current path for redirect after login
         if (pathname !== `/${locale}/auth/login` && pathname !== '/' && pathname !== `/${locale}`) {
-          sessionStorage.setItem('redirectPath', pathname)
+          sessionStorage.setItem('redirectPath', supportReturnPath(pathname, locale, window.location.search))
         }
         router.replace(`/${locale}/auth/login`)
         return

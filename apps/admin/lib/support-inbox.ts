@@ -171,6 +171,12 @@ export function isConversationUnread(
 // ---------------------------------------------------------------------------
 // Selection in the address bar
 
+export function supportReturnPath(path: string, locale: string, search: string): string {
+  if (path !== `/${locale}/support`) return path;
+  const id = new URLSearchParams(search).get(SELECTION_PARAM);
+  return id && /^[A-Za-z0-9_-]{8,128}$/.test(id) ? `${path}?c=${encodeURIComponent(id)}` : path;
+}
+
 export function readSelectedConversationId(): string | null {
   if (typeof window === 'undefined') return null;
   return new URLSearchParams(window.location.search).get(SELECTION_PARAM);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildThreadEntries,
+  supportReturnPath,
   filterConversations,
   formatRelativeTime,
   isConversationUnread,
@@ -168,4 +169,11 @@ describe('support inbox relative time', () => {
   it('returns an empty label for a date it cannot read', () => {
     expect(formatRelativeTime('not a date', 'en', now)).toBe('');
   });
+});
+
+it('preserves only a valid inbox conversation through sign-in', () => {
+  const path = '/zh-Hans/support';
+  expect(supportReturnPath(path, 'zh-Hans', '?c=shconv_abc123&next=evil')).toBe(path + '?c=shconv_abc123');
+  expect(supportReturnPath(path, 'zh-Hans', '?c=//example.com')).toBe(path);
+  expect(supportReturnPath('/en/orders', 'en', '?c=shconv_abc123')).toBe('/en/orders');
 });
