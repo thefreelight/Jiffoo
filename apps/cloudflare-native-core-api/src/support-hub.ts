@@ -21,6 +21,7 @@
 import { type NativeAuthEnv, type PublicUser } from './auth';
 import { isNativePluginEnabled } from './plugin-enabled';
 import { ADMIN_PERMISSIONS } from '../../../packages/shared/src/domain/rbac';
+import { notifyNativePluginModules } from './native-plugin-modules/runtime';
 import { requireAdminPermission } from './admin-access';
 
 type SupportHubEnv = NativeAuthEnv & { DB: D1Database };
@@ -696,6 +697,11 @@ export async function tryNativeSupportHub(
       return failure(404, 'CONVERSATION_NOT_FOUND', 'Conversation does not exist for this visitor');
     }
     const visitorMessage = await insertChatMessage(env, installationId, conversation.id, 'visitor', message);
+    // Start the module clock before AI work or the agent-only return.
+    // Keep conversation content and visitor credentials out of the event.
+    scheduleBackground?.(notifyNativePluginModules(env, {
+      type: 'support.message.received', id: visitorMessage.id, payload: {},
+    }));
     if (conversation.status === 'agent') {
       // Human agent has taken over: store for the inbox, agent answers manually.
       return success({ conversationId: conversation.id, visitorMessage, handoff: true, subscribed: !!conversation.subscribed, reply: null });

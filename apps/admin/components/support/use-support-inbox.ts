@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   filterConversations,
+  linkedConversation,
   isConversationUnread,
   mergeTranscriptMessages,
   readSeenMap,
@@ -128,9 +129,10 @@ export function useSupportInbox(options: { installationId: string; enabled: bool
     const wanted = readSelectedConversationId();
     // Where the list fills the screen (a phone), it stays until a conversation is picked;
     // only a link to one conversation opens it directly.
-    if (!wanted && !window.matchMedia(TWO_PANE_QUERY).matches) return;
-    const target = (wanted && list.some((conversation) => conversation.id === wanted) ? wanted : null)
-      ?? list.find((conversation) => isConversationUnread(conversation, seenRef.current))?.id
+    // A linked conversation may be outside the first page. Never substitute another customer.
+    if (wanted && /^[A-Za-z0-9_-]{8,128}$/.test(wanted)) return select(wanted);
+    if (!window.matchMedia(TWO_PANE_QUERY).matches) return;
+    const target = list.find((conversation) => isConversationUnread(conversation, seenRef.current))?.id
       ?? list[0]?.id;
     if (target) await select(target);
   }, [select]);
@@ -250,7 +252,7 @@ export function useSupportInbox(options: { installationId: string; enabled: bool
 
   const unreadCount = conversations.filter((conversation) => isConversationUnread(conversation, seen)).length;
   const selectedConversation = selectedId
-    ? conversations.find((conversation) => conversation.id === selectedId) ?? null
+    ? conversations.find((conversation) => conversation.id === selectedId) ?? linkedConversation(selectedId, transcript)
     : null;
 
   return {
