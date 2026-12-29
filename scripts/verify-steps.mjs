@@ -5,6 +5,8 @@ export const apiNoDbStage = 'Run database-free API tests';
 
 export const apiBuildStep = ['Build API', [['--filter', 'api', 'build']]];
 const adminLintStep = ['Lint Admin', [['--filter', 'admin', 'lint']]];
+const shopLintStep = ['Lint Shop', [['--filter', 'shop', 'lint']]];
+const frontendLintStep = ['Lint Admin and Shop', [['--filter', 'admin', '--filter', 'shop', '--parallel', 'run', 'lint']]];
 const exportOpenApiStep = ['Export OpenAPI', [['--filter', 'api', 'export:openapi']]];
 const pluginSdkBuildStep = ['Build plugin SDK', [['--filter', '@jiffoo-core/plugin-sdk', 'build']]];
 const sharedTestsStep = ['Run Shared tests', [['--filter', 'shared', 'exec', 'vitest', 'run', 'src/versioning/__tests__/']]];
@@ -102,14 +104,15 @@ export function executableStepArgs(args, resolveVitestEntry, nodeExecutable = pr
 export function localSteps(databaseUrl, quick = false, selectedArgument = [], selectedFiles = { api: [], admin: [], shop: [] }, options) {
 if (quick && options) {
   const { apps, database } = options;
+  const lintSteps = apps.includes('admin') && apps.includes('shop') ? [frontendLintStep]
+    : [adminLintStep, shopLintStep].filter(([, [args]]) => apps.includes(args[1]));
   return [
     ...(selectedFiles.scripts?.length ? [['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]] : []),
     ...(apps.includes('api') && !selectedFiles.scripts?.includes('scripts/backend-quality.test.mjs') ? [apiStaticStep] : []),
     // Shop type-check includes HTTP fixtures that import the API Prisma client.
     ...(database || apps.includes('api') || apps.includes('shop') ? [['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]]] : []),
     ...(apps.length ? [['Type-check selected scope and shared', [['--filter', 'shared', 'build'], ['exec', 'turbo', 'run', 'type-check', ...[...new Set([...apps, 'shared'])].map(app => `--filter=${app}`)]]]] : []),
-    ...(apps.includes('admin') ? [adminLintStep] : []),
-    ...(apps.includes('shop') ? [['Lint Shop', [['--filter', 'shop', 'lint']]]] : []),
+    ...lintSteps,
     ...(database ? [['Reset test database', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'reset', '--force', '--skip-seed', '--skip-generate']]]] : []),
     ...(database && options.drift ? [['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]]] : []),
     ...(options.shopBuild ? [['Build Shop application', [['--filter', 'shop', 'build']]]] : []),

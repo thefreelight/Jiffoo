@@ -26,6 +26,8 @@ Their four API quality suites run once in that stage. Other explicit API selecti
 SDK build and OpenAPI export unless every integration file is audited to use neither. API
 type checking still generates Prisma Client when necessary. Scoped database reset reuses that
 client; the migration replay, drift check and integration cleanup are unchanged.
+When a scoped quick check selects both Admin and Shop, their existing lint scripts run in
+parallel. Single-app lint, API integration sequencing, and CI steps keep their own plans.
 
 The local full command excludes the Shop availability browser wrapper. The quick catalogue also
 excludes five API wrappers for delivery tooling. The CI quality job includes Shop availability; the

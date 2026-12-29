@@ -489,17 +489,20 @@ test('implicit quick runs cover planner additions without reexecuting suites', (
   assert.ok(find('Run API tests')[0].includes(files.api[0]));
 });
 
-test('Admin lint follows both explicit scope and Admin suites selected for a shared change', () => {
+test('scoped lint runs both independent packages together when a shared change adds Admin', () => {
   const adminFile = 'apps/admin/tests/lib/frontend-auth-rejection.test.ts';
   const selection = parseSelection(['--quick', '--scope=shop', '--test-files=apps/shop/tests/edge-deadline.test.ts'], () => true);
   const suites = mandatorySuites(['packages/shared/api/auth-rejection.ts'], selection.scopes, [adminFile], {
     sharedSuites: new Map([[adminFile, 'packages/shared/api/auth-rejection.ts']]),
   });
   for (const { file } of mandatoryAdditions(selection, suites)) selection.files.admin.push(file.replace('apps/admin/', ''));
-  const plan = planned => localSteps('url', true, ['selected'], planned.files, quickRequirements(planned)).map(([name]) => name);
-  assert.ok(plan(selection).includes('Lint Admin'));
-  assert.ok(plan(parseSelection(['--quick', '--scope=admin'], () => true)).includes('Lint Admin'));
-  assert.ok(!plan(parseSelection(['--quick', '--scope=shop'], () => true)).includes('Lint Admin'));
+  const lint = planned => localSteps('url', true, ['selected'], planned.files, quickRequirements(planned))
+    .filter(([name]) => name.startsWith('Lint '));
+  assert.deepEqual(lint(selection), [
+    ['Lint Admin and Shop', [['--filter', 'admin', '--filter', 'shop', '--parallel', 'run', 'lint']]],
+  ]);
+  assert.deepEqual(lint(select(['--scope=admin'])), [['Lint Admin', [['--filter', 'admin', 'lint']]]]);
+  assert.deepEqual(lint(select(['--scope=shop'])), [['Lint Shop', [['--filter', 'shop', 'lint']]]]);
 });
 test('CI workflow changes only the push branch list and retains manual trigger', () => {
   const require = createRequire(import.meta.url);
