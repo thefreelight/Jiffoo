@@ -30,6 +30,44 @@ does not establish those operational checks, and the standard browser run does n
 visual or opt-in reload stress profiles. The configured API coverage thresholds apply only when
 coverage collection is enabled; the normal local and CI verification runs do not enable it.
 
+### Inspect the plan and follow a run
+
+Add `--plan` to the same command you intend to run. It prints JSON without starting a suite,
+validating live services, taking a resource lock, creating a fixture or overwriting a summary.
+The plan shows the explicitly requested files, appended suites and reasons, the effective test
+selectors and stages, and the expected PostgreSQL and Redis targets without credentials. For a
+wide unpinned API selection, the preview shows that shard use is conditional on Docker; it does
+not probe Docker. Diagnostic previews list the certification candidates separately from files that
+will actually run. Omit `--plan` to execute; the initial log states the mode, resources and stages.
+
+```powershell
+# Developer feedback: audited script tests without PostgreSQL or Redis.
+pnpm verify:quick --diagnostic '--test-files=scripts/verify-selection.test.mjs,scripts/verify-ci.test.mjs'
+
+# Developer feedback: one targeted API file (requires the dedicated API test resources).
+pnpm verify:quick --plan --diagnostic --scope=api '--test-files=apps/api/tests/routes/phase4-identity.test.ts'
+pnpm verify:quick --diagnostic --scope=api '--test-files=apps/api/tests/routes/phase4-identity.test.ts'
+
+# Module acceptance: inspect the regular planner before running the changed module and consumers.
+$moduleSuites = 'apps/api/tests/routes/advanced-order-runtime.test.ts,apps/admin/tests/advanced-order-consumers.test.tsx,apps/shop/tests/order-payment-resume.test.ts'
+pnpm verify:quick --plan '--scope=api,admin,shop' "--test-files=$moduleSuites"
+pnpm verify:quick '--scope=api,admin,shop' "--test-files=$moduleSuites"
+```
+
+Developer diagnostics and isolated consumer runs are evidence only for their selected inputs.
+Module acceptance retains every planner addition, even across the requested application scopes.
+Release certification still uses the complete `.github/workflows/ci.yml` gate: API shard
+reconciliation, quality, browser E2E, Compose, release verification, backup and both update jobs.
+It requires separate authorization for CI and cannot be inferred from local staged results.
+
+Script results and Vitest file progress stream before the child exits. The latter reports file
+starts and terminal results, elapsed wall-clock time, completed and remaining files, test counts
+and the slowest observed files. It emits no fake progress while a file is quiet and never treats
+silence as a timeout. The regular Vitest and CI JSON reporters still determine the verdict. A
+failed step leaves later stages marked `NOT_RUN`; `verify-summary.txt` records the final gate exit
+code. Local shard and browser orchestrators retain their existing reporting and cleanup paths;
+the serial runner does not claim live per-file counts for those orchestrators.
+
 ## Advanced order frontend acceptance
 
 Use the same source snapshot for the Admin build and both Shop production builds. Build Shop

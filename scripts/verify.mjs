@@ -6,8 +6,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { startUploadTestStorage } from './upload-test-storage.mjs';
 import { resetTestPluginSchemas } from './reset-test-plugin-schemas.mjs';
 import { localSteps, ciSteps, localShardSteps, executableStepArgs, parallelApiPlan, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
-import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
-import { parseShardArgs } from './verify-lane-shards.mjs';
+import { apiVerificationEnvironment, progressLines, runVerificationProcess, verificationCleanup, withNotRunStages } from './verify-run-support.mjs';
+import { parseShardArgs, resolvePnpmEntry } from './verify-lane-shards.mjs';
 import { laneConfig, validateDatabaseUrl, validateRedisUrl } from './lane-config.mjs';
 import { parseSelection, mandatorySuites, mandatoryAdditions, plannedSuiteLines, quickRequirements, isExtensionSourceChange, extensionConsumerTests, vitestSuitePath } from './verify-selection.mjs';
 import { buildImportGraph, affectedSuites } from './module-reachability.mjs';
@@ -15,6 +15,7 @@ import { assertIdleVerificationResources, assertMigrationFiles, assertPreResetLe
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 const quick = process.argv.includes('--quick');
+const planOnly = process.argv.includes('--plan');
 const selectedArgument = process.argv.slice(2).filter(value => value.startsWith('--test-files='));
 // The optional local shard mode: `pnpm verify:quick --shards=N` replaces the API suite step of
 // the approved runner with the sharded API run of scripts/verify-lane-shards.mjs. It is explicit
@@ -92,7 +93,7 @@ try {
   console.error(error.message);
   process.exit(1);
 }
-if (selection.diagnostic) {
+if (selection.diagnostic && !planOnly) {
   console.log('');
   console.log('=== DIAGNOSTIC RUN (not the certifying gate) ===');
   console.log('This run executes exactly the requested selection. The planner\'s mandatory suites are printed below, but they are not run.');
@@ -101,6 +102,7 @@ if (selection.diagnostic) {
 }
 if (group && selection.scopes.length) throw new Error('CI cannot use local scope selection.');
 const selectedFiles = selection.files;
+const requestedFiles = Object.fromEntries(Object.entries(selectedFiles).map(([scope, files]) => [scope, [...files]]));
 const config = laneConfig();
 function gitFiles(args) {
   const result = spawnSync('git', args, { encoding: 'utf8' });
@@ -130,30 +132,57 @@ const plannedSuites = mandatorySuites(changed, selection.scopes, catalogue, { sh
 // The diagnostic mode runs exactly the requested selection, so it adds nothing either; it prints
 // the planner's suites instead, so the operator still sees what the certifying gate would cover.
 const added = shardMode ? [] : mandatoryAdditions(selection, plannedSuites);
+const scriptAdditions = [];
+if (selection.scopes.includes('extensions')) {
+  const explicit = new Set(selectedArgument[0]?.slice('--test-files='.length).split(',') ?? []);
+  for (const file of requestedFiles.scripts) {
+    if (!explicit.has(file)) scriptAdditions.push({ file, reason: 'Required standalone coverage for extension scope' });
+  }
+  requestedFiles.scripts = requestedFiles.scripts.filter(file => explicit.has(file));
+}
 for (const { file, reason } of added) {
   const [, app, ...parts] = file.split('/');
   selectedFiles[app].push(parts.join('/'));
-  console.log(`Mandatory suite added: ${file} (${reason})`);
+  if (!planOnly) console.log(`Mandatory suite added: ${file} (${reason})`);
 }
-if (shardMode) console.log(`Shard mode covers ${plannedSuites.length} planner-mandated suite(s) through the full API, Admin and Shop runs.`);
-if (selection.scopes.includes('extensions')) {
+if (shardMode && !planOnly) console.log(`Shard mode covers ${plannedSuites.length} planner-mandated suite(s) through the full API, Admin and Shop runs.`);
+if (selection.scopes.includes('extensions') && !planOnly) {
   console.log('Extension package scope validates standalone packages only; application integration suites are outside this run.');
 }
-if (selection.diagnostic || selection.scopes.includes('extensions')) {
+if (!planOnly && (selection.diagnostic || selection.scopes.includes('extensions'))) {
   for (const line of plannedSuiteLines(plannedSuites)) console.log(line);
 }
 if (!group && quick && !selection.diagnostic) {
   for (const file of extensionConsumerTests(changed)) {
     if (selectedFiles.scripts.includes(file)) continue;
     selectedFiles.scripts.push(file);
-    console.log(`Extension consumer suite added: ${file}`);
+    scriptAdditions.push({ file, reason: 'Standalone package consumer for changed extension inputs' });
+    if (!planOnly) console.log(`Extension consumer suite added: ${file}`);
   }
 }
 const requirements = quickRequirements(selection);
 const scoped = !shardMode && quick && (selection.scopes.length || selection.explicit && (selectedFiles.scripts.length || selectedFiles.shared.length) || added.length);
 const needsDatabase = !scoped || requirements.database;
-const pnpmExecPath = process.env.npm_execpath;
-const pnpm = process.platform === 'win32' && pnpmExecPath ? process.execPath : process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+const parallelPlan = !shardMode && !pinnedPostgres && quick && !selection.diagnostic ? parallelApiPlan(selectedFiles.api) : null;
+const selectionPath = resolve('tmp', 'verify-api-selection.json');
+const useParallelPlan = Boolean(parallelPlan && !planOnly && dockerAvailable());
+const steps = verificationSteps(useParallelPlan);
+const plan = describeVerificationPlan();
+if (planOnly) {
+  await new Promise(resolve => process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`, resolve));
+  process.exit(0);
+}
+console.log(`=== Verification plan: ${plan.mode} ===`);
+console.log(`Requested files: ${Object.values(requestedFiles).flat().length}; appended files: ${plan.appended.length}. Use --plan for exact files and selectors.`);
+console.log(`Resources: ${JSON.stringify(plan.resources)}`);
+console.log(`Stages: ${steps.map(([name]) => name).join(' → ')}`);
+if (parallelPlan) console.log(useParallelPlan
+  ? `The API selection of ${parallelPlan.files.length} suite(s) runs in ${parallelPlan.shards} parallel shards.`
+  : 'Docker is not available, so the API selection runs in one serial process.');
+
+const pnpmExecPath = process.platform === 'win32' ? resolvePnpmEntry() : undefined;
+if (process.platform === 'win32' && !pnpmExecPath) throw new Error('Cannot locate the pnpm JavaScript entry. Start verification through pnpm.');
+const pnpm = pnpmExecPath ? process.execPath : 'pnpm';
 const pnpmPrefix = process.platform === 'win32' && pnpmExecPath ? [pnpmExecPath] : [];
 function resolveVitestEntry(app) {
   const workspaceRequire = createRequire(resolve(app === 'shared' ? 'packages' : 'apps', app, 'package.json'));
@@ -177,23 +206,27 @@ const testDefaults = {
   PLUGIN_COMMERCE_CURSOR_SECRET: Buffer.from(Array.from({ length: 32 }, (_, index) => index + 97)).toString('base64'),
 };
 
-if (needsDatabase && !databaseUrl) {
-  console.error(`DATABASE_URL_TEST is required. Set it to ${config.databaseName} before verifying.`);
+function preflightFailed(message) {
+  console.error(message);
+  for (const [name] of steps) console.error(`NOT_RUN: ${name}`);
+  console.error('Exit code: 1');
   process.exit(1);
+}
+
+if (needsDatabase && !databaseUrl) {
+  preflightFailed(`DATABASE_URL_TEST is required. Set it to ${config.databaseName} before verifying.`);
 }
 
 let databaseName = config.databaseName;
 try {
   if (needsDatabase) validateDatabaseUrl(databaseUrl, config);
 } catch (error) {
-  console.error(`DATABASE_URL_TEST guard failed: ${error.message}`);
-  process.exit(1);
+  preflightFailed(`DATABASE_URL_TEST guard failed: ${error.message}`);
 }
 
 console.log(`DATABASE_URL_TEST database: ${databaseName}`);
 if (group && databaseName !== 'jiffoo_core_test') {
-  console.error('GUARD failed: DATABASE_URL_TEST must target exactly jiffoo_core_test.');
-  process.exit(1);
+  preflightFailed('GUARD failed: DATABASE_URL_TEST must target exactly jiffoo_core_test.');
 }
 
 const childEnv = { ...process.env, DATABASE_URL: databaseUrl, DATABASE_URL_TEST: databaseUrl };
@@ -215,22 +248,22 @@ const cleanup = verificationCleanup({
   },
 });
 process.once('exit', cleanup);
-if (needsDatabase && !group) validateRedisUrl(childEnv.REDIS_URL, config);
-if (needsDatabase && !group) {
-  releasePorts = reserveVerificationPorts(databaseUrl, childEnv.REDIS_URL);
-  const manifest = assertMigrationFiles();
-  await assertIdleVerificationResources(databaseUrl, childEnv.REDIS_URL, databaseName, pinnedPostgres);
-  await assertPreResetLedger(databaseUrl, manifest, restoreLineEndings);
-}
-writeFileSync(summaryPath, '', 'utf8');
 try {
+  if (needsDatabase && !group) {
+    validateRedisUrl(childEnv.REDIS_URL, config);
+    releasePorts = reserveVerificationPorts(databaseUrl, childEnv.REDIS_URL);
+    const manifest = assertMigrationFiles();
+    await assertIdleVerificationResources(databaseUrl, childEnv.REDIS_URL, databaseName, pinnedPostgres);
+    await assertPreResetLedger(databaseUrl, manifest, restoreLineEndings);
+  }
+  writeFileSync(summaryPath, '', 'utf8');
   if (needsDatabase) {
     uploadStorage = await startUploadTestStorage();
     Object.assign(childEnv, uploadStorage.env);
   }
 } catch (error) {
-  console.error(error);
-  process.exit(1);
+  cleanup();
+  preflightFailed(`Verification preflight failed: ${error.message}`);
 }
 
 function listSchemaFiles(directory) {
@@ -306,47 +339,70 @@ function runPrismaGenerate() {
   return false;
 }
 
-const stepOptions = scoped ? { ...requirements, drift: Boolean(pinnedPostgres) || changed.some(file => file.startsWith('apps/api/prisma/')) } : undefined;
-let steps = plannedSteps ?? (shardMode
-  ? localShardSteps(databaseUrl, shardCount, { drift: changed.some(file => file.startsWith('apps/api/prisma/')) })
-  : localSteps(databaseUrl, quick, added.length ? ['mandatory'] : selectedArgument, selectedFiles, stepOptions));
-if (!shardMode && quick && !selection.explicit && added.length) {
-  // Mandatory suites augment the existing default changed-API and full-Shop invocation.
-  steps = selection.scopes.length
-    ? localSteps(databaseUrl, true, [], { api: [], admin: [], shop: [], scripts: [] }, stepOptions)
-    : localSteps(databaseUrl, true);
-  if (stepOptions.drift && !steps.some(([name]) => name === 'Check Prisma migration drift')) steps.splice(4, 0, ...localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions).filter(([name]) => name === 'Check Prisma migration drift'));
-  steps = augmentImplicitQuickSteps(steps, localSteps(databaseUrl, true, ['mandatory'], selectedFiles, stepOptions));
+function verificationSteps(useShards) {
+  const schemaChanged = changed.some(file => file.startsWith('apps/api/prisma/'));
+  const options = scoped ? { ...requirements, drift: Boolean(pinnedPostgres) || schemaChanged } : undefined;
+  let result = plannedSteps ?? (shardMode
+    ? localShardSteps(databaseUrl, shardCount, { drift: schemaChanged })
+    : localSteps(databaseUrl, quick, added.length ? ['mandatory'] : selectedArgument, selectedFiles, options));
+  if (!shardMode && quick && !selection.explicit && added.length) {
+    // Mandatory suites augment the existing default changed-API and full-Shop invocation.
+    result = selection.scopes.length
+      ? localSteps(databaseUrl, true, [], { api: [], admin: [], shop: [], scripts: [] }, options)
+      : localSteps(databaseUrl, true);
+    const required = localSteps(databaseUrl, true, ['mandatory'], selectedFiles, options);
+    if (options.drift && !result.some(([name]) => name === 'Check Prisma migration drift')) result.splice(4, 0, ...required.filter(([name]) => name === 'Check Prisma migration drift'));
+    result = augmentImplicitQuickSteps(result, required);
+  }
+  if (quick && !scoped && selectedFiles.scripts.length) result.unshift(['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]);
+  if (useShards) result = result.map(step => step[0] === 'Run API tests'
+    ? [`Run API tests in ${parallelPlan.shards} shards`, [['__lane_shards__', `--shards=${parallelPlan.shards}`, `--files=${selectionPath}`]]]
+    : step);
+  return group ? result : prepareVerificationSteps(result);
 }
 
-// Select package consumers even when the default or shard plan did not use scoped steps.
-if (quick && !scoped && selectedFiles.scripts.length) {
-  steps.unshift(['Run script tests', [['__node_test__', ...selectedFiles.scripts]]]);
+function endpoint(value, defaultPort) {
+  if (!value) return 'not configured';
+  try {
+    const url = new URL(value);
+    return `${url.hostname}:${url.port || defaultPort}`;
+  } catch { return 'invalid URL'; }
 }
 
-// A wide API selection runs in parallel shards.
-//
-// One serial Vitest process spends most of its time waiting for the database, so a selection of
-// many suites costs the sum of their durations. The same selection in shards, each against its
-// own database, costs the slowest shard. The selection is the same in both runs, so the coverage
-// of the gate does not change; only the wall clock does.
-const parallelPlan = !shardMode && !pinnedPostgres && quick && !selection.diagnostic ? parallelApiPlan(selectedFiles.api) : null;
-if (parallelPlan && !dockerAvailable()) {
-  console.log('Docker is not available, so the API selection runs in one serial process.');
-} else if (parallelPlan) {
-  const selectionPath = resolve('tmp', 'verify-api-selection.json');
+function describeVerificationPlan() {
+  return {
+    mode: group ? `CI ${group}${shard ? ` ${shard}` : ''}` : selection.diagnostic ? 'diagnostic (not certification)'
+      : selection.scopes.includes('extensions') ? 'standalone extensions' : quick ? 'local quick gate' : 'full local gate',
+    requested: { scopes: selection.scopes, files: requestedFiles },
+    appended: [...added, ...scriptAdditions],
+    ...(selection.diagnostic ? { certificationWouldConsider: plannedSuites } : {}),
+    resources: {
+      lane: config.laneId || 'integration',
+      postgres: needsDatabase ? { database: config.databaseName, endpoint: endpoint(databaseUrl, '5432'), pinnedSystem: pinnedPostgres ?? null } : null,
+      redis: needsDatabase ? { database: config.apiRedisDb, endpoint: endpoint(process.env.REDIS_URL ?? 'redis://localhost', '6379') } : null,
+      ...(steps.some(([name]) => name === 'Run browser E2E') ? { browserRedisDatabase: config.e2eRedisDb } : {}),
+      uploadStorage: needsDatabase,
+      shards: shardMode ? shardCount : useParallelPlan ? parallelPlan.shards : null,
+      ...(planOnly && parallelPlan ? { conditionalShards: { count: parallelPlan.shards, condition: 'Docker available; separate PostgreSQL and Redis per shard', apiStage: `Run API tests in ${parallelPlan.shards} shards` } } : {}),
+    },
+    // Only test selectors are printed. Prerequisite commands may contain connection credentials.
+    stages: steps.map(([name, commands]) => ({ name, tests: commands.flatMap(args => {
+      if (args[0] === '__node_test__') return [{ runner: 'node:test', files: args.slice(1) }];
+      if (args[0] === '__lane_shards__') return [{ runner: 'API shards', ...(useParallelPlan ? { files: parallelPlan.files } : { selector: 'full API catalogue' }) }];
+      if (args.includes('vitest')) return [{ runner: 'vitest', workspace: args[1], selector: args.slice(5).length ? args.slice(5) : ['workspace catalogue'] }];
+      return [];
+    }) })),
+  };
+}
+
+if (useParallelPlan) {
   mkdirSync(dirname(selectionPath), { recursive: true });
   writeFileSync(selectionPath, `${JSON.stringify(parallelPlan.files.map(file => `apps/api/${file}`), null, 2)}\n`, 'utf8');
-  steps = steps.map(step => (step[0] === 'Run API tests'
-    ? [`Run API tests in ${parallelPlan.shards} shards`, [['__lane_shards__', `--shards=${parallelPlan.shards}`, `--files=${selectionPath}`]]]
-    : step));
-  console.log(`The API selection of ${parallelPlan.files.length} suite(s) runs in ${parallelPlan.shards} parallel shards.`);
 }
 
 if (!group && steps.some(([, commands]) => commands.some(args => args.includes('--filter') && args.includes('shop') && args.includes('--exclude=tests/availability-http.test.ts')))) {
   console.log('Local Shop verification excludes tests/availability-http.test.ts: browser suites run in CI only.');
 }
-if (!group) steps = prepareVerificationSteps(steps);
 const apiChildEnv = apiVerificationEnvironment(childEnv);
 
 /** Whether the container runtime of the parallel shards is reachable. */
@@ -390,6 +446,7 @@ const ciDirectory = group ? process.env.RUNNER_TEMP : undefined;
 if (group && !ciDirectory) throw new Error('RUNNER_TEMP is required for CI artifacts.');
 for (const [name, commands] of steps) {
   console.log(`\n=== ${name} ===`);
+  console.log(`Stage started at ${new Date().toISOString()}`);
   if (group && name === 'Install dependencies') {
     results.push([name, 'PASS', ciInstallDuration]);
     continue;
@@ -404,8 +461,7 @@ for (const [name, commands] of steps) {
     cleanup();
     if (process.exitCode) {
       results.push([name, 'FAIL', '0.00s']);
-      printSummary(results, testOutputs);
-      process.exit(1);
+      break;
     }
   }
 
@@ -420,20 +476,23 @@ for (const [name, commands] of steps) {
     } catch (error) {
       console.error(error);
       results.push([name, 'FAIL', `${((performance.now() - startedAt) / 1000).toFixed(2)}s`]);
-      printSummary(results, testOutputs);
-      cleanup();
-      process.exit(1);
+      break;
     }
   }
 
   for (const args of commands) {
     if (args[0] === '__node_test__') {
       const started = new Date().toISOString();
-      const result = spawnSync(process.execPath, ['--test', '--test-reporter=spec', ...args.slice(1)], { cwd: process.cwd(), env: childEnv, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
+      const result = await runVerificationProcess(process.execPath, ['--test', '--test-reporter=spec', ...args.slice(1)], {
+        cwd: process.cwd(), env: childEnv, onOutput: (stream, bytes) => process[stream].write(bytes),
+      });
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-      process.stdout.write(output);
       testOutputs.push({ name, kind: 'node', output: `Node test start time: ${started}\n${output}` });
-      if (result.status !== 0) { succeeded = false; break; }
+      if (result.status !== 0) {
+        if (result.error || result.signal) console.error(`${name}: ${result.error?.message ?? result.signal}`);
+        succeeded = false;
+        break;
+      }
       continue;
     }
     if (args[0] === '__lane_shards__') {
@@ -463,14 +522,29 @@ for (const [name, commands] of steps) {
       }
       continue;
     }
-    const capture = args.includes('vitest') || name === 'Run browser E2E';
-    const result = spawnSync(pnpm, [...pnpmPrefix, ...executableStepArgs(args, resolveVitestEntry)], {
+    const vitestRun = args.includes('vitest');
+    const capture = vitestRun || name === 'Run browser E2E';
+    const progress = vitestRun ? progressLines(line => process.stdout.write(line)) : null;
+    if (vitestRun) {
+      // CLI reporters replace the config's reporters. Keep the existing API defaults and
+      // the CI reporters (including JSON); other workspaces use Vitest's default reporter.
+      if (!args.some(arg => arg === '--reporter' || arg.startsWith('--reporter='))) {
+        args.push('--reporter=default');
+        if (args[1] === 'api') args.push('--reporter=verbose');
+      }
+      args.push(`--reporter=${resolve('scripts', 'verify-progress.mjs')}`);
+    }
+    const command = [...pnpmPrefix, ...executableStepArgs(args, resolveVitestEntry)];
+    const options = {
       cwd: process.cwd(),
       env: args[0] === '--filter' && args[1] === 'api'
         ? (args[3] === 'vitest' ? { ...apiChildEnv, VITEST_MAX_WORKERS: '1' } : apiChildEnv)
         : childEnv,
-      ...(capture ? { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 } : { stdio: 'inherit' }),
-    });
+    };
+    const result = vitestRun
+      ? await runVerificationProcess(pnpm, command, { ...options, onOutput: (stream, bytes) => { if (stream === 'stdout') progress.push(bytes); } })
+      : spawnSync(pnpm, command, { ...options, ...(capture ? { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 } : { stdio: 'inherit' }) });
+    progress?.finish();
     if (capture) {
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
       if (process.env.VERIFY_RAW_OUTPUT_LOG) appendFileSync(process.env.VERIFY_RAW_OUTPUT_LOG, `\n=== ${name} ===\n${output}`, 'utf8');
@@ -495,6 +569,7 @@ for (const [name, commands] of steps) {
     }
     if (result.status !== 0) {
       if (result.error) console.error(`${name}: ${result.error.message}`);
+      else if (result.signal) console.error(`${name}: interrupted by ${result.signal}`);
       succeeded = false;
       break;
     }
@@ -509,15 +584,11 @@ for (const [name, commands] of steps) {
     }
   }
   results.push([name, succeeded ? 'PASS' : 'FAIL', `${((performance.now() - startedAt) / 1000).toFixed(2)}s`]);
-  if (!succeeded) {
-    printSummary(results, testOutputs);
-    cleanup();
-    process.exit(1);
-  }
+  if (!succeeded) break;
 }
 
-if (!printSummary(results, testOutputs)) process.exitCode = 1;
 cleanup();
+printSummary(withNotRunStages(steps, results), testOutputs);
 
 function printSummary(summary, outputs) {
   const lines = ['=== Final test summary ==='];
@@ -586,9 +657,12 @@ function printSummary(summary, outputs) {
   for (const [name, result, duration] of summary) {
     lines.push(`| ${name} | ${result} | ${duration} |`);
   }
+  const exitCode = process.exitCode || (!valid || summary.some(([, result]) => result !== 'PASS') ? 1 : 0);
+  process.exitCode = exitCode;
+  lines.push(`Exit code: ${exitCode}`);
   const block = `${lines.join('\n')}\n`;
   writeFileSync(summaryPath, block, 'utf8');
-  if (group) writeFileSync(join(ciDirectory, 'verify-result.json'), JSON.stringify({ group, shard, results: summary, outputs, fullApiFiles, apiFiles, valid }, null, 2));
+  if (group) writeFileSync(join(ciDirectory, 'verify-result.json'), JSON.stringify({ group, shard, results: summary, outputs, fullApiFiles, apiFiles, valid, exitCode }, null, 2));
   process.stdout.write(`\n${block}`);
   return valid;
 }

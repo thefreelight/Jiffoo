@@ -1,12 +1,155 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions, orderRuntimeRegressionSuites } from './verify-selection.mjs';
 import { apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
-import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
+import { apiVerificationEnvironment, progressLines, runVerificationProcess, verificationCleanup, withNotRunStages } from './verify-run-support.mjs';
+import VerificationProgress from './verify-progress.mjs';
+
+test('streaming exposes output before completion, preserves literal Windows-compatible argv, and retains the failure verdict', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiffoo runner with spaces '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const program = join(dir, 'child with spaces.mjs');
+  const marker = join(dir, 'observed live');
+  writeFileSync(program, `
+    import { existsSync } from 'node:fs';
+    const [marker, argument] = process.argv.slice(2);
+    console.log('ready');
+    const deadline = Date.now() + 5000;
+    while (!existsSync(marker) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    if (!existsSync(marker)) process.exit(99);
+    console.log(JSON.stringify(argument));
+    console.error('child failed on purpose');
+    process.exitCode = 7;
+  `);
+  const live = [];
+  const literal = 'space & (literal) % variable';
+  const result = await runVerificationProcess(process.execPath, [program, marker, literal], {
+    onOutput(stream, chunk) {
+      live.push([stream, chunk.toString()]);
+      if (stream === 'stdout' && live.filter(([name]) => name === 'stdout').map(([, text]) => text).join('').includes('ready\n')) {
+        writeFileSync(marker, 'the child cannot exit until this output has been observed');
+      }
+    },
+  });
+  assert.equal(result.status, 7);
+  assert.equal(result.stdout, `ready\n${JSON.stringify(literal)}\n`);
+  assert.equal(result.stderr, 'child failed on purpose\n');
+  assert.equal(live[0][0], 'stdout');
+  const unavailable = await runVerificationProcess(join(dir, 'not an executable'), []);
+  assert.equal(unavailable.status, null);
+  assert.equal(unavailable.error.code, 'ENOENT');
+});
+
+test('the Windows output limit closes the owned child process tree before returning', { skip: process.platform !== 'win32' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiffoo runner cleanup '));
+  const program = join(dir, 'child.mjs');
+  const marker = join(dir, 'grandchild.pid');
+  const naturalExit = join(dir, 'grandchild-finished');
+  const isAlive = pid => {
+    try { process.kill(pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  };
+  t.after(() => {
+    const pid = existsSync(marker) ? Number(readFileSync(marker, 'utf8')) : 0;
+    if (pid > 0 && isAlive(pid)) process.kill(pid, 'SIGTERM');
+    rmSync(dir, { recursive: true, force: true });
+  });
+  writeFileSync(program, `
+    import { spawn } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    const grandchild = spawn(process.execPath, ['-e', "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], 'natural exit'), 7000)", process.argv[3]], { stdio: 'ignore', windowsHide: true });
+    grandchild.once('spawn', () => {
+      writeFileSync(process.argv[2], String(grandchild.pid));
+      console.log('x'.repeat(1024));
+    });
+  `);
+  const result = await runVerificationProcess(process.execPath, [program, marker, naturalExit], { maxBuffer: 64 });
+  const pid = Number(readFileSync(marker, 'utf8'));
+  assert.equal(result.status, null);
+  assert.equal(result.error.code, 'ENOBUFS');
+  assert.equal(existsSync(naturalExit), false);
+  assert.equal(isAlive(pid), false);
+});
+
+test('progress framing tolerates split UTF-8 and lines without turning arbitrary output into progress', () => {
+  const lines = [];
+  const stream = progressLines(line => lines.push(line));
+  const input = Buffer.from('heartbeat\n[verify progress] file 文件\r\ninterleaved stdout\n[verify progress] complete');
+  for (const byte of input) stream.push(Buffer.from([byte]));
+  stream.finish();
+  assert.deepEqual(lines, ['[verify progress] file 文件\n', '[verify progress] complete\n']);
+});
+
+test('Vitest progress counts terminal results once and leaves interrupted files remaining', () => {
+  let now = 0;
+  const lines = [];
+  const reporter = new VerificationProgress({ now: () => now, write: line => lines.push(line) });
+  const module = (id, state, cases) => ({ id, relativeModuleId: id, state: () => state, children: {
+    allTests: () => cases.map(value => ({ result: () => ({ state: value }) })),
+  } });
+  const first = module('first.test.ts', 'passed', ['passed', 'skipped']);
+  const second = module('second.test.ts', 'failed', ['failed', 'pending']);
+  const third = module('third.test.ts', 'queued', []);
+  reporter.onTestRunStart([first, second, third]);
+  reporter.onTestModuleStart(first);
+  now = 150;
+  reporter.onTestModuleEnd(first);
+  reporter.onTestModuleStart(second);
+  now = 600;
+  reporter.onTestModuleEnd(second);
+  reporter.onTestRunEnd([first, second, third], [], 'interrupted');
+  assert.match(lines[1], /file start "first.test.ts".*0\/3 completed, 3 remaining/);
+  assert.match(lines.at(-2), /run interrupted.*2\/3 completed, 1 remaining \(1 passed, 1 failed, 0 skipped\); tests=1 passed, 1 failed, 1 skipped, 1 pending/);
+  assert.match(lines.at(-1), /slowest files: 0.45s "second.test.ts"; 0.15s "first.test.ts"/);
+  assert.equal(lines.filter(line => line.includes('file passed "first.test.ts"')).length, 1);
+});
+
+test('a failed stage marks only the remaining planned stages NOT_RUN, including duplicate labels', () => {
+  const stages = [['Gate'], ['API'], ['API'], ['Shop']];
+  const actual = [['Gate', 'PASS', '0.10s'], ['API', 'FAIL', '0.20s']];
+  assert.deepEqual(withNotRunStages(stages, actual), [...actual, ['API', 'NOT_RUN', '0.00s'], ['Shop', 'NOT_RUN', '0.00s']]);
+  assert.equal(actual.length, 2);
+});
+
+test('plan inspection reports exact selectors and resources without preflight, credentials, or evidence writes', () => {
+  const runner = fileURLToPath(new URL('./verify.mjs', import.meta.url));
+  const cwd = new URL('../', import.meta.url);
+  const summary = new URL('../verify-summary.txt', import.meta.url);
+  const lastWrite = () => statSync(summary, { throwIfNoEntry: false })?.mtimeMs;
+  const before = lastWrite();
+  const env = { ...process.env, LANE_ID: '', VERIFY_POSTGRES_SYSTEM_ID: 'test-only-pin',
+    DATABASE_URL_TEST: 'postgresql://example:preview-secret@127.0.0.1:55432/wrong', REDIS_URL: 'redis://:cache-secret@127.0.0.1:56379/15' };
+  const args = ['--quick', '--scope=api', '--test-files=apps/api/tests/core/tax-request.test.ts'];
+  const result = spawnSync(process.execPath, [runner, '--plan', '--diagnostic', ...args], { cwd, env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const plan = JSON.parse(result.stdout);
+  assert.match(plan.mode, /diagnostic/);
+  assert.deepEqual(plan.requested.files.api, ['tests/core/tax-request.test.ts']);
+  assert.deepEqual(plan.appended, []);
+  assert.deepEqual(plan.resources.postgres, { database: 'jiffoo_core_test', endpoint: '127.0.0.1:55432', pinnedSystem: 'test-only-pin' });
+  assert.equal(plan.resources.redis.database, 15);
+  assert.ok(plan.stages.some(stage => stage.name === 'Build plugin SDK'));
+  assert.ok(plan.stages.some(stage => stage.name === 'Run API tests' && stage.tests[0].selector.includes('tests/core/tax-request.test.ts')));
+  assert.doesNotMatch(result.stdout, /preview-secret|cache-secret/);
+  assert.equal(lastWrite(), before);
+  const packages = spawnSync(process.execPath, [runner, '--quick', '--plan', '--scope=extensions'], { cwd, env, encoding: 'utf8' });
+  assert.equal(packages.status, 0, packages.stderr);
+  const packagePlan = JSON.parse(packages.stdout);
+  assert.deepEqual(packagePlan.requested.files.scripts, []);
+  assert.deepEqual(packagePlan.appended.map(suite => suite.file), ['scripts/plugin-sdk-standalone.test.mjs', 'scripts/plugin-bridge-standalone.test.mjs']);
+  assert.ok(packagePlan.appended.every(suite => suite.reason === 'Required standalone coverage for extension scope'));
+  assert.equal(lastWrite(), before);
+  const denied = spawnSync(process.execPath, [runner, '--diagnostic', ...args], { cwd, env, encoding: 'utf8' });
+  assert.equal(denied.status, 1);
+  assert.match(denied.stderr, /DATABASE_URL_TEST guard failed/);
+  assert.match(denied.stderr, /NOT_RUN: Run API tests/);
+  assert.equal(lastWrite(), before);
+});
 
 test('API prerequisites work on a fresh checkout for scoped quick, default, shard, and full plans', () => {
   const api = select(['--scope=api', '--test-files=apps/api/tests/contract/api-standards.test.ts']);
