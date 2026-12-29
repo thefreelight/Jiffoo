@@ -84,6 +84,9 @@ function normalizeCountryCode(country: string): string {
 }
 
 export class SystemSettingsService {
+    private assertPaymentDeadline(value: unknown): void {
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > 1440) throw new ApiError('VALIDATION_ERROR');
+    }
     private sanitizeSettings(settings: Record<string, any>): Record<string, any> {
         const sanitized = { ...settings };
         delete sanitized['branding.store_url'];
@@ -408,6 +411,7 @@ export class SystemSettingsService {
      * Set a single setting
      */
     async setSetting(key: string, value: SettingValue): Promise<void> {
+        if (key === 'checkout.paymentDeadlineMinutes') this.assertPaymentDeadline(value);
         if (key === GUEST_CHECKOUT_KEY) throw new ApiError('VALIDATION_ERROR');
         if (key === 'orders.number_prefix' && (typeof value !== 'string' || !/^[A-Z]{2,6}$(?![\s\S])/.test(value))) throw new ApiError('VALIDATION_ERROR');
         if (key === 'localization.timezone' && !isStoreTimezone(value)) throw new ApiError('VALIDATION_ERROR');
@@ -443,6 +447,7 @@ export class SystemSettingsService {
      * Batch update settings - returns full settings Map
      */
     async batchUpdate(updates: Record<string, SettingValue>, actorId?: string): Promise<Record<string, any>> {
+        if ('checkout.paymentDeadlineMinutes' in updates) this.assertPaymentDeadline(updates['checkout.paymentDeadlineMinutes']);
         const { [GUEST_CHECKOUT_KEY]: guestCheckoutEnabled, ...jsonUpdates } = updates;
         if (guestCheckoutEnabled !== undefined && (typeof guestCheckoutEnabled !== 'boolean' || !actorId)) throw new ApiError('VALIDATION_ERROR');
         if ('orders.number_prefix' in updates && (typeof updates['orders.number_prefix'] !== 'string' || !/^[A-Z]{2,6}$(?![\s\S])/.test(updates['orders.number_prefix']))) throw new ApiError('VALIDATION_ERROR');

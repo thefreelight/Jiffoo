@@ -4,6 +4,8 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { validateCoreMigrationSql } from '../../../../packages/shared/src/core-migration-sql';
+import { getTestPrisma } from '../helpers/db';
+import { restoreHistoricalOrder } from '../helpers/numbered-order';
 
 const MIGRATION_NAME = '20261028031500_data_reliability_indexes';
 
@@ -274,12 +276,9 @@ it('scopes the order idempotency key to its customer', async () => {
       `INSERT INTO users (id, email, username, password, "updatedAt") VALUES ($1, $2, $3, 'not-a-hash', now())`,
       [id, `${id}@example.test`, id],
     );
-  const insertOrder = (id: string, userId: string) =>
-    client.query(
-      `INSERT INTO orders (id, "userId", order_number, "subtotalAmount", "totalAmount", "updatedAt", "idempotencyKey", "purchasePrincipalKey")
-       VALUES ($1, $2, $3, 0, 0, now(), $4, 'ACCOUNT:' || $2)`,
-      [id, userId, `SCHEMA-${id}`, key],
-    );
+  const insertOrder = (id: string, userId: string) => restoreHistoricalOrder(getTestPrisma(), { data: {
+    id, userId, orderNumber: `SCHEMA-${id}`, subtotalAmount: 0, totalAmount: 0, idempotencyKey: key, purchasePrincipalKey: `ACCOUNT:${userId}`,
+  } });
   try {
     await insertUser(firstUserId);
     await insertUser(secondUserId);
@@ -290,7 +289,7 @@ it('scopes the order idempotency key to its customer', async () => {
       [key],
     )).rows.map(row => row.userId);
     expect([...shared].sort()).toEqual([firstUserId, secondUserId].sort());
-    await expect(insertOrder('schema-order-c', firstUserId)).rejects.toMatchObject({ code: '23505' });
+    await expect(insertOrder('schema-order-c', firstUserId)).rejects.toMatchObject({ code: 'P2002' });
   } finally {
     await client.query(`DELETE FROM orders WHERE "idempotencyKey" = $1`, [key]).catch(() => undefined);
     await client.query(`DELETE FROM users WHERE id = ANY($1::text[])`, [[firstUserId, secondUserId]]).catch(() => undefined);

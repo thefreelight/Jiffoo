@@ -139,7 +139,7 @@ export class PluginStorageService {
   }
 
   async readPublicGrant(publicationId: string, token: string) {
-    const claims = verifyPublicFileGrant(token);
+    const claims = verifyPublicFileGrant(token, await taskDatabaseTime(prisma));
     if (claims.publicationId !== publicationId) throw new ApiError('PLUGIN_FILE_NOT_FOUND');
     const check = () => prisma.$transaction(async tx => {
       const now = await taskDatabaseTime(tx);
@@ -303,7 +303,8 @@ export class PluginStorageService {
   }
 
   async readGrant(reference: string, token: string) {
-    const claims = verifyFileGrant(token);
+    // Issuance, JWT lifetime validation and revocation checks share the database clock.
+    const claims = verifyFileGrant(token, await taskDatabaseTime(prisma));
     if (claims.fileId !== reference) throw new ApiError('PLUGIN_FILE_NOT_FOUND');
     const authorize: StorageAuthorization = async tx => {
       if (claims.exp * 1000 <= (await taskDatabaseTime(tx)).getTime()) throw new ApiError('PLUGIN_FILE_NOT_FOUND');

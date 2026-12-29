@@ -27,11 +27,12 @@ export function signFileGrant(input: Omit<FileGrant, 'exp' | 'iat' | 'jti' | 'au
   return { token, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-export function verifyFileGrant(token: string): FileGrant {
+export function verifyFileGrant(token: string, now: Date): FileGrant {
   try {
-    const value = jwt.verify(token, fileUrlSecret(), { algorithms: ['HS256'], audience: 'jiffoo-plugin-file', issuer: 'jiffoo-private-files', complete: true });
+    const clockTimestamp = Math.floor(now.getTime() / 1000);
+    const value = jwt.verify(token, fileUrlSecret(), { algorithms: ['HS256'], audience: 'jiffoo-plugin-file', issuer: 'jiffoo-private-files', complete: true, clockTimestamp });
     const claims = claimsSchema.parse(value.payload);
-    if (value.header.typ !== 'plugin-file-v1' || claims.exp - claims.iat !== 60 || claims.iat > Math.floor(Date.now() / 1000)) throw new Error('Invalid grant lifetime');
+    if (value.header.typ !== 'plugin-file-v1' || claims.exp - claims.iat !== 60 || claims.iat > clockTimestamp) throw new Error('Invalid grant lifetime');
     return claims;
   } catch { throw new ApiError('PLUGIN_FILE_NOT_FOUND'); }
 }
@@ -47,11 +48,12 @@ export function signPublicFileGrant(input: { publicationId: string; fileId: stri
     algorithm: 'HS256', audience: 'jiffoo-plugin-public-file', issuer: 'jiffoo-public-files', header: { alg: 'HS256', typ: 'plugin-public-file-v1' },
   }), expiresAt: new Date(exp * 1000).toISOString() };
 }
-export function verifyPublicFileGrant(token: string) {
+export function verifyPublicFileGrant(token: string, now: Date) {
   try {
-    const value = jwt.verify(token, fileUrlSecret(), { algorithms: ['HS256'], audience: 'jiffoo-plugin-public-file', issuer: 'jiffoo-public-files', complete: true });
+    const clockTimestamp = Math.floor(now.getTime() / 1000);
+    const value = jwt.verify(token, fileUrlSecret(), { algorithms: ['HS256'], audience: 'jiffoo-plugin-public-file', issuer: 'jiffoo-public-files', complete: true, clockTimestamp });
     const claims = publicClaims.parse(value.payload);
-    if (value.header.typ !== 'plugin-public-file-v1' || claims.exp - claims.iat !== 60 || claims.iat > Math.floor(Date.now() / 1000)) throw new Error('Invalid grant');
+    if (value.header.typ !== 'plugin-public-file-v1' || claims.exp - claims.iat !== 60 || claims.iat > clockTimestamp) throw new Error('Invalid grant');
     return claims;
   } catch { throw new ApiError('PLUGIN_FILE_NOT_FOUND'); }
 }

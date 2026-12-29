@@ -9,7 +9,7 @@
  */
 
 import { createNumberedOrder } from './numbered-order';
-import { getTestPrisma } from './db';
+import { getTestPrisma, truncateOrderFixtures } from './db';
 import { v4 as uuidv4 } from 'uuid';
 import type { TestUser } from './auth';
 import { createCatalogSnapshot } from '@/core/order/catalog-snapshot';
@@ -356,24 +356,7 @@ export async function deleteTestOrder(orderId: string) {
 
 export async function deleteAllTestOrders() {
   const prisma = getTestPrisma();
-  // Delete dependent records first to avoid FK constraint violations
-  await prisma.shipmentItem.deleteMany({});
-  await prisma.shipment.deleteMany({});
-  await prisma.promotionRedemption.deleteMany({});
-  await prisma.guestOrderCredential.deleteMany({});
-  await prisma.providerRefundRequest.deleteMany({});
-  await prisma.refundAllocation.deleteMany({});
-  await prisma.payment.updateMany({ data: { closureObservationId: null, closedAt: null } });
-  await prisma.paymentObservation.deleteMany({});
-  await prisma.refundLedger.deleteMany({});
-  await prisma.paymentLedger.deleteMany({ where: { eventType: 'REFUNDED' } });
-  await prisma.refund.deleteMany({});
-  await prisma.refundObservation.deleteMany({});
-  await prisma.paymentLedger.deleteMany({});
-  await prisma.payment.deleteMany({});
-  await prisma.orderItem.deleteMany({});
-  await prisma.orderShippingAddress.deleteMany({});
-  await prisma.order.deleteMany({});
+  await truncateOrderFixtures();
   await prisma.checkoutQuote.deleteMany({});
   await prisma.pluginPurchaseOrigin.deleteMany({});
 }

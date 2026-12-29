@@ -10,23 +10,33 @@ import { orderStatusLabel, paymentStatusLabel } from '@/lib/order-labels';
 import { pluginPageLabels } from 'shared/src/plugin-pages/labels';
 import { renderStorefrontPage } from './storefront-page';
 import { OrderRefundHistory } from './order-refunds';
+import { OrderShipments } from './order-shipments';
+import { OrderPaymentDeadline } from './order-payment-deadline';
+import { CustomerOrderUnits } from './customer-order-units';
+import type { CustomerOrderProgress } from '@/lib/customer-order-progress';
+import { common as en } from 'shared/src/i18n/messages/en/common';
+import { common as hans } from 'shared/src/i18n/messages/zh-Hans/common';
+import { common as hant } from 'shared/src/i18n/messages/zh-Hant/common';
 
-export function OrderSummary({ order, locale, timezone, cancelled = false, guest = false }: { order: Order; locale: ShopLocale; timezone: string; cancelled?: boolean; guest?: boolean }) {
+export function OrderSummary({ order, locale, timezone, cancelled = false, guest = false, progress }: {
+  order: Order; locale: ShopLocale; timezone: string; cancelled?: boolean; guest?: boolean; progress?: CustomerOrderProgress;
+}) {
   const t = messages(locale);
   const state = cancelled && order.status === 'PENDING' && order.paymentStatus === 'PENDING' && !['UNKNOWN', 'REQUIRES_REVIEW'].includes(order.paymentAttemptState ?? '')
     ? 'cancelled' : paymentResult(order);
   const money = (value: number) => formatPrice(value, locale, order.currency);
-  const backToCart = cancelled || state === 'cancelled';
-  const Icon = state === 'paid' ? Check : state === 'cancelled' ? X : state === 'manual' || state === 'refunded' ? FileText : LoaderCircle;
+  const backToCart = state === 'cancelled';
+  const feedback = ({ en, 'zh-Hans': hans, 'zh-Hant': hant })[locale].errors;
+  const Icon = state === 'paid' || state === 'no-payment' ? Check : state === 'cancelled' ? X : state === 'manual' || state === 'refunded' ? FileText : LoaderCircle;
   const heading = <div className="flex flex-col items-center gap-3 text-center">
           <div className={`flex size-14 items-center justify-center rounded-full ${state === 'paid' ? 'bg-[var(--shop-success-soft)] text-[var(--shop-extras-success)]' : 'bg-highlight'}`}><Icon size={24} className={state === 'pending' ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true" /></div>
-          <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{state === 'refunded' ? paymentStatusLabel(locale, 'REFUNDED') : state === 'manual' ? t.checkout.paymentInstructions : t.s4[state]}</h1>
-          {state !== 'paid' && state !== 'refunded' && <p className="text-subtle">{state === 'cancelled'
+          <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{state === 'refunded' || state === 'no-payment' ? paymentStatusLabel(locale, order.paymentStatus) : state === 'manual' ? t.checkout.paymentInstructions : t.s4[state]}</h1>
+          {state !== 'paid' && state !== 'refunded' && state !== 'no-payment' && <p className="text-subtle">{state === 'cancelled'
             ? order.status === 'PENDING' && order.paymentStatus === 'PENDING' ? t.s4.cancellationBody
               : order.status === 'CANCELLED' ? orderStatusLabel(locale, order.status) : paymentStatusLabel(locale, order.paymentStatus)
             : state === 'manual' ? t.s4.manualBody : t.s4.pendingBody}</p>}
         </div>;
-  const primary = state !== 'cancelled' || order.refunds?.length ? <>{state !== 'cancelled' && <div className="space-y-4 rounded-lg border border-line p-6">
+  const primary = <>{state !== 'cancelled' && <div className="space-y-4 rounded-lg border border-line p-6">
           <p className="flex flex-wrap justify-between gap-3 border-b border-line pb-4"><span className="text-subtle">{t.s4.orderNumber}</span><span className="break-all font-mono text-[13px]">{order.orderNumber}</span></p>
           <dl className="space-y-2.5">
             {order.items.map((item) => <div key={item.id} className="flex justify-between gap-3"><dt className="text-subtle">{item.productName}{item.variantName ? ` · ${item.variantName}` : ''} × {item.quantity}</dt><dd className="shrink-0 tabular-nums">{money(item.totalPrice)}</dd></div>)}
@@ -36,8 +46,13 @@ export function OrderSummary({ order, locale, timezone, cancelled = false, guest
           </dl>
           {(state === 'pending' || state === 'manual') && order.paymentInstructions && <section aria-label={t.checkout.paymentInstructions}><p className="whitespace-pre-wrap text-subtle">{order.paymentInstructions}</p></section>}
         </div>}
+        {order.refundRequired && <p role="status">{feedback.paymentRefundRequired}</p>}
         <OrderRefundHistory refunds={order.refunds} locale={locale} timezone={timezone} />
-      </> : null;
+        {guest && <OrderShipments order={order} locale={locale} timezone={timezone} />}
+        {guest && <CustomerOrderUnits progress={progress} items={order.items} locale={locale} />}
+        {order.status === 'PENDING' && order.paymentStatus === 'PENDING' && order.unpaidExpiresAt &&
+          <OrderPaymentDeadline deadline={order.unpaidExpiresAt} locale={locale} timezone={timezone} />}
+      </>;
   const actions = <div className="flex flex-wrap justify-center gap-2.5">
           {order.pluginReturnTarget && /^\/apps\/[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)*$/.test(order.pluginReturnTarget.path) &&
             <Link href={`/${locale}${order.pluginReturnTarget.path}`} className="flex h-10 items-center rounded-md border px-[18px]">{pluginPageLabels[locale].returnTo}: {order.pluginReturnTarget.title[locale]}</Link>}

@@ -14,7 +14,8 @@ export async function emitEvent<K extends EventKey, V extends EventVersion>(
   const snapshot = parseEventPayload(type, version, data) as Prisma.InputJsonValue;
   const dedupKey = type === 'order.paid' ? `event:order.paid:${aggregateId}`
     : type === 'payment.succeeded' ? `event:payment.succeeded:${(snapshot as { orderId: string }).orderId}`
-    : type === 'order.refunded' ? `event:order.refunded:${(snapshot as { refundId: string }).refundId}` : undefined;
+    : type === 'order.refunded' || type === 'order.refund_allocated' ? `event:${type}:${(snapshot as { refundId: string }).refundId}`
+    : type === 'order.funding_ready' ? `event:order.funding_ready:${aggregateId}` : undefined;
   const event = await tx.eventRecord.create({
     data: { id: randomUUID(), type, version, aggregateId, data: snapshot, dedupKey, ...metadata },
   });

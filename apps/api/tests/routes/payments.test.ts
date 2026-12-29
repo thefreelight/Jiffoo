@@ -242,7 +242,7 @@ describe('Payments Endpoints', () => {
       expect(await prisma.payment.count({ where: { orderId } })).toBe(2);
     });
 
-    it('does not issue a provider request for an unknown attempt', async () => {
+    it('only queries the original provider request for an unknown attempt', async () => {
       await installPaymentFixture();
       const orderId = await createOrder(paymentFixtureSlug);
       const realCall = paymentRuntime.callContract;
@@ -256,7 +256,9 @@ describe('Payments Endpoints', () => {
       calls.mockClear();
       const retry = await resume(orderId);
       expect(retry.json().error.code).toBe('PAYMENT_OUTCOME_UNKNOWN');
-      expect(calls).not.toHaveBeenCalled();
+      const attempt = await prisma.payment.findFirstOrThrow({ where: { orderId } });
+      expect(calls.mock.calls.map(call => [call[0], call[3], (call[4] as { requestKey?: string }).requestKey]))
+        .toEqual([[paymentFixtureSlug, 'queryByRequestKey', attempt.idempotencyKey]]);
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
     });
   });

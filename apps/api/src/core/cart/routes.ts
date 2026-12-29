@@ -78,13 +78,12 @@ export async function cartRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { productId, quantity, variantId, fulfillmentData } = request.body as any;
+      const { productId, quantity, variantId } = request.body as { productId: string; quantity?: number; variantId?: string };
       const cart = await CartService.addToCart(
         await cartOwner(request),
         productId,
         quantity,
-        variantId,
-        fulfillmentData
+        variantId
       );
       return sendSuccess(reply, cart);
     } catch (error) { return sendMappedError(reply, error); }

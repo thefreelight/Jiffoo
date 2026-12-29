@@ -12,7 +12,8 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from '@/config/database';
 import { createPaymentSession } from '@/core/payment/session';
 import { queryPaymentByRequestKey, recordPaymentSucceeded, recordPaymentFailed, reconcilePendingPayments } from '@/core/payment/reconciliation';
-import { withPaymentTestClock, paymentNow, PAYMENT_SESSION_LIFETIME_MS } from '@/core/payment/clock';
+import { paymentNow, PAYMENT_SESSION_LIFETIME_MS } from '@/core/payment/clock';
+import { withCommerceTestClock } from '@/core/shared/commerce-clock';
 import { OrderService } from '@/core/order/service';
 import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { AdminOrderService } from '@/core/admin/order-management/service';
@@ -34,6 +35,7 @@ import { snapshotPluginRows, assertPluginRowsUnchanged, restoreBuiltinRows } fro
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { recordB10ProcessTree, confirmB10ProcessTreeExited } from '../helpers/b10-process-tree';
 import { listenOnUsablePort } from '../helpers/mock-server-port';
+import { truncateOrderFixtures } from '../helpers/db';
 
 class Mailbox<T> {
   private values: T[] = [];
@@ -156,18 +158,8 @@ afterEach(async () => {
   const payments = await prisma.payment.findMany({ where: { orderId: { in: [...orderIds] } }, select: { id: true } });
   await prisma.adminAuditEvent.deleteMany({ where: { targetId: { in: [...orderIds, ...payments.map(row => row.id), ...sessions.keys(), ...reviewSessionIds] } } });
   await prisma.notification.deleteMany({ where: { relatedId: { in: [...orderIds] } } });
-  await prisma.refundLedger.deleteMany({ where: { orderId: { in: [...orderIds] } } });
-  await prisma.providerRefundRequest.deleteMany({ where: { refund: { orderId: { in: [...orderIds] } } } });
-  await prisma.refundAllocation.deleteMany({ where: { orderId: { in: [...orderIds] } } });
-  await prisma.paymentLedger.deleteMany({ where: { orderId: { in: [...orderIds] }, eventType: 'REFUNDED' } });
-  await prisma.refund.deleteMany({ where: { orderId: { in: [...orderIds] } } });
-  await prisma.refundObservation.deleteMany({ where: { capture: { orderId: { in: [...orderIds] } } } });
-  await prisma.payment.updateMany({ where: { orderId: { in: [...orderIds] } }, data: { closureObservationId: null, closedAt: null } });
-  await prisma.paymentObservation.deleteMany({ where: { OR: [{ paymentId: { in: payments.map(row => row.id) } }, { requestKey: { in: [...reviewSessionIds] } }] } }); reviewSessionIds.clear();
-  await prisma.paymentLedger.deleteMany({ where: { orderId: { in: [...orderIds] } } });
-  await prisma.payment.deleteMany({ where: { orderId: { in: [...orderIds] } } });
-  await prisma.orderItem.deleteMany({ where: { orderId: { in: [...orderIds] } } });
-  await prisma.order.deleteMany({ where: { id: { in: [...orderIds] } } }); orderIds.clear();
+  await truncateOrderFixtures();
+  reviewSessionIds.clear(); orderIds.clear();
   for (const id of productIds) await deleteTestProduct(id); productIds.clear(); sessions.clear();
 });
 afterAll(async () => {
@@ -198,10 +190,11 @@ async function order() {
   const product = await createTestProduct({ name: 'B11 financial test product', price: 20, stock: 5 }); productIds.add(product.id);
   const row = await createTestOrder({ userId: admin.user.id, total: 20 }); orderIds.add(row.id);
   await prisma.order.update({ where: { id: row.id }, data: { paymentMethod: slug } });
-  await createTestOrderItem({ orderId: row.id, productId: product.id, variantId: product.variants[0].id, price: 20 });
+  const line = await createTestOrderItem({ orderId: row.id, productId: product.id, variantId: product.variants[0].id, price: 20 });
   await prisma.productVariant.update({ where: { id: product.variants[0].id }, data: { stock: { decrement: 1 } } });
-  return { id: row.id, variantId: product.variants[0].id };
+  return { id: row.id, variantId: product.variants[0].id, lineId: line.id };
 }
+const merchandiseRefund = (orderItemId: string, amount: string) => [{ kind: 'ITEM_MERCHANDISE' as const, orderItemId, amount }];
 const input = (orderId: string, key = randomUUID()) => ({ orderId, userId: admin.user.id, email: admin.user.email, pluginSlug: slug, idempotencyKey: key, returnUrl: 'http://localhost:3001/en/checkout/return', cancelUrl: 'http://localhost:3001/en/checkout/cancel' });
 async function payment(orderId: string) {
   const result = await createPaymentSession(input(orderId));
@@ -676,7 +669,7 @@ it.each(['before','after'] as const)('H a real creator crashes %s the provider c
     await queryPaymentByRequestKey(row.id);
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).status).toBe(stage === 'after' ? 'SUCCEEDED' : 'UNKNOWN');
     if (stage === 'before') {
-      for (let index = 1; index <= 10; index++) await withPaymentTestClock(true, index * 61_000, () => reconcilePendingPayments({ minAgeMinutes: 0 }));
+      for (let index = 1; index <= 10; index++) await withCommerceTestClock(true, index * 61_000, () => reconcilePendingPayments({ minAgeMinutes: 0 }));
       expect((await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('REQUIRES_REVIEW');
       expect(await prisma.paymentLedger.count({ where: { paymentId: row.id, eventType: 'FAILED' } })).toBe(0);
     }
@@ -725,7 +718,7 @@ it('Phase 4 serializes partial refund writers, binds replays to inputs, and clos
   sessions.get(row.sessionId!)!.state = 'succeeded';
   await queryPaymentByRequestKey(row.id);
   const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } });
-  const input = { orderId: item.id, captureId: capture.id, currency: 'USD', amount: '1200', actorId: admin.user.id,
+  const input = { orderId: item.id, captureId: capture.id, currency: 'USD', amount: '1200', allocations: merchandiseRefund(item.lineId, '1200'), actorId: admin.user.id,
     idempotencyKey: randomUUID(), reference: 'first-' + randomUUID() };
   await lock.query('BEGIN');
   await lock.query('SELECT id FROM orders WHERE id=$1 FOR UPDATE', [item.id]);
@@ -741,7 +734,7 @@ it('Phase 4 serializes partial refund writers, binds replays to inputs, and clos
       await expect(recordOfflineRefund({ ...input, amount: '1100' })).rejects.toMatchObject({ code: 'PAYMENT_IDEMPOTENCY_CONFLICT' });
     }
     expect(await prisma.order.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ paymentStatus: 'PAID' });
-    const final = await recordOfflineRefund({ ...input, idempotencyKey: randomUUID(), reference: 'last-' + randomUUID(), amount: '800' });
+    const final = await recordOfflineRefund({ ...input, idempotencyKey: randomUUID(), reference: 'last-' + randomUUID(), amount: '800', allocations: merchandiseRefund(item.lineId, '800') });
     expect(final.replayed).toBe(false);
     expect(await listOrderRefunds(item.id)).toMatchObject({ captures: [{ refundedAmount: '2000', remainingRefundableAmount: '0' }] });
     const customerRead = await app.inject({ method: 'GET', url: `/api/v1/orders/${item.id}`, headers: admin.authHeader });
@@ -767,7 +760,7 @@ it('Phase 4 holds provider UNKNOWN exposure and queries only the original stable
   sessions.get(row.sessionId!)!.state = 'succeeded';
   await queryPaymentByRequestKey(row.id);
   const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { paymentId: row.id, eventType: 'SUCCEEDED' } });
-  const input = { orderId: item.id, captureId: capture.id, currency: 'USD', amount: '1200', actorId: admin.user.id, idempotencyKey: randomUUID() };
+  const input = { orderId: item.id, captureId: capture.id, currency: 'USD', amount: '1200', allocations: merchandiseRefund(item.lineId, '1200'), actorId: admin.user.id, idempotencyKey: randomUUID() };
   const balances = async () => (await app.inject({ method: 'GET', url: `/api/v1/admin/orders/${item.id}/refunds`, headers: admin.authHeader })).json().data;
   expect(await balances()).toMatchObject({ captures: [{ captureId: capture.id, canRequestProviderRefund: true }] });
   const installation = await prisma.pluginInstallation.findFirstOrThrow({ where: { pluginSlug: slug } });
@@ -799,6 +792,10 @@ it('Phase 4 holds provider UNKNOWN exposure and queries only the original stable
   expect(await reconcileProviderRefundRequests('b11-refund')).toBe(1);
   const unknown = await present();
   expect(unknown.status).toBe('UNKNOWN');
+  expect(await balances()).toMatchObject({ captures: [{ captureId: capture.id, refunds: [{ providerRequestId: unknown.id, providerRequestStatus: 'UNKNOWN' }] }] });
+  const reloaded = await app.inject({ method: 'GET', url: `/api/v1/admin/orders/${item.id}/refund-requests/${unknown.id}`, headers: admin.authHeader });
+  expect(reloaded.statusCode).toBe(200);
+  expect(reloaded.json().data.request).toMatchObject({ id: unknown.id, status: 'UNKNOWN' });
   expect(await listOrderRefunds(item.id)).toMatchObject({ captures: [{ pendingRefundAmount: '1200', remainingRefundableAmount: '800' }] });
   await prisma.providerRefundRequest.update({ where: { id: unknown.id }, data: { nextReconcileAt: new Date(0) } });
   refundQueries.set(unknown.providerRequestKey, 'MISMATCH');
@@ -839,7 +836,7 @@ it('G/J elapsed lifetime never closes a v2 request; only a complete query suppli
     const request = await requests.take(value => value.kind === 'create' && value.body.orderId === item.id);
     const row = await prisma.payment.findFirstOrThrow({ where: { orderId: item.id } });
     await prisma.payment.update({ where: { id: row.id }, data: { createdAt: new Date(0) } });
-    await withPaymentTestClock(true, PAYMENT_SESSION_LIFETIME_MS + 1_000, () => queryPaymentByRequestKey(row.id));
+    await withCommerceTestClock(true, PAYMENT_SESSION_LIFETIME_MS + 1_000, () => queryPaymentByRequestKey(row.id));
     expect((await observer.query('SELECT status FROM payments WHERE id=$1', [row.id])).rows[0].status).toBe('PENDING');
     await expect(createPaymentSession(input(item.id))).rejects.toMatchObject({ code: 'PAYMENT_SESSION_STILL_CHARGEABLE' });
     sessions.get(request.result.sessionId)!.state = 'failed';
@@ -1012,7 +1009,7 @@ it('v2 H lease expiry and an exhausted query budget never declare an unknown out
     // so the test clock advances to the moment that the round scheduled.
     const scheduled = await prisma.payment.findUniqueOrThrow({ where: { id: row.id } });
     const offsetMs = Math.max(0, scheduled.nextReconcileAt.getTime() - Date.now()) + 1_000;
-    await withPaymentTestClock(true, offsetMs, () => reconcilePendingPayments({ minAgeMinutes: 0 }));
+    await withCommerceTestClock(true, offsetMs, () => reconcilePendingPayments({ minAgeMinutes: 0 }));
   }
   expect((await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('REQUIRES_REVIEW');
   expect(await prisma.paymentLedger.count({ where: { paymentId: row.id, eventType: 'FAILED' } })).toBe(0);

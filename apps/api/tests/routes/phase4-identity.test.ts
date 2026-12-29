@@ -5,6 +5,7 @@ import { env } from '@/config/env';
 import { createTestApp } from '../helpers/create-test-app';
 import { createUserWithToken } from '../helpers/auth';
 import { getTestPrisma } from '../helpers/db';
+import { restoreHistoricalOrder } from '../helpers/numbered-order';
 
 const db = getTestPrisma();
 const source = () => randomBytes(32).toString('base64url');
@@ -86,25 +87,42 @@ describe('Phase 4 guest identity and address books', () => {
   });
 
   it('binds claim to the verified email and revokes order access even when the guest session remains valid', async () => {
-    const session = source(), claim = source();
+    const session = source(), claim = source(), access = source();
     const guest = await db.checkoutGuestPrincipal.create({ data: { sessionDigest: hash(session), expiresAt: new Date(Date.now() + 600_000) } });
     const quote = await db.checkoutQuote.create({ data: {
       guestPrincipalId: guest.id, source: 'ITEMS', confirmationDigest: hash(source()), expiresAt: new Date(Date.now() + 600_000),
     } });
-    const order = await db.order.create({ data: {
+    const order = await restoreHistoricalOrder(db, { data: {
       orderNumber, guestPrincipalId: guest.id, checkoutQuoteId: quote.id, checkoutTerms: {},
       purchasePrincipalKey: `guest:${guest.id}`, idempotencyKey: 'phase4-identity-claim', idempotencyFingerprint: 'claim-fixture',
       customerEmail: buyer.user.email, subtotalAmount: 10, totalAmount: 10,
     } });
     await db.guestOrderCredential.create({ data: { orderId: order.id, purpose: 'CLAIM', digest: hash(claim), expiresAt: new Date(Date.now() + 60_000) } });
+    await db.guestOrderCredential.create({ data: { orderId: order.id, purpose: 'ACCESS', digest: hash(access), expiresAt: new Date(Date.now() + 60_000) } });
     const url = `/api/v1/orders/${order.id}`;
     const guestRead = () => app.inject({ method: 'GET', url: `${url}/guest`, headers: { 'x-checkout-guest': session } });
+    const advancedRead = (headers: Record<string, string> = {}) => app.inject({ method: 'GET', url: `${url}/guest/advanced`, headers });
     const attempt = (token: string, claimToken: string) => app.inject({ method: 'POST', url: `${url}/claim`, headers: auth(token), payload: { token: claimToken } });
     expect((await guestRead()).statusCode).toBe(200);
+    expect((await advancedRead()).statusCode).toBe(401);
+    expect((await advancedRead({ 'x-checkout-guest': source() })).statusCode).toBe(404);
+    const advanced = await advancedRead({ 'x-checkout-guest': session });
+    expect(advanced.statusCode, advanced.body).toBe(200);
+    expect(advanced.headers['cache-control']).toBe('private, no-store');
+    expect(advanced.json().data).toMatchObject({ orderId: order.id, evidence: 'HISTORICAL', units: [] });
+    expect(advanced.json().data.dimensions).not.toHaveProperty('commission');
+    expect((await advancedRead({ 'x-checkout-guest-access': access })).statusCode).toBe(200);
+    const paymentChannels = (headers: Record<string, string> = {}) => app.inject({ method: 'GET', url: `/api/v1/payments/orders/${order.id}/channels`, headers });
+    expect((await paymentChannels()).statusCode).toBe(401);
+    expect((await paymentChannels({ 'x-checkout-guest': source() })).statusCode).toBe(404);
+    expect((await paymentChannels({ 'x-checkout-guest-access': access })).json().data).toMatchObject({ orderId: order.id, latestAttempt: null });
     expect((await attempt(stranger.token, claim)).statusCode).toBe(404);
     const result = await Promise.all([attempt(buyer.token, claim), attempt(buyer.token, claim)]);
     expect(result.map(response => response.statusCode)).toEqual([200, 200]);
     expect((await guestRead()).statusCode).toBe(404);
+    expect((await advancedRead({ 'x-checkout-guest': session })).statusCode).toBe(404);
+    expect((await advancedRead({ 'x-checkout-guest-access': access })).statusCode).toBe(404);
+    expect((await paymentChannels({ 'x-checkout-guest-access': access })).statusCode).toBe(404);
     expect((await attempt(buyer.token, source())).statusCode).toBe(404);
     expect(await db.order.findUnique({ where: { id: order.id } })).toMatchObject({ userId: buyer.user.id, customerEmail: buyer.user.email });
     expect(await db.guestOrderCredential.count({ where: { orderId: order.id, usedAt: { not: null } } })).toBe(1);

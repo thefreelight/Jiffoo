@@ -3,7 +3,7 @@ import { CheckoutService } from '@/core/checkout/service';
 
 const mocks = vi.hoisted(() => ({ callContract: vi.fn(), resolveSingleProvider: vi.fn() }));
 vi.mock('@/core/cart/service', () => ({ CartService: {} }));
-vi.mock('@/core/settings/service', () => ({ systemSettingsService: {} }));
+vi.mock('@/core/settings/service', () => ({ systemSettingsService: { getSetting: async () => null } }));
 vi.mock('@/core/extensions/registry', () => ({
   createCheckoutProviderDiscovery: () => ({
     payment: async (selected?: string) => ['chosen', 'other'].filter(slug => !selected || slug === selected),
@@ -33,6 +33,7 @@ it('prices the chosen payment method and the authoritative tax once', async () =
   });
   expect(mocks.callContract.mock.calls.map(([slug, contract, , method]) => [slug, contract, method])).toEqual([
     ['chosen', 'payment', 'describe'],
+    ['other', 'payment', 'describe'],
     ['tax', 'tax', 'calculate'],
   ]);
   expect(mocks.resolveSingleProvider).toHaveBeenCalledExactlyOnceWith('tax');

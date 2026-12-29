@@ -219,12 +219,13 @@ export function useDeleteProduct() {
 }
 
 // Orders hooks
-export function useOrders(params: PaginationParams = {}, resolveDates?: () => Pick<PaginationParams, 'createdFrom' | 'createdTo'>) {
+export function useOrders(params: PaginationParams = {}, resolveDates?: () => Pick<PaginationParams, 'createdFrom' | 'createdTo'>, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.orders, params],
+    enabled,
     queryFn: async () => {
-      const { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, classification } = { ...params, ...resolveDates?.() };
-      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, params.paymentStatus, params.paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, ...(classification ? { classification } : {}) });
+      const { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, classification, unitStatus, shipmentStatus, refundStatus, promotionStatus } = { ...params, ...resolveDates?.() };
+      const response = await ordersApi.getAll(params.page, params.limit, params.status, params.search, params.paymentStatus, params.paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, unitStatus, shipmentStatus, refundStatus, promotionStatus, ...(classification ? { classification } : {}) });
       const data = unwrapApiResponse(response);
       return {
         data: data.items || [],
@@ -240,11 +241,12 @@ export function useOrders(params: PaginationParams = {}, resolveDates?: () => Pi
   });
 }
 
-export function useOrderStats() {
+export function useOrderStats(filter?: import('../order-list-state').OrderListFilter, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.orderStats,
+    queryKey: filter ? [...queryKeys.orderStats, filter] : queryKeys.orderStats,
+    enabled,
     queryFn: async () => {
-      const response = await ordersApi.getStats();
+      const response = await ordersApi.getStats(filter);
       return unwrapApiResponse(response) as OrderStatsData;
     },
     staleTime: 2 * 60 * 1000,

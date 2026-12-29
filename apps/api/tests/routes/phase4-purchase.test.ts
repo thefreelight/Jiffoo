@@ -9,6 +9,7 @@ import { clearFulfillmentPolicies, registerFulfillmentPolicy } from '@/core/shar
 import { createTestApp } from '../helpers/create-test-app';
 import { createUserWithToken } from '../helpers/auth';
 import { createTestProduct } from '../helpers/fixtures';
+import { truncateOrderFixtures } from '../helpers/db';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../packages/shared/contracts/phase4.fixtures.json', import.meta.url), 'utf8'));
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -58,7 +59,7 @@ describe('Phase 4 authoritative purchase', () => {
     await prisma.eventRecord.deleteMany({ where: { aggregateId: { in: ids } } });
     await prisma.inventoryAdjustment.deleteMany({ where: { referenceId: { in: ids } } });
     await prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids } } });
-    await prisma.order.deleteMany({ where: { id: { in: ids } } });
+    await truncateOrderFixtures();
     await prisma.checkoutQuote.deleteMany({ where: { id: { in: quoteIds } } });
     await prisma.cart.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.cart.deleteMany({ where: { guestPrincipalId: { in: guestIds } } });

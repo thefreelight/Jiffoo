@@ -149,8 +149,9 @@ export class CheckoutService {
       }
       throw new ApiError('SHIPPING_OPTION_UNAVAILABLE');
     }
-    const [paymentSlug] = await providers.payment(input.paymentMethod);
-    const payment = paymentSlug ? await this.describePayment(paymentSlug, currency) : null;
+    const paymentSlugs = await providers.payment();
+    const eligible = await Promise.all(paymentSlugs.map(async method => ({ method, description: await this.describePayment(method, currency) })));
+    const payment = eligible.find(candidate => candidate.method === input.paymentMethod)?.description;
     if (!payment) throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
     if (shipping) this.assertNonNegativePluginAmount(shipping.amountMinor, 'shipping');
     const tax = await this.calculateTax(currency, items, shipping?.amountMinor ?? 0, () => taxAddress, 'order');
@@ -158,7 +159,12 @@ export class CheckoutService {
     const amounts = tax ?? { pricesIncludeTax: false, lines: items.map((_, index) => ({ lineId: String(index), taxMinor: 0 })), totalTaxMinor: 0 };
     this.assertNonNegativePluginAmount(amounts.totalTaxMinor, 'tax');
     for (const line of amounts.lines) this.assertNonNegativePluginAmount(line.taxMinor, 'tax');
-    return { shipping: shipping ?? null, paymentAccount: payment.account, unpaidTimeoutMinutes: payment.unpaidTimeoutMinutes, tax: amounts };
+    const configured = await systemSettingsService.getSetting('checkout.paymentDeadlineMinutes');
+    const minutes = typeof configured === 'number' ? configured : 30;
+    if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440) throw new ApiError('VALIDATION_ERROR');
+    const paymentAccounts = eligible.flatMap(({ method, description }) => description?.account ? [{ method, account: description.account }] : [])
+      .sort((a, b) => a.method < b.method ? -1 : a.method > b.method ? 1 : 0);
+    return { shipping: shipping ?? null, paymentAccount: payment.account, paymentAccounts, unpaidTimeoutMinutes: minutes, tax: amounts };
   }
 
   private static async describePayment(slug: string, currency: string, timing?: CheckoutStageObserver): Promise<PaymentV2Output<'describe'> | null> {

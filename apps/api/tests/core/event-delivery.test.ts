@@ -20,7 +20,7 @@ import { hasEventHandler } from '@/core/extensions/runtime/contract-v1-runtime';
 import { eventRegistry, getPluginManifestIssues, type EventKey, type EventSubscription } from '@jiffoo/shared';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteTestUser } from '../helpers/auth';
-import { createTestProduct, deleteTestProduct } from '../helpers/fixtures';
+import { createTestOrderItem, createTestProduct, deleteTestProduct } from '../helpers/fixtures';
 import { checkoutTotal } from '../helpers/checkout-total';
 import { purchaseFromItems } from '../helpers/purchase';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
@@ -328,10 +328,9 @@ module.exports = { register(ctx) {
     const order = await createNumberedOrder(prisma, {
       data: {
         userId, status: 'PROCESSING', paymentStatus: 'PAID', subtotalAmount: 10, totalAmount: 10,
-        items: { create: { productId, variantId: variant.id, quantity: 1, unitPrice: 10, lineTotal: 10,
-          catalogSnapshot: { source: 'order-time', productId, variantId: variant.id, productName: 'Updated event product', variantName: variant.name, skuCode: variant.skuCode, variantAttributes: variant.attributes, productType: 'physical', productTypeData: null, productImages: [], productTranslations: {} } } },
       },
     });
+    await createTestOrderItem({ orderId: order.id, productId, variantId: variant.id, quantity: 1, price: 10 });
     const shipped = await app.inject({
       method: 'POST', url: `/api/v1/admin/orders/${order.id}/ship`,
       headers: { authorization: `Bearer ${options.adminToken}` },

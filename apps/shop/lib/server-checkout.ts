@@ -8,6 +8,7 @@ import { withAvailability } from './availability-boundary';
 import type { Cart, Order } from './checkout-types';
 import type { PageResult } from './catalog';
 import { CoreHttpError, coreAuthRejection, coreNotFound } from './core-errors';
+import { canReadOrderPaymentChannels, matchOrderPaymentChannels } from './order-payment-channels';
 
 async function readCustomerData<T>(path: string, signal?: AbortSignal): Promise<T | null> {
   const token = (await cookies()).get(ACCESS_COOKIE)?.value;
@@ -37,7 +38,14 @@ async function guestData<T>(path: string): Promise<T | null> {
 const readGuestCart = cache(() => guestData<Cart>('/cart'));
 export const guestCart = () => withAvailability(readGuestCart);
 export const guestOrder = (id: string) => withAvailability(() => guestData<Order>(`/orders/${encodeURIComponent(id)}/guest`));
+export const guestOrderProgress = (id: string) => withAvailability(() => guestData<unknown>(`/orders/${encodeURIComponent(id)}/guest/advanced`));
 export const customerOrder = (id: string, signal?: AbortSignal) => customerData<Order>(`/orders/${encodeURIComponent(id)}`, signal);
+export async function orderPaymentChoices(order: Order, guest = false) {
+  if (!canReadOrderPaymentChannels(order)) return;
+  const path = `/payments/orders/${encodeURIComponent(order.id)}/channels`;
+  const data = await (guest ? withAvailability(() => guestData<unknown>(path)) : customerData<unknown>(path));
+  return matchOrderPaymentChannels(order, data);
+}
 export const customerOrders = (page: number, status?: Order['status']) => {
   const query = new URLSearchParams({ page: String(page), limit: '10' });
   if (status) query.set('status', status);

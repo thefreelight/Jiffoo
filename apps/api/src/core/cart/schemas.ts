@@ -119,17 +119,12 @@ export const cartSchemas = {
   addToCart: {
     body: {
       type: 'object',
+      additionalProperties: false,
       required: ['productId'],
       properties: {
         productId: { type: 'string', description: 'Product ID to add to cart' },
         quantity: { type: 'integer', default: 1, minimum: 1, description: 'Quantity to add (default: 1)' },
         variantId: { type: 'string', description: 'Optional product variant ID' },
-        fulfillmentData: {
-          type: 'object',
-          nullable: true,
-          additionalProperties: true,
-          description: 'Supplier fulfillment payload such as cardUid or shippingAddress',
-        },
       },
     },
     response: { ...createTypedCrudResponses(cartSchema), 409: stockErrorSchema },

@@ -7,7 +7,7 @@ import { AlertTriangle, ExternalLink, MoreHorizontal, Package } from 'lucide-rea
 import { useLocale, useT } from 'shared/src/i18n/react';
 import { formatStoreTimestamp } from 'shared/store-time';
 import { useStoreDate } from '@/lib/store-time';
-import { useOrder, useOrderNeighbors, useDeliverOrder } from '@/lib/hooks/use-api';
+import { queryKeys, useOrder, useOrderNeighbors, useDeliverOrder } from '@/lib/hooks/use-api';
 import { orderListQuery } from '@/lib/order-list-state';
 import { classificationCopy, projectedClassification } from '@/lib/order-classification';
 import { useSavedListUrl } from '@/lib/hooks/use-list-state';
@@ -16,10 +16,14 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DetailNeighbors } from '@/components/list/DetailNeighbors';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { StatusShape, PaymentPill } from '@/components/orders/order-badges';
+import { noPaymentRequired, StatusShape, PaymentPill } from '@/components/orders/order-badges';
 import { CopyButton } from '@/components/orders/CopyButton';
 import { ShipOrderDialog } from '@/components/orders/ShipOrderDialog';
 import { OrderRefundsPanel } from '@/components/orders/OrderRefundsPanel';
+import { AdvancedOrderSection } from '@/components/orders/AdvancedOrderSection';
+import { AdvancedShipmentActions } from '@/components/orders/AdvancedShipmentActions';
+import { useQueryClient } from '@tanstack/react-query';
+import { orderExecutionHistoryKey, useAdvancedOrder } from '@/lib/advanced-order-api';
 import { PaymentReviewDialog } from '@/components/orders/PaymentReviewDialog';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 import { RecordPaymentDialog } from '@/components/orders/RecordPaymentDialog';
@@ -29,6 +33,8 @@ export default function OrderDetailPage() {
   const t = useT(), locale = useLocale(), { timezone } = useStoreDate();
   const text = (key: string, values?: Record<string, string | number>) => t('merchant.orders.detailView.' + key, values);
   const { data: order, isLoading, error, refetch } = useOrder(orderId);
+  const advanced = useAdvancedOrder(orderId, Boolean(order && !error));
+  const queryClient = useQueryClient();
   const deliverOrder = useDeliverOrder();
   const [shipOpen, setShipOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false), [paymentOpen, setPaymentOpen] = useState(false);
@@ -42,9 +48,10 @@ export default function OrderDetailPage() {
   if (error || !order) return <div role="alert" className="space-y-3"><p>{text('error')}</p><Button variant="outline" onClick={() => refetch()}>{text('retry')}</Button><div>{back}</div></div>;
   const timestamp = (value: string) => formatStoreTimestamp(value, timezone);
   const classification = projectedClassification(order);
-  const statusLabel = (status: string) => status === 'FAILED' ? text('failed') : t('merchant.orders.' + status.toLowerCase());
+  const statusLabel = (status: string) => status === 'FAILED' ? text('failed') : status === 'NOT_REQUIRED' ? noPaymentRequired(locale) : t('merchant.orders.' + status.toLowerCase());
   const reviews = order.paymentReviews?.filter(payment => payment.status === 'REQUIRES_REVIEW') ?? [];
   const actions = orderHeaderActions(order);
+  const historical = advanced.data?.evidence === 'HISTORICAL';
   const panel = 'overflow-hidden rounded-lg border border-border';
   const heading = 'border-b border-border px-4 py-3 text-[13px] font-semibold';
   const attention = 'space-y-3 rounded-lg border border-attention-line bg-attention-soft px-4 py-3.5 text-attention';
@@ -55,6 +62,18 @@ export default function OrderDetailPage() {
   const address = order.shippingAddress ? shippingAddressText(order.shippingAddress) : '';
   const neighborHref = (id: string) => '/' + locale + '/orders/' + id + (listUrl.includes('?') ? '?' + listUrl.split('?')[1] : '');
   const shippingActor = order.shipments?.length === 1 ? order.timeline.find(event => event.toStatus === 'SHIPPED' && event.fromStatus !== 'SHIPPED')?.actorType : null;
+  const unitLevel = advanced.data?.evidence === 'UNIT_LEVEL';
+  const shipmentPayment = advanced.data?.dimensions.payment.status;
+  const advancedShipments = unitLevel ? advanced.data?.shipments : undefined;
+  const shipments = advancedShipments ?? order.shipments ?? [];
+  const allocatedShipments = new Set(advancedShipments?.filter(shipment => shipment.unitIds.length > 0).map(shipment => shipment.id));
+  const refreshShipments = async () => {
+    const [detail, projection] = await Promise.all([refetch(), advanced.refetch()]);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.orders });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.orderStats });
+    void queryClient.invalidateQueries({ queryKey: orderExecutionHistoryKey(orderId) });
+    return !detail.error && !projection.error;
+  };
   const actorLabel = (actor: string | null) => text(actor === 'admin' ? 'actorAdmin' : actor === 'user' ? 'actorCustomer' : 'actorSystem');
   return <section className="mx-auto min-w-0 max-w-[760px] [&:not(:first-child)]:mt-6">
     <header className="sticky top-0 z-30 space-y-2.5 border-b border-border bg-ground px-4 pb-3.5 pt-4 sm:px-8">
@@ -73,8 +92,8 @@ export default function OrderDetailPage() {
             {actions.record && <DropdownMenuItem onSelect={() => setPaymentOpen(true)}>{text('recordPayment')}</DropdownMenuItem>}
             {actions.cancel && <DropdownMenuItem onSelect={() => setCancelOpen(true)}>{text('cancelOrder')}</DropdownMenuItem>}
           </DropdownMenuContent></DropdownMenu>}
-          {actions.ship && <Button className="h-8" onClick={() => setShipOpen(true)}>{text('shipOrder')}</Button>}
-          {actions.deliver && <Button className="h-8" disabled={deliverOrder.isPending} onClick={() => deliverOrder.mutate(order.id)}>{text('markDelivered')}</Button>}
+          {historical && actions.ship && <Button className="h-8" onClick={() => setShipOpen(true)}>{text('shipOrder')}</Button>}
+          {historical && actions.deliver && <Button className="h-8" disabled={deliverOrder.isPending} onClick={() => deliverOrder.mutate(order.id)}>{text('markDelivered')}</Button>}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-muted-foreground"><span className="inline-flex shrink-0 items-center gap-2 text-foreground"><StatusShape status={order.status} /><span className="shrink-0">{statusLabel(order.status)}</span></span><PaymentPill paymentStatus={order.paymentStatus} requiresPaymentReview={reviews.length > 0} /><span>{text('placed', { time: timestamp(order.createdAt) })}</span><span className="text-faint">{text('timezone', { timezone })}</span></div>
@@ -86,7 +105,8 @@ export default function OrderDetailPage() {
         {reviews.map(payment => <div key={payment.paymentId} className="space-y-3 border-t border-attention-line pt-3"><div className="flex flex-wrap items-center gap-2"><p className="min-w-[120px] flex-1 font-mono">{formatCurrency(payment.amount, payment.currency)}{payment.attemptNumber ? ' · ' + text('paymentAttempt', { count: payment.attemptNumber }) : ''}</p><Button variant="outline" className="h-[30px] border-attention-line bg-transparent text-attention" onClick={() => setReview({ paymentId: payment.paymentId, outcome: 'NOT_CHARGED' })}>{t('merchant.orders.review.closeNotCharged')}</Button><Button className="h-[30px]" onClick={() => setReview({ paymentId: payment.paymentId, outcome: 'PAID' })}>{t('merchant.orders.review.confirmPaid')}</Button></div>{payment.failureReason && <p className="break-all text-xs text-faint">{text('technicalReason', { code: payment.failureReason })}</p>}</div>)}
       </section>}
       {order.refundRequired && <section aria-label={text('refundNotice')} className={attention}><p>{text('refundNotice')}</p></section>}
-      <OrderRefundsPanel key={order.id} id={order.id} onRefresh={() => void refetch()} />
+      {historical ? <OrderRefundsPanel key={order.id} id={order.id} onRefresh={() => void refetch()} />
+        : <AdvancedOrderSection key={order.id} order={order} locale={locale} advanced={advanced} paymentLabel={statusLabel(advanced.data?.dimensions.payment.status ?? order.paymentStatus)} onRefresh={() => void refetch()} />}
       {order.paymentAttemptState === 'UNKNOWN' && <p role="status" className="rounded-lg border border-border bg-raised p-4 text-muted-foreground">{text('unknownPayment')}</p>}
       {order.status === 'CANCELLED' && <section aria-label={text('cancelledPanel')} className="space-y-1 rounded-lg border border-border bg-raised px-4 py-3.5 text-muted-foreground"><p className="text-foreground">{text('cancelled', { time: order.cancelledAt ? timestamp(order.cancelledAt) : '—' })}</p><p>{order.cancelReason ? text('cancelReasonLabel', { reason: order.cancelReason }) : text('noReason')}</p></section>}
       <section aria-labelledby="items-title" className={panel}><h2 id="items-title" className={heading}>{text('items')}</h2>
@@ -98,7 +118,11 @@ export default function OrderDetailPage() {
         <dl className="space-y-2 px-4 py-3">{(['subtotal', 'shipping', 'tax', 'total'] as const).map(key => <div key={key} className={cn('flex justify-between gap-4', key === 'total' && 'border-t border-border pt-2 font-semibold')}><dt className={key === 'total' ? '' : 'text-muted-foreground'}>{text(key)}{key === 'tax' && order.amounts.taxInclusive && (locale === 'en' ? ' ' : '') + text('included')}</dt><dd className="font-mono text-xs tabular-nums">{formatCurrency(order.amounts[key], order.currency)}</dd></div>)}<div className="flex justify-between gap-4 text-xs text-faint"><dt>{text('paymentMethod')}</dt><dd>{order.paymentMethod || '—'}</dd></div></dl>
       </section>
       <section aria-labelledby="shipments-title" className={panel}><h2 id="shipments-title" className={heading}>{text('shipments')}</h2>
-        {order.shipments?.length ? <div className="divide-y divide-border">{order.shipments.map(shipment => <div key={shipment.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3"><span>{shipment.carrier || '—'}</span><span className="break-all font-mono">{shipment.trackingNumber || '—'}</span>{shipment.trackingNumber && <><CopyButton value={shipment.trackingNumber} name={text('copyTracking')} label={text('copy')} /><Button asChild variant="outline" size="sm" className="h-[26px] px-2 text-xs"><a href={trackingUrl(shipment.trackingNumber, locale)} target="_blank" rel="noopener noreferrer" aria-label={text('trackAccessible')}>{text('track')}<ExternalLink aria-hidden="true" className="ml-1 size-2.5" /></a></Button></>}{shipment.shippedAt && <p className="basis-full text-xs text-faint">{text('shipped', { time: timestamp(shipment.shippedAt) })}{shippingActor && ' · ' + actorLabel(shippingActor)}</p>}{shipment.deliveredAt && <p className="basis-full text-xs text-faint">{text('delivered', { time: timestamp(shipment.deliveredAt) })}</p>}</div>)}</div>
+        {shipments.length ? <div className="divide-y divide-border">{shipments.map(shipment => <div key={shipment.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3"><span>{shipment.carrier || '—'}</span><span className="break-all font-mono">{shipment.trackingNumber || '—'}</span>{shipment.trackingNumber && <><CopyButton value={shipment.trackingNumber} name={text('copyTracking')} label={text('copy')} /><Button asChild variant="outline" size="sm" className="h-[26px] px-2 text-xs"><a href={trackingUrl(shipment.trackingNumber, locale)} target="_blank" rel="noopener noreferrer" aria-label={text('trackAccessible')}>{text('track')}<ExternalLink aria-hidden="true" className="ml-1 size-2.5" /></a></Button></>}{shipment.shippedAt && <p className="basis-full text-xs text-faint">{text('shipped', { time: timestamp(shipment.shippedAt) })}{shippingActor && ' · ' + actorLabel(shippingActor)}</p>}{shipment.deliveredAt && <p className="basis-full text-xs text-faint">{text('delivered', { time: timestamp(shipment.deliveredAt) })}</p>}
+          {unitLevel && <AdvancedShipmentActions orderId={order.id} shipment={shipment} locale={locale}
+            funded={allocatedShipments.has(shipment.id) && order.status !== 'CANCELLED' && ['PAID', 'REFUNDED', 'NOT_REQUIRED'].includes(shipmentPayment ?? '')}
+            refresh={refreshShipments} />}
+        </div>)}</div>
           : <p className="px-4 py-3.5 text-muted-foreground">{text(order.status === 'CANCELLED' ? 'unshippedCancelled' : actions.ship ? 'unshippedProcessing' : order.status === 'PENDING' && order.paymentStatus !== 'PAID' ? 'unshippedUnpaid' : 'unshippedOther')}</p>}
       </section>
       <section aria-labelledby="customer-title" className={panel}><h2 id="customer-title" className={heading}>{text('customerAddress')}</h2><dl className="px-4 py-1">

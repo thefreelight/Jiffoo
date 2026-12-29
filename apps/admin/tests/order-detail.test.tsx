@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import OrderDetailPage from '../app/[locale]/(themed)/orders/[id]/page';
 import { ShipOrderDialog } from '../components/orders/ShipOrderDialog';
@@ -10,6 +11,7 @@ import { merchant } from '../../../packages/shared/src/i18n/messages/en/merchant
 const state = vi.hoisted(() => ({ order: {} as any, neighbors: { position: 1, total: 1, previousId: null, nextId: null } as any, neighborReads: vi.fn(), cancel: vi.fn(), payment: vi.fn(), ship: vi.fn(), refund: vi.fn(), deliver: vi.fn(), pending: false, error: null as unknown, refetch: vi.fn() }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'order-1' }) }));
 vi.mock('../components/orders/OrderRefundsPanel', () => ({ OrderRefundsPanel: () => null }));
+vi.mock('../lib/advanced-order-api', () => ({ useAdvancedOrder: () => ({ data: { evidence: 'HISTORICAL', dimensions: { payment: { status: 'PAID' } } } }) }));
 vi.mock('next/link', () => ({ default: ({ children, ...props }: any) => <a {...props}>{children}</a> }));
 vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => (key: string, params?: Record<string, string | number>) => {
   const value = key.split('.').slice(1).reduce<any>((value, part) => value?.[part], merchant);
@@ -32,7 +34,8 @@ let root: Root | undefined;
 async function mount(element: React.ReactNode = <OrderDetailPage />) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const container = document.createElement('div'); document.body.append(container); root = createRoot(container);
-  await act(async () => root!.render(<StoreTimeProvider timezone="Asia/Shanghai" now="2026-10-13T00:00:00Z">{element}</StoreTimeProvider>));
+  const client = new QueryClient();
+  await act(async () => root!.render(<QueryClientProvider client={client}><StoreTimeProvider timezone="Asia/Shanghai" now="2026-10-13T00:00:00Z">{element}</StoreTimeProvider></QueryClientProvider>));
   return container;
 }
 function button(name: string, scope: ParentNode = document.body) {

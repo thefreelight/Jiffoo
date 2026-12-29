@@ -13,6 +13,7 @@ import { ApiError } from '@/utils/api-errors';
  */
 
 import { prisma } from '@/config/database';
+import { commerceClockOffsetMs } from '@/core/shared/commerce-clock';
 import { readCustomerRefundView } from '@/core/payment/customer-refund-view';
 import { purchaseReturnTarget } from '@/core/plugin-pages/service';
 import { Prisma, OrderStatus as PrismaOrderStatus, OrderPaymentStatus as PrismaOrderPaymentStatus } from '@prisma/client';
@@ -316,6 +317,7 @@ export class OrderService {
         }));
       }
       await PaymentService.cancelPendingForOrder(tx, orderId);
+      await tx.fulfillmentUnit.updateMany({ where: { orderId, status: 'WAITING_FUNDS' }, data: { status: 'CANCELLED', revision: { increment: 1 } } });
       if (order.checkoutQuoteId) await releasePromotionReservations(tx, orderId, new Date());
 
       const updated = await tx.order.update({
@@ -367,11 +369,11 @@ export class OrderService {
       // the expired orders and the predicate of the write agree on the moment
       // the order expired. The application clock is never compared with the
       // clock of the selection.
-      const [clock] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now`;
-      const now = clock?.now ?? new Date();
+      const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`
+        SELECT (clock_timestamp() + ${commerceClockOffsetMs()} * interval '1 millisecond') AT TIME ZONE 'UTC' AS now`;
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM public.orders WHERE status = ${Prisma.raw(`'${OrderStatus.PENDING}'`)} AND "paymentStatus" = ${Prisma.raw(`'${PaymentStatus.PENDING}'`)}
-          AND "unpaidExpiresAt" < clock_timestamp() AT TIME ZONE 'UTC'
+        SELECT id FROM public.orders WHERE status = 'PENDING' AND "paymentStatus" IN ('PENDING', 'FAILED')
+          AND "unpaidExpiresAt" <= (${now}::timestamptz AT TIME ZONE 'UTC')
         ORDER BY "unpaidExpiresAt", id LIMIT ${limit} FOR UPDATE SKIP LOCKED
       `;
       const expiredOrders = await tx.order.findMany({ where: { id: { in: locked.map(row => row.id) } }, include: { items: true } });
@@ -379,7 +381,7 @@ export class OrderService {
       for (const order of expiredOrders) {
         assertOrderTransition(order.status, OrderStatus.CANCELLED, order.paymentStatus);
         const result = await tx.order.updateMany({
-          where: { id: order.id, status: OrderStatus.PENDING, paymentStatus: PaymentStatus.PENDING, unpaidExpiresAt: { lt: now } },
+          where: { id: order.id, status: OrderStatus.PENDING, paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] }, unpaidExpiresAt: { lte: now } },
           data: { status: OrderStatus.CANCELLED, cancelReason: 'unpaid timeout', cancelledAt: now },
         });
         if (result.count === 0) continue;
@@ -391,6 +393,7 @@ export class OrderService {
           metadata: { orderNumber: order.orderNumber },
         }));
         await PaymentService.cancelPendingForOrder(tx, order.id);
+        await tx.fulfillmentUnit.updateMany({ where: { orderId: order.id, status: 'WAITING_FUNDS' }, data: { status: 'CANCELLED', revision: { increment: 1 } } });
         if (order.checkoutQuoteId) await releasePromotionReservations(tx, order.id, now);
         await recordOrderStatusHistory(tx, {
           orderId: order.id,

@@ -18,7 +18,7 @@ import { adminOrderSchemas } from '@/core/admin/order-management/schemas';
 import { adminDashboardSchemas } from '@/core/admin/dashboard/schemas';
 
 const orderStatuses = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'];
-const paymentStatuses = ['PENDING', 'PAID', 'FAILED', 'REFUNDED'];
+const paymentStatuses = ['PENDING', 'PAID', 'FAILED', 'REFUNDED', 'NOT_REQUIRED'];
 const shipmentStatuses = ['PENDING', 'SHIPPED', 'DELIVERED', 'FAILED', 'CANCELLED'];
 const fulfillmentStatuses = ['pending', 'processing', 'shipped', 'delivered', 'failed'];
 

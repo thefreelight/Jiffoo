@@ -77,10 +77,14 @@ export class CacheService {
   // the write. A write that commits while the reader queries bumps the version,
   // so the entry the reader stores lands under the old key, which no reader
   // asks for any more, instead of under the new key of the fresh data.
+  private static orderListFilterKey(filters?: Record<string, unknown>): string {
+    return filters ? JSON.stringify(Object.fromEntries(Object.keys(filters).sort().map(key => [key, filters[key]]))) : 'all';
+  }
+
   static async getOrderList(page: number, limit: number, filters?: any, version?: number): Promise<any | null> {
     const listVersion = version ?? await this.getOrderVersion();
-    const filterKey = filters ? JSON.stringify(filters) : 'all';
-    const listKey = `${this.PREFIXES.ORDER}list:order-number-v1:v${listVersion}:${page}:${limit}:${Buffer.from(filterKey).toString('base64')}`;
+    const filterKey = this.orderListFilterKey(filters);
+    const listKey = `${this.PREFIXES.ORDER}list:order-number-v2:v${listVersion}:${page}:${limit}:${Buffer.from(filterKey).toString('base64')}`;
     return await redisCache.get(listKey);
   }
 
@@ -94,8 +98,8 @@ export class CacheService {
    */
   static async setOrderList(page: number, limit: number, data: any, filters?: any, ttl: number = 120, version?: number): Promise<boolean> {
     const listVersion = version ?? await this.getOrderVersion();
-    const filterKey = filters ? JSON.stringify(filters) : 'all';
-    const listKey = `${this.PREFIXES.ORDER}list:order-number-v1:v${listVersion}:${page}:${limit}:${Buffer.from(filterKey).toString('base64')}`;
+    const filterKey = this.orderListFilterKey(filters);
+    const listKey = `${this.PREFIXES.ORDER}list:order-number-v2:v${listVersion}:${page}:${limit}:${Buffer.from(filterKey).toString('base64')}`;
     return await redisCache.set(listKey, data, ttl);
   }
 

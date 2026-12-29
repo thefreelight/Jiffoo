@@ -10,6 +10,13 @@ it('builds the same filter and sort from the saved URL, excluding pagination and
   expect(orderListQuery('/en/orders?sortBy=bad&sortOrder=bad&payment=paid', 'UTC')).toMatchObject({ sortBy: 'createdAt', sortOrder: 'desc', paymentStatus: 'PAID' });
   expect(() => orderListQuery('/en/orders?date=custom&start=2026-10-14&end=2026-10-13', 'UTC')).toThrow();
 });
+it('retains all four dimension filters from a saved list without forwarding invalid values', () => {
+  const url = '/en/orders?unitStatus=UNKNOWN&shipmentStatus=PENDING&refundStatus=COMPLETED&promotionStatus=RELEASED';
+  expect(orderListQuery(url, 'UTC')).toMatchObject({
+    unitStatus: 'UNKNOWN', shipmentStatus: 'PENDING', refundStatus: 'COMPLETED', promotionStatus: 'RELEASED',
+  });
+  expect(orderListQuery('/en/orders?unitStatus=SHIPPED', 'UTC')).not.toHaveProperty('unitStatus');
+});
 it('encodes tracking values and uses zh-cn only for simplified Chinese', () => {
   for (const locale of ['en', 'zh-Hans', 'zh-Hant']) expect(trackingUrl('SF 12/#?&中文', locale)).toBe('https://t.17track.net/' + (locale === 'zh-Hans' ? 'zh-cn' : 'en') + '#nums=SF%2012%2F%23%3F%26%E4%B8%AD%E6%96%87');
 });

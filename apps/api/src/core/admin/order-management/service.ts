@@ -19,7 +19,7 @@ import { recordOfflineRefund } from '@/core/payment/refunds';
 import { lockOrder, lockPayment } from '@/core/shared/locks';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
-import { orderWhere, orderSort, type OrderFilter, type OrderSort } from './list-query';
+import { orderDimensionFilterValues, orderWhere, orderSort, type OrderDimension, type OrderFilter, type OrderSort } from './list-query';
 import { assertOrderPaymentAccount } from '@/core/payment/order-account-policy';
 import type { PaymentAccountIdentity } from '@jiffoo/shared';
 
@@ -41,6 +41,7 @@ export function paymentReviewWhere(): Prisma.PaymentWhereInput {
 
 type OrderStatsResult = {
   statusCounts: Record<string, number>;
+  dimensionCounts: Record<OrderDimension, Record<string, number>>;
   classificationCounts: Record<'NORMAL' | 'GIFT' | 'TEST' | 'UNCLASSIFIED', number>;
   paymentReviewCount: number;
   metrics: {
@@ -95,7 +96,7 @@ export class AdminOrderService {
     return this.getOrderById(orderId);
   }
 
-  static async getOrderStats(): Promise<OrderStatsResult> {
+  static async getOrderStats(filter: OrderFilter = {}): Promise<OrderStatsResult> {
     // The statistics aggregate the whole orders table, so the result is
     // cached. The key carries the order cache version, so a write that bumps
     // the version changes the key and the statistics are recomputed. The
@@ -107,15 +108,25 @@ export class AdminOrderService {
       systemSettingsService.getTimezone(),
       CacheService.getOrderVersion(),
     ]);
-    const cacheKey = `stats:admin-order-stats:v2:order-v${cacheVersion}:${currency}:${timezone}`;
+    const base = orderWhere(filter);
+    const within = (where: Prisma.OrderWhereInput = {}): Prisma.OrderWhereInput => Object.keys(base).length ? { AND: [base, where] } : where;
+    const count = (where?: Prisma.OrderWhereInput) => prisma.order.count({ where: within(where) });
+    const cacheKey = `stats:admin-order-stats:v4:order-v${cacheVersion}:${currency}:${timezone}:${encodeURIComponent(JSON.stringify(base))}`;
     const cached = await CacheService.get<OrderStatsResult>(cacheKey);
     if (cached) return cached;
 
-    const [statusGroups, paymentReviewCount, classificationGroups] = await Promise.all([
-      prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
-      prisma.order.count({ where: { payments: { some: paymentReviewWhere() } } }),
-      prisma.order.groupBy({ by: ['classification'], _count: { _all: true } }),
-    ]);
+    const { statusGroups, paymentReviewCount, classificationGroups, dimensionCounts } = await prisma.$transaction(async tx => {
+      const dimensions = Object.keys(orderDimensionFilterValues) as OrderDimension[];
+      const counts = await Promise.all(dimensions.map(async dimension => [dimension, Object.fromEntries(await Promise.all(
+        orderDimensionFilterValues[dimension].map(async status => [status, await tx.order.count({ where: within(orderWhere({ [dimension]: status })) })]),
+      ))] as const));
+      return {
+        statusGroups: await tx.order.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
+        paymentReviewCount: await tx.order.count({ where: within({ payments: { some: paymentReviewWhere() } }) }),
+        classificationGroups: await tx.order.groupBy({ by: ['classification'], where: base, _count: { _all: true } }),
+        dimensionCounts: Object.fromEntries(counts) as OrderStatsResult['dimensionCounts'],
+      };
+    }, { isolationLevel: 'RepeatableRead' });
     const statusCounts = Object.fromEntries(Object.values(PrismaOrderStatus).map(status => [status, 0]));
     for (const group of statusGroups) statusCounts[group.status] = group._count._all;
     const classificationCounts = { NORMAL: 0, GIFT: 0, TEST: 0, UNCLASSIFIED: 0 };
@@ -141,49 +152,50 @@ export class AdminOrderService {
       yesterdayRevenue,
       historicalUnclassifiedRevenue,
     ] = await Promise.all([
-      prisma.order.count(),
+      count(),
       prisma.order.aggregate({
         _sum: { totalAmount: true },
-        where: {
+        where: within({
           ...salesWhere,
           status: { notIn: closedOrderStatuses() },
-        },
+        }),
       }),
-      prisma.order.count({ where: salesWhere }),
-      prisma.order.count({ where: { status: OrderStatus.SHIPPED } }),
-      prisma.order.count({ where: { status: OrderStatus.REFUNDED } }),
-      prisma.order.count({ where: { createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
-      prisma.order.count({ where: { ...salesWhere, createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { ...salesWhere, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: OrderStatus.SHIPPED, createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: OrderStatus.SHIPPED, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: OrderStatus.REFUNDED, createdAt: { gte: startOfTodayUtc } } }),
-      prisma.order.count({ where: { status: OrderStatus.REFUNDED, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } } }),
+      count(salesWhere),
+      count({ status: OrderStatus.SHIPPED }),
+      count({ status: OrderStatus.REFUNDED }),
+      count({ createdAt: { gte: startOfTodayUtc } }),
+      count({ createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }),
+      count({ ...salesWhere, createdAt: { gte: startOfTodayUtc } }),
+      count({ ...salesWhere, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }),
+      count({ status: OrderStatus.SHIPPED, createdAt: { gte: startOfTodayUtc } }),
+      count({ status: OrderStatus.SHIPPED, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }),
+      count({ status: OrderStatus.REFUNDED, createdAt: { gte: startOfTodayUtc } }),
+      count({ status: OrderStatus.REFUNDED, createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc } }),
       prisma.order.aggregate({
         _sum: { totalAmount: true },
-        where: {
+        where: within({
           ...salesWhere,
           status: { notIn: closedOrderStatuses() },
           createdAt: { gte: startOfTodayUtc },
-        },
+        }),
       }),
       prisma.order.aggregate({
         _sum: { totalAmount: true },
-        where: {
+        where: within({
           ...salesWhere,
           status: { notIn: closedOrderStatuses() },
           createdAt: { gte: startOfYesterdayUtc, lt: startOfTodayUtc },
-        },
+        }),
       }),
       prisma.order.aggregate({
         _sum: { totalAmount: true },
-        where: { ...salesWhere, classification: null, status: { notIn: closedOrderStatuses() } },
+        where: within({ ...salesWhere, classification: null, status: { notIn: closedOrderStatuses() } }),
       }),
     ]);
 
     const result: OrderStatsResult = {
       statusCounts,
+      dimensionCounts,
       classificationCounts,
       paymentReviewCount,
       metrics: {
@@ -212,7 +224,7 @@ export class AdminOrderService {
    * Get orders list - flattened response for UI display
    * Returns: { items: [...], pagination: {...} }
    */
-  static async getOrders(page = 1, limit = 20, status?: string, search?: string, paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED', paymentReview?: 'required', options: OrderSort & Pick<OrderFilter, 'createdFrom' | 'createdTo' | 'customerId' | 'statuses' | 'classification'> = {}) {
+  static async getOrders(page = 1, limit = 20, status?: string, search?: string, paymentStatus?: OrderFilter['paymentStatus'], paymentReview?: 'required', options: OrderSort & Omit<OrderFilter, 'status' | 'search' | 'paymentStatus' | 'paymentReview'> = {}) {
     const skip = (page - 1) * limit;
     const where = orderWhere({ status, search, paymentStatus, paymentReview, ...options });
     const searchText = search?.trim();
@@ -608,6 +620,8 @@ export class AdminOrderService {
     trackingNumber: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
   }) {
+    const source = await prisma.order.findUnique({ where: { id: orderId }, select: { advancedOrderVersion: true } });
+    if (source?.advancedOrderVersion === 1) throw new ApiError('INVALID_ORDER_TRANSITION');
     const fulfillment = await OrderService.requestFulfilment(orderId);
     await prisma.$transaction(async (tx) => {
       await OrderService.shipOrder(tx, {
@@ -627,6 +641,8 @@ export class AdminOrderService {
 
   static async deliverOrder(orderId: string) {
     await prisma.$transaction(async (tx) => {
+      const source = await tx.order.findUnique({ where: { id: orderId }, select: { advancedOrderVersion: true } });
+      if (source?.advancedOrderVersion === 1) throw new ApiError('INVALID_ORDER_TRANSITION');
       await OrderService.deliverOrder(tx, { orderId });
     });
     await CacheService.incrementOrderVersion({ scope: 'admin.order-management', reference: orderId });

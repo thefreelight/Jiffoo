@@ -1,26 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type Payment } from '@prisma/client';
-import { PLUGIN_CONTRACT_VERSIONS, type PaymentFact, type PaymentV2Output } from '@jiffoo/shared';
+import { PLUGIN_CONTRACT_VERSIONS, type OrderPaymentChannels, type PaymentFact, type PaymentV2Output } from '@jiffoo/shared';
 import { prisma } from '@/config/database';
 import { ApiError, type ErrorCode } from '@/utils/api-errors';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { redactPluginFailure } from '@/core/extensions/runtime/failure';
 import { emitEvent, type EventTransaction } from '@/infra/events/emit';
-import { readPayableOrder, readPaymentOrderCurrency, recordPaymentAttempt } from '@/core/order/payment-boundary';
+import { paymentOrderRejection, readOwnedPaymentOrder, readPayableOrder, readPaymentOrderCurrency, recordPaymentAttempt } from '@/core/order/payment-boundary';
 import { lockOrder, lockPayment } from '@/core/shared/locks';
 import { paymentNow, PAYMENT_SESSION_LIFETIME_MS } from './clock';
 import { decimalToMinor } from '@/core/shared/money';
 import { observePaymentReservationForTest } from './session-test-control';
-import { bindPaymentProviderAccount } from './provider-account';
-import { assertOrderPaymentAccount } from './order-account-policy';
+import { bindPaymentProviderAccount, describePaymentProviderAccount } from './provider-account';
+import { assertOrderPaymentAccount, frozenOrderPaymentMethods } from './order-account-policy';
+import { getDefaultInstance } from '@/core/extensions/registry';
 import { observePaymentFact } from './observations';
 import { paymentAttemptStatusSets, writePaymentAudit } from './service';
 import { CacheService } from '@/core/cache/service';
 import { LoggerService } from '@/core/logger/unified-logger';
 import { phase4Core } from '@/core/shared/phase4-boundaries';
+import { queryPaymentByRequestKey } from './reconciliation';
 import type { GuestAccess, Phase4CoreCapabilities } from '@/phase4-core-capabilities';
 
 type SessionInput = { orderId: string; userId: string | null; email: string; guestAccess?: GuestAccess; pluginSlug: string; idempotencyKey?: string; returnUrl: string; cancelUrl: string };
+type PaymentBuyerInput = Pick<SessionInput, 'orderId' | 'userId' | 'email' | 'guestAccess'>;
 
 async function authorizeSessionBuyer(tx: Parameters<Phase4CoreCapabilities['requireGuestOrderAccess']>[0], input: Pick<SessionInput, 'orderId' | 'userId' | 'email' | 'guestAccess'>) {
   if (input.userId) return { id: input.userId, email: input.email };
@@ -136,35 +139,137 @@ async function describeSessionCreationFailure(slug: string, error: unknown): Pro
 const PAYMENT_SESSION_TRANSACTION_MAX_WAIT_MS = 10_000;
 const PAYMENT_SESSION_TRANSACTION_TIMEOUT_MS = 30_000;
 
-export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug' | 'idempotencyKey'>) {
+async function reconcilePreviousAttempt(input: Pick<SessionInput, 'orderId' | 'userId' | 'email' | 'guestAccess'>) {
+  await authorizeSessionBuyer(prisma, input);
+  const order = await readPaymentOrderCurrency(prisma, input.orderId, input.userId);
+  if (order?.advancedOrderVersion !== 1) return;
+  const previous = await prisma.payment.findFirst({ where: { orderId: input.orderId }, orderBy: { attemptNumber: 'desc' } });
+  if (!previous || previous.claimToken) return;
+  const now = await paymentNow(prisma);
+  if (previous.status !== 'UNKNOWN' && !(previous.status === 'PENDING' && previous.expiresAt && previous.expiresAt <= now)) return;
+  // No order lock is held while reading from the original provider.
+  try { await queryPaymentByRequestKey(previous.id); }
+  catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    // Reservation below re-reads under the order lock and refuses an unresolved previous attempt.
+  }
+}
+
+function newAttemptRejection(previous: Payment): ErrorCode | null {
+  const sets = paymentAttemptStatusSets();
+  const previousError = sets.previousAttemptErrorCodes[previous.status];
+  if (previousError) return previousError;
+  if (previous.status === 'SUCCEEDED') return 'ORDER_ALREADY_PAID';
+  const adminClosed = sets.adminClosedStatuses.includes(previous.status) && previous.reviewResolution === 'NOT_CHARGED';
+  if ((!previous.closureObservationId || !previous.closedAt) && !adminClosed) return 'PAYMENT_SESSION_STILL_CHARGEABLE';
+  return sets.closedPreviousAttemptErrorCodes[previous.status];
+}
+
+function validateRestoredSession(payment: Payment) {
+  const restored = response(payment);
+  if (restored.action.type === 'redirect') {
+    let url: URL;
+    try { url = new URL(restored.action.url); } catch { throw new ApiError('PAYMENT_REQUIRES_REVIEW'); }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+  } else if (restored.action.type !== 'instructions' || typeof restored.action.text !== 'string' || !restored.action.text.trim()) {
+    throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+  }
+  return restored;
+}
+
+export async function readOrderChannelPolicy(input: PaymentBuyerInput) {
+  return prisma.$transaction(async tx => {
+    await authorizeSessionBuyer(tx, input);
+    const order = await readOwnedPaymentOrder(tx, input.orderId, input.userId);
+    return { advanced: order.advancedOrderVersion === 1, methods: frozenOrderPaymentMethods(order) };
+  }, { isolationLevel: 'RepeatableRead' });
+}
+
+export async function readOrderPaymentChannels(input: PaymentBuyerInput): Promise<OrderPaymentChannels> {
+  const { order, previous, now, account } = await prisma.$transaction(async tx => {
+    await authorizeSessionBuyer(tx, input);
+    const order = await readOwnedPaymentOrder(tx, input.orderId, input.userId);
+    const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
+    const account = previous && (order.checkoutQuoteId || order.classification === 'TEST')
+      ? await tx.paymentProviderAccount.findUnique({ where: { providerKey: previous.providerKey } }) : null;
+    return { order, previous, account, now: await paymentNow(tx) };
+  }, { isolationLevel: 'RepeatableRead' });
+  const orderReason = paymentOrderRejection(order, now);
+  const startReason = orderReason ?? (previous ? newAttemptRejection(previous) : null);
+  const sessionStatus = !previous?.sessionId ? 'NONE' : !previous.expiresAt || previous.expiresAt <= now ? 'EXPIRED'
+    : previous.status !== 'PENDING' || !previous.actionJson || orderReason ? 'UNAVAILABLE' : 'AVAILABLE';
+  let recovery: OrderPaymentChannels['recovery'] = { status: 'BLOCKED', reason: orderReason ?? 'ORDER_NOT_PAYABLE' };
+  if (!orderReason && previous) {
+    if (sessionStatus === 'AVAILABLE') {
+      try {
+        if (order.advancedOrderVersion !== 1 && previous.paymentMethod !== order.paymentMethod) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+        if (order.checkoutQuoteId || order.classification === 'TEST') {
+          if (!account) throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' }, previous.paymentMethod);
+        }
+        validateRestoredSession(previous);
+        recovery = { status: 'AVAILABLE', reason: null };
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        recovery = { status: 'BLOCKED', reason: error.code };
+      }
+    } else if (order.advancedOrderVersion === 1 && !previous.claimToken && (previous.status === 'UNKNOWN' ||
+      (previous.status === 'PENDING' && previous.expiresAt && previous.expiresAt <= now))) {
+      recovery = { status: 'QUERY_REQUIRED', reason: newAttemptRejection(previous) };
+    } else {
+      recovery = { status: 'BLOCKED', reason: newAttemptRejection(previous) ?? 'ORDER_NOT_PAYABLE' };
+    }
+  }
+  const channels = await Promise.all(frozenOrderPaymentMethods(order).map(async pluginSlug => {
+    let displayName = pluginSlug;
+    let reason = startReason;
+    if (!reason) {
+      try {
+        const installation = await getDefaultInstance(pluginSlug);
+        if (!installation?.enabled || installation.deletedAt || installation.taskDependencyUnavailable) throw new ApiError('PLUGIN_DISABLED');
+        const description = await describePaymentProviderAccount(pluginSlug, order.currency);
+        displayName = description.displayName;
+        assertOrderPaymentAccount(order, description.account, pluginSlug);
+        if (!description.supportedCurrencies.includes(order.currency)) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        reason = error.code;
+      }
+    }
+    return { pluginSlug, displayName, eligible: reason === null, reason };
+  }));
+  return { orderId: order.id, currency: order.currency, deadline: order.unpaidExpiresAt?.toISOString() ?? null, channels, recovery,
+    latestAttempt: previous ? { paymentId: previous.id, pluginSlug: previous.paymentMethod, attemptNumber: previous.attemptNumber,
+      status: previous.status, expiresAt: previous.expiresAt?.toISOString() ?? null,
+      sessionStatus: sessionStatus === 'AVAILABLE' && recovery.status !== 'AVAILABLE' ? 'UNAVAILABLE' : sessionStatus } : null };
+}
+
+export async function resumePaymentSession(input: Omit<SessionInput, 'pluginSlug' | 'idempotencyKey'> & { existingOnly?: boolean }) {
+  await reconcilePreviousAttempt(input);
   const selection = await prisma.$transaction(async tx => {
     await lockOrder(tx, input.orderId);
     await authorizeSessionBuyer(tx, input);
     const order = await readPayableOrder(tx, input.orderId, input.userId);
+    const now = await paymentNow(tx);
+    if (order.advancedOrderVersion === 1 && order.unpaidExpiresAt && order.unpaidExpiresAt <= now) throw new ApiError('ORDER_NOT_PAYABLE');
     const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
     if (previous) {
-      if (previous.paymentMethod !== order.paymentMethod) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+      if (order.advancedOrderVersion !== 1 && previous.paymentMethod !== order.paymentMethod) throw new ApiError('PAYMENT_METHOD_MISMATCH');
       const error = paymentAttemptStatusSets().previousAttemptErrorCodes[previous.status];
       if (error) throw new ApiError(error);
       if (previous.status === 'PENDING') {
         if (order.checkoutQuoteId || order.classification === 'TEST') {
           const account = await tx.paymentProviderAccount.findUniqueOrThrow({ where: { providerKey: previous.providerKey } });
-          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' });
+          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' }, previous.paymentMethod);
         }
         if (!previous.expiresAt || previous.expiresAt <= await paymentNow(tx)) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
-        const restored = response(previous);
-        if (restored.action.type === 'redirect') {
-          let url: URL;
-          try { url = new URL(restored.action.url); } catch { throw new ApiError('PAYMENT_REQUIRES_REVIEW'); }
-          if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new ApiError('PAYMENT_REQUIRES_REVIEW');
-        } else if (restored.action.type !== 'instructions' || typeof restored.action.text !== 'string' || !restored.action.text.trim()) {
-          throw new ApiError('PAYMENT_REQUIRES_REVIEW');
-        }
-        return { restored };
+        return { restored: validateRestoredSession(previous) };
       }
       if (previous.status === 'SUCCEEDED') throw new ApiError('ORDER_ALREADY_PAID');
-      if (!previous.closureObservationId || !previous.closedAt) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
+      const adminClosed = paymentAttemptStatusSets().adminClosedStatuses.includes(previous.status) && previous.reviewResolution === 'NOT_CHARGED';
+      if ((!previous.closureObservationId || !previous.closedAt) && !adminClosed) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
     }
+    if (input.existingOnly) throw new ApiError('ORDER_NOT_PAYABLE');
     return { pluginSlug: order.paymentMethod, idempotencyKey: `resume:${order.id}:${order.paymentAttempts + 1}` };
   });
   if ('restored' in selection) return selection.restored;
@@ -176,21 +281,28 @@ export async function createPaymentSession(input: SessionInput) {
   await authorizeSessionBuyer(prisma, input);
   const orderIdentity = await readPaymentOrderCurrency(prisma, input.orderId, input.userId);
   if (!orderIdentity) throw new ApiError('NOT_FOUND');
-  const { account } = await bindPaymentProviderAccount(input.pluginSlug, orderIdentity.currency, account => assertOrderPaymentAccount(orderIdentity, account));
+  if (orderIdentity.advancedOrderVersion === 1) await reconcilePreviousAttempt(input);
+  const { account } = await bindPaymentProviderAccount(input.pluginSlug, orderIdentity.currency, account => assertOrderPaymentAccount(orderIdentity, account, input.pluginSlug));
   const accountIdentity = { namespace: account.namespace, merchantAccount: account.merchantAccount, environment: account.environment as 'live' | 'test' };
-  assertOrderPaymentAccount(orderIdentity, accountIdentity);
+  assertOrderPaymentAccount(orderIdentity, accountIdentity, input.pluginSlug);
   const requestKey = input.idempotencyKey?.trim() || randomUUID();
   const reservation = await prisma.$transaction(async tx => {
     await lockOrder(tx, input.orderId);
     const customer = await authorizeSessionBuyer(tx, input);
     const order = await readPayableOrder(tx, input.orderId, input.userId);
-    if (order.paymentMethod !== input.pluginSlug) throw new ApiError('PAYMENT_METHOD_MISMATCH');
-    assertOrderPaymentAccount(order, accountIdentity);
+    if (order.advancedOrderVersion !== 1 && order.paymentMethod !== input.pluginSlug) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+    assertOrderPaymentAccount(order, accountIdentity, input.pluginSlug);
+    const now = await paymentNow(tx);
+    const orderDeadline = order.advancedOrderVersion === 1 ? order.unpaidExpiresAt?.getTime() : undefined;
+    if (orderDeadline !== undefined && orderDeadline <= now.getTime()) throw new ApiError('ORDER_NOT_PAYABLE');
     const existing = await tx.payment.findUnique({ where: { idempotencyKey: requestKey } });
     if (existing) {
       if (existing.orderId !== order.id || existing.paymentMethod !== input.pluginSlug || existing.providerKey !== account.providerKey) throw new ApiError('PAYMENT_IDEMPOTENCY_CONFLICT');
       const replayError = paymentAttemptStatusSets().replayErrorCodes[existing.status];
       if (replayError) throw new ApiError(replayError);
+      if (order.advancedOrderVersion === 1 && existing.status === 'PENDING' && (!existing.expiresAt || existing.expiresAt <= now)) {
+        throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
+      }
       // A committed session without its confirmation event is repaired by the
       // replay, so the customer receives the confirmation of the session.
       await repairOrderConfirmationEvent(tx, { orderId: order.id, payment: existing, userId: input.userId });
@@ -198,19 +310,14 @@ export async function createPaymentSession(input: SessionInput) {
     }
     const previous = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { attemptNumber: 'desc' } });
     if (previous) {
-      const sets = paymentAttemptStatusSets();
-      const previousError = sets.previousAttemptErrorCodes[previous.status];
-      if (previousError) throw new ApiError(previousError);
-      const adminClosed = sets.adminClosedStatuses.includes(previous.status) && previous.reviewResolution === 'NOT_CHARGED';
-      if ((!previous.closureObservationId || !previous.closedAt) && !adminClosed) throw new ApiError('PAYMENT_SESSION_STILL_CHARGEABLE');
-      const closedError = sets.closedPreviousAttemptErrorCodes[previous.status];
-      if (closedError) throw new ApiError(closedError);
+      const reason = newAttemptRejection(previous);
+      if (reason) throw new ApiError(reason);
     }
-    const now = await paymentNow(tx), attemptNumber = order.paymentAttempts + 1;
+    const attemptNumber = order.paymentAttempts + 1;
     const payment = await tx.payment.create({ data: {
       orderId: order.id, attemptNumber, paymentMethod: input.pluginSlug, providerKey: account.providerKey, amount: order.totalAmount, currency: order.currency,
       status: 'CREATING', idempotencyKey: requestKey, createdAt: now, nextReconcileAt: new Date(now.getTime() + 60_000),
-      expiresAt: new Date(now.getTime() + PAYMENT_SESSION_LIFETIME_MS),
+      expiresAt: new Date(Math.min(now.getTime() + PAYMENT_SESSION_LIFETIME_MS, orderDeadline ?? Infinity)),
     } });
     await tx.paymentLedger.create({ data: { paymentId: payment.id, orderId: order.id, eventType: 'CREATED', amount: payment.amount, currency: payment.currency, provider: payment.paymentMethod, idempotencyKey: requestKey, createdAt: now } });
     await recordPaymentAttempt(tx, { orderId: order.id, attemptNumber, at: now, method: input.pluginSlug });
@@ -258,8 +365,7 @@ export async function createPaymentSession(input: SessionInput) {
     factApplied = await observePaymentFact(input.pluginSlug, fact, 'creation', undefined, reservation.payment.id, tx);
     const current = await tx.payment.findUniqueOrThrow({ where: { id: reservation.payment.id } });
     if (current.status === 'CREATING') {
-      await tx.payment.update({ where: { id: current.id }, data: { status: 'REQUIRES_REVIEW', failureReason: 'creation_fact_mismatch' } });
-      throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+      return tx.payment.update({ where: { id: current.id }, data: { status: 'REQUIRES_REVIEW', failureReason: 'creation_fact_mismatch' } });
     }
     // The order confirmation notification is a side effect of the session: the
     // event is written inside this transaction, so the event and the payment

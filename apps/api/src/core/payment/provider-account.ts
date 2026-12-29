@@ -18,9 +18,14 @@ const PAYMENT_PROVIDER_ACCOUNT_TRANSACTION_TIMEOUT_MS = 30_000;
 export function samePaymentAccount(first: PaymentAccountIdentity, second: PaymentAccountIdentity): boolean {
   return first.namespace === second.namespace && first.merchantAccount === second.merchantAccount && first.environment === second.environment;
 }
+export async function describePaymentProviderAccount(slug: string, currency: string) {
+  return await callContract(slug, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', { storeCurrency: currency }) as PaymentV2Output<'describe'>;
+}
+
 export async function bindPaymentProviderAccount(slug: string, currency: string, accept?: (account: PaymentAccountIdentity) => void) {
-  const description = await callContract(slug, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'describe', { storeCurrency: currency }) as PaymentV2Output<'describe'>;
+  const description = await describePaymentProviderAccount(slug, currency);
   accept?.(description.account);
+  if (!description.supportedCurrencies.includes(currency)) throw new ApiError('PAYMENT_METHOD_MISMATCH');
   const installation = await getDefaultInstallationRow(slug);
   if (!installation || !installation.enabled || installation.deletedAt) throw new ApiError('PLUGIN_DISABLED');
   // The account of the provider and the binding of that account to the

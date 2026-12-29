@@ -1,0 +1,42 @@
+{
+  "wholeOrderCapture": {
+    "orderId": "order-fixture",
+    "currency": "USD",
+    "funding": "CAPTURED",
+    "captureId": "capture-fixture",
+    "units": [
+      { "unitId": "unit-1", "orderItemId": "line-1", "ordinal": 1, "grossMinor": "1200", "discountMinor": "101", "merchandiseNetMinor": "1099", "itemTaxMinor": "110" },
+      { "unitId": "unit-2", "orderItemId": "line-1", "ordinal": 2, "grossMinor": "1200", "discountMinor": "0", "merchandiseNetMinor": "1200", "itemTaxMinor": "120" }
+    ]
+  },
+  "partialRefund": {
+    "captureId": "capture-fixture",
+    "currency": "USD",
+    "mode": "PARTIAL",
+    "amount": "260",
+    "allocations": [
+      { "kind": "ITEM_MERCHANDISE", "orderItemId": "line-1", "unitId": "unit-1", "amount": "100" },
+      { "kind": "ITEM_TAX", "orderItemId": "line-1", "unitId": "unit-1", "amount": "10" },
+      { "kind": "SHIPPING", "amount": "140" },
+      { "kind": "SHIPPING_TAX", "amount": "10" }
+    ]
+  },
+  "fullRefund": { "captureId": "capture-fixture", "currency": "USD", "mode": "FULL" },
+  "fulfilledObservation": {
+    "sourceEventKey": "provider-event-1",
+    "sourceRevision": "1",
+    "outcome": "SUCCEEDED",
+    "evidence": { "reference": "provider-fixture" }
+  },
+  "partialShipment": { "unitIds": ["unit-1"] },
+  "orderPaymentChannelCases": {
+    "beforeAttempt": { "latestAttempt": null, "recovery": { "status": "BLOCKED", "reason": "ORDER_NOT_PAYABLE" } },
+    "inFlight": { "status": "CREATING", "sessionStatus": "NONE", "channelReason": "PAYMENT_ATTEMPT_OPEN" },
+    "activeSession": { "status": "PENDING", "sessionStatus": "AVAILABLE", "recovery": { "status": "AVAILABLE", "reason": null } },
+    "expiredSession": { "status": "PENDING", "sessionStatus": "EXPIRED", "recovery": { "status": "QUERY_REQUIRED", "reason": "PAYMENT_SESSION_STILL_CHARGEABLE" } }
+  },
+  "shippingRefundBalance": {
+    "before": { "refundableShippingMinor": "500", "refundableShippingTaxMinor": "100" },
+    "after": { "refundableShippingMinor": "375", "refundableShippingTaxMinor": "95" }
+  }
+}

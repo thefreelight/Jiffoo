@@ -20,7 +20,7 @@ export async function publishPromotion(tx: PromotionTransaction, owner: { id: st
   const existing = await tx.promotion.findUnique({ where: { ownerKey_campaignRef: key } });
   if ((existing?.version.toString() ?? null) !== terms.expectedVersion) throw new ApiError('QUOTE_CHANGED');
   const data = {
-    ...key, installationId: instance.id, eligibilityRevision: terms.eligibilityRevision, code: terms.code, enabled: terms.enabled,
+    ...key, scope: terms.scope, installationId: instance.id, eligibilityRevision: terms.eligibilityRevision, code: terms.code, enabled: terms.enabled,
     startsAt: new Date(terms.startsAt), endsAt: terms.endsAt ? new Date(terms.endsAt) : null, currency: terms.currency,
     discountKind: terms.discount.type,
     fixedAmount: terms.discount.type === 'FIXED' ? minorToDecimal(terms.discount.amountMinor, terms.currency) : null,

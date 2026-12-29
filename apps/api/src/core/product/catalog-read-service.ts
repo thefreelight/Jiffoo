@@ -12,8 +12,8 @@ export class CatalogReadService {
     return prisma.$transaction(async tx => {
       const variants = await tx.productVariant.findMany({
         where: { id: { in: variantIds }, isActive: true, product: { isActive: true } },
-        select: { id: true, name: true, productId: true, salePrice: true,
-          product: { select: { name: true, slug: true, productType: true, translations: { where: { locale }, select: { name: true } } } } },
+        select: { id: true, name: true, productId: true, salePrice: true, skuCode: true,
+          product: { select: { name: true, slug: true, spuCode: true, categoryId: true, productType: true, translations: { where: { locale }, select: { name: true } } } } },
       });
       const stocks = await InventoryService.getAvailableStockByVariantIds(variants.map(item => item.id), tx);
       const byId = new Map(variants.map(item => [item.id, item]));
@@ -21,6 +21,7 @@ export class CatalogReadService {
         const item = byId.get(id);
         if (!item || item.salePrice.isNegative()) return [];
         return [{ variantId: item.id, productId: item.productId, slug: item.product.slug,
+          categoryId: item.product.categoryId, spuCode: item.product.spuCode, skuCode: item.skuCode,
           title: item.product.translations[0]?.name || item.product.name, variantTitle: item.name,
           currency, price: minorToDecimal(decimalToMinor(item.salePrice.toString(), currency), currency),
           availability: !fulfillmentPolicyFor(item.product.productType).tracksInventory || (stocks.get(id) ?? 0) > 0 ? 'available' as const : 'out_of_stock' as const }];

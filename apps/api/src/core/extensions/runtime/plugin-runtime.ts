@@ -824,7 +824,7 @@ function isValidTaxResult(input: unknown, output: unknown): boolean {
   return result.totalTaxMinor === result.shippingTaxMinor + result.lines.reduce((sum, line) => sum + line.taxMinor, 0);
 }
 
-type ContractInvocationLabel = { kind: string; id: string };
+type ContractInvocationLabel = { kind: string; id: string; expectedProvider?: { installationId: string; generation: bigint } };
 
 /** Tax uses the ordinary, schema-validated capability transport. */
 export function callContract<M extends TaxV1Method>(
@@ -876,6 +876,10 @@ export async function callContract(
   const instance = await timeCheckoutStage(timing, 'runtime-installation', () => getDefaultInstance(slug));
   if (!pkg || !instance) throw new ContractCallError('PLUGIN_NOT_FOUND', `Plugin ${slug} is not installed`);
   if (!instance.enabled || instance.deletedAt) throw new ContractCallError('PLUGIN_DISABLED', `Plugin ${slug} is not enabled`);
+  const expected = invocationLabel?.expectedProvider;
+  if (expected && (instance.id !== expected.installationId || instance.protectionGeneration !== expected.generation)) {
+    throw new ContractCallError('PLUGIN_DISABLED', 'Provider identity changed after the execution was reserved');
+  }
   const signingError = pluginSigningError(pkg);
   if (signingError) throw new ContractCallError(signingError.code as 'PLUGIN_REINSTALL_REQUIRED' | 'PLUGIN_TEST_SIGNING_DISABLED', signingError.message);
   let manifest: PluginManifest;
@@ -930,7 +934,7 @@ export async function callContract(
       const webhook = (contractKey === 'payment' || contractKey === 'refund') && method === 'handleWebhook';
       const invocation = withPluginMigrationGate(slug, () => withPluginDatabaseInvocation(slug, instance.id, () => timeCheckoutStage(timing, 'provider-execution', () => activeRuntime.app.inject({ method: 'POST', url: `/__contracts/${contractKey}/v${contractVersion}/${method}`, payload: webhook ? encodePaymentWebhook(input) : input as Record<string, unknown> })), databaseAbort.signal), timing);
       const invocationKey = Symbol();
-      contractInvocations.set(invocationKey, { ...invocationLabel ?? { kind: `contract-${contractKey}`, id: instance.id }, installationId: instance.id, promise: invocation });
+      contractInvocations.set(invocationKey, { kind: invocationLabel?.kind ?? `contract-${contractKey}`, id: invocationLabel?.id ?? instance.id, installationId: instance.id, promise: invocation });
       void invocation.finally(() => contractInvocations.delete(invocationKey)).catch(() => undefined);
       injected = true;
       void invocation.finally(() => releaseRuntime(activeRuntime)).catch((error) => console.error('Failed to close retired plugin runtime', redactPluginText(String(error), config, manifest)));

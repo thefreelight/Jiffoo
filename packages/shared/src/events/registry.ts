@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { orderCurrency, orderEntityId, orderRefundAllocation, unitFinancialFact, minorUnits } from '../advanced-orders';
 
 const id = z.string().min(1);
 const amount = z.number().finite().nonnegative();
@@ -79,6 +80,21 @@ export const eventRegistry = {
   }).strict(),
   'payment.succeeded': payment,
   'payment.failed': payment,
+  'order.funding_ready': z.object({
+    orderId: orderEntityId,
+    currency: orderCurrency,
+    funding: z.enum(['CAPTURED', 'NOT_REQUIRED']),
+    captureId: orderEntityId.nullable(),
+    units: z.array(unitFinancialFact),
+  }).strict(),
+  'order.refund_allocated': z.object({
+    orderId: orderEntityId,
+    refundId: orderEntityId,
+    captureId: orderEntityId,
+    currency: orderCurrency,
+    allocations: z.array(orderRefundAllocation),
+    unallocatedMinor: minorUnits,
+  }).strict(),
 } as const;
 
 export type EventKey = keyof typeof eventRegistry;

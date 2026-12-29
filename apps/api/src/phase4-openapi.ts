@@ -2,6 +2,13 @@ import { phase4OpenApi } from '@jiffoo/shared';
 
 type ObjectMap = Record<string, any>;
 
+export const guestOrderSecuritySchemes = {
+  guestSessionCookie: { type: 'apiKey', in: 'cookie', name: 'jiffoo_guest_checkout' },
+  guestSessionHeader: { type: 'apiKey', in: 'header', name: 'X-Checkout-Guest' },
+  guestOrderCookie: { type: 'apiKey', in: 'cookie', name: 'jiffoo_guest_order_access' },
+  guestOrderHeader: { type: 'apiKey', in: 'header', name: 'X-Checkout-Guest-Access' },
+} as const;
+
 /** Overlay the authoritative wire contracts without changing Fastify's response serialization. */
 export function integratePhase4OpenApi<T extends object>(document: T): T {
   const target = document as ObjectMap;

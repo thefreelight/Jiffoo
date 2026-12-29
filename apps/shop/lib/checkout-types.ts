@@ -107,7 +107,15 @@ export type Order = {
   taxInclusive: boolean;
   totalAmount: number;
   shippingMethod: { label: string } | null;
-  shipments: Array<{ id: string; carrier: string | null; trackingNumber: string | null }>;
+  shipments: Array<{
+    id: string;
+    carrier: string | null;
+    trackingNumber: string | null;
+    status?: string;
+    shippedAt?: string | null;
+    deliveredAt?: string | null;
+    items?: Array<{ id: string; orderItemId: string; quantity: number }>;
+  }>;
   cancelReason: string | null;
   cancelledAt: string | null;
   unpaidExpiresAt: string | null;

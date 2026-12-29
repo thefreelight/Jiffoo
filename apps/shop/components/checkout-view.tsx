@@ -6,13 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { getNamespaceMessages } from 'shared/src/i18n/messages';
-import type { common } from 'shared/src/i18n/messages/en/common';
 import { addressFormValues, addressRequest, type Address, type TaxAddress, type Cart, type Quote, type SavedAddress, type FormalQuote } from '@/lib/checkout-types';
 import type { ShopLocale } from '@/lib/locale';
 import { formatMinor, formatPrice } from '@/lib/price';
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { availabilityFetch, useShopAvailability } from '@/lib/client-availability';
+import { paymentSessionDestination, paymentSessionFeedback } from '@/lib/payment-session-feedback';
 import { addressFields, addressSchema, taxAddressFields, taxAddressSchema, type AddressField } from '@/lib/form-validation';
 import { CheckoutSummary } from './checkout-summary';
 import { CircleAlert } from 'lucide-react';
@@ -38,7 +37,6 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
   const t = storefrontMessages(locale).checkout;
   const copy = storefrontMessages(locale).s4;
   const router = useRouter();
-  const feedback = getNamespaceMessages(locale, 'common') as typeof common;
   const paymentRequestKey = useRef('');
   const placingOrder = useRef(false);
   const quoting = useRef(false);
@@ -207,30 +205,19 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
       const cancelUrl = window.location.origin + (guest ? guestPath : `/${locale}/checkout/cancel?order=${encodeURIComponent(orderId)}`);
       setPaymentOrderId(orderId);
       paymentRequestKey.current ||= crypto.randomUUID();
-      const requestSession = () => availabilityFetch('/bff/payments/create-session' + (guest ? '?owner=guest' : ''), {
+      const sessionResponse = await availabilityFetch('/bff/payments/create-session' + (guest ? '?owner=guest' : ''), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId, paymentMethod: method, idempotencyKey: paymentRequestKey.current, successUrl, cancelUrl }),
       });
-      let sessionResponse = await requestSession();
-      let sessionBody = await sessionResponse.json();
-      if (!sessionResponse.ok && sessionBody.error?.code === 'PAYMENT_IDEMPOTENCY_CONFLICT' && sessionBody.error?.details?.creationExpired === true) {
-        paymentRequestKey.current = crypto.randomUUID();
-        sessionResponse = await requestSession(); sessionBody = await sessionResponse.json();
-      }
+      const sessionBody = await sessionResponse.json();
       if (!sessionResponse.ok) {
-        if (['PAYMENT_OUTCOME_UNKNOWN', 'PAYMENT_REQUIRES_REVIEW', 'PAYMENT_SESSION_STILL_CHARGEABLE', 'PAYMENT_ATTEMPT_OPEN'].includes(sessionBody.error?.code)) {
-          setCheckPaymentStatus(true);
-        }
-        setError(sessionBody.error?.code === 'PAYMENT_OUTCOME_UNKNOWN' ? feedback.errors.paymentOutcomeUnknown
-          : sessionBody.error?.code === 'PAYMENT_REQUIRES_REVIEW' ? feedback.errors.paymentRequiresReview
-          : sessionBody.error?.code === 'PAYMENT_SESSION_STILL_CHARGEABLE' ? feedback.errors.paymentSessionStillChargeable
-          : sessionBody.error?.code === 'PAYMENT_ATTEMPT_OPEN' ? feedback.errors.paymentAttemptOpen
-          : sessionBody.error?.code === 'PAYMENT_REFERENCE_REQUIRED' ? feedback.errors.paymentReferenceRequired : t.genericError);
+        const issue = paymentSessionFeedback(sessionBody.error?.code, locale, t.genericError);
+        if (issue.checkOrder) setCheckPaymentStatus(true);
+        setError(issue.message);
         return;
       }
-      const action = sessionBody.data?.action as { type?: string; url?: string } | undefined;
-      if (action?.type === 'redirect' && action.url) window.location.assign(action.url);
-      else if (action?.type === 'instructions') window.location.assign(guest ? guestPath : `/${locale}/checkout/complete?order=${encodeURIComponent(orderId)}`);
+      const destination = paymentSessionDestination(sessionBody.data?.action, guest ? guestPath : `/${locale}/checkout/complete?order=${encodeURIComponent(orderId)}`);
+      if (destination) { setCheckPaymentStatus(true); window.location.assign(destination); }
       else { setCheckPaymentStatus(true); setError(storefrontMessages(locale).orders.resumeCheck); }
     } catch (error) {
       setCheckPaymentStatus(true);

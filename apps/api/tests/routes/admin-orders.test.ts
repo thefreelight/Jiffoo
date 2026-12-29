@@ -31,7 +31,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { prisma } from '@/config/database';
 import path from 'path';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
-import { purchaseFromItems } from '../helpers/purchase';
+import { dispatchPhysicalOrder, purchaseFromItems } from '../helpers/purchase';
 import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { CacheService } from '@/core/cache/service';
 import { sharedProtection } from '@/infra/shared-protection';
@@ -335,7 +335,8 @@ describe('Admin Orders Endpoints', () => {
         currency: original.currency, status: 'PENDING', sessionId: 'u3-manual-' + id, idempotencyKey: 'u3-manual-' + id } });
       const paid = await app.inject({ method: 'POST', url: `/api/v1/admin/orders/${id}/record-manual-payment`, headers, payload: { reference: 'u3-receipt-' + id } });
       expect(paid.statusCode).toBe(200); expect(paid.json().data).toMatchObject({ status: 'PROCESSING', paymentStatus: 'PAID' });
-      const shipped = await app.inject({ method: 'POST', url: `/api/v1/admin/orders/${id}/ship`, headers, payload: { carrier: 'U3 Carrier', trackingNumber: 'U3-' + id } });
+      const units = await prisma.fulfillmentUnit.findMany({ where: { orderId: id, kind: 'PHYSICAL' } });
+      const shipped = await dispatchPhysicalOrder(app, headers, id, units.map(unit => unit.id), 'U3 Carrier', 'U3-' + id);
       expect(shipped.statusCode).toBe(200);
       const detail = await app.inject({ method: 'GET', url: `/api/v1/admin/orders/${id}`, headers });
       expect(detail.statusCode).toBe(200);
@@ -566,11 +567,8 @@ describe('Admin Orders Endpoints', () => {
         headers: { authorization: `Bearer ${adminToken}` }, payload: { reference: 'shipping-payment-reference' },
       });
       expect(paid.statusCode).toBe(200);
-      const shipped = await app.inject({
-        method: 'POST', url: `/api/v1/admin/orders/${id}/ship`,
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { carrier: 'FedEx', trackingNumber: `TRACK-${uuidv4()}` },
-      });
+      const units = await prisma.fulfillmentUnit.findMany({ where: { orderId: id, kind: 'PHYSICAL' } });
+      const shipped = await dispatchPhysicalOrder(app, { authorization: `Bearer ${adminToken}` }, id, units.map(unit => unit.id), 'FedEx', `TRACK-${uuidv4()}`);
       expect(shipped.statusCode).toBe(200);
       await makeCoreDeliveryDue('order.fulfilled', id);
       await deliverCoreEvents();
@@ -640,17 +638,9 @@ describe('Admin Orders Endpoints', () => {
     it('should ship order for admin', async () => {
       if (!testOrderId) return;
 
-      const response = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/orders/${testOrderId}/ship`,
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: {
-          carrier: 'FedEx',
-          trackingNumber: 'TRACK123456',
-        },
-      });
-
-      expect(response.statusCode).toBe(200);
+      const units = await prisma.fulfillmentUnit.findMany({ where: { orderId: testOrderId, kind: 'PHYSICAL' } });
+      const response = await dispatchPhysicalOrder(app, { authorization: `Bearer ${adminToken}` }, testOrderId, units.map(unit => unit.id), 'FedEx', 'TRACK123456');
+      expect(response.statusCode, response.body).toBe(200);
     });
   });
 

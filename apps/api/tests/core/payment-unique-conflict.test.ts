@@ -9,7 +9,7 @@ const { prismaMock, orderBoundaryMock, emitOrderPaidEventMock, emitEventMock } =
     payment: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn() },
     paymentLedger: { findUnique: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
   },
-  orderBoundaryMock: { applyPaymentSucceeded: vi.fn(), applyPaymentFailed: vi.fn(), readPaymentOrderCustomer: vi.fn() },
+  orderBoundaryMock: { applyPaymentSucceeded: vi.fn(), applyPaymentFailed: vi.fn(), readPaymentOrderCustomer: vi.fn(), publishOrderFunding: vi.fn() },
   emitOrderPaidEventMock: vi.fn(),
   emitEventMock: vi.fn(),
 }));

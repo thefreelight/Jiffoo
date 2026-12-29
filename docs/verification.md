@@ -30,6 +30,157 @@ does not establish those operational checks, and the standard browser run does n
 visual or opt-in reload stress profiles. The configured API coverage thresholds apply only when
 coverage collection is enabled; the normal local and CI verification runs do not enable it.
 
+## Advanced order frontend acceptance
+
+Use the same source snapshot for the Admin build and both Shop production builds. Build Shop
+once with `JIFFOO_STOREFRONT_BRAND=default` and again with `JIFFOO_STOREFRONT_BRAND=bokmoo`.
+Finish the Default HTTP checks before replacing its build output with Bokmoo. Point any synthetic
+preview at the isolated loopback fixture. A successful build or fixture render proves that the
+consumer runs; joint acceptance requires the authorized Core integration fixture.
+
+Use these groups in the existing verification runner. Include each file once; keep the
+planner's required additions for the central certifying run.
+
+| Surface | Focused files |
+| --- | --- |
+| Admin | `advanced-order-consumers`, `order-detail`, `order-detail-navigation`, `order-bulk-print`, `orders-query`, `orders-list`, `payment-review`, `phase4-refund-api`, `phase4-refund-projection` under `apps/admin/tests/` |
+| Shop order and payment | `s4-checkout`, `s4-pages`, `s4-payment-refresh`, `order-payment-resume`, `checkout-contract`, `phase4-api-transport`, `phase4-transaction-views`, `frontend-auth-rejection`, `payment-csp`, `payment-return-http` under `apps/shop/tests/` |
+| Shop composition and extension boundaries | `brand-route-isolation`, `bokmoo-composition`, `bokmoo-page-presentation`, `storefront-brand`, `theme-render`, `theme-pages`, `plugin-pages`, `plugin-page-refresh`, `storefront-code`, `storefront-code-loader`, `storefront-ux-remediation` under `apps/shop/tests/` |
+| Core contract seed for joint certification | `apps/api/tests/routes/advanced-order-runtime.test.ts`, `apps/api/tests/core/advanced-promotion-allocation.test.ts`, `apps/api/tests/core/checkout-provider-selection.test.ts`, plus applicable planner additions |
+| CI browser | Existing projects `08`, `16–19`, `21–24`, `28`, `36`, and `38–40`, with their dependency chain run once; the Shop availability HTTP wrapper stays CI-only |
+
+Use the existing Phase 4 purchase fixtures and Advanced Order fixture cases, with the authorized
+integration runner's test payment and fulfillment providers. Start each write scenario with its
+own fixture order. Record whether a case used a synthetic response, a real Core test request, or
+an actual browser interaction. The production-build HTTP tests do not exercise focus, keyboard
+interaction or a provider redirect in a browser.
+
+In the isolated joint browser session:
+
+1. Combine unit, shipment, refund and promotion filters with search and dates. Verify the match
+   total, the order-status tab counts within the other filters, keyboard navigation, and the
+   same sorted population in detail neighbors, export and print. After selecting all matches,
+   exclude a row and verify that both output actions omit it. For each dimension count, compare
+   distinct matching orders with Core under the current non-tab filters; one order can count
+   under multiple child statuses. Verify that changing a dimension resets pagination, while
+   moving to the next page or back from a detail preserves the filter. Unavailable counts
+   should be absent, and an explicit zero should be rendered.
+2. Use a mixed physical and digital fixture. Create two independent packages; dispatch one,
+   mark it delivered, and cancel the other while pending. Check the refreshed package and
+   fulfillment projections independently. Expand one unit's execution history and compare its
+   ordered observations with Core. Repeat the ambiguous-response path with a fixture.
+3. Submit a partial allocation on the accepted capture, using shipping and shipping tax only
+   when Core returns refundable balances. Leave the order and return to recover the original
+   request. After a hard reload, recover by the request ID in Core's refund list. If the original
+   response was lost before Core returned an ID, the current Admin session can replay the
+   original command and idempotency key. Complete the first partial refund, then request the
+   full remaining amount from Core and verify that the capture's balance becomes zero. On a
+   separate order with confirmed shipping balances, refund only shipping or shipping tax;
+   verify that merchandise balances and fulfillment units are unchanged.
+4. In both Shop builds, check that mixed-unit status and payment deadline agree with Core.
+   For an advanced order with an unknown attempt, use session recovery and verify that refusal
+   stays on the order without starting a different payment. Exercise ownership with a second
+   account and with both valid and invalid guest ownership. The guest HTTP fixture checks that
+   provider diagnostics and internal payment identities do not reach the rendered document.
+   Repeat on the same mixed-SKU order with the same owner and locale in each build; compare
+   payment state, deadlines, unit statuses, package membership and refund amounts.
+5. In Admin, compare order, order-line and fulfillment-unit promotion scopes with Core's
+   selected units and allocated amounts. Check that the customer projection shows the unit
+   discount without exposing the merchant's campaign provenance.
+6. With the test provider, keep an original session still chargeable and simulate a lost
+   response. Confirm that repeated clicks do not submit another creation request, that the
+   order view explains Core's refusal, and that recovery opens only the original action
+   when Core returns it. For expiration, use the integration fixture clock, refresh the
+   order and verify that Core refuses resumption, with no new attempt or redirect. Test in
+   both an account and a guest-owned session. Once Core advertises order-scoped channels
+   and switching eligibility, use an order with two authorized channels: first prove that
+   switching is rejected while a prior attempt might charge, then close that attempt and
+   prove that switching creates exactly one new attempt for the selected channel. Verify
+   the refusal reason and repeat with a stale selection and a guest credential.
+7. Verify that payment, fulfillment and refunds operate with no commission extension.
+   The current commission status is an ownership indication only. When an authoritative
+   read projection is available, compare the displayed amounts, currency and settlement
+   state with the extension's facts and exercise the disabled-extension case.
+
+| Frontend control | Existing enforcement and reproduction |
+| --- | --- |
+| Reuse and client boundaries | Both brands consume the same order projection and payment flow; the brand entry points choose presentation at build time. Keep order-session decisions in the Shop consumer and Core, and render Admin-only projections from the documented Admin endpoints. The consumer tests and independent production builds catch contract and bundle import regressions. |
+| Rendering, request count and navigation | Admin `orders-list`, `orders-query`, `order-detail-navigation` and `order-bulk-print` cover single-viewport rendering, deferred rows, debounce, pagination, saved filters and request parity. Use the ledger's paired performance procedure for runtime measurements; render tests do not certify latency. |
+| Keyboard, accessibility and view states | The list and Shop interaction tests exercise keyboard navigation, focus return, empty and error states. Browser projects `17` and `38` exercise responsive interaction; the joint scenario still checks live controls, focus and retry. |
+| Authorization and recovery | The Shop HTTP and consumer tests exercise guest ownership, locale routing, no-store responses, sanitized errors and provider-data exclusion. The Admin consumer tests cover durable refund and fulfillment history, unavailable controls and ambiguous results. Core integration still owns access enforcement and payment attempt counts. |
+| V2 themes and extension surfaces | Retain the existing theme, Plugin Pages, Storefront Custom Code, payment CSP and brand tests and corresponding CI projects. Visual captures and paired performance runs are opt-in baselines; they do not run as part of the ordinary frontend diagnostic. |
+
+Keep the existing orders list checks for one active viewport layout, debounced input and
+deferred rows. They protect the rendering paths behind the bounded measurements in the
+coordination ledger; they do not set an elapsed-time threshold. The visual baseline, theme,
+Plugin Page and Storefront Custom Code checks below remain the reusable checks for those surfaces.
+
+## Advanced order backend and joint certification
+
+**Approved Phase 5 policy (Option B).** Local development uses impact-based verification.
+An approved local candidate commit can reuse applicable passing evidence and does not require
+another full-suite run. Record the input scope and dependency changes, and rerun an affected check
+when the earlier evidence no longer applies. Treat staged API diagnostics, independent application
+and script suites, and builds as separate evidence. They do not establish full joint certification.
+Full regression remains a certification and release gate. This local acceptance leaves remote CI,
+browser E2E and full joint certification pending on the exact candidate, with separate push
+authorization. It grants no deployment or release authority.
+
+Freeze the API, shared, SDK, Admin and Shop inputs together and record the exact HEAD and diff.
+Before any reset, use the repository's two port locks and prove the dedicated PostgreSQL identity,
+the complete migration ledger and the read-only Prisma diff. Verify Redis database 15 is idle.
+Stop at any discrepancy. The Phase 5G local target is the existing `jiffoo_core_test` system
+`7721988844829777961`; the normal runner must use the pinned system setting. Do not run `--shards`
+on this resource: the local shard runner provisions separate PostgreSQL and Redis containers.
+
+For a separately authorized local certification window, use the non-diagnostic planner once, with these existing fixtures as
+explicit seeds. Configure `DATABASE_URL_TEST`, `REDIS_URL`, and `VERIFY_POSTGRES_SYSTEM_ID` for the
+dedicated target before invoking it. Run the namespace suites only when their transient schemas
+are authorized for this same window.
+
+```powershell
+$orderSuites = node --input-type=module -e "import {orderRuntimeRegressionSuites as s} from './scripts/verify-selection.mjs'; console.log(s.join(','))"
+$namespaceSuites = 'apps/api/tests/routes/plugin-migrations.test.ts,apps/api/tests/core/plugin-recovery.test.ts,apps/api/tests/core/plugin-recovery-shutdown.test.ts,apps/api/tests/core/plugin-database.test.ts,apps/api/tests/core/plugin-database-audit.test.ts,apps/api/tests/routes/plugin-database-http.test.ts'
+$sharedSuites = node -e "const p='packages/shared/src/versioning/__tests__/'; console.log(require('node:fs').readdirSync(p).filter(f=>f.endsWith('.test.ts')).map(f=>p+f).join(','))"
+$storefrontSuites = 'apps/shop/tests/brand-route-isolation.test.tsx,apps/shop/tests/bokmoo-page-presentation.test.tsx,apps/shop/tests/storefront-brand.test.tsx,apps/shop/tests/checkout-contract.test.ts,apps/shop/tests/s4-payment-refresh.test.ts'
+$jointSuites = "$orderSuites,$namespaceSuites,$sharedSuites,$storefrontSuites,scripts/verify-selection.test.mjs,apps/api/tests/core/module-boundary-audit.test.ts,apps/api/tests/core/schema-constraints.test.ts,apps/api/tests/routes/install-concurrency.test.ts,apps/api/tests/routes/plugin-action-policy-integration.test.ts"
+pnpm verify:quick '--scope=api,admin,shop,shared' "--test-files=$jointSuites"
+```
+
+Obtain the central freeze confirmation before starting that command. Run it with
+`JIFFOO_STOREFRONT_BRAND=default`, finish its HTTP tests, then use
+`JIFFOO_STOREFRONT_BRAND=bokmoo` with `pnpm --filter shop build`. The quick gate checks
+Admin and API source; capture the production build result with `pnpm --filter admin build`
+and `pnpm --filter api build` on the same input snapshot. Before and after the
+serial gate, use both resource locks to verify the pinned PostgreSQL identity, all 54 raw
+migration checksums, the source/live/generated schema comparison, and the plugin namespace
+inventory. Record cleanup separately from the test verdict. Browser E2E remains a CI job;
+do not run a release, Compose or upgrade harness if it must allocate another environment.
+
+Keep the planner's additions and the frontend matrix above. Repeat the storefront build for each
+brand on the frozen snapshot as described there. CI on the authorized integration commit runs the
+complete four-part API catalogue (`node scripts/verify-ci.mjs api 1/4` through `4/4`), `quality`,
+and `e2e`, plus the Compose, release verification, backup, and both update jobs in `ci.yml`.
+Installation, upgrade, rollback and restore evidence belongs to that exact artifact. A source or
+database result is not a publication receipt.
+
+Historical order fixtures restore rows that predate unit evidence through the numbered-order
+test helper. Only the fixture insert runs in a guarded test transaction; the migration guards
+remain active during runtime operations. Expiration races use the shared commerce test clock
+against the original frozen deadline.
+
+| Control | Classification and evidence |
+| --- | --- |
+| Core and extension boundaries, API standards, shared contracts and SDK | Permanently enforced by the API static check, contract catalogue, shared consumer selection and CI quality. OpenAPI is exported from the registered routes. |
+| Migration identity, drift and generated Prisma Client | Permanently enforced by the pinned verification flow and CI replay. The pre-reset identity, ledger and schema comparison also provides a manually reproducible read-only check. |
+| Unit, integration, idempotency, concurrency, and event delivery | Permanently enforced by the CI catalogue. The quick planner adds the Phase 4 and advanced order runtime invariants when their owning sources change. |
+| Authorization, plugin lifecycle, namespace recovery and cleanup | Permanently enforced by CI. Locally, HTTP authorization and recovery-list fixtures do not require plugin schemas. Migration and process recovery fixtures, and package-backed `payment-convergence` and `event-delivery`, require the approved namespace window even when the test ZIP includes no SQL. |
+| Frozen dependency resolution, build and artifact identity | Permanently enforced by CI and release verification. Keep the source ref and artifact identities in the acceptance ledger. |
+| Installation, upgrade, rollback, backup and restore | Automated by the existing Compose, backup and update jobs. Host-specific installation and operational cutover still require their recorded operator acceptance. |
+| Short performance checks, Worker recovery and observations | Manually reproducible with `scripts/perf/`, `scripts/performance/`, and the acceptance register. No new automated latency threshold is claimed for Phase 5G. |
+| Pre-unit direct-insert benchmark seeds | Not applicable to migration 54 as written. The older seeds do not provide a purchase snapshot or fulfillment units; use the canonical fixture path for current commerce measurements. |
+| Acceptance registers and joint business walkthrough | Documented and manually reproducible. CI browser coverage and the isolated joint walkthrough remain separate evidence. An actual settlement projection requires a declared commission provider. |
+
 ## Cleaning up a leftover local process
 
 A lane never terminates processes, containers or databases that belong to another lane or to

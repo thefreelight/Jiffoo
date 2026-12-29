@@ -90,7 +90,7 @@ it('puts the selected order ids into the print link', async () => {
 });
 
 it('puts the matching filter and the excluded ids into the print link', async () => {
-  state.url = 'statuses=PROCESSING%2CSHIPPED';
+  state.url = 'statuses=PROCESSING%2CSHIPPED&unitStatus=READY&shipmentStatus=PENDING&refundStatus=PENDING&promotionStatus=RESERVED';
   const container = await mount(<OrdersPage />);
   await act(async () => container.querySelector<HTMLInputElement>('input[aria-label="Select all orders on this page"]')!.click());
   await act(async () => button('Select all 25 matching orders').click());
@@ -99,6 +99,10 @@ it('puts the matching filter and the excluded ids into the print link', async ()
   expect(link?.getAttribute('href')).toContain('match=1');
   expect(link?.getAttribute('href')).toContain('statuses=PROCESSING%2CSHIPPED');
   expect(link?.getAttribute('href')).toContain('exclude=order-1');
+  state.url = new URL(link!.href).search.slice(1);
+  await act(async () => root!.render(<OrderPrintPage />));
+  expect(state.calls[0]).toMatchObject({ selection: { mode: 'filter', excludeIds: ['order-1'],
+    filter: { statuses: 'PROCESSING,SHIPPED', unitStatus: 'READY', shipmentStatus: 'PENDING', refundStatus: 'PENDING', promotionStatus: 'RESERVED' } } });
 });
 
 it('renders the printed orders of the payload and reports the truncation', async () => {

@@ -14,6 +14,7 @@ export function orderStatusLabel(locale: ShopLocale, status: string): string {
 }
 
 export function paymentStatusLabel(locale: ShopLocale, status: string): string {
+  if (status === 'NOT_REQUIRED') return ({ en: 'No payment required', 'zh-Hans': '无需付款', 'zh-Hant': '無需付款' })[locale];
   const labels = orderLabels(locale).paymentStatus;
   return status in labels ? labels[status as keyof typeof labels] : '';
 }

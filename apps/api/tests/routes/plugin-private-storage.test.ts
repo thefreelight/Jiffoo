@@ -9,7 +9,7 @@ import { prisma } from '@/config/database';
 import { env } from '@/config/env';
 import { PluginStorageService, createStorageApi, type StorageAuthorization } from '@/core/plugin-storage/service';
 import { fileUrlSecret, signPublicFileGrant } from '@/core/plugin-storage/grants';
-import { recordTaskPrincipal, withTaskScope } from '@/core/plugins/tasks';
+import { recordTaskPrincipal, taskDatabaseTime, withTaskScope } from '@/core/plugins/tasks';
 import { PluginTaskWorker } from '@/core/plugins/task-worker';
 import { LocalUploadedObjectStore, type UploadedObjectStore } from '@/core/storage/uploaded-object-store';
 import { createUserWithToken } from '../helpers/auth';
@@ -90,14 +90,16 @@ it('publishes an administrator image without transferring ownership and revokes 
   expect(file.ownerId).toBe(admin.user.id);
   await expect(service.get(authority(), reference)).rejects.toHaveProperty('code', 'PLUGIN_FILE_NOT_FOUND');
   const grant = signPublicFileGrant({ publicationId: published.publicationId, fileId: reference, installationId,
-    generation: generation.toString(), revision: file.publicationRevision.toString(), sha256: file.sha256! }, new Date());
+    generation: generation.toString(), revision: file.publicationRevision.toString(), sha256: file.sha256! }, await taskDatabaseTime(prisma));
   const publicPath = `/api/v1/plugin-public-files/${published.publicationId}?token=${encodeURIComponent(grant.token)}`;
-  expect((await app.inject(publicPath)).statusCode).toBe(200);
+  const skewedClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(grant.expiresAt) + 1_000);
+  try { expect((await app.inject(publicPath)).statusCode).toBe(200); }
+  finally { skewedClock.mockRestore(); }
   await prisma.user.update({ where: { id: admin.user.id }, data: { isActive: false } });
   try { expect((await app.inject(publicPath)).statusCode).toBe(200); }
   finally { await prisma.user.update({ where: { id: admin.user.id }, data: { isActive: true } }); }
   const expired = signPublicFileGrant({ publicationId: published.publicationId, fileId: reference, installationId,
-    generation: generation.toString(), revision: file.publicationRevision.toString(), sha256: file.sha256! }, new Date(Date.now() - 120_000));
+    generation: generation.toString(), revision: file.publicationRevision.toString(), sha256: file.sha256! }, new Date((await taskDatabaseTime(prisma)).getTime() - 120_000));
   expect((await app.inject(`/api/v1/plugin-public-files/${published.publicationId}?token=${encodeURIComponent(expired.token)}`)).statusCode).toBe(404);
   expect((await app.inject(`/api/v1/plugin-public-files/${randomUUID()}?token=${encodeURIComponent(grant.token)}`)).statusCode).toBe(404);
   await service.unpublish(authorize, reference);
@@ -188,6 +190,8 @@ it('uploads only verified bytes and grants a transferable, revocable cookie-free
   expect(uploaded.statusCode, uploaded.body).toBe(200);
   const file = uploaded.json().data;
   const metadata = await prisma.pluginFile.findUniqueOrThrow({ where: { id: file.reference } });
+  expect(metadata).toMatchObject({ installationId, ownerType: 'CUSTOMER', ownerId: customer.user.id, state: 'READY', sha256: file.sha256 });
+  expect(await new PluginStorageService().get(authority(), file.reference)).toEqual(bytes);
   expect((await app.inject(`/uploads/${metadata.objectKey}`)).statusCode).toBe(404);
   expect(Object.keys(file).sort()).toEqual(['contentType', 'reference', 'sha256', 'size']);
   expect(file.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
@@ -195,11 +199,12 @@ it('uploads only verified bytes and grants a transferable, revocable cookie-free
   expect(issued.statusCode, issued.body).toBe(200);
   const url = issued.json().data.url;
   const token = new URL(url, 'http://core').searchParams.get('token')!;
-  const claims = jwt.verify(token, fileUrlSecret(), { algorithms: ['HS256'] }) as jwt.JwtPayload;
+  const claims = jwt.verify(token, fileUrlSecret(), { algorithms: ['HS256'], clockTimestamp: Math.floor((await taskDatabaseTime(prisma)).getTime() / 1000) }) as jwt.JwtPayload;
   expect(JSON.stringify(sanitizeData({ url, query: { token } }))).not.toContain(token);
   expect(JSON.stringify(sanitizeData({ url: url.replace('?token=', '?%74oken=') }))).not.toContain(token);
   expect(claims.exp! - claims.iat!).toBe(60); expect(claims.disposition).toBe('inline');
-  const read = await app.inject({ url, headers: { origin: 'null', cookie: 'untrusted=ignored' } });
+  const skewedClock = vi.spyOn(Date, 'now').mockReturnValue((claims.iat! - 2) * 1000);
+  const read = await app.inject({ url, headers: { origin: 'null', cookie: 'untrusted=ignored' } }).finally(() => skewedClock.mockRestore());
   expect(read.statusCode, read.body).toBe(200); expect(read.rawPayload).toEqual(bytes);
   expect(read.headers['access-control-allow-origin']).toBe('null'); expect(read.headers['access-control-allow-credentials']).toBeUndefined();
   expect(read.headers['cache-control']).toBe('private, no-store'); expect(read.headers['x-content-type-options']).toBe('nosniff');
@@ -207,7 +212,8 @@ it('uploads only verified bytes and grants a transferable, revocable cookie-free
   expect((await app.inject({ url: `/api/v1/plugin-files/${file.reference}`, headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(400);
   expect((await app.inject({ url: url + '&disposition=attachment' })).statusCode).toBe(400);
   expect((await app.inject({ url: url.replace(token, token.slice(0, -3) + 'bad') })).statusCode).toBe(404);
-  const expired = jwt.sign({ ...claims, iat: Math.floor(Date.now() / 1000) - 61, exp: Math.floor(Date.now() / 1000) - 1 }, fileUrlSecret(), { algorithm: 'HS256', header: { alg: 'HS256', typ: 'plugin-file-v1' } });
+  const dbSeconds = Math.floor((await taskDatabaseTime(prisma)).getTime() / 1000);
+  const expired = jwt.sign({ ...claims, iat: dbSeconds - 61, exp: dbSeconds - 1 }, fileUrlSecret(), { algorithm: 'HS256', header: { alg: 'HS256', typ: 'plugin-file-v1' } });
   expect((await app.inject({ url: url.replace(token, expired) })).statusCode).toBe(404);
   const otherSession = await issue(other);
   const denied = await app.inject({ method: 'POST', url: `/api/v1/plugin-storage/${slug}/files/${file.reference}/read-url`, headers: { authorization: `Bearer ${otherSession.pluginToken}`, origin: 'null' } });

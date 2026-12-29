@@ -1,6 +1,6 @@
 import { Prisma, type Payment } from '@prisma/client';
 import { BACKLOG_SAMPLE_SIZE, sampleDueQueue } from '@/infra/queue-backlog';
-import { paymentClockOffsetMs } from './clock';
+import { commerceClockOffsetMs } from '@/core/shared/commerce-clock';
 import { paymentAttemptStatusSets } from './service';
 import { getPluginTimeoutMs } from '@/core/extensions/runtime/gateway-protection';
 import { pluginDatabaseLimit } from '@/core/extensions/runtime/plugin-database-test-control';
@@ -40,18 +40,18 @@ export async function claimPaymentReconciliations(client: PaymentLeaseClient, cl
   ) UPDATE public.payments p SET "claimToken" = gen_random_uuid(), "claimedBy" = $4,
     "leaseUntil" = c.now + $5 * interval '1 millisecond', attempts = p.attempts + 1
     FROM picked, clock c WHERE p.id = picked.id RETURNING p.*`,
-  [paymentClockOffsetMs(), options.minAgeMinutes ?? 2, Math.max(0, Math.min(options.limit ?? 100, budget)), claimedBy, PAYMENT_RECONCILIATION_LEASE_MS]);
+  [commerceClockOffsetMs(), options.minAgeMinutes ?? 2, Math.max(0, Math.min(options.limit ?? 100, budget)), claimedBy, PAYMENT_RECONCILIATION_LEASE_MS]);
   return result.rows as Payment[];
 }
 export async function paymentLeaseAllowsQuery(client: PaymentLeaseClient, payment: Pick<Payment, 'id' | 'claimToken'>): Promise<boolean> {
   const result = await client.query(`SELECT id FROM public.payments WHERE id = $1 AND status IN (${leaseStatusList()}) AND "claimToken" = $2::uuid
     AND "leaseUntil" - (clock_timestamp() + $3 * interval '1 millisecond') >= $4 * interval '1 millisecond'`,
-  [payment.id, payment.claimToken, paymentClockOffsetMs(), paymentQueryTimeoutMs() + PAYMENT_RECONCILIATION_MARGIN_MS]);
+  [payment.id, payment.claimToken, commerceClockOffsetMs(), paymentQueryTimeoutMs() + PAYMENT_RECONCILIATION_MARGIN_MS]);
   return result.rows.length === 1;
 }
 export async function releasePaymentReconciliation(client: PaymentLeaseClient, payment: Pick<Payment, 'id' | 'claimToken'>, delayMs = 60_000): Promise<void> {
   await client.query(`UPDATE public.payments SET "claimToken" = NULL, "claimedBy" = NULL, "leaseUntil" = NULL,
     "nextReconcileAt" = clock_timestamp() + ($3 + $4) * interval '1 millisecond'
     WHERE id = $1 AND status IN (${leaseStatusList()}) AND "claimToken" = $2::uuid`,
-  [payment.id, payment.claimToken, paymentClockOffsetMs(), delayMs]);
+  [payment.id, payment.claimToken, commerceClockOffsetMs(), delayMs]);
 }

@@ -4,6 +4,7 @@ import { allocateOrderNumber, formatOrderNumber, orderNumberDay } from '@/core/o
 import { createUserWithToken } from '../helpers/auth';
 import { systemSettingsService } from '@/core/settings/service';
 import { createOrderNotification } from '@/core/notifications/service';
+import { restoreHistoricalOrderInTransaction } from '../helpers/numbered-order';
 
 let userId: string;
 let original: Record<string, any>;
@@ -21,7 +22,7 @@ afterAll(async () => {
   await prisma.orderNumberCounter.deleteMany({ where: { day: { startsWith: '204001' } } });
 });
 const create = (createdAt: Date) => prisma.$transaction(async tx => {
-  const row = await tx.order.create({ data: { ...await allocateOrderNumber(tx, createdAt), userId, subtotalAmount: 1, totalAmount: 1 } });
+  const row = await restoreHistoricalOrderInTransaction(tx, { data: { ...await allocateOrderNumber(tx, createdAt), userId, subtotalAmount: 1, totalAmount: 1 } });
   ids.push(row.id);
   return row;
 }, { maxWait: 30_000, timeout: 30_000 });

@@ -4,6 +4,7 @@
  */
 
 import { createAdminClient, getAdminClient } from 'shared/api/create-client';
+import type { OrderDimensionFilters } from './order-list-state';
 import { parsePluginConfigSchema, validatePluginConfig } from 'shared/extensions/plugin-config-schema';
 import {
   type ApiResponse,
@@ -136,6 +137,7 @@ export interface ProductStatsData {
 export interface OrderStatsData {
   classificationCounts?: Record<import('./order-classification').OrderClassificationFilter, number>;
   statusCounts: Record<string, number>;
+  dimensionCounts: Record<keyof OrderDimensionFilters | 'paymentStatus', Record<string, number>>;
   paymentReviewCount: number;
   metrics: {
     historicalUnclassifiedRevenue?: number;
@@ -171,7 +173,7 @@ export interface UserStatsData {
 }
 
 // Type definitions (Admin specific)
-export interface PaginationParams {
+export interface PaginationParams extends OrderDimensionFilters {
   customerId?: string;
   categoryId?: string;
   page?: number;
@@ -182,7 +184,7 @@ export interface PaginationParams {
   classification?: import('./order-classification').OrderClassificationFilter;
   role?: string;
   productType?: string;
-  paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED';
+  paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED' | 'NOT_REQUIRED';
   paymentReview?: 'required';
   sortBy?: 'createdAt' | 'totalAmount' | 'name' | 'updatedAt' | 'price' | 'stock';
   sortOrder?: 'asc' | 'desc';
@@ -394,7 +396,7 @@ export const ordersApi = {
   providerRefundRequest: async (id: string, requestId: string) =>
     unwrapApiResponse(await apiClient.get<{ request: import('./refund-contract').RefundRequest }>(`/admin/orders/${encodeURIComponent(id)}/refund-requests/${encodeURIComponent(requestId)}`)),
   neighbors: (id: string, params: import('./order-list-state').OrderListQuery, signal: AbortSignal) => apiClient.get<{ position: number | null; total: number; previousId: string | null; nextId: string | null }>(`/admin/orders/${id}/neighbors`, { params, signal }),
-  getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId' | 'statuses' | 'classification'> = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
+  getAll: (page = 1, limit = 20, status?: string, search?: string, paymentStatus?: PaginationParams['paymentStatus'], paymentReview?: PaginationParams['paymentReview'], options: Pick<PaginationParams, 'sortBy' | 'sortOrder' | 'createdFrom' | 'createdTo' | 'customerId' | 'statuses' | 'classification'> & import('./order-list-state').OrderDimensionFilters = {}): Promise<ApiResponse<PageResult<AdminOrderListItemDTO>>> =>
     apiClient.get('/admin/orders', { params: { page, limit, status, search, paymentStatus, paymentReview, ...options } }),
 
   export: async (selection: { mode: 'ids'; ids: string[] } | { mode: 'filter'; filter: PaginationParams; excludeIds?: string[] }, sort: Pick<PaginationParams, 'sortBy' | 'sortOrder'>, locale: string) => {
@@ -403,8 +405,8 @@ export const ordersApi = {
 
   print: async (body: OrderPrintRequest) => unwrapApiResponse(await apiClient.post<OrderPrintResult>('/admin/orders/print', body)),
 
-  getStats: (): Promise<ApiResponse<OrderStatsData>> =>
-    apiClient.get('/admin/orders/stats'),
+  getStats: (params?: import('./order-list-state').OrderListFilter): Promise<ApiResponse<OrderStatsData>> =>
+    apiClient.get('/admin/orders/stats', params && { params }),
 
   getById: (id: string): Promise<ApiResponse<AdminOrderDetailDTO>> => apiClient.get(`/admin/orders/${id}`),
 

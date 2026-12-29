@@ -6,25 +6,37 @@ import { OrderStatus, PaymentStatus, assertOrderTransition } from './policy';
 import { recordOrderStatusHistory, type OrderStatusHistoryWriter } from './status-history';
 import { rereadOrder, writeOrderState, type OrderStateClient } from './state-write';
 import type { OrderPaidPayload, OrderStatusType, PaymentStatusType } from './types';
+export { publishOrderFunding } from './unit-finance';
 
 type Transaction = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type PaymentOrderClient = Pick<Transaction, 'order'>;
 
 /** Resolve the currency for the owned order before binding a payment provider account. */
 export function readPaymentOrderCurrency(tx: PaymentOrderClient, orderId: string, userId: string | null) {
-  return tx.order.findFirst({ where: { id: orderId, userId }, select: { currency: true, classification: true, checkoutTerms: true, checkoutQuoteId: true } });
+  return tx.order.findFirst({ where: { id: orderId, userId }, select: { currency: true, classification: true, checkoutTerms: true, checkoutQuoteId: true, advancedOrderVersion: true, paymentMethod: true } });
+}
+
+export async function readOwnedPaymentOrder(tx: PaymentOrderClient, orderId: string, userId: string | null) {
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, userId: true, status: true, paymentStatus: true, paymentMethod: true, paymentAttempts: true, totalAmount: true, currency: true,
+      classification: true, checkoutTerms: true, checkoutQuoteId: true, advancedOrderVersion: true, unpaidExpiresAt: true },
+  });
+  if (!order || order.userId !== userId) throw new ApiError('NOT_FOUND');
+  return order;
+}
+
+export function paymentOrderRejection(order: Awaited<ReturnType<typeof readOwnedPaymentOrder>>, now?: Date) {
+  if (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED) return 'ORDER_ALREADY_PAID';
+  if (order.status !== OrderStatus.PENDING || (now && order.advancedOrderVersion === 1 && order.unpaidExpiresAt && order.unpaidExpiresAt <= now)) return 'ORDER_NOT_PAYABLE';
+  return null;
 }
 
 /** Use after locking the order in the caller's payment reservation transaction. */
 export async function readPayableOrder(tx: PaymentOrderClient, orderId: string, userId: string | null) {
-  const order = await tx.order.findUnique({
-    where: { id: orderId },
-    select: { id: true, userId: true, status: true, paymentStatus: true, paymentMethod: true, paymentAttempts: true, totalAmount: true, currency: true,
-      classification: true, checkoutTerms: true, checkoutQuoteId: true },
-  });
-  if (!order || order.userId !== userId) throw new ApiError('NOT_FOUND');
-  if (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED) throw new ApiError('ORDER_ALREADY_PAID');
-  if (order.status !== OrderStatus.PENDING) throw new ApiError('ORDER_NOT_PAYABLE');
+  const order = await readOwnedPaymentOrder(tx, orderId, userId);
+  const reason = paymentOrderRejection(order);
+  if (reason) throw new ApiError(reason);
   return order;
 }
 
@@ -36,7 +48,7 @@ export function readPaymentOrderCustomer(tx: PaymentOrderClient, orderId: string
 /** Project the immutable purchase terms after the caller locks the order. */
 export function readPaymentOrderAccountPolicy(tx: PaymentOrderClient, orderId: string) {
   return tx.order.findUnique({ where: { id: orderId }, select: {
-    classification: true, checkoutTerms: true, checkoutQuoteId: true,
+    classification: true, checkoutTerms: true, checkoutQuoteId: true, advancedOrderVersion: true, paymentMethod: true,
   } });
 }
 
@@ -59,6 +71,7 @@ export async function applyPaymentSucceeded(tx: OrderStateClient & OrderStatusHi
   actorType: string;
   actorId?: string;
   metadata?: Record<string, unknown>;
+  receivedAt?: Date;
 }): Promise<{
   status: OrderStatusType;
   paymentStatus: PaymentStatusType;
@@ -70,13 +83,18 @@ export async function applyPaymentSucceeded(tx: OrderStateClient & OrderStatusHi
   let order = await tx.order.findUnique({ where: { id: input.orderId } });
   if (!order) throw new ApiError('NOT_FOUND');
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const firstPaid = order.status === OrderStatus.PENDING
+    const expired = order.advancedOrderVersion === 1 && !!order.unpaidExpiresAt &&
+      order.unpaidExpiresAt <= (input.receivedAt ?? new Date());
+    const firstPaid = order.status === OrderStatus.PENDING && !expired
       && order.paymentStatus !== PaymentStatus.PAID
       && order.paymentStatus !== PaymentStatus.REFUNDED;
     if (firstPaid) assertOrderTransition(order.status, OrderStatus.PROCESSING, order.paymentStatus);
     const refundRequired = !firstPaid;
+    const accepted = order.status !== OrderStatus.CANCELLED
+      && (order.paymentStatus === PaymentStatus.PAID || order.paymentStatus === PaymentStatus.REFUNDED);
     const refundReason = refundRequired
-      ? order.status === OrderStatus.CANCELLED ? 'cancelled_order_payment' : 'additional_successful_payment'
+      ? order.status === OrderStatus.CANCELLED && !(expired && order.cancelReason === 'unpaid timeout') ? 'cancelled_order_payment'
+        : expired && !accepted ? 'late_order_payment' : 'additional_successful_payment'
       : null;
 
     let status = order.status as OrderStatusType;
@@ -112,9 +130,8 @@ export async function applyPaymentSucceeded(tx: OrderStateClient & OrderStatusHi
       fromPaymentStatus: order.paymentStatus as PrismaOrderPaymentStatus,
       toPaymentStatus: paymentStatus as PrismaOrderPaymentStatus,
       reason: refundRequired
-        ? order.status === OrderStatus.CANCELLED
-          ? 'refund_required_after_cancelled_order_payment'
-          : 'refund_required_after_additional_payment'
+        ? refundReason === 'late_order_payment' ? 'refund_required_after_late_payment'
+          : refundReason === 'cancelled_order_payment' ? 'refund_required_after_cancelled_order_payment' : 'refund_required_after_additional_payment'
         : input.reason || 'payment_succeeded',
       actorType: input.actorType,
       actorId: input.actorId,

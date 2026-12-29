@@ -7,6 +7,7 @@ import { type UserProfile } from 'shared'
 type AppUser = UserProfile
 let restoration: Promise<void> | null = null;
 let identityRevision = 0;
+export const authIdentityRevision = () => identityRevision;
 
 // Auth Store
 interface AuthState {

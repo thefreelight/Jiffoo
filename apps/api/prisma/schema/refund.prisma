@@ -50,6 +50,22 @@ enum RefundAllocationKind {
   SHIPPING
   ORDER_TAX
   UNALLOCATED
+  SHIPPING_TAX
+
+  @@schema("public")
+}
+
+enum RefundPurpose {
+  ORDER_REFUND
+  EXCESS_CAPTURE
+  EXTERNAL_RECONCILIATION
+
+  @@schema("public")
+}
+
+enum RefundMode {
+  PARTIAL
+  FULL
 
   @@schema("public")
 }
@@ -74,7 +90,8 @@ model RefundObservation {
   receivedAt         DateTime                      @default(now()) @db.Timestamptz(3)
   account            PaymentProviderAccount        @relation(fields: [providerKey], references: [providerKey], onDelete: Restrict)
   capture            PaymentLedger?                @relation(fields: [captureId], references: [id], onDelete: Restrict)
-  completesRefund    Refund?
+  completesRefund    Refund? @relation("RefundCompletionObservation")
+  originatesRefund   Refund? @relation("RefundOriginObservation")
 
   @@unique([providerKey, source, evidenceDigest])
   @@index([providerKey, providerEventId])
@@ -118,14 +135,17 @@ model RefundAllocation {
   componentKey String
   orderId      String
   orderItemId  String?
+  fulfillmentUnitId String?
   kind         RefundAllocationKind
   amount       Decimal              @db.Decimal(18, 2)
   quantity     Int?
   refund       Refund               @relation(fields: [refundId, orderId], references: [id, orderId], onDelete: Restrict)
   orderItem    OrderItem?           @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict)
+  unit FulfillmentUnit? @relation(fields: [fulfillmentUnitId, orderId, orderItemId], references: [id, orderId, orderItemId], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([refundId, componentKey])
   @@index([orderItemId, orderId])
+  @@index([fulfillmentUnitId, kind])
   @@map("refund_allocations")
   @@schema("public")
 }

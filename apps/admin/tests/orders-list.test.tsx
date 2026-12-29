@@ -82,6 +82,18 @@ it('shows global status counts, the quantity sum, an absolute store-time header 
   expect(container.textContent).toContain('1–20 of 25');
   expect(container.textContent).not.toMatch(/Transaction|Ledger|vs yesterday|Stable/);
 });
+it('uses Core distinct-order counts on dimension options, including an explicit zero', async () => {
+  state.stats.data.dimensionCounts = { unitStatus: { DELIVERED: 12, READY: 0 } };
+  state.url = 'status=PROCESSING&payment=paid&page=2';
+  const container = await mount();
+  const ready = container.querySelector<HTMLOptionElement>('option[value="READY"]')!;
+  const unitStatus = ready.closest('select')!;
+  expect(ready.textContent).toBe('Ready (0)');
+  expect(unitStatus.querySelector('option[value="DELIVERED"]')?.textContent).toBe('Delivered (12)');
+  expect(unitStatus.querySelector('option[value="FAILED"]')?.textContent).toBe('Failed');
+  await act(async () => { unitStatus.value = 'READY'; unitStatus.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(state.params).toMatchObject({ page: 1, status: 'PROCESSING', paymentStatus: 'PAID', unitStatus: 'READY' });
+});
 it('combines actual order statuses, resets pagination, and exports the same filter', async () => {
   const exportOrders = vi.spyOn(ordersApi, 'export').mockRejectedValue(new Error('Unavailable'));
   state.url = 'status=SHIPPED&payment=paid&search=buyer&page=2&sortBy=totalAmount';
@@ -121,12 +133,13 @@ it('wires tabs, review banner, supported payment options, search and pagination 
   await act(async () => button('Review payments').click()); expect(state.params).toMatchObject({ status: undefined, paymentReview: 'required', paymentStatus: undefined, page: 1 });
   for (const value of ['PAID', 'UNPAID', 'REFUNDED', 'All']) {
     const names = await chooseFilter('Payment', value === 'PAID' ? 'Paid' : value === 'UNPAID' ? 'Unpaid' : value === 'REFUNDED' ? 'Refunded' : 'All');
-    expect(names).toEqual(['All', 'Paid', 'Unpaid', 'Requires review', 'Refunded']);
+    expect(names.slice(0, 5)).toEqual(['All', 'Paid', 'Unpaid', 'Requires review', 'Refunded']);
+    expect(names).toContain('No payment required');
     expect(state.params.paymentStatus).toBe(value === 'All' ? undefined : value); expect(state.params.paymentReview).toBeUndefined();
   }
   const input = document.querySelector<HTMLInputElement>('input[placeholder]')!;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'buyer@example.test'); input.dispatchEvent(new Event('input', { bubbles: true })); });
-  expect(state.params.search).toBe('');
+  expect(state.params.search).toBeUndefined();
   await act(async () => new Promise(resolve => setTimeout(resolve, 320)));
   expect(state.params).toMatchObject({ search: 'buyer@example.test', page: 1 });
 });
@@ -194,7 +207,7 @@ it('preserves matching-order exclusions through pagination, sorting and page siz
   expect(state.params.limit).toBe(50); expect(node.textContent).toContain('All 23 orders selected');
   expect(node.querySelector<HTMLInputElement>('input[aria-label="Select order JF-20261012-0001-P2"]')!.checked).toBe(false);
   await act(async () => button(en.orders.list.exportSelected).click());
-  expect(exportOrders).toHaveBeenLastCalledWith({ mode: 'filter', filter: { status: undefined, search: '', customerId: undefined, paymentStatus: undefined, paymentReview: undefined }, excludeIds: ['order-1', 'order-1-page-2'] }, { sortBy: 'totalAmount', sortOrder: 'asc' }, 'en');
+  expect(exportOrders).toHaveBeenLastCalledWith({ mode: 'filter', filter: { status: undefined, search: undefined, customerId: undefined, paymentStatus: undefined, paymentReview: undefined }, excludeIds: ['order-1', 'order-1-page-2'] }, { sortBy: 'totalAmount', sortOrder: 'asc' }, 'en');
 });
 it('preserves explicit order IDs through pagination, sorting, page size and a display-only customer email change', async () => {
   const exportOrders = vi.spyOn(ordersApi, 'export').mockRejectedValue(new Error('Unavailable'));
@@ -257,9 +270,9 @@ it('keeps typing immediate and resets pagination only when the 300ms debounce co
   await type('bu');
   await act(async () => vi.advanceTimersByTime(200));
   await type('buyer');
-  expect(input.value).toBe('buyer'); expect(state.params.search).toBe(''); expect(state.params.page).toBe(2);
+  expect(input.value).toBe('buyer'); expect(state.params.search).toBeUndefined(); expect(state.params.page).toBe(2);
   await act(async () => vi.advanceTimersByTime(299));
-  expect(state.params.search).toBe('');
+  expect(state.params.search).toBeUndefined();
   await act(async () => vi.advanceTimersByTime(1));
   expect(state.params).toMatchObject({ search: 'buyer', page: 1 });
 });

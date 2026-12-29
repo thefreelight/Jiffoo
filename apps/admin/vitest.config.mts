@@ -12,6 +12,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './'),
+      'shared/src/advanced-orders': path.resolve(__dirname, '../../packages/shared/src/advanced-orders.ts'),
     },
   },
 });

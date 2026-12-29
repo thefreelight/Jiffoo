@@ -13,6 +13,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { storefront as hans } from '../../../packages/shared/src/i18n/messages/zh-Hans/storefront';
 import { paymentStatusLabel } from '../lib/order-labels';
+import { customerOrderProgress, matchCustomerOrderProgress, projectCustomerOrder } from '../lib/customer-order-progress';
+import advancedFixtures from '../../../packages/shared/contracts/advanced-order.fixtures.json';
 
 vi.mock('server-only', () => ({}));
 vi.mock('../lib/catalog', () => ({ messages: () => en }));
@@ -85,6 +87,34 @@ describe('S4 result and summary states', () => {
   it.each(['UNKNOWN', 'REQUIRES_REVIEW'])('keeps %s pending even with an inconsistent paid snapshot', (paymentAttemptState) => {
     expect(paymentResult({ status: 'PENDING', paymentStatus: 'PAID', paymentAttemptState })).toBe('pending');
   });
+  it.each(['UNKNOWN', 'REQUIRES_REVIEW'])('shows accepted payment separately from a %s attempt', (paymentAttemptState) => {
+    const paid = { ...order, status: 'PROCESSING', paymentStatus: 'PAID', paymentAttemptState, refundRequired: true };
+    expect(paymentResult(paid)).toBe('paid');
+    const html = renderToStaticMarkup(createElement(OrderSummary, { order: paid, locale: 'en', timezone: 'UTC' }));
+    expect(html).toContain(en.s4.paid);
+    expect(html).not.toContain(en.s4.pendingBody);
+    expect(paymentResult({ ...paid, status: 'CANCELLED' })).toBe('cancelled');
+  });
+  it('keeps shipment evidence separate per package and renders a frozen payment deadline for guests', () => {
+    const guest = { ...order, unpaidExpiresAt: '2026-10-10T00:30:00Z', shipments: [
+      { id: 'one', carrier: 'Synthetic carrier', trackingNumber: 'TRACK-1', status: 'DELIVERED' },
+      { id: 'two', carrier: 'Synthetic carrier', trackingNumber: 'TRACK-2', status: 'SHIPPED' },
+    ] };
+    const html = renderToStaticMarkup(createElement(OrderSummary, { order: guest, locale: 'en', timezone: 'UTC', guest: true }));
+    expect(html).toContain('TRACK-1');
+    expect(html).toContain('TRACK-2');
+    expect(html).toContain('Delivered');
+    expect(html).toContain('Shipped');
+    expect(html).toMatch(/<time\s+datetime="2026-10-10T00:30:00Z"/i);
+    expect(html).not.toContain('/account/orders/');
+  });
+  it('does not present an order without a payment obligation as an accepted charge', () => {
+    const noCharge = { ...order, paymentStatus: 'NOT_REQUIRED', status: 'PROCESSING' };
+    const html = renderToStaticMarkup(createElement(OrderSummary, { order: noCharge, locale: 'en', timezone: 'UTC' }));
+    expect(html).toContain('No payment required');
+    expect(html).not.toContain(en.s4.paid);
+    expect(html).not.toContain(order.paymentInstructions!);
+  });
   it('only renders success for a server-confirmed paid order', () => {
     const pending = renderToStaticMarkup(createElement(OrderSummary, { order, locale: 'en', timezone: 'UTC' }));
     expect(pending).toContain(en.s4.pending);
@@ -139,4 +169,34 @@ describe('S4 result and summary states', () => {
   it.each(['PENDING', 'SHIPPED', 'DELIVERED', 'CANCELLED'])('renders a real %s order status', (status) => {
     expect(renderToStaticMarkup(createElement(OrderStatus, { status, paymentStatus: 'PENDING', locale: 'en' }))).toContain(status === 'PENDING' ? en.orders.paymentStatus.PENDING : en.orders.status[status as keyof typeof en.orders.status]);
   });
+});
+
+it('retains the Core deadline and session eligibility without keeping internal payment identities', () => {
+  const deadline = '2026-10-10T00:30:00Z';
+  const advanced = customerOrderProgress.parse({
+    orderId: order.id, currency: 'USD', evidence: 'UNIT_LEVEL', units: [], shipments: [],
+    dimensions: { payment: { status: 'PENDING', deadline, acceptedCaptureId: 'internal-capture' } },
+    paymentAttempts: [{ status: 'PENDING', eligibleForResume: false, id: 'internal-payment', method: 'fixture' }],
+  });
+  expect(advanced.dimensions.payment).toEqual({ status: 'PENDING', deadline });
+  expect(advanced.paymentAttempts).toEqual([{ status: 'PENDING', eligibleForResume: false }]);
+});
+
+it('projects only Core package membership and does not revive a stale payment attempt or deadline', () => {
+  const { orderId, currency, units } = advancedFixtures.wholeOrderCapture;
+  const previous = { ...order, id: orderId, currency, paymentAttemptState: 'PENDING', unpaidExpiresAt: '2026-10-10T00:30:00Z' };
+  const wire = {
+    orderId, currency, evidence: 'UNIT_LEVEL',
+    dimensions: { payment: { status: 'PAID', deadline: null } }, paymentAttempts: [],
+    units: units.map(unit => ({ ...unit, kind: 'PHYSICAL', status: 'READY' })),
+    shipments: [{ id: 'one-package', status: 'PENDING', carrier: null, trackingNumber: null, shippedAt: null, deliveredAt: null, ...advancedFixtures.partialShipment }],
+  };
+  const progress = matchCustomerOrderProgress(previous, wire);
+  expect(progress).toBeDefined();
+  const projected = projectCustomerOrder(previous, progress);
+  expect(projected).toMatchObject({ paymentStatus: 'PAID', paymentAttemptState: null, unpaidExpiresAt: null });
+  expect(projected.shipments).toMatchObject([{ id: 'one-package', items: [{ orderItemId: units[0].orderItemId, quantity: 1 }] }]);
+  expect(projected.shipments[0].items).toHaveLength(1);
+  expect(matchCustomerOrderProgress(previous, { ...wire, currency: 'EUR' })).toBeUndefined();
+  expect(matchCustomerOrderProgress(previous, { ...wire, paymentAttempts: undefined })).toBeUndefined();
 });

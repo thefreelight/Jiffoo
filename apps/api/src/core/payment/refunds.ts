@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type Refund } from '@prisma/client';
+import type { EventPayload } from '@jiffoo/shared';
 import { prisma } from '@/config/database';
 import { applyOrderRefund, readPaymentOrderCustomer, readRefundAllocationItems } from '@/core/order/payment-boundary';
 import { lockOrder, lockPayment } from '@/core/shared/locks';
@@ -9,8 +10,9 @@ import { ApiError } from '@/utils/api-errors';
 import { writePaymentAudit } from './service';
 
 export type RefundAllocationInput = {
-  kind: 'ITEM_MERCHANDISE' | 'ITEM_TAX' | 'SHIPPING' | 'ORDER_TAX' | 'UNALLOCATED';
+  kind: 'ITEM_MERCHANDISE' | 'ITEM_TAX' | 'SHIPPING' | 'SHIPPING_TAX' | 'UNALLOCATED';
   orderItemId?: string;
+  unitId?: string;
   amount: string;
   quantity?: number;
 };
@@ -24,6 +26,7 @@ export type RefundInput = {
   currency?: string;
   reason?: string;
   allocations?: RefundAllocationInput[];
+  mode?: 'PARTIAL' | 'FULL';
 };
 
 const captureInclude = { payment: true, order: true, providerAccount: true } satisfies Prisma.PaymentLedgerInclude;
@@ -37,7 +40,7 @@ export function refundFingerprint(...fields: unknown[]) {
 export function canonicalRefundAllocations(allocations?: RefundAllocationInput[]) {
   if (allocations === undefined) return [];
   if (!Array.isArray(allocations) || allocations.length > 100 || allocations.some(row => !row || typeof row !== 'object')) throw new ApiError('VALIDATION_ERROR');
-  return allocations.map(row => [row.kind, row.orderItemId ?? null, row.amount, row.quantity ?? null] as const)
+  return allocations.map(row => [row.kind, row.orderItemId ?? null, row.amount, row.quantity ?? null, row.unitId ?? null] as const)
     .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
 }
 
@@ -70,8 +73,9 @@ export async function lockRefundCapture(tx: RefundTx, orderId: string, captureId
   return capture;
 }
 
-export async function captureRefundBalance(tx: Pick<RefundTx, 'refund'>, capture: { id: string; amount: Prisma.Decimal }) {
-  const totals = await tx.refund.groupBy({ by: ['status'], where: { paymentLedgerId: capture.id, status: { in: ['PENDING', 'COMPLETED'] } }, _sum: { amount: true } });
+export async function captureRefundBalance(tx: Pick<RefundTx, 'refund'>, capture: { id: string; amount: Prisma.Decimal }, excludeRefundId?: string) {
+  const totals = await tx.refund.groupBy({ by: ['status'], where: { paymentLedgerId: capture.id,
+    status: { in: ['PENDING', 'COMPLETED'] }, ...(excludeRefundId ? { id: { not: excludeRefundId } } : {}) }, _sum: { amount: true } });
   const completed = totals.find(row => row.status === 'COMPLETED')?._sum.amount ?? new Prisma.Decimal(0);
   const pending = totals.find(row => row.status === 'PENDING')?._sum.amount ?? new Prisma.Decimal(0);
   return { completed, pending, available: capture.amount.minus(completed).minus(pending) };
@@ -103,38 +107,100 @@ export async function assertNoUnreconciledRefundExposure(tx: Pick<RefundTx, 'ref
   if (unresolved) throw new ApiError('PAYMENT_REQUIRES_REVIEW');
 }
 
-export async function refundAllocations(tx: RefundTx, capture: RefundCapture, amount: Prisma.Decimal, requested?: RefundAllocationInput[]) {
-  if (!requested?.length) return [{ componentKey: 'UNALLOCATED', kind: 'UNALLOCATED' as const, orderId: capture.orderId, amount }];
-  if (capture.refundRequired || requested.length > 100 || requested.some(item => !item || typeof item !== 'object')) throw new ApiError('VALIDATION_ERROR');
-  const allocations = requested.map(row => {
-    const hasItem = row.kind === 'ITEM_MERCHANDISE' || row.kind === 'ITEM_TAX';
-    if (!['ITEM_MERCHANDISE', 'ITEM_TAX', 'SHIPPING', 'ORDER_TAX', 'UNALLOCATED'].includes(row.kind)
-      || hasItem !== !!row.orderItemId
-      || (row.quantity !== undefined && (row.kind !== 'ITEM_MERCHANDISE' || !Number.isSafeInteger(row.quantity) || row.quantity <= 0))) throw new ApiError('VALIDATION_ERROR');
-    return { componentKey: row.orderItemId ? `${row.kind}:${row.orderItemId}` : row.kind, kind: row.kind,
-      orderId: capture.orderId, orderItemId: row.orderItemId, amount: refundAmount(row.amount, capture.currency), quantity: row.quantity };
-  });
-  if (new Set(allocations.map(row => row.componentKey)).size !== allocations.length
-    || !allocations.reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0)).eq(amount)) throw new ApiError('VALIDATION_ERROR');
+type RefundComponent = {
+  componentKey: string;
+  kind: RefundAllocationInput['kind'];
+  orderId: string;
+  orderItemId?: string;
+  fulfillmentUnitId?: string;
+  amount: Prisma.Decimal;
+  quantity?: number;
+};
+
+export async function refundAllocations(tx: RefundTx, capture: RefundCapture, amount: Prisma.Decimal, mode: 'PARTIAL' | 'FULL' | null, requested?: RefundAllocationInput[], excludeRefundId?: string) {
+  const unallocated = (value: Prisma.Decimal): RefundComponent => ({ componentKey: 'UNALLOCATED', kind: 'UNALLOCATED', orderId: capture.orderId, amount: value });
+  if (capture.refundRequired) {
+    if (mode || requested?.length) throw new ApiError('VALIDATION_ERROR');
+    return { allocations: [unallocated(amount)], basis: undefined };
+  }
+  if (!mode || (mode === 'FULL' ? requested?.length : !requested?.length || requested.length > 100)) throw new ApiError('VALIDATION_ERROR');
+  const zero = new Prisma.Decimal(0);
+  const components = new Map<string, RefundComponent & { quantityLimit?: number }>();
+  function component(kind: RefundComponent['kind'], budget: Prisma.Decimal, orderItemId?: string, unitId?: string, quantityLimit?: number) {
+    const componentKey = [kind, orderItemId, unitId && 'unit', unitId].filter(Boolean).join(':');
+    components.set(componentKey, { componentKey, kind, amount: Prisma.Decimal.max(zero, budget), orderId: capture.orderId,
+      orderItemId, fulfillmentUnitId: unitId, quantityLimit });
+  }
   const items = await readRefundAllocationItems(tx, capture.orderId);
-  const existing = await tx.refundAllocation.groupBy({ by: ['componentKey', 'kind'], where: {
-    orderId: capture.orderId, refund: { status: { in: ['PENDING', 'COMPLETED'] }, capture: { refundRequired: false } },
-  }, _sum: { amount: true, quantity: true } });
-  for (const row of allocations) {
-    if (row.kind === 'UNALLOCATED') continue;
-    const item = items.find(candidate => candidate.id === row.orderItemId);
-    if (row.orderItemId && !item) throw new ApiError('VALIDATION_ERROR');
-    const taxInclusive = capture.order.taxInclusive;
-    const budget = row.kind === 'ITEM_MERCHANDISE' && item ? item.lineTotal.minus(item.discountAmount)
-      : row.kind === 'ITEM_TAX' && item ? (taxInclusive ? new Prisma.Decimal(0) : item.taxAmount)
-      : row.kind === 'SHIPPING' ? capture.order.shippingAmount
-      : taxInclusive ? new Prisma.Decimal(0) : capture.order.taxAmount.minus(items.reduce((sum, line) => sum.plus(line.taxAmount), new Prisma.Decimal(0)));
-    const used = existing.find(candidate => candidate.componentKey === row.componentKey)?._sum;
-    if (row.amount.plus(used?.amount ?? 0).gt(budget) || (row.quantity !== undefined && row.quantity + (used?.quantity ?? 0) > (item?.quantity ?? 0))) {
-      throw new ApiError('PAYMENT_IDEMPOTENCY_CONFLICT');
+  const decimals = (value: bigint) => new Prisma.Decimal(minorToDecimal(Number(value), capture.currency));
+  const advanced = capture.order.advancedOrderVersion === 1;
+  if (advanced) {
+    const units = await tx.fulfillmentUnit.findMany({ where: { orderId: capture.orderId }, orderBy: [{ orderItemId: 'asc' }, { ordinal: 'asc' }] });
+    for (const unit of units) {
+      component('ITEM_MERCHANDISE', decimals(unit.merchandiseNetMinor), unit.orderItemId, unit.id, 1);
+      component('ITEM_TAX', decimals(unit.itemTaxMinor), unit.orderItemId, unit.id, 1);
+    }
+    const terms = capture.order.checkoutTerms as { shippingNetMinor: string; shippingTaxMinor: string };
+    component('SHIPPING', decimals(BigInt(terms.shippingNetMinor)));
+    component('SHIPPING_TAX', decimals(BigInt(terms.shippingTaxMinor)));
+  } else {
+    for (const item of items) {
+      component('ITEM_MERCHANDISE', item.lineTotal.minus(item.discountAmount).minus(capture.order.taxInclusive ? item.taxAmount : 0), item.id, undefined, item.quantity);
+      component('ITEM_TAX', item.taxAmount, item.id);
+    }
+    const shipTax = capture.order.taxAmount.minus(items.reduce((sum, line) => sum.plus(line.taxAmount), zero));
+    const gross = items.reduce((sum, line) => sum.plus(line.lineTotal), zero);
+    const discounts = items.reduce((sum, line) => sum.plus(line.discountAmount), zero);
+    if (items.length && gross.eq(capture.order.subtotalAmount) && discounts.eq(capture.order.discountAmount) && shipTax.gte(0)
+      && (!capture.order.taxInclusive || shipTax.lte(capture.order.shippingAmount))
+      && gross.minus(discounts).plus(capture.order.shippingAmount).plus(capture.order.taxInclusive ? 0 : capture.order.taxAmount).eq(capture.order.totalAmount)) {
+      component('SHIPPING', capture.order.shippingAmount.minus(capture.order.taxInclusive ? shipTax : 0));
+      component('SHIPPING_TAX', shipTax);
     }
   }
-  return allocations;
+  const existing = await tx.refundAllocation.groupBy({ by: ['componentKey', 'kind', 'fulfillmentUnitId', 'orderItemId'], where: {
+    orderId: capture.orderId, refund: { paymentLedgerId: capture.id, status: { in: ['PENDING', 'COMPLETED'] },
+      ...(excludeRefundId ? { id: { not: excludeRefundId } } : {}) },
+  }, _sum: { amount: true, quantity: true } });
+  let exposure = zero;
+  const used = new Map<string, Prisma.Decimal>();
+  for (const row of existing) {
+    const key = row.kind === 'ORDER_TAX' && components.has('SHIPPING_TAX') ? 'SHIPPING_TAX' : row.componentKey;
+    if (!components.has(key)) exposure = exposure.plus(row._sum.amount ?? 0);
+    else used.set(key, (used.get(key) ?? zero).plus(row._sum.amount ?? 0));
+  }
+  const pools = new Map([...components].map(([key, { quantityLimit, ...row }]) => [key, {
+    row: { ...row, amount: Prisma.Decimal.max(zero, row.amount.minus(used.get(key) ?? 0).minus(exposure)) }, quantityLimit,
+  }]));
+  if (mode === 'FULL') {
+    const allocations: RefundComponent[] = [];
+    let remaining = amount;
+    for (const { row } of pools.values()) {
+      const value = Prisma.Decimal.min(remaining, row.amount);
+      if (value.gt(0)) allocations.push({ ...row, amount: value });
+      remaining = remaining.minus(value);
+    }
+    if (remaining.gt(0)) allocations.push(unallocated(remaining));
+    return { allocations, basis: { unallocatedEvidenceMinor: minor(exposure, capture.currency), unassignedMinor: minor(remaining, capture.currency) } };
+  }
+  const keys = new Set<string>();
+  const allocations = requested!.map(row => {
+    if (!row || !['ITEM_MERCHANDISE', 'ITEM_TAX', 'SHIPPING', 'SHIPPING_TAX'].includes(row.kind)) throw new ApiError('VALIDATION_ERROR');
+    const key = [row.kind, row.orderItemId, row.unitId && 'unit', row.unitId].filter(Boolean).join(':');
+    const pool = pools.get(key);
+    if (!pool || keys.has(key)) throw new ApiError('VALIDATION_ERROR');
+    keys.add(key);
+    const value = refundAmount(row.amount, capture.currency);
+    if (value.gt(pool.row.amount)) throw new ApiError('PAYMENT_IDEMPOTENCY_CONFLICT');
+    if (row.quantity !== undefined) {
+      const usedQuantity = existing.filter(item => row.unitId ? item.fulfillmentUnitId === row.unitId : item.orderItemId === row.orderItemId)
+        .reduce((sum, item) => sum + (item._sum.quantity ?? 0), 0);
+      if (!pool.quantityLimit || !Number.isSafeInteger(row.quantity) || row.quantity <= 0 || row.quantity + usedQuantity > pool.quantityLimit) throw new ApiError('VALIDATION_ERROR');
+    }
+    return { ...pool.row, amount: value, quantity: row.quantity };
+  });
+  if (!allocations.reduce((sum, row) => sum.plus(row.amount), zero).eq(amount)) throw new ApiError('VALIDATION_ERROR');
+  return { allocations, basis: undefined };
 }
 
 export async function finishRefundJournal(tx: RefundTx, capture: RefundCapture, refund: Refund, actorId?: string) {
@@ -158,6 +224,20 @@ export async function finishRefundJournal(tx: RefundTx, capture: RefundCapture, 
     await applyOrderRefund(tx, { orderId: capture.orderId, reason: refund.reason ?? undefined, actorId: actorId ?? 'refund-reconciliation', metadata: { refundId: refund.id } });
   }
   const rows = await tx.refundAllocation.findMany({ where: { refundId: refund.id } });
+  if (refund.purpose === 'ORDER_REFUND') {
+    const allocations = rows.flatMap<EventPayload<'order.refund_allocated'>['allocations'][number]>(row => {
+      const amountMinor = minor(row.amount, refund.currency);
+      if (row.kind === 'SHIPPING' || row.kind === 'SHIPPING_TAX') return [{ kind: row.kind, amountMinor }];
+      if ((row.kind === 'ITEM_MERCHANDISE' || row.kind === 'ITEM_TAX') && row.fulfillmentUnitId && row.orderItemId) {
+        return [{ kind: row.kind, amountMinor, unitId: row.fulfillmentUnitId, orderItemId: row.orderItemId }];
+      }
+      return [];
+    });
+    const classified = allocations.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
+    await emitEvent(tx, 'order.refund_allocated', 1, capture.orderId, { orderId: capture.orderId, refundId: refund.id,
+      captureId: capture.id, currency: refund.currency, allocations,
+      unallocatedMinor: String(BigInt(minor(refund.amount, refund.currency)) - classified) });
+  }
   const merchandise = rows.filter(row => row.kind === 'ITEM_MERCHANDISE');
   const knownMerchandise = merchandise.length > 0 && rows.every(row => row.kind !== 'UNALLOCATED') && merchandise.every(row => !!row.quantity);
   const payload = {
@@ -180,27 +260,29 @@ export async function recordOfflineRefund(input: RefundInput & { referenceNamesp
     || !/^[A-Za-z0-9_.:-]{1,96}$/.test(input.referenceNamespace)))) throw new ApiError('VALIDATION_ERROR');
   return prisma.$transaction(async tx => {
     const capture = await lockRefundCapture(tx, input.orderId, input.captureId);
-    if ((input.currency !== undefined && input.currency !== capture.currency) || (input.requireUnapplied && !capture.refundRequired)) throw new ApiError('VALIDATION_ERROR');
+    if ((input.currency !== undefined && input.currency !== capture.currency) || Boolean(input.requireUnapplied) !== capture.refundRequired) throw new ApiError('VALIDATION_ERROR');
+    const mode = capture.refundRequired ? null : input.mode ?? (input.amount === undefined ? 'FULL' : 'PARTIAL');
     const namespace = input.referenceNamespace ?? `CAPTURE:${capture.id}`;
-    const fingerprint = refundFingerprint('OFFLINE_RECORDED', input.captureId, input.amount ?? null, capture.currency, namespace, reference, input.reason ?? null, canonicalRefundAllocations(input.allocations));
+    const fingerprint = refundFingerprint('OFFLINE_RECORDED', input.captureId, mode, input.amount ?? null, capture.currency, namespace, reference, input.reason ?? null, canonicalRefundAllocations(input.allocations));
     const replay = await findRefundReplay(tx, input, fingerprint, historical =>
       historical.origin === 'OFFLINE_RECORDED' && historical.reference === reference && (input.amount === undefined || minor(historical.amount, capture.currency) === input.amount)
       && (!input.allocations?.length) && (!input.referenceNamespace || historical.manualReferenceNamespace === namespace) && (historical.reason ?? null) === (input.reason ?? null));
     if (replay) return { refund: replay, replayed: true };
     await assertNoUnreconciledRefundExposure(tx, capture);
     const { available } = await captureRefundBalance(tx, capture);
-    const amount = input.amount === undefined ? available : refundAmount(input.amount, capture.currency);
+    const amount = mode === 'FULL' || input.amount === undefined ? available : refundAmount(input.amount, capture.currency);
     assertRefundAvailable(amount, available);
-    const allocations = await refundAllocations(tx, capture, amount, input.allocations);
+    const { allocations, basis } = await refundAllocations(tx, capture, amount, mode, input.allocations);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('jiffoo-refund-reference'), hashtext(${JSON.stringify([namespace, reference])}))`;
     if (await tx.refund.findUnique({ where: { manualReferenceNamespace_reference: { manualReferenceNamespace: namespace, reference } } })) {
       throw new ApiError('PAYMENT_IDEMPOTENCY_CONFLICT');
     }
     const refund = await tx.refund.create({ data: {
       paymentId: capture.paymentId, paymentLedgerId: capture.id, orderId: capture.orderId, amount, currency: capture.currency,
-      origin: 'OFFLINE_RECORDED', status: 'COMPLETED', completedAt: new Date(), provider: capture.payment.paymentMethod,
+      origin: 'OFFLINE_RECORDED', purpose: capture.refundRequired ? 'EXCESS_CAPTURE' : 'ORDER_REFUND', mode,
+      status: 'COMPLETED', completedAt: new Date(), provider: capture.payment.paymentMethod,
       idempotencyKey: refundRequestKey(input.idempotencyKey), requestFingerprint: fingerprint, reference, manualReferenceNamespace: namespace,
-      reason: input.reason, metadata: { actorId: input.actorId, actorType: 'admin', refundRequiredResolution: capture.refundRequired },
+      reason: input.reason, metadata: { actorId: input.actorId, actorType: 'admin', refundRequiredResolution: capture.refundRequired, ...(basis ? { allocationBasis: basis } : {}) },
     } });
     await tx.refundAllocation.createMany({ data: allocations.map(allocation => ({ ...allocation, refundId: refund.id })) });
     await finishRefundJournal(tx, capture, refund, input.actorId);
@@ -216,20 +298,24 @@ export async function recordOfflineRefund(input: RefundInput & { referenceNamesp
 export function refundDto(refund: Refund) {
   return { id: refund.id, captureId: refund.paymentLedgerId, paymentId: refund.paymentId, orderId: refund.orderId,
     amount: minor(refund.amount, refund.currency), currency: refund.currency, origin: refund.origin, status: refund.status,
+    purpose: refund.purpose, mode: refund.mode,
     reference: refund.reference, providerRefundId: refund.providerRefundId, completedAt: refund.completedAt?.toISOString() ?? null };
 }
 
 export async function listOrderRefunds(orderId: string) {
   if (!await readPaymentOrderCustomer(prisma, orderId)) throw new ApiError('NOT_FOUND');
   return prisma.$transaction(async tx => {
-    const captures = await tx.paymentLedger.findMany({ where: { orderId, eventType: 'SUCCEEDED' }, include: { refunds: { orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'asc' } });
+    const captures = await tx.paymentLedger.findMany({ where: { orderId, eventType: 'SUCCEEDED' }, include: { refunds: {
+      include: { providerRequest: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     return { captures: captures.map(capture => {
       const completed = capture.refunds.filter(refund => refund.status === 'COMPLETED').reduce((sum, refund) => sum.plus(refund.amount), new Prisma.Decimal(0));
       const pending = capture.refunds.filter(refund => refund.status === 'PENDING').reduce((sum, refund) => sum.plus(refund.amount), new Prisma.Decimal(0));
       return { captureId: capture.id, paymentId: capture.paymentId, currency: capture.currency, refundRequired: capture.refundRequired,
         capturedAmount: minor(capture.amount, capture.currency), refundedAmount: minor(completed, capture.currency),
-        pendingRefundAmount: minor(pending, capture.currency), remainingRefundableAmount: minor(capture.amount.minus(completed).minus(pending), capture.currency),
-        refunds: capture.refunds.map(refundDto) };
+        pendingRefundAmount: minor(pending, capture.currency), remainingRefundableAmount: minor(Prisma.Decimal.max(0, capture.amount.minus(completed).minus(pending)), capture.currency),
+        refunds: capture.refunds.map(refund => ({ ...refundDto(refund), providerRequestId: refund.providerRequest?.id ?? null,
+          providerRequestStatus: refund.providerRequest?.status ?? null })) };
     }) };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }

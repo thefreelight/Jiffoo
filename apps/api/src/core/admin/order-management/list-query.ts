@@ -1,6 +1,15 @@
-import type { OrderStatus, Prisma } from '@prisma/client';
+import type { FulfillmentUnitStatus, OrderStatus, Prisma, PromotionRedemptionStatus, RefundStatus, ShipmentStatus } from '@prisma/client';
 import { ApiError } from '@/utils/api-errors';
 import { orderStatusValues, PaymentStatus } from '@/core/order/policy';
+
+export const orderDimensionFilterValues = {
+  paymentStatus: ['PAID', 'UNPAID', 'REFUNDED', 'NOT_REQUIRED'],
+  unitStatus: ['WAITING_FUNDS', 'READY', 'IN_PROGRESS', 'UNKNOWN', 'DELIVERED', 'FAILED', 'CANCELLED'],
+  shipmentStatus: ['PENDING', 'SHIPPED', 'DELIVERED', 'FAILED', 'CANCELLED'],
+  refundStatus: ['PENDING', 'COMPLETED', 'FAILED', 'CANCELLED'],
+  promotionStatus: ['RESERVED', 'CONSUMED', 'RELEASED'],
+} as const;
+export type OrderDimension = keyof typeof orderDimensionFilterValues;
 
 export interface OrderFilter {
   customerId?: string;
@@ -8,8 +17,12 @@ export interface OrderFilter {
   status?: string;
   statuses?: string;
   search?: string;
-  paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED';
+  paymentStatus?: 'PAID' | 'UNPAID' | 'REFUNDED' | 'NOT_REQUIRED';
   paymentReview?: 'required';
+  unitStatus?: FulfillmentUnitStatus;
+  shipmentStatus?: ShipmentStatus;
+  refundStatus?: RefundStatus;
+  promotionStatus?: PromotionRedemptionStatus;
   createdFrom?: string;
   createdTo?: string;
 }
@@ -46,6 +59,10 @@ export function orderWhere(filter: OrderFilter): Prisma.OrderWhereInput {
     ...(status ? { status } : {}),
     ...(filter.paymentStatus ? { paymentStatus: filter.paymentStatus === 'UNPAID' ? { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] } : filter.paymentStatus } : {}),
     ...(filter.paymentReview ? { payments: { some: { status: 'REQUIRES_REVIEW', reviewResolution: null } } } : {}),
+    ...(filter.unitStatus ? { items: { some: { fulfillmentUnits: { some: { status: filter.unitStatus } } } } } : {}),
+    ...(filter.shipmentStatus ? { shipments: { some: { status: filter.shipmentStatus } } } : {}),
+    ...(filter.refundStatus ? { refunds: { some: { status: filter.refundStatus, capture: { refundRequired: false } } } } : {}),
+    ...(filter.promotionStatus ? { promotionRedemptions: { some: { status: filter.promotionStatus } } } : {}),
     ...(filter.createdFrom || filter.createdTo ? { createdAt: {
       ...(filter.createdFrom ? { gte: new Date(filter.createdFrom) } : {}),
       ...(filter.createdTo ? { lt: new Date(filter.createdTo) } : {}),

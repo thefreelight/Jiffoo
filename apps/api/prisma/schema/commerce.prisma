@@ -150,6 +150,7 @@ model ProductTranslation {
 // ORDER
 // ============================================================
 model Order {
+  advancedOrderVersion Int?
   attribution Json?
   id          String      @id @default(cuid())
   orderNumber String      @unique @map("order_number")
@@ -280,6 +281,7 @@ model OrderItem {
   variant   ProductVariant @relation(fields: [variantId], references: [id])
   shipments ShipmentItem[]
   refundAllocations RefundAllocation[]
+  fulfillmentUnits FulfillmentUnit[]
 
   @@unique([id, orderId])
   @@index([orderId])
@@ -416,12 +418,17 @@ model Shipment {
   metadata          Json?
   fulfillmentId     String?
   fulfillmentStatus String?
+  requestKey        String?
+  requestDigest     Bytes?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
   order Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   items ShipmentItem[]
+  orderScopedItems ShipmentItem[] @relation("OrderScopedShipment")
 
+  @@unique([id, orderId])
+  @@unique([orderId, requestKey])
   @@index([fulfillmentId])
   @@index([orderId])
   @@index([trackingNumber])
@@ -439,12 +446,20 @@ model ShipmentItem {
   shipmentId  String
   orderItemId String
   quantity    Int
+  orderId           String?
+  fulfillmentUnitId String?
+  releasedAt        DateTime? @db.Timestamptz(3)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
   shipment  Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  orderScopedShipment Shipment? @relation("OrderScopedShipment", fields: [shipmentId, orderId], references: [id, orderId], onDelete: Restrict, onUpdate: Restrict)
+  unit FulfillmentUnit? @relation(fields: [fulfillmentUnitId, orderId, orderItemId], references: [id, orderId, orderItemId], onDelete: Restrict, onUpdate: Restrict)
+  executions FulfillmentExecution[]
 
+  @@unique([id, fulfillmentUnitId])
+  @@index([fulfillmentUnitId])
   @@index([shipmentId])
   @@index([orderItemId])
   @@map("shipment_items")

@@ -3,6 +3,8 @@ import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { customerAdvancedOrderProjection, orderPaymentChannels } from 'shared/src/advanced-orders';
+import advancedFixtures from '../../../packages/shared/contracts/advanced-order.fixtures.json';
 import { listenOnUsablePort } from './helpers/mock-server-port';
 
 let core: Server;
@@ -13,7 +15,31 @@ let categoryFailure = false;
 const reads: string[] = [];
 const requests: Array<{ path: string; locale: string | null; authorization: string | undefined }> = [];
 const orderId = 'cm9abcdefghijklmnopqrstuv';
+const accountOrderId = 'cm9abcdefghijklmnopqrstuw';
 const product = { id: 'fixture-product', slug: 'fixture', name: 'Fixture catalog item', price: 10, stock: 8, images: [] };
+const guestUnit = advancedFixtures.wholeOrderCapture.units[0];
+const guestProjection = customerAdvancedOrderProjection.parse({
+  orderId, currency: advancedFixtures.wholeOrderCapture.currency, evidence: 'UNIT_LEVEL',
+  dimensions: {
+    payment: { status: 'PENDING', deadline: '2026-12-29T12:00:00Z' },
+    fulfillment: { counts: { UNKNOWN: 1 }, total: 1 },
+    logistics: { shipmentCount: 0, shippedUnits: 0, deliveredUnits: 0 },
+    refund: { completedMinor: '0', reservedMinor: '0', refundableMinor: '0' },
+  },
+  units: [{ ...guestUnit, kind: 'DIGITAL', status: 'UNKNOWN', revision: 1, refundableMerchandiseMinor: '0', refundableItemTaxMinor: '0',
+    eligibility: { start: false, retry: false, allocateShipment: false } }],
+  lines: [{ orderItemId: guestUnit.orderItemId, productId: product.id, variantId: 'guest-variant', quantity: 1, counts: { UNKNOWN: 1 }, unitIds: [guestUnit.unitId] }],
+  shipments: [],
+  paymentAttempts: [{ id: 'INTERNAL_PAYMENT_ID', method: 'fixture-provider', attemptNumber: 1, status: 'UNKNOWN', expiresAt: null, eligibleForResume: false }],
+});
+const channelCases = advancedFixtures.orderPaymentChannelCases;
+const guestChannels = orderPaymentChannels.parse({
+  orderId, currency: guestProjection.currency, deadline: guestProjection.dimensions.payment.deadline,
+  channels: [{ pluginSlug: 'fixture-provider', displayName: 'Guest fixture channel', eligible: false, reason: channelCases.expiredSession.recovery.reason }],
+  latestAttempt: { paymentId: 'INTERNAL_CHANNEL_ATTEMPT', pluginSlug: 'fixture-provider', attemptNumber: 1, expiresAt: null,
+    status: channelCases.expiredSession.status, sessionStatus: channelCases.expiredSession.sessionStatus },
+  recovery: channelCases.expiredSession.recovery,
+});
 
 beforeAll(async () => {
   core = createServer((request, response) => {
@@ -46,6 +72,31 @@ beforeAll(async () => {
         productImage: '', quantity: 1, maxQuantity: 8, price: 10, subtotal: 10, requiresShipping: false }] : [], itemCount: authorization ? 1 : 0, subtotal: authorization ? 10 : 0 });
     }
     if (path === '/api/v1/orders') return send({ items: [], page: 1, totalPages: 1, total: 0 });
+    if (path === `/api/v1/payments/orders/${orderId}/channels`) {
+      const guest = request.headers.cookie?.includes('jiffoo_guest_order_access=fixture-guest') && !authorization;
+      return guest ? send(guestChannels) : send(null, 404);
+    }
+    if (path === `/api/v1/payments/orders/${accountOrderId}/channels`) {
+      if (authorization !== 'Bearer fixture-a') return send(null, 404);
+      return send(orderPaymentChannels.parse({ orderId: accountOrderId, currency: guestProjection.currency, deadline: null,
+        channels: [{ pluginSlug: 'account-fixture-provider', displayName: 'Account eligible channel', eligible: true, reason: null }], ...channelCases.beforeAttempt }));
+    }
+    if (path === `/api/v1/orders/${accountOrderId}` || path === `/api/v1/orders/${accountOrderId}/advanced`) {
+      if (authorization !== 'Bearer fixture-a') return send(null, 404);
+      if (path.endsWith('/advanced')) return send({ ...guestProjection, orderId: accountOrderId, paymentAttempts: [] });
+      return send({ id: accountOrderId, orderNumber: 'JF-ACCOUNT-FIXTURE', status: 'PENDING', paymentStatus: 'PENDING',
+        createdAt: '2026-12-29T10:00:00Z', currency: 'USD', subtotalAmount: 10, totalAmount: 10, shippingAmount: 0,
+        taxAmount: 0, shipments: [], items: [{ id: guestUnit.orderItemId, productId: product.id, productName: 'Account digital plan', quantity: 1, totalPrice: 10 }] });
+    }
+    if (path === `/api/v1/orders/${orderId}/guest` || path === `/api/v1/orders/${orderId}/guest/advanced`) {
+      if (!request.headers.cookie?.includes('jiffoo_guest_order_access=fixture-guest') || authorization) return send(null, 404);
+      if (path.endsWith('/advanced')) return send({ ...guestProjection,
+        units: guestProjection.units.map(unit => ({ ...unit, providerDiagnostic: 'INTERNAL_GUEST_MARKER' })),
+      });
+      return send({ id: orderId, orderNumber: 'JF-GUEST-FIXTURE', status: 'PENDING', paymentStatus: 'PENDING', currency: 'USD',
+        totalAmount: 10, shippingAmount: 0, taxAmount: 0, shipments: [],
+        items: [{ id: guestUnit.orderItemId, productId: product.id, productName: 'Guest digital plan', quantity: 1, totalPrice: 10 }] });
+    }
     if (path === '/api/v1/payments/verify/payment-reference') {
       reads.push('verify'); paid = true;
       return send({ status: 'paid', orderId });
@@ -84,6 +135,40 @@ it('renders the newly verified paid order and plugin return link in the first HT
   expect(html).not.toMatch(/<h1[^>]*>Confirming payment<\/h1>/);
   // The budget covers the real HTTP round trip against the real Shop and the real API,
   // matching the neighbouring real HTTP suites.
+}, 180000);
+
+it('renders the guest advanced projection only with guest ownership and strips provider diagnostics', async () => {
+  const url = `${shop}/en/guest-order/${orderId}`;
+  const [owner, visitor] = await Promise.all([
+    fetch(url, { headers: { Cookie: 'jiffoo_guest_order_access=fixture-guest; shop_access=fixture-a' } }),
+    fetch(url, { headers: { Cookie: 'jiffoo_guest_order_access=wrong-guest; shop_access=fixture-a' } }),
+  ]);
+  expect(owner.status).toBe(200);
+  expect(owner.headers.get('Cache-Control')).toContain('no-store');
+  const owned = await owner.text();
+  expect(owned).toContain('Guest digital plan');
+  expect(owned).toContain('Delivery status unconfirmed');
+  expect(owned.replace(/<!--.*?-->/g, '')).toContain('Discount $1.01');
+  expect(owned).toContain('Check previous payment');
+  expect(owned).toContain('Guest fixture channel');
+  expect(owned).not.toContain('Pay with selected channel');
+  expect(owned).not.toMatch(/INTERNAL_GUEST_MARKER|INTERNAL_PAYMENT_ID|INTERNAL_CHANNEL_ATTEMPT/);
+  expect(await visitor.text()).not.toMatch(/Guest digital plan|JF-GUEST-FIXTURE|Guest fixture channel/);
+}, 180000);
+
+it('renders an order-scoped eligible channel only for the signed-in owner', async () => {
+  const url = `${shop}/en/account/orders/${accountOrderId}`;
+  const [owner, visitor] = await Promise.all([
+    fetch(url, { headers: { Cookie: 'shop_access=fixture-a' } }),
+    fetch(url, { headers: { Cookie: 'shop_access=fixture-b' } }),
+  ]);
+  expect(owner.status).toBe(200);
+  expect(owner.headers.get('Cache-Control')).toContain('no-store');
+  const owned = await owner.text();
+  expect(owned).toContain('Account eligible channel');
+  expect(owned).toContain('Pay with selected channel');
+  expect(await visitor.text()).not.toMatch(/Account eligible channel|JF-ACCOUNT-FIXTURE/);
+  expect(requests.filter(row => row.path === `/api/v1/payments/orders/${accountOrderId}/channels`).map(row => row.authorization)).toEqual(['Bearer fixture-a']);
 }, 180000);
 
 it('deduplicates shell and page reads within the request and preserves guest, locale and account isolation', async () => {

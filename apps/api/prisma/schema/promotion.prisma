@@ -13,7 +13,16 @@ enum PromotionRedemptionStatus {
   @@schema("public")
 }
 
+enum PromotionApplicationScope {
+  ORDER
+  ORDER_ITEM
+  FULFILLMENT_UNIT
+
+  @@schema("public")
+}
+
 model Promotion {
+  scope               PromotionApplicationScope @default(ORDER_ITEM)
   id                  String                @id @default(uuid()) @db.Uuid
   installationId      String?
   ownerKey            String

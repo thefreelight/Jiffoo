@@ -6,7 +6,7 @@ import { ApiError, sendMappedError } from '@/utils/api-errors';
 import { FastifyInstance } from 'fastify';
 import { AdminOrderService } from './service';
 import { sendSuccess, sendError } from '@/utils/response';
-import { adminOrderSchemas } from './schemas';
+import { adminOrderSchemas, orderFilterProperties } from './schemas';
 import { createOrderExport } from './export';
 import { createOrderPrintPayload } from './print';
 import type { OrderExportSelection, OrderSort, OrderFilter } from './list-query';
@@ -14,16 +14,19 @@ import { getLocaleFromRequest } from '@/utils/i18n';
 import { CacheService } from '@/core/cache/service';
 import { recordOfflineRefund, refundDto, refundRequestKey, type RefundInput } from '@/core/payment/refunds';
 import { getProviderRefundRequest, listOrderRefundsWithCapabilities, reserveProviderRefund } from '@/core/payment/refund-requests';
+import { advancedAdminOrderRoutes } from './advanced-routes';
 
 const refundAmountSchema = { type: 'string', pattern: '^[1-9][0-9]{0,15}$' } as const;
 const refundFields = {
   captureId: { type: 'string', minLength: 1, maxLength: 255 }, amount: refundAmountSchema,
   currency: { type: 'string', pattern: '^[A-Z]{3}$' }, reason: { type: 'string', maxLength: 500 },
+  mode: { enum: ['PARTIAL', 'FULL'] },
   allocations: { type: 'array', maxItems: 100, items: {
     type: 'object', additionalProperties: false, required: ['kind', 'amount'],
     properties: {
-      kind: { enum: ['ITEM_MERCHANDISE', 'ITEM_TAX', 'SHIPPING', 'ORDER_TAX', 'UNALLOCATED'] },
+      kind: { enum: ['ITEM_MERCHANDISE', 'ITEM_TAX', 'SHIPPING', 'SHIPPING_TAX'] },
       amount: refundAmountSchema, orderItemId: { type: 'string', minLength: 1, maxLength: 255 },
+      unitId: { type: 'string', minLength: 1, maxLength: 255 },
       quantity: { type: 'integer', minimum: 1 },
     },
   } },
@@ -32,9 +35,10 @@ const orderParams = { type: 'object', required: ['id'], properties: { id: { type
 const refundHeaders = { type: 'object', required: ['idempotency-key'], properties: {
   'idempotency-key': { type: 'string', minLength: 1, maxLength: 128 },
 } } as const;
-type RequiredRefundInput = Pick<RefundInput, 'captureId' | 'reason' | 'allocations'> & { amount: string; currency: string };
+type RequiredRefundInput = Pick<RefundInput, 'captureId' | 'reason' | 'allocations' | 'mode' | 'amount'> & { currency: string };
 
 export async function adminOrderRoutes(fastify: FastifyInstance) {
+  await fastify.register(advancedAdminOrderRoutes);
   fastify.get<{ Params: { id: string } }>('/:id/refunds', {
     schema: { tags: ['admin-orders'], summary: 'List refunds and available balances by capture', params: orderParams },
   }, async (request, reply) => {
@@ -45,7 +49,7 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { id: string }; Body: RequiredRefundInput & { reference: string; referenceNamespace: string } }>('/:id/refunds', {
     schema: {
       tags: ['admin-orders'], summary: 'Record a completed external refund', params: orderParams, headers: refundHeaders,
-      body: { type: 'object', additionalProperties: false, required: ['captureId', 'amount', 'currency', 'reference', 'referenceNamespace'], properties: {
+      body: { type: 'object', additionalProperties: false, required: ['captureId', 'currency', 'reference', 'referenceNamespace'], properties: {
         ...refundFields, reference: { type: 'string', minLength: 1, maxLength: 256 },
         referenceNamespace: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,96}$' },
       } },
@@ -62,7 +66,7 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { id: string }; Body: RequiredRefundInput }>('/:id/refund-requests', {
     schema: {
       tags: ['admin-orders'], summary: 'Reserve and queue a compatible provider refund', params: orderParams, headers: refundHeaders,
-      body: { type: 'object', additionalProperties: false, required: ['captureId', 'amount', 'currency'], properties: refundFields },
+      body: { type: 'object', additionalProperties: false, required: ['captureId', 'currency'], properties: refundFields },
     },
   }, async (request, reply) => {
     try {
@@ -78,7 +82,7 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
       params: { ...orderParams, required: ['id', 'requestId'], properties: { ...orderParams.properties, requestId: { type: 'string', format: 'uuid' } } },
     },
   }, async (request, reply) => {
-    try { return sendSuccess(reply, await getProviderRefundRequest(request.params.id, request.params.requestId)); }
+    try { return sendSuccess(reply.header('Cache-Control', 'private, no-store'), await getProviderRefundRequest(request.params.id, request.params.requestId)); }
     catch (error) { return sendMappedError(reply, error); }
   });
   fastify.get('/:id/neighbors', {
@@ -140,8 +144,8 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
     }
   }, async (request, reply) => {
     try {
-      const { page, limit, status, statuses, search, paymentStatus, paymentReview, sortBy, sortOrder, createdFrom, createdTo, customerId, classification } = request.query as OrderFilter & OrderSort & { page?: number; limit?: number };
-      const result = await AdminOrderService.getOrders(page, limit, status, search, paymentStatus, paymentReview, { sortBy, sortOrder, createdFrom, createdTo, customerId, statuses, classification });
+      const { page, limit, status, search, paymentStatus, paymentReview, ...selection } = request.query as OrderFilter & OrderSort & { page?: number; limit?: number };
+      const result = await AdminOrderService.getOrders(page, limit, status, search, paymentStatus, paymentReview, selection);
       return sendSuccess(reply, result);
     } catch (error) { return sendMappedError(reply, error); }
   });
@@ -155,9 +159,9 @@ export async function adminOrderRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
       ...adminOrderSchemas.getOrderStats,
     }
-  }, async (_request, reply) => {
+  }, async (request, reply) => {
     try {
-      const result = await AdminOrderService.getOrderStats();
+      const result = await AdminOrderService.getOrderStats(request.query as OrderFilter);
       return sendSuccess(reply, result);
     } catch (error) { return sendMappedError(reply, error); }
   });

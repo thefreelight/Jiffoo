@@ -1,4 +1,21 @@
 import type { FastifyInstance } from 'fastify';
+import { vi } from 'vitest';
+import { systemSettingsService } from '@/core/settings/service';
+
+export async function withCheckoutDeadline<T>(minutes: number, run: () => Promise<T>): Promise<T> {
+  const read = systemSettingsService.getSetting.bind(systemSettingsService);
+  const spy = vi.spyOn(systemSettingsService, 'getSetting').mockImplementation(key =>
+    key === 'checkout.paymentDeadlineMinutes' ? Promise.resolve(minutes) : read(key));
+  try { return await run(); } finally { spy.mockRestore(); }
+}
+
+export async function dispatchPhysicalOrder(app: FastifyInstance, headers: Record<string, string>, orderId: string,
+  unitIds: string[], carrier: string, trackingNumber: string) {
+  const path = `/api/v1/admin/orders/${orderId}/shipments`;
+  const allocated = await app.inject({ method: 'POST', url: path, headers: { ...headers, 'idempotency-key': `fixture-shipment:${orderId}` }, payload: { unitIds } });
+  if (allocated.statusCode !== 200) throw new Error(allocated.body);
+  return app.inject({ method: 'POST', url: `${path}/${allocated.json().data.id}/dispatch`, headers, payload: { carrier, trackingNumber } });
+}
 
 export type PurchaseHeaders = Record<string, string>;
 type Caller = string | PurchaseHeaders;

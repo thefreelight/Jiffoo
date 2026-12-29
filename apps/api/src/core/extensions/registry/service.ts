@@ -502,6 +502,13 @@ export async function getDefaultInstallationRowWithPackage(slug: string) {
 /**
  * Get default instance for a plugin
  */
+export async function findDefaultInstallationSlug(installationId: string) {
+  const installation = await prisma.pluginInstallation.findFirst({
+    where: { id: installationId, instanceKey: 'default' }, select: { pluginSlug: true },
+  });
+  return installation?.pluginSlug ?? null;
+}
+
 export async function getDefaultInstance(slug: string, client: RegistryTransactionClient = prisma): Promise<PluginInstanceProjection | null> {
   const installation = await client.pluginInstallation.findUnique({
     where: {

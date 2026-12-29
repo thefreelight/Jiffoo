@@ -22,8 +22,8 @@ export const purchaseQuoteInput = z.object({
     z.object({ type: z.literal('CART'), cartId: identifier, revision }).strict(),
     z.object({ type: z.literal('ITEMS'), items: z.array(z.object({
       productId: identifier, variantId: identifier, quantity: z.number().int().min(1).max(1_000_000),
-      fulfillmentInput: z.record(z.unknown()).optional(),
-    }).strict()).min(1).max(100) }).strict(),
+    }).strict()).min(1).max(100).refine(items => new Set(items.map(item => item.variantId)).size === items.length,
+      { message: 'Each SKU must appear once in a purchase' }) }).strict(),
   ]),
   shippingAddress: z.discriminatedUnion('type', [
     z.object({ type: z.literal('SAVED'), id: identifier, version: revision }).strict(),
@@ -109,8 +109,8 @@ async function checkBuyer(tx: Tx, buyer: Principal) {
 async function draft(tx: Tx, principal: Principal, input: QuoteInput, expectedTotal: string, idempotencyKey: string): Promise<CreateOrderRequest> {
   const items: unknown[] = input.source.type === 'CART'
     ? (await CartService.checkoutSnapshot(tx, owner(principal), input.source.cartId, input.source.revision))
-      .map(({ productId, variantId, quantity, fulfillmentData }) => ({ productId, variantId, quantity, fulfillmentData: fulfillmentData ?? undefined }))
-    : input.source.items.map(({ fulfillmentInput, ...row }) => ({ ...row, fulfillmentData: fulfillmentInput }));
+      .map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity }))
+    : input.source.items;
   let shippingAddress: Record<string, unknown> | undefined;
   if (input.shippingAddress?.type === 'SAVED') {
     if (!principal.userId) throw new ApiError('FORBIDDEN');

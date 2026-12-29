@@ -77,7 +77,8 @@ export async function applyVerifiedRefundWebhook(provider: string, fact: Observe
     else {
       refund = await tx.refund.create({ data: {
         orderId: capture.orderId, paymentId: capture.paymentId, paymentLedgerId: capture.id, amount, currency: fact.currency,
-        origin: 'PROVIDER_OBSERVED', provider: capture.payment.paymentMethod, providerKey: key, providerRefundId: fact.providerRefundId,
+        origin: 'PROVIDER_OBSERVED', purpose: capture.refundRequired ? 'EXCESS_CAPTURE' : 'EXTERNAL_RECONCILIATION',
+        originObservationId: observation.id, provider: capture.payment.paymentMethod, providerKey: key, providerRefundId: fact.providerRefundId,
         idempotencyKey: `core:observed-refund:${refundFingerprint(key, fact.providerRefundId).toString('hex')}`, ...settlement,
       } });
       await tx.refundAllocation.create({ data: { refundId: refund.id, orderId: capture.orderId, componentKey: 'UNALLOCATED', kind: 'UNALLOCATED', amount } });

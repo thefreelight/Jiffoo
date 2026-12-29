@@ -7,6 +7,7 @@ import { allocateOrderNumber } from '@/core/order/number';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken } from '../helpers/auth';
 import { loadOpenApiSpec, setOpenApiSpec, validateResponse } from '../helpers/openapi';
+import { restoreHistoricalOrderInTransaction } from '../helpers/numbered-order';
 
 describe('Admin audit event viewer', () => {
   let app: FastifyInstance;
@@ -187,7 +188,7 @@ describe('Admin audit event viewer', () => {
 
   it('resolves real payment amount and attempt number without changing the stored summary', async () => {
     const { order, account, payment } = await prisma.$transaction(async tx => {
-      const order = await tx.order.create({ data: { ...await allocateOrderNumber(tx), id: randomUUID(), userId: admin.user.id, status: 'PENDING', paymentStatus: 'PENDING', subtotalAmount: 459, taxAmount: 0, totalAmount: 459, currency: 'CNY' } });
+      const order = await restoreHistoricalOrderInTransaction(tx, { data: { ...await allocateOrderNumber(tx), id: randomUUID(), userId: admin.user.id, status: 'PENDING', paymentStatus: 'PENDING', subtotalAmount: 459, taxAmount: 0, totalAmount: 459, currency: 'CNY' } });
       const account = await tx.paymentProviderAccount.create({ data: { namespace: randomUUID(), merchantAccount: 'audit', environment: 'test' } });
       const payment = await tx.payment.create({ data: { orderId: order.id, providerKey: account.providerKey, idempotencyKey: randomUUID(), paymentMethod: 'audit', amount: 459, currency: 'CNY', attemptNumber: 2 } });
       return { order, account, payment };

@@ -295,22 +295,15 @@ describe('order fulfilment contract', () => {
       data: {
         userId: buyer.id, status: 'PROCESSING', paymentStatus: 'PAID',
         subtotalAmount: 24, totalAmount: 24, currency: 'USD',
-        shippingAddress: {
-          create: {
-            firstName: 'Test', lastName: 'Buyer', addressLine1: '123 Test St',
-            city: 'Test City', state: 'CA', postalCode: '94016', country: 'US',
-          },
-        },
-        items: {
-          create: {
-            productId: product.id, variantId: product.variants[0].id, quantity: 2,
-            unitPrice: 12, currency: 'USD', lineTotal: 24,
-            catalogSnapshot: createCatalogSnapshot({ ...product, translations: [] }, product.variants[0]),
-          },
-        },
       },
     });
     orders.push(order.id);
+    await prisma.orderShippingAddress.create({ data: { orderId: order.id, firstName: 'Test', lastName: 'Buyer', addressLine1: '123 Test St',
+      city: 'Test City', state: 'CA', postalCode: '94016', country: 'US',
+    } });
+    await prisma.orderItem.create({ data: { orderId: order.id, productId: product.id, variantId: product.variants[0].id, quantity: 2,
+      unitPrice: 12, currency: 'USD', lineTotal: 24, catalogSnapshot: createCatalogSnapshot({ ...product, translations: [] }, product.variants[0]),
+    } });
     const orderItem = await prisma.orderItem.findFirstOrThrow({ where: { orderId: order.id } });
 
     const detail = await AdminOrderService.shipOrder(order.id, { carrier: 'UPS', trackingNumber: 'TRACK-123' });

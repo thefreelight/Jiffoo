@@ -16,6 +16,8 @@ import { InventoryService } from '@/core/inventory/service';
 import { systemSettingsService } from '@/core/settings/service';
 import { AuthIdentityService } from '@/core/auth/identity-service';
 import { emitEvent } from '@/infra/events/emit';
+import { randomUUID } from 'node:crypto';
+import { originalUnits, publishOrderFunding } from './unit-finance';
 import { bindPurchaseOrigin } from '@/core/plugin-pages/service';
 import { decimalToMinor, minorToDecimal, MoneyError } from '@/core/shared/money';
 import { currentLinePrice } from '@/core/shared/pricing';
@@ -27,7 +29,7 @@ import { normalizeOrderIdempotencyKey } from '@/core/order/idempotency';
 import { OrderStatus, PaymentStatus } from '@/core/order/policy';
 import { countryRequiresStatePostal, normalizeCountryCode, type CreateOrderRequest } from '@/core/order/types';
 import { confirmationDigest } from '@/core/shared/confirmation-digest';
-import { pricePromotions, reservePromotions, type PromotionPricing } from '@/core/promotion/service';
+import { consumePromotionReservations, pricePromotions, reservePromotions, type PromotionPricing } from '@/core/promotion/service';
 
 /**
  * The order placement pipeline.
@@ -108,6 +110,7 @@ export type OrderPlacementContext = {
   promotions?: PromotionPricing;
   buyerVerified?: boolean;
   paymentAccount?: OrderPricing['paymentAccount'];
+  paymentAccounts?: OrderPricing['paymentAccounts'];
   normalizedShippingAddress?: NonNullable<CreateOrderRequest['shippingAddress']>;
   identity: { email: string; locale: string | null } | null;
   currency: string;
@@ -323,7 +326,7 @@ function transactionDigest(context: OrderPlacementContext) {
     items: data.items, contactEmail: data.customerEmail ?? context.identity?.email,
     shippingAddress: context.normalizedShippingAddress, taxAddress: data.taxAddress,
     shipping: context.selectedShipping, tax: context.tax,
-    paymentMethod: data.paymentMethod, paymentAccount: context.paymentAccount,
+    paymentMethod: data.paymentMethod, paymentAccount: context.paymentAccount, paymentAccounts: context.paymentAccounts,
     unpaidTimeoutMinutes: context.unpaidTimeoutMinutes, fulfillmentPlan: context.fulfillmentPlan,
     promotions: context.promotions, purchaseOriginId: data.pluginPurchaseOriginId, attribution: binding.attribution ?? null,
   });
@@ -561,6 +564,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
           taxAddress: data.taxAddress, shippingOptionId: data.shippingOptionId, paymentMethod: data.paymentMethod,
         }, fulfillmentPlan.requiresShippingQuote);
         context.paymentAccount = pricing.paymentAccount;
+        context.paymentAccounts = pricing.paymentAccounts?.filter(({ account }) => context.binding.classification !== 'TEST' || account.environment === 'test');
         if (context.binding?.classification === 'TEST' && pricing.paymentAccount?.environment !== 'test') {
           throw new ApiError('PAYMENT_METHOD_UNAVAILABLE');
         }
@@ -579,6 +583,9 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
         const subtotalMinor = context.totalMinor;
         const taxMinor = context.tax.pricesIncludeTax ? 0 : context.tax.totalTaxMinor;
         const totalMinor = subtotalMinor - (context.promotions?.discountMinor ?? 0) + context.shippingMinor + taxMinor;
+        const shippingTax = context.tax.totalTaxMinor - context.tax.lines.reduce((sum, line) => sum + line.taxMinor, 0);
+        if (shippingTax < 0 || (context.tax.shippingTaxMinor !== undefined && context.tax.shippingTaxMinor !== shippingTax)
+          || (context.tax.pricesIncludeTax && shippingTax > context.shippingMinor)) throw new ApiError('QUOTE_CHANGED');
         if (context.confirmation && transactionDigest(context) !== context.confirmation.transactionDigest) {
           throw new ApiError('QUOTE_CHANGED');
         }
@@ -633,16 +640,23 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
             await tx.$queryRaw`SELECT id FROM public.product_variants WHERE id IN (${Prisma.join(context.orderItems.map(item => item.variantId))}) ORDER BY id COLLATE "C" FOR NO KEY UPDATE`;
             const catalogMap = await ProductService.getSellableCatalog(tx, context.productIds);
             if (catalogDigest(context, catalogMap) !== catalogDigest(context)) throw new ApiError('QUOTE_CHANGED');
+            const free = context.totalAmount === 0;
+            const advancedLineIds = context.orderItems.map(() => randomUUID());
+            const shippingTaxMinor = context.tax.totalTaxMinor - context.tax.lines.reduce((sum, line) => sum + line.taxMinor, 0);
+            const now = (await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`)[0]!.now;
             const created = await tx.order.create({
               data: {
                 ...await allocateOrderNumber(tx),
+                advancedOrderVersion: 1,
                 user: userId ? { connect: { id: userId } } : undefined,
                 guestPrincipal: context.binding?.guestPrincipalId ? { connect: { id: context.binding.guestPrincipalId } } : undefined,
                 checkoutQuote: { connect: { id: confirmation.quoteId } },
                 classification: confirmation.classification,
                 purchasePrincipalKey: principal,
                 checkoutTerms: JSON.parse(JSON.stringify({
-                  version: 1, paymentAccount: context.paymentAccount, fulfillment: context.fulfillmentPlan,
+                  version: 2, paymentAccount: context.paymentAccount, paymentAccounts: context.paymentAccounts, fulfillment: context.fulfillmentPlan,
+                  shippingNetMinor: String(context.shippingMinor - (context.tax.pricesIncludeTax ? shippingTaxMinor : 0)),
+                  shippingTaxMinor: String(shippingTaxMinor),
                   taxAddress: { source: data.taxAddress ? 'EXPLICIT' : context.normalizedShippingAddress ? 'SHIPPING' : 'NOT_APPLICABLE',
                     address: normalizeTaxAddress(data.taxAddress, context.normalizedShippingAddress) },
                 })),
@@ -650,8 +664,8 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
                 attribution: confirmation.attribution ?? undefined,
                 idempotencyKey: context.idempotencyKey,
                 idempotencyFingerprint: context.requestFingerprint,
-                status: OrderStatus.PENDING,
-                paymentStatus: PaymentStatus.PENDING,
+                status: free ? OrderStatus.PROCESSING : OrderStatus.PENDING,
+                paymentStatus: free ? PaymentStatus.NOT_REQUIRED : PaymentStatus.PENDING,
                 subtotalAmount: context.subtotalAmount,
                 discountAmount: minorToDecimal(context.promotions?.discountMinor ?? 0, currency),
                 shippingAmount: context.shippingAmount,
@@ -671,7 +685,7 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
                 // currency is the one the customer is charged in.
                 currency: context.currency,
                 paymentMethod: data.paymentMethod,
-                unpaidExpiresAt: context.unpaidExpiresAt,
+                unpaidExpiresAt: new Date(now.getTime() + context.unpaidTimeoutMinutes * 60_000),
                 // Create order address relation
                 shippingAddress: data.shippingAddress
                   ? {
@@ -695,12 +709,11 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
                     const variant = product?.variants.find(variant => variant.id === item.variantId);
                     if (!product || !variant || !product.isActive || !variant.isActive) throw new ApiError('BAD_REQUEST');
                     return {
+                      id: advancedLineIds[index]!,
                       productId: item.productId,
                       variantId: item.variantId,
                       quantity: item.quantity,
                       discountAmount: minorToDecimal(item.discountMinor ?? 0, currency),
-                      fulfillmentData: data.items[index]?.fulfillmentData
-                        ? JSON.parse(JSON.stringify(data.items[index].fulfillmentData)) : undefined,
                       // The line carries the exact amount of its price, so the
                       // line and the total of the order agree exactly.
                       unitPrice: Number(minorToDecimal(item.unitPriceMinor, currency)),
@@ -731,12 +744,47 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
               }
             });
 
+            const unitKeys = new Map<string, { orderItemId: string; unitId: string }>();
+            const byUnit = new Map<string, bigint>();
+            for (const promotion of context.promotions?.promotions ?? []) {
+              for (const share of promotion.units ?? []) {
+                const key = share.lineId + ':' + share.ordinal;
+                byUnit.set(key, (byUnit.get(key) ?? 0n) + BigInt(share.amountMinor));
+              }
+            }
+            for (const [index, item] of context.orderItems.entries()) {
+              const orderItemId = advancedLineIds[index]!;
+              const productType = catalogMap.get(item.productId)?.productType;
+              const kind = context.itemFulfillments[index]?.requiresShipping ? 'PHYSICAL' : productType === 'service' ? 'SERVICE' : 'DIGITAL';
+              const units = originalUnits({
+                quantity: item.quantity, grossMinor: item.unitPriceMinor,
+                discounts: Array.from({ length: item.quantity }, (_, ordinal) => byUnit.get(index + ':' + (ordinal + 1)) ?? 0n),
+                taxMinor: context.tax.lines.find(row => row.lineId === String(index))?.taxMinor ?? 0,
+                taxInclusive: context.tax.pricesIncludeTax, kind, funded: free,
+              });
+              for (let start = 0; start < units.length; start += 500) {
+                await tx.fulfillmentUnit.createMany({ data: units.slice(start, start + 500).map(unit => {
+                  unitKeys.set(index + ':' + unit.ordinal, { orderItemId, unitId: unit.id! });
+                  return { ...unit, orderItemId, orderId: created.id };
+                }) });
+              }
+            }
             if (data.pluginPurchaseOriginId) {
               if (!userId) throw new ApiError('FORBIDDEN');
               await bindPurchaseOrigin(tx, data.pluginPurchaseOriginId, userId, created.id, context.orderItems);
             }
             if (context.promotions) await reservePromotions(tx, { orderId: created.id,
-              buyer: { userId: userId ?? undefined, emailVerified: context.buyerVerified }, pricing: context.promotions, currency });
+              buyer: { userId: userId ?? undefined, emailVerified: context.buyerVerified }, pricing: context.promotions, currency,
+              resolveUnit: (lineId, ordinal) => {
+                const key = unitKeys.get(lineId + ':' + ordinal);
+                if (!key) throw new ApiError('QUOTE_CHANGED');
+                return key;
+              },
+            });
+            if (free) {
+              await consumePromotionReservations(tx, created.id, null, now);
+              await publishOrderFunding(tx, created.id, currency, null);
+            }
             // Configuration updates lock installations before changing the registry version.
             await confirmation.fencePricingAuthority(tx);
             // The stock rows are deducted in the ascending order of their
@@ -943,7 +991,8 @@ export async function previewOrderPlacement(data: CreateOrderRequest, binding: O
     },
     total: minorToDecimal(decimalToMinor(String(context.totalAmount), context.currency), context.currency),
     shipping: context.selectedShipping && { ...context.selectedShipping, amountMinor: String(context.selectedShipping.amountMinor) },
-    payment: { paymentMethod: data.paymentMethod },
+    payment: { paymentMethod: data.paymentMethod, eligibleMethods: context.paymentAccounts?.map(entry => entry.method) ?? [],
+      deadlineMinutes: context.unpaidTimeoutMinutes },
     fulfillment: context.fulfillmentPlan,
   };
 }

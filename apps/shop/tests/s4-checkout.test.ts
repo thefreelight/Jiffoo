@@ -65,3 +65,16 @@ it('never creates payment or a legacy order after a changed quotation and waits 
   expect(state.send.mock.calls.map(([path]) => path)).toEqual(['/bff/checkout/quote', '/bff/checkout/quotes', '/bff/checkout/confirm', '/bff/cart']);
   expect(button(container, 'Review purchase').disabled).toBe(true);
 });
+
+it('keeps the existing order after a payment conflict without rotating the request key', async () => {
+  state.send.mockResolvedValueOnce(Response.json({ data: preview }))
+    .mockResolvedValueOnce(Response.json({ success: true, data: formal }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ success: true, data: { order: { id: 'existing-order' }, replayed: false } }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ success: false, error: { code: 'PAYMENT_IDEMPOTENCY_CONFLICT', details: { creationExpired: true } } }, { status: 409 }));
+  const container = await render();
+  await quote(container);
+  await act(async () => button(container, 'Pay $22.80').click());
+  expect(state.send.mock.calls.map(([path]) => path)).toEqual(['/bff/checkout/quote', '/bff/checkout/quotes', '/bff/checkout/confirm', '/bff/payments/create-session']);
+  expect(JSON.parse(state.send.mock.calls[3][1].body).idempotencyKey).toEqual(expect.any(String));
+  expect(container.querySelector('a[href="/en/account/orders/existing-order"]')).toBeTruthy();
+});

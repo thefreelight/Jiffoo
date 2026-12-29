@@ -10,6 +10,22 @@ import {
   errorResponseSchema,
 } from '@/types/common-dto';
 
+const channelString = { type: 'string' };
+const nullableChannelString = { type: 'string', nullable: true };
+const nullableChannelDate = { type: 'string', format: 'date-time', nullable: true };
+const channelObject = (properties: Record<string, object>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+
+export const orderPaymentChannelsResponses = createTypedReadResponses(channelObject({
+  orderId: channelString, currency: channelString, deadline: nullableChannelDate,
+  channels: { type: 'array', items: channelObject({ pluginSlug: channelString, displayName: channelString,
+    eligible: { type: 'boolean' }, reason: { ...nullableChannelString, description: 'Machine-readable payment rejection code; null when a new attempt may be requested.' } }) },
+  latestAttempt: { ...channelObject({ paymentId: channelString, pluginSlug: channelString, attemptNumber: { type: 'integer', minimum: 1 },
+    status: { type: 'string', enum: ['CREATING', 'PENDING', 'UNKNOWN', 'REQUIRES_REVIEW', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED'] },
+    expiresAt: nullableChannelDate, sessionStatus: { type: 'string', enum: ['NONE', 'AVAILABLE', 'EXPIRED', 'UNAVAILABLE'] },
+  }), nullable: true },
+  recovery: channelObject({ status: { type: 'string', enum: ['AVAILABLE', 'QUERY_REQUIRED', 'BLOCKED'] }, reason: nullableChannelString }),
+}));
+
 // ============================================================================
 // Payment Method Schema
 // ============================================================================

@@ -23,6 +23,23 @@ export const promotionV1Methods = {
       eligibilityRevision: z.string().min(1).max(256),
     }).strict(),
   },
+  qualifyScoped: {
+    input: z.object({
+      campaignRef: z.string().min(1).max(256),
+      eligibilityRevision: z.string().min(1).max(256),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      audience: z.enum(['guest', 'account', 'verified-account']),
+      customerId: z.string().optional(),
+      scope: z.enum(['ORDER', 'ORDER_ITEM', 'FULFILLMENT_UNIT']),
+      lines: z.array(line.extend({ categoryId: z.string().nullable(), spuCode: z.string(), skuCode: z.string() })).min(1).max(250),
+    }).strict(),
+    output: z.object({
+      eligibilityRevision: z.string().min(1).max(256),
+      eligibleLineIds: z.array(z.string()).max(250),
+      selectedUnits: z.array(z.object({ lineId: z.string(), ordinal: z.number().int().positive() }).strict()),
+      maxEligibleQuantityBySku: z.record(z.number().int().positive().safe()),
+    }).strict(),
+  },
 } as const;
 
 export type PromotionV1Input = z.infer<typeof promotionV1Methods.qualify.input>;
@@ -39,6 +56,7 @@ export const promotionPublicationSchema = z.object({
   expectedVersion: z.string().regex(/^[1-9][0-9]{0,18}$/).nullable(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   enabled: z.boolean(),
+  scope: z.enum(['ORDER', 'ORDER_ITEM', 'FULFILLMENT_UNIT']).default('ORDER_ITEM'),
   startsAt: z.string().datetime(),
   endsAt: z.string().datetime().nullable(),
   discount: z.discriminatedUnion('type', [

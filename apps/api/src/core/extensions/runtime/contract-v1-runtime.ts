@@ -137,6 +137,28 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
       },
     },
     commerce: {
+      fulfillment: {
+        start: async input => {
+          const execution = await prisma.$transaction(async tx => {
+            if (!options.declaredContracts.some(entry => entry.name === 'fulfillment')) throw new ApiError('FORBIDDEN');
+            const scope = await assertTaskOperation(tx, options.installationId);
+            await hostCapabilityAdapters().requirePluginAction(tx, options.installationId, scope.principal, 'commerce.fulfillment.start');
+            return hostCapabilityAdapters().startFulfillment(tx, options, input);
+          });
+          await hostCapabilityAdapters().invalidateFulfillmentOrder(input.orderId);
+          return execution;
+        },
+        observe: async input => {
+          const observation = await prisma.$transaction(async tx => {
+            if (!options.declaredContracts.some(entry => entry.name === 'fulfillment')) throw new ApiError('FORBIDDEN');
+            const scope = await assertTaskOperation(tx, options.installationId);
+            await hostCapabilityAdapters().requirePluginAction(tx, options.installationId, scope.principal, 'commerce.fulfillment.observe');
+            return hostCapabilityAdapters().observeFulfillment(tx, options, input);
+          });
+          if (observation.disposition === 'APPLIED') await hostCapabilityAdapters().invalidateFulfillmentOrder(input.orderId);
+          return observation;
+        },
+      },
       purchase: {
         propose: request => prisma.$transaction(async tx => {
           const scope = await assertTaskOperation(tx, options.installationId);

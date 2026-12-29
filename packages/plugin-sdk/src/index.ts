@@ -8,6 +8,7 @@ export { PluginBusinessError, isPluginBusinessError, PLUGIN_BUSINESS_ERROR } fro
 export { drainPluginTasks } from './tasks';
 export { registerRefundAdapter } from './refunds';
 export type { ObservedRefundFact, RefundAdapterV1, RefundProviderFact, RefundProviderRequest } from './refunds';
+export type { AdvancedOrderProjection, CustomerAdvancedOrderProjection, FulfillmentObservationEvidence, OrderRefundCommand } from '../../shared/src/advanced-orders';
 // The authoring types a generated service client compiles against. The client
 // generator itself is a build-time tool and stays out of this entry point, so
 // the browser bundle never reaches the file system.

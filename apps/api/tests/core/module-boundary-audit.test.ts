@@ -513,6 +513,9 @@ const TABLE_OWNERS: Record<string, string> = {
   // order
   orders: 'order',
   order_items: 'order',
+  fulfillment_units: 'order',
+  fulfillment_executions: 'order',
+  fulfillment_observations: 'order',
   order_shipping_addresses: 'order',
   order_status_history: 'order',
   order_number_counters: 'order',

@@ -25,7 +25,7 @@ const validMerchantAccount = async (capture: RefundCapture) => {
     throw new ApiError('PLUGIN_DISABLED');
   }
   const identity = { namespace: account.namespace, merchantAccount: account.merchantAccount, environment: account.environment as 'live' | 'test' };
-  assertOrderPaymentAccount(capture.order, identity);
+  assertOrderPaymentAccount(capture.order, identity, capture.payment.paymentMethod);
   const declaration = refundV1Methods.describe.output.parse(await callContract(capture.payment.paymentMethod, 'refund', PLUGIN_CONTRACT_VERSIONS.refund, 'describe', { account: identity }));
   if (!samePaymentAccount(declaration.account, identity)) throw new ApiError('FORBIDDEN');
   return { identity, installation };
@@ -69,9 +69,9 @@ export async function getProviderRefundRequest(orderId: string, requestId: strin
   return { request: publicRequest(row), refund: refundDto(row.refund) };
 }
 
-export async function reserveProviderRefund(input: RefundInput & { amount: string; currency: string }) {
-  const amount = refundAmount(input.amount, input.currency);
-  const fingerprint = refundFingerprint('PROVIDER_REQUESTED', input.captureId, input.amount, input.currency, input.reason ?? null, canonicalRefundAllocations(input.allocations));
+export async function reserveProviderRefund(input: RefundInput & { currency: string }) {
+  const mode = input.mode ?? 'PARTIAL';
+  const fingerprint = refundFingerprint('PROVIDER_REQUESTED', input.captureId, mode, input.amount ?? null, input.currency, input.reason ?? null, canonicalRefundAllocations(input.allocations));
   const tryReserve = (compatible?: Awaited<ReturnType<typeof validMerchantAccount>>) => prisma.$transaction(async tx => {
     const capture = await lockRefundCapture(tx, input.orderId, input.captureId);
     if (input.currency !== capture.currency) throw new ApiError('VALIDATION_ERROR');
@@ -86,7 +86,7 @@ export async function reserveProviderRefund(input: RefundInput & { amount: strin
       namespace: capture.providerAccount.namespace, merchantAccount: capture.providerAccount.merchantAccount,
       environment: capture.providerAccount.environment as 'live' | 'test',
     }) || (capture.order.classification === 'TEST' && compatible.identity.environment !== 'test')) throw new ApiError('FORBIDDEN');
-    assertOrderPaymentAccount(capture.order, compatible.identity);
+    assertOrderPaymentAccount(capture.order, compatible.identity, capture.payment.paymentMethod);
     const installation = await getDefaultInstance(capture.payment.paymentMethod, tx);
     if (!installation?.enabled || installation.deletedAt || installation.taskDependencyUnavailable
       || installation.id !== compatible.installation.id || installation.protectionGeneration !== compatible.installation.protectionGeneration
@@ -95,13 +95,15 @@ export async function reserveProviderRefund(input: RefundInput & { amount: strin
     }
     await assertNoUnreconciledRefundExposure(tx, capture);
     const { available } = await captureRefundBalance(tx, capture);
+    if (capture.refundRequired) throw new ApiError('VALIDATION_ERROR');
+    const amount = mode === 'FULL' ? available : refundAmount(input.amount ?? '', input.currency);
     assertRefundAvailable(amount, available);
-    const allocations = await refundAllocations(tx, capture, amount, input.allocations);
+    const { allocations, basis } = await refundAllocations(tx, capture, amount, mode, input.allocations);
     const refund = await tx.refund.create({ data: {
       paymentId: capture.paymentId, paymentLedgerId: capture.id, orderId: capture.orderId, amount, currency: capture.currency,
-      origin: 'PROVIDER_REQUESTED', status: 'PENDING', providerKey: capture.providerKey, provider: capture.payment.paymentMethod,
+      origin: 'PROVIDER_REQUESTED', purpose: 'ORDER_REFUND', mode, status: 'PENDING', providerKey: capture.providerKey, provider: capture.payment.paymentMethod,
       idempotencyKey: refundRequestKey(input.idempotencyKey), requestFingerprint: fingerprint, reason: input.reason,
-      metadata: { actorId: input.actorId, actorType: 'admin' },
+      metadata: { actorId: input.actorId, actorType: 'admin', ...(basis ? { allocationBasis: basis } : {}) },
     } });
     await tx.refundAllocation.createMany({ data: allocations.map(row => ({ ...row, refundId: refund.id })) });
     const request = await tx.providerRefundRequest.create({ data: { refundId: refund.id, providerKey: capture.providerKey, providerRequestKey: `refund:${refund.id}` } });
@@ -141,6 +143,17 @@ export async function reconcileProviderRefundRequests(worker: string, limit = 10
       `;
       const previous = locked[0];
       if (!previous) return;
+      if (previous.status === 'QUEUED') {
+        const refund = await tx.refund.findUniqueOrThrow({ where: { id: previous.refundId }, include: { allocations: true, capture: true } });
+        if (refund.origin !== 'PROVIDER_REQUESTED' || refund.purpose === 'EXTERNAL_RECONCILIATION' ||
+          (!refund.purpose && (!refund.allocations.length || refund.allocations.some(row =>
+            refund.capture.refundRequired !== (row.kind === 'UNALLOCATED'))))) {
+          await tx.providerRefundRequest.update({ where: { id }, data: {
+            failureCode: 'REFUND_ALLOCATION_REVIEW_REQUIRED', nextReconcileAt: new Date(Date.now() + 60 * resumeDelay),
+          } });
+          return;
+        }
+      }
       const token = randomUUID();
       const submit = previous.status === 'QUEUED';
       const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS now`;
@@ -169,6 +182,22 @@ export async function reconcileProviderRefundRequests(worker: string, limit = 10
         await prisma.$transaction(async tx => {
           const locked = await lockRefundCapture(tx, row.refund.orderId, row.refund.paymentLedgerId);
           await assertNoUnreconciledRefundExposure(tx, locked);
+          const { available } = await captureRefundBalance(tx, locked, row.refundId);
+          assertRefundAvailable(row.refund.amount, available);
+          if (!locked.refundRequired) {
+            const saved = await tx.refundAllocation.findMany({ where: { refundId: row.refundId } });
+            const mode = row.refund.mode ?? 'PARTIAL';
+            if (mode === 'FULL' && !row.refund.amount.eq(available)) throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+            const review = await refundAllocations(tx, locked, row.refund.amount, mode, mode === 'FULL' ? undefined : saved.map(allocation => ({
+              kind: allocation.kind === 'ORDER_TAX' ? 'SHIPPING_TAX' : allocation.kind,
+              orderItemId: allocation.orderItemId ?? undefined, unitId: allocation.fulfillmentUnitId ?? undefined,
+              amount: String(decimalToMinor(allocation.amount.toFixed(), locked.currency)), quantity: allocation.quantity ?? undefined,
+            })), row.refundId);
+            if (mode === 'FULL' && (review.allocations.length !== saved.length || review.allocations.some(allocation =>
+              !saved.some(original => original.componentKey === allocation.componentKey && original.amount.eq(allocation.amount))))) {
+              throw new ApiError('PAYMENT_REQUIRES_REVIEW');
+            }
+          }
         });
       }
       // A lease denotes a possible external side effect. SUBMITTING after a

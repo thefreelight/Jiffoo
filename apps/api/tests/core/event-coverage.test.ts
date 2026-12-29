@@ -131,10 +131,10 @@ describe('business event coverage', () => {
       data: {
         userId: buyer.id, status: 'PROCESSING', paymentStatus: 'PAID',
         subtotalAmount: 12, totalAmount: 12, currency: 'USD',
-        items: { create: { productId: product.id, variantId: product.variants[0].id, quantity: 1, unitPrice: 12, currency: 'USD', lineTotal: 12, catalogSnapshot: createCatalogSnapshot({ ...product, translations: [] }, product.variants[0]) } },
       },
     });
     orders.push(order.id);
+    await prisma.orderItem.create({ data: { orderId: order.id, productId: product.id, variantId: product.variants[0].id, quantity: 1, unitPrice: 12, currency: 'USD', lineTotal: 12, catalogSnapshot: createCatalogSnapshot({ ...product, translations: [] }, product.variants[0]) } });
     const shipped = await app.inject({
       method: 'POST', url: `/api/v1/admin/orders/${order.id}/ship`, headers: adminHeaders(),
       payload: { carrier: 'UPS', trackingNumber: 'TRACK-123' },

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -8,12 +8,12 @@ import { prisma } from '@/config/database';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, deleteAllTestOrders, deleteAllTestProducts } from '../helpers/fixtures';
-import { purchaseFromItems } from '../helpers/purchase';
+import { purchaseFromItems, withCheckoutDeadline } from '../helpers/purchase';
 import { installFixturePlugin, removeFixturePlugin } from '../helpers/fixture-plugin';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { warmPluginInstanceRuntime } from '@/core/extensions/runtime/plugin-runtime';
 import { reconcilePendingPayments } from '@/core/payment/reconciliation';
-import { withPaymentTestClock } from '@/core/payment/clock';
+import { withCommerceTestClock } from '@/core/shared/commerce-clock';
 import { OrderService } from '@/core/order/service';
 
 describe('disabled plugin isolation', () => {
@@ -78,8 +78,8 @@ module.exports = { register(ctx) {
     expect(response.statusCode, response.payload).toBe(200);
     return installation.id;
   }
-  async function order(slug: string) {
-    const items = [{ productId: product.id, variantId: product.variants[0].id, quantity: 1 }];
+  async function order(slug: string, goods = product) {
+    const items = [{ productId: goods.id, variantId: goods.variants[0].id, quantity: 1 }];
     const created = await purchaseFromItems(app, auth(customer), { items, shippingAddress: address, shippingOptionId: 'free-shipping:free', paymentMethod: slug, idempotencyKey: randomUUID() });
     expect(created.statusCode, created.payload).toBe(201);
     const id = created.json().data.id as string;
@@ -171,7 +171,7 @@ module.exports = { register(ctx) {
     const second = await order(enabled);
     await toggle(disabled, false);
     const before = await trace();
-    const result = await withPaymentTestClock(true, 61_000, () => reconcilePendingPayments({ minAgeMinutes: 0 }));
+    const result = await withCommerceTestClock(true, 61_000, () => reconcilePendingPayments({ minAgeMinutes: 0 }));
     expect(result.skipped).toBeGreaterThanOrEqual(1);
     expect(result.updated).toBeGreaterThanOrEqual(1);
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: first.payment.id } })).status).toBe('PENDING');
@@ -199,21 +199,27 @@ module.exports = { register(ctx) {
     const pending = await order(slug);
     const paid = await order(slug);
     const cancelled = await order(slug);
-    const expired = await order(slug);
+    const expired = await withCheckoutDeadline(1, () => order(slug));
     await order(other);
     await prisma.order.update({ where: { id: paid.id }, data: { paymentStatus: 'PAID' } });
     await prisma.order.update({ where: { id: cancelled.id }, data: { status: 'CANCELLED' } });
-    await prisma.order.update({ where: { id: expired.id }, data: { unpaidExpiresAt: new Date(Date.now() - 60_000) } });
     const url = `/api/v1/extensions/plugin/${slug}/disable-impact`;
     expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
     expect((await app.inject({ method: 'GET', url, headers: auth(customer) })).statusCode).toBe(403);
-    const response = await app.inject({ method: 'GET', url, headers: auth(admin) });
+    const deadline = (await prisma.order.findUniqueOrThrow({ where: { id: expired.id } })).unpaidExpiresAt!;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const response = await (async () => {
+      try {
+        vi.setSystemTime(deadline.getTime() + 1_000);
+        return await app.inject({ method: 'GET', url, headers: auth(admin) });
+      } finally { vi.useRealTimers(); }
+    })();
     expect(response.json().data.pendingPaymentOrders).toBe(1);
     expect((await app.inject({ method: 'GET', url: `/api/v1/extensions/plugin/${integration}/disable-impact`, headers: auth(admin) })).json().data.pendingPaymentOrders).toBe(0);
     expect(app.swagger().paths['/api/v1/extensions/plugin/{slug}/disable-impact']?.get?.responses).toMatchObject({
       200: expect.anything(), 401: expect.anything(), 403: expect.anything(), 404: expect.anything(), 500: expect.anything(),
     });
-    await prisma.order.update({ where: { id: expired.id }, data: { unpaidExpiresAt: new Date(Date.now() + 60_000) } });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: expired.id } })).unpaidExpiresAt).toEqual(deadline);
     expect(pending.id).toBeTruthy();
   });
 
@@ -234,15 +240,18 @@ module.exports = { register(ctx) {
 
   it('H: unpaid timeout cancels a disabled-provider order and restores stock without plugin calls', async () => {
     const slug = await install();
-    const { id, payment } = await order(slug);
-    const stockBeforeTimeout = (await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock;
+    const goods = await createTestProduct({ price: 20, stock: 5 });
+    const variantId = goods.variants[0].id;
+    const { id, payment } = await withCheckoutDeadline(1, () => order(slug, goods));
+    const stockBeforeTimeout = (await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock;
     await toggle(slug, false);
     const before = await trace();
-    await prisma.order.update({ where: { id }, data: { unpaidExpiresAt: new Date(Date.now() - 60_000) } });
-    expect(await OrderService.cancelExpiredUnpaidOrders()).toBeGreaterThanOrEqual(1);
+    expect(await withCommerceTestClock(true, 120_000, () => OrderService.cancelExpiredUnpaidOrders())).toBeGreaterThanOrEqual(1);
     expect((await prisma.order.findUniqueOrThrow({ where: { id } })).status).toBe('CANCELLED');
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('CANCELLED');
-    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(stockBeforeTimeout + 1);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).stock).toBe(stockBeforeTimeout + 1);
+    expect(await prisma.inventoryAdjustment.findMany({ where: { variantId, referenceId: id, reason: 'order_cancelled_unpaid' }, select: { quantity: true } }))
+      .toEqual([{ quantity: 1 }]);
     expect(await trace()).toBe(before);
   });
 });

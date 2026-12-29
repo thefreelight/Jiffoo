@@ -14,6 +14,7 @@ import { createAdminWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { installFixturePlugin } from '../helpers/fixture-plugin';
 import { snapshotPluginRows, assertPluginRowsUnchanged } from '../helpers/plugin-db-snapshot';
 import { clearTestPluginCache } from '../helpers/plugin-cache';
+import { cleanupPluginMigrationFixture } from '../helpers/plugin-migration-cleanup';
 
 let app: FastifyInstance, token: string, actorId: string, base: string;
 let before: Awaited<ReturnType<typeof snapshotPluginRows>>;
@@ -24,7 +25,7 @@ beforeAll(async () => { app = await createTestApp({ disableRedis: false, disable
 beforeEach(async () => { before = await snapshotPluginRows(); });
 afterEach(async () => {
   await prisma.eventDelivery.deleteMany({ where: { eventId: { in: [...events] } } }); await prisma.eventRecord.deleteMany({ where: { id: { in: [...events] } } }); events.clear();
-  for (const slug of slugs) { await prisma.pluginInstall.deleteMany({ where: { slug } }); await prisma.adminAuditEvent.deleteMany({ where: { targetId: slug } }); await clearTestPluginCache(slug); }
+  for (const slug of slugs) { await cleanupPluginMigrationFixture(slug); await prisma.pluginInstall.deleteMany({ where: { slug } }); await prisma.adminAuditEvent.deleteMany({ where: { targetId: slug } }); await clearTestPluginCache(slug); }
   slugs.clear(); await assertPluginRowsUnchanged(before);
 });
 afterAll(async () => { await app.close(); await deleteAllTestUsers(); });

@@ -6,44 +6,21 @@ import { prisma } from '@/config/database';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken, deleteAllTestUsers } from '../helpers/auth';
 import { createTestProduct, deleteAllTestOrders, deleteAllTestProducts } from '../helpers/fixtures';
-import { purchaseFromItems } from '../helpers/purchase';
+import { dispatchPhysicalOrder, purchaseFromItems, withCheckoutDeadline } from '../helpers/purchase';
 import { deliverCoreEvents, makeCoreDeliveryDue } from '../helpers/core-events';
 import { syncBuiltinPlugins } from '@/core/admin/extension-installer/builtin-sync';
 import { loadOpenApiSpec } from '../helpers/openapi';
 import { OrderService } from '@/core/order/service';
 import { applyPaymentFailed, applyPaymentSucceeded } from '@/core/order/payment-boundary';
-import { lockOrder } from '@/core/shared/locks';
-import type { Prisma } from '@prisma/client';
+import { lockOrder, withOrderLockTestControl } from '@/core/shared/locks';
+import { withCommerceTestClock } from '@/core/shared/commerce-clock';
+import { allocateOrderShipment, transitionOrderShipment } from '@/core/order/fulfillment';
 import { CartService } from '@/core/cart/service';
 
 function barrier() {
   let release!: () => void;
   const promise = new Promise<void>(resolve => { release = resolve; });
   return { promise, release };
-}
-
-// Signal either the lock attempt or the completed read, including an unlocked
-// implementation, so the regression fails on effects rather than timing out.
-function observeTransitionStart(tx: Prisma.TransactionClient, started: ReturnType<typeof barrier>) {
-  return new Proxy(tx, {
-    get(target, key) {
-      if (key === '$queryRaw') return (...args: any[]) => {
-        started.release();
-        return (target.$queryRaw as any)(...args);
-      };
-      if (key === 'order') return new Proxy(target.order, {
-        get(delegate, method) {
-          if (method === 'findUnique') return async (args: any) => {
-            const result = await delegate.findUnique(args);
-            started.release();
-            return result;
-          };
-          return Reflect.get(delegate, method);
-        },
-      });
-      return Reflect.get(target, key);
-    },
-  });
 }
 
 describe('ORD-1 order state machine routes', () => {
@@ -82,10 +59,13 @@ describe('ORD-1 order state machine routes', () => {
     expect((await adminAction(id, 'record-manual-payment')).statusCode).toBe(200);
   }
   async function ship(id: string) {
-    expect((await adminAction(id, 'ship', { carrier: 'Test', trackingNumber: `track-${id}` })).statusCode).toBe(200);
+    const units = await prisma.fulfillmentUnit.findMany({ where: { orderId: id, kind: 'PHYSICAL' } });
+    const response = await dispatchPhysicalOrder(app, auth(admin), id, units.map(unit => unit.id), 'Test', `track-${id}`);
+    expect(response.statusCode, response.body).toBe(200);
   }
   async function deliver(id: string) {
-    expect((await adminAction(id, 'deliver')).statusCode).toBe(200);
+    const shipment = await prisma.shipment.findFirstOrThrow({ where: { orderId: id, status: 'SHIPPED' } });
+    expect((await adminAction(id, `shipments/${shipment.id}/deliver`)).statusCode).toBe(200);
   }
   async function cancel(id: string) {
     expect((await adminAction(id, 'cancel', { cancelReason: 'Customer request' })).statusCode).toBe(200);
@@ -127,37 +107,20 @@ describe('ORD-1 order state machine routes', () => {
     await pay(id);
     const read = barrier();
     const release = barrier();
-    const started = barrier();
-    const input = { orderId: id, carrier: 'Test', trackingNumber: `race-${id}` };
-    const first = prisma.$transaction(async tx => {
-      const controlled = new Proxy(tx, {
-        get(target, key) {
-          if (key === 'order') return new Proxy(target.order, {
-            get(delegate, method) {
-              if (method === 'findUnique') return async (args: any) => {
-                const result = await delegate.findUnique(args);
-                read.release();
-                await release.promise;
-                return result;
-              };
-              return Reflect.get(delegate, method);
-            },
-          });
-          return Reflect.get(target, key);
-        },
-      });
-      await OrderService.shipOrder(controlled, input);
-    });
-    let second: Promise<void> | undefined;
+    const unit = await prisma.fulfillmentUnit.findFirstOrThrow({ where: { orderId: id } });
+    const first = withOrderLockTestControl(true, async () => { read.release(); await release.promise; },
+      () => allocateOrderShipment(id, [unit.id], randomUUID()));
+    let second: typeof first | undefined;
     try {
       await read.promise;
-      second = prisma.$transaction(tx => OrderService.shipOrder(observeTransitionStart(tx, started), input));
+      second = allocateOrderShipment(id, [unit.id], randomUUID());
       const results = Promise.allSettled([first, second]);
-      await started.promise;
       release.release();
       const settled = await results;
       expect(settled.filter(result => result.status === 'fulfilled')).toHaveLength(1);
-      expect(settled.filter(result => result.status === 'rejected')).toHaveLength(1);
+      expect(settled.filter(result => result.status === 'rejected')).toEqual([expect.objectContaining({ reason: expect.objectContaining({ code: 'INVALID_ORDER_TRANSITION' }) })]);
+      const packageFact = await first;
+      await Promise.all([1, 2].map(() => transitionOrderShipment(id, packageFact.id, { status: 'SHIPPED', carrier: 'Test', trackingNumber: `race-${id}` })));
       expect(await prisma.shipment.count({ where: { orderId: id } })).toBe(1);
       expect(await prisma.orderStatusHistory.count({ where: { orderId: id, toStatus: 'SHIPPED' } })).toBe(1);
       expect(await prisma.eventRecord.count({ where: { aggregateId: id, type: 'order.fulfilled' } })).toBe(1);
@@ -171,9 +134,13 @@ describe('ORD-1 order state machine routes', () => {
     const id = await createOrder();
     await pay(id);
     if (action === 'deliver') await ship(id);
+    else {
+      const unit = await prisma.fulfillmentUnit.findFirstOrThrow({ where: { orderId: id } });
+      await allocateOrderShipment(id, [unit.id], randomUUID());
+    }
     const held = barrier();
     const release = barrier();
-    const started = barrier();
+    const packageFact = await prisma.shipment.findFirstOrThrow({ where: { orderId: id } });
     const shipmentCount = await prisma.shipment.count({ where: { orderId: id } });
     const eventCount = await prisma.eventRecord.count({ where: { aggregateId: id, type: 'order.fulfilled' } });
     const refund = prisma.$transaction(async tx => {
@@ -182,18 +149,16 @@ describe('ORD-1 order state machine routes', () => {
       await release.promise;
       await OrderService.markRefunded(tx, { orderId: id, actorId: 'race-test' });
     });
-    let transition: Promise<void> | undefined;
+    let transition: ReturnType<typeof transitionOrderShipment> | undefined;
     try {
       await held.promise;
-      transition = prisma.$transaction(tx => action === 'ship'
-        ? OrderService.shipOrder(observeTransitionStart(tx, started), { orderId: id, carrier: 'Test', trackingNumber: id })
-        : OrderService.deliverOrder(observeTransitionStart(tx, started), { orderId: id }));
+      transition = transitionOrderShipment(id, packageFact.id, action === 'ship'
+        ? { status: 'SHIPPED', carrier: 'Test', trackingNumber: id } : { status: 'DELIVERED' });
       const results = Promise.allSettled([refund, transition]);
-      await started.promise;
       release.release();
       const settled = await results;
       expect(settled[0].status).toBe('fulfilled');
-      expect(settled[1]).toMatchObject({ status: 'rejected', reason: { code: 'INVALID_ORDER_TRANSITION' } });
+      expect(settled[1]).toMatchObject({ status: 'fulfilled', value: { status: action === 'ship' ? 'SHIPPED' : 'DELIVERED' } });
       expect(await prisma.order.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'REFUNDED', paymentStatus: 'REFUNDED' });
       expect(await prisma.shipment.count({ where: { orderId: id } })).toBe(shipmentCount);
       expect(await prisma.eventRecord.count({ where: { aggregateId: id, type: 'order.fulfilled' } })).toBe(eventCount);
@@ -391,10 +356,9 @@ describe('ORD-1 order state machine routes', () => {
     await cancel(createdId);
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(5);
 
-    const expiredId = await createOrder();
+    const expiredId = await withCheckoutDeadline(1, createOrder);
     await session(expiredId);
-    await prisma.order.update({ where: { id: expiredId }, data: { unpaidExpiresAt: new Date(Date.now() - 60_000) } });
-    expect(await OrderService.cancelExpiredUnpaidOrders()).toBe(1);
+    expect(await withCommerceTestClock(true, 120_000, () => OrderService.cancelExpiredUnpaidOrders())).toBe(1);
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).stock).toBe(5);
 
     const refundId = await createOrder();

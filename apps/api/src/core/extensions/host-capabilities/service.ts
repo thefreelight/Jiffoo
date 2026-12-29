@@ -1,10 +1,14 @@
 import type { Prisma } from '@prisma/client';
 import type { PurchasableVariant, TaskPrincipal } from '@jiffoo/shared';
+import type { PluginCommerce } from '@jiffoo/shared';
 import type { prisma } from '@/config/database';
 
 export type HostCapabilityTransaction = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Transaction = HostCapabilityTransaction;
 export interface HostCapabilityAdapters {
+  invalidateFulfillmentOrder(orderId: string): Promise<unknown>;
+  startFulfillment(tx: Transaction, executor: { installationId: string; generation: bigint }, input: Parameters<NonNullable<PluginCommerce['fulfillment']>['start']>[0]): ReturnType<NonNullable<PluginCommerce['fulfillment']>['start']>;
+  observeFulfillment(tx: Transaction, executor: { installationId: string; generation: bigint }, input: Parameters<NonNullable<PluginCommerce['fulfillment']>['observe']>[0]): ReturnType<NonNullable<PluginCommerce['fulfillment']>['observe']>;
   proposePurchase(tx: Transaction, installationId: string, generation: bigint, customerId: string,
     request: { offerRef: string; externalReference: string }): Promise<{ id: string; expiresAt: string; items: Array<{ productId: string; variantId: string; quantity: number }> }>;
   requirePluginAction(tx: Transaction, installationId: string, principal: TaskPrincipal | null, action: string): Promise<void>;

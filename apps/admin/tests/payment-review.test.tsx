@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import OrderDetailPage from '@/app/[locale]/(themed)/orders/[id]/page';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminApiError } from '@/lib/api';
 
 const state = vi.hoisted(() => ({ mutateAsync: vi.fn(), order: {} as any }));
@@ -17,12 +18,14 @@ vi.mock('@/lib/hooks/use-api', () => ({
 }));
 vi.mock('@/components/orders/ShipOrderDialog', () => ({ ShipOrderDialog: () => null }));
 vi.mock('@/components/orders/OrderRefundsPanel', () => ({ OrderRefundsPanel: () => null }));
+vi.mock('@/lib/advanced-order-api', () => ({ useAdvancedOrder: () => ({ data: { evidence: 'HISTORICAL', dimensions: { payment: { status: 'PAID' } } } }) }));
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 async function render() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement('div'); document.body.appendChild(container);
   const root = createRoot(container); mounted.push({ root, container });
-  await act(async () => root.render(<OrderDetailPage />));
+  const client = new QueryClient();
+  await act(async () => root.render(<QueryClientProvider client={client}><OrderDetailPage /></QueryClientProvider>));
 }
 function button(name: string, scope: ParentNode = document.body): HTMLButtonElement {
   const match = Array.from(scope.querySelectorAll('button')).find(value => value.textContent === name);

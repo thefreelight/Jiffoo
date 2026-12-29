@@ -9,10 +9,25 @@ import { dualAuthMiddleware } from '@/core/auth/middleware';
 import { sendSuccess, sendError } from '@/utils/response';
 import { orderSchemas } from './schemas';
 import { claimOrderPurchase } from './tracking-claim';
+import { readCustomerAdvancedOrder } from './advanced-read';
+import { customerAdvancedOrderSchema } from './advanced-order-schemas';
+import { createTypedReadResponses } from '@/types/common-dto';
 
 export async function orderRoutes(fastify: FastifyInstance) {
   // Apply dual auth (JWT or API token with checkout:create scope)
   fastify.addHook('onRequest', dualAuthMiddleware('checkout:create'));
+
+  fastify.get<{ Params: { id: string } }>('/:id/advanced', {
+    schema: { tags: ['orders'], summary: 'Read owned order units and payment deadlines',
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1 } } },
+      security: [{ bearerAuth: [] }],
+      response: createTypedReadResponses(customerAdvancedOrderSchema),
+    },
+  }, async (request, reply) => {
+    try {
+      return sendSuccess(reply.header('Cache-Control', 'private, no-store'), await readCustomerAdvancedOrder(request.params.id, request.user!.id));
+    } catch (error) { return sendMappedError(reply, error); }
+  });
 
   // Get user orders
   fastify.get('/', {

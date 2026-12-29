@@ -76,6 +76,15 @@ async function exportOpenApi() {
         }
 
         await fs.writeFile(outputPath, swaggerString);
+        const integrationPaths = Object.fromEntries(Object.entries(swagger.paths ?? {}).filter(([route]) =>
+            /^\/api\/v1\/admin\/orders(?:\/|$)/.test(route)
+            || /^\/api\/v1\/(?:admin\/)?checkout\/(?:quotes(?:\/|$)|confirm$|guest\/)/.test(route)
+            || /^\/api\/v1\/orders(?:\/|$)/.test(route)
+            || /^\/api\/v1\/payments\/(?:available-methods|resume|create-session|verify|orders\/\{orderId\}\/channels|webhook\/refunds)(?:\/|$)/.test(route)));
+        const integration = { openapi: swagger.openapi, info: { title: 'Jiffoo Advanced Orders', version: '5H' },
+            components: swagger.components, paths: integrationPaths };
+        const integrationPath = path.join(process.cwd(), '../../packages/shared/contracts/advanced-orders.openapi.json');
+        await fs.writeFile(integrationPath, JSON.stringify(integration, null, 2) + '\n');
 
         console.log(`✅ OpenAPI spec successfully exported and validated: ${outputPath}`);
 

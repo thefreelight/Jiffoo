@@ -122,6 +122,30 @@ export function isExtensionSourceChange(file) {
     && !/(?:^|\/)(?:package|tsconfig)\.json$/.test(file);
 }
 
+export const orderRuntimeRegressionSuites = [
+  'apps/api/tests/routes/advanced-order-runtime.test.ts', 'apps/api/tests/core/advanced-promotion-allocation.test.ts',
+  'apps/api/tests/routes/phase4-purchase.test.ts', 'apps/api/tests/routes/phase4-identity.test.ts',
+  'apps/api/tests/core/phase4-promotion.test.ts', 'apps/api/tests/core/payment-convergence.test.ts',
+  'apps/api/tests/core/payment-provider-concurrency.test.ts', 'apps/api/tests/core/payment-session-confirmation.test.ts',
+  'apps/api/tests/routes/payment-webhook-http.test.ts', 'apps/api/tests/routes/payment-verify-auth.test.ts',
+  'apps/api/tests/routes/order-state-machine.test.ts', 'apps/api/tests/routes/admin-orders.test.ts',
+  'apps/api/tests/routes/admin-order-neighbors.test.ts', 'apps/api/tests/routes/admin-order-export.test.ts',
+  'apps/api/tests/routes/admin-order-print.test.ts', 'apps/api/tests/core/order-cache-version-context.test.ts',
+  'apps/api/tests/core/event-delivery.test.ts', 'apps/api/tests/core/plugin-migration-gate-cleanup.test.ts',
+  'apps/api/tests/routes/plugin-action-authorization.test.ts', 'apps/api/tests/routes/plugin-recovery-http.test.ts',
+  'apps/admin/tests/advanced-order-consumers.test.tsx', 'apps/admin/tests/orders-query.test.tsx',
+  'apps/admin/tests/order-bulk-print.test.tsx', 'apps/admin/tests/phase4-refund-api.test.tsx',
+  'apps/shop/tests/order-payment-resume.test.ts', 'apps/shop/tests/phase4-transaction-views.test.tsx',
+  'apps/shop/tests/phase4-api-transport.test.ts', 'apps/shop/tests/payment-return-http.test.ts',
+];
+
+function changesOrderRuntime(file) {
+  return /^apps\/api\/src\/core\/(?:admin\/order-management|checkout|guest|order|payment|promotion)\//.test(file)
+    || ['apps/api/src/core/shared/commerce-clock.ts', 'apps/api/src/core/cache/service.ts'].includes(file)
+    || /^apps\/api\/src\/(?:core\/extensions\/(?:host-capabilities\/|runtime\/(?:contract-v1-runtime|plugin-runtime)\.ts)|plugin-host-capabilities\.ts)/.test(file)
+    || /^packages\/shared\/(?:contracts\/(?:advanced-order|phase4)|src\/(?:advanced-orders\.ts|events\/registry\.ts|extensions\/contracts\/(?:fulfillment|promotion|payment|refund)-v\d))/.test(file);
+}
+
 export function mandatorySuites(changed, scopes, catalogue, options = {}) {
   const { sharedConsumerApps = ['api', 'admin', 'shop'], sharedSuites = null } = Array.isArray(options)
     ? { sharedConsumerApps: options }
@@ -133,7 +157,7 @@ export function mandatorySuites(changed, scopes, catalogue, options = {}) {
   };
   // Cross-scope mandatory suites intentionally expand the requested scope.
   // Editing a route test alone does not modify the API contract surface.
-  if (changed.some(file => /^apps\/api\/(?!prisma\/|tests\/).*(?:routes?\/|schemas?\/|openapi|error.code)/i.test(file))) {
+  if (changed.some(file => /^apps\/api\/(?!prisma\/|tests\/).*(?:routes?(?:\/|\.ts$)|schemas?(?:\/|\.ts$)|openapi|error.code)/i.test(file))) {
     for (const file of catalogue.filter(file => file.startsWith('apps/api/tests/contract/'))) add(file, 'API contract surface changed');
   }
   if (changed.some(isExtensionSourceChange)) {
@@ -159,6 +183,9 @@ export function mandatorySuites(changed, scopes, catalogue, options = {}) {
   }
   if (changed.some(file => /^apps\/api\/prisma\/(?:schema(?:\/|\.)|migrations\/)/.test(file))) {
     for (const file of catalogue.filter(file => /migration/i.test(file))) add(file, 'Prisma schema or migration changed');
+  }
+  if (changed.some(changesOrderRuntime)) {
+    for (const file of orderRuntimeRegressionSuites) if (catalogue.includes(file)) add(file, 'Phase 4 and advanced order runtime invariants');
   }
   return [...additions.values()];
 }

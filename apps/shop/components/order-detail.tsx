@@ -12,16 +12,26 @@ import { OrderPaymentResume } from './order-payment-resume';
 import { OrderRefundHistory } from './order-refunds';
 import { AccountNav } from './account-nav';
 import { OrderStatus } from './order-status';
+import { OrderShipments } from './order-shipments';
+import { OrderPaymentDeadline } from './order-payment-deadline';
+import { CustomerOrderUnits } from './customer-order-units';
+import { projectCustomerOrder, type CustomerOrderProgress } from '@/lib/customer-order-progress';
+import type { OrderPaymentChoices } from '@/lib/order-payment-channels';
 import { ShopImage } from './shop-image';
 import Link from 'next/link';
 import { renderStorefrontPage } from './storefront-page';
 
-export function OrderDetail({ initialOrder: order, locale, timezone }: { initialOrder: Order; locale: ShopLocale; timezone: string }) {
+export function OrderDetail({ initialOrder, locale, timezone, progress, paymentChoices }: {
+  initialOrder: Order; locale: ShopLocale; timezone: string; progress?: CustomerOrderProgress; paymentChoices?: OrderPaymentChoices;
+}) {
+  const order = projectCustomerOrder(initialOrder, progress);
   const t = storefrontMessages(locale);
   const feedback = ({ en, 'zh-Hans': hans, 'zh-Hant': hant })[locale].errors;
   const date = (value: string) => formatStoreDate(value, locale, timezone);
   const money = (value: number) => formatPrice(value, locale, order.currency);
   const address = order.shippingAddress;
+  const advanced = progress?.evidence === 'UNIT_LEVEL';
+  const { paymentStatus, unpaidExpiresAt: deadline, paymentAttemptState: attemptStatus } = order;
   const heading = <>
     <AccountNav locale={locale} active="orders" />
     <Link href={`/${locale}/account/orders`} className="mb-4 inline-block text-subtle">{t.orders.title}</Link>
@@ -29,13 +39,12 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
       <p className="mt-1 text-subtle">{date(order.createdAt)}</p></div><OrderStatus status={order.status} paymentStatus={order.paymentStatus} locale={locale} /></div>
     </>;
   const primary = <div className="space-y-6">
-        {order.paymentAttemptState === 'UNKNOWN' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentOutcomeUnknown}</p>}
-        {order.paymentAttemptState === 'REQUIRES_REVIEW' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRequiresReview}</p>}
+        {attemptStatus === 'UNKNOWN' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentOutcomeUnknown}</p>}
+        {attemptStatus === 'REQUIRES_REVIEW' && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRequiresReview}</p>}
         {order.refundRequired && <p role="status" className="rounded-lg bg-highlight p-3.5">{feedback.paymentRefundRequired}</p>}
         <OrderRefundHistory refunds={order.refunds} locale={locale} timezone={timezone} />
-        {!!order.shipments?.length && <section className="rounded-lg border border-line p-5"><h3 className="mb-2 text-base font-semibold">{t.orders.shipments}</h3>
-          {order.shipments.map((shipment) => <p key={shipment.id} className="mt-2">{shipment.carrier && <span>{shipment.carrier} </span>}{shipment.trackingNumber && <span className="break-all font-mono">{shipment.trackingNumber}</span>}</p>)}
-        </section>}
+        <OrderShipments order={order} locale={locale} timezone={timezone} />
+        <CustomerOrderUnits progress={progress} items={order.items} locale={locale} />
         <section className="border-t border-line"><h3 className="sr-only">{t.checkout.items}</h3>
           <ul className="divide-y divide-line">{order.items.map((item) => <li key={item.id} className="flex items-start gap-4 py-5">
             <div className="relative size-[72px] shrink-0 overflow-hidden rounded-lg bg-highlight">{!!item.productImages?.[0] && <ShopImage src={item.productImages[0]} alt={item.productName} fill sizes="72px" className="object-cover" />}</div>
@@ -43,11 +52,11 @@ export function OrderDetail({ initialOrder: order, locale, timezone }: { initial
             <span className="shrink-0 tabular-nums">{money(item.totalPrice)}</span>
           </li>)}</ul>
         </section>
-        {order.status === 'PENDING' && order.paymentStatus === 'PENDING' && <>
-          {order.paymentInstructions && <section><h3 className="font-semibold">{t.checkout.paymentInstructions}</h3><p className="mt-2 whitespace-pre-wrap">{order.paymentInstructions}</p></section>}
-          {order.unpaidExpiresAt && <p>{t.orders.payBefore} {date(order.unpaidExpiresAt)}</p>}
-          <OrderCancellation order={order} locale={locale} />
-          <OrderPaymentResume order={order} locale={locale} />
+        {order.status === 'PENDING' && (paymentStatus === 'PENDING' || (advanced && paymentStatus === 'FAILED')) && <>
+          {paymentStatus === 'PENDING' && order.paymentInstructions && <section><h3 className="font-semibold">{t.checkout.paymentInstructions}</h3><p className="mt-2 whitespace-pre-wrap">{order.paymentInstructions}</p></section>}
+          {deadline && <OrderPaymentDeadline deadline={deadline} locale={locale} timezone={timezone} />}
+          {paymentStatus === 'PENDING' && <OrderCancellation order={order} locale={locale} />}
+          <OrderPaymentResume order={order} locale={locale} choices={paymentChoices} />
         </>}
         {order.status === 'CANCELLED' && <dl className="space-y-2"><dt>{t.orders.cancelReason}</dt><dd>{order.cancelReason}</dd>{order.cancelledAt && <><dt>{t.orders.cancelledAt}</dt><dd>{date(order.cancelledAt)}</dd></>}</dl>}
       </div>;

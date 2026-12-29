@@ -106,6 +106,7 @@ export {
 
 
 export * from './src/events/registry';
+export * from './src/advanced-orders';
 
 // Types and Utilities from src
 export * from './src/index';

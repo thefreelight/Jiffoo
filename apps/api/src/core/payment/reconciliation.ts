@@ -7,6 +7,7 @@ import { emitOrderPaidEvent } from './order-paid-event';
 import { consumePromotionReservations } from '@/core/promotion/service';
 import { assertOrderPaymentAccount } from './order-account-policy';
 import { emitEvent } from '@/infra/events/emit';
+import { publishOrderFunding } from '@/core/order/payment-boundary';
 import { type NotificationTransaction } from '@/core/notifications/service';
 import { Prisma } from '@prisma/client';
 import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
@@ -231,7 +232,7 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
         if (!order) throw new ApiError('NOT_FOUND');
         if (order.checkoutQuoteId || order.classification === 'TEST') {
           const account = await tx.paymentProviderAccount.findUniqueOrThrow({ where: { providerKey: payment.providerKey } });
-          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' });
+          assertOrderPaymentAccount(order, { ...account, environment: account.environment as 'test' | 'live' }, payment.paymentMethod);
         }
       }
       if (input.reviewConfirmation && payment.status !== 'REQUIRES_REVIEW') throw new ApiError('PAYMENT_REVIEW_ALREADY_RESOLVED');
@@ -271,8 +272,10 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
       });
       if (!changed.count) return false;
       // The order module owns the order state machine and records the outcome.
+      const receivedAt = await paymentNow(tx);
       const decision = await applyPaymentSucceeded(tx, {
         orderId: identity.orderId,
+        receivedAt,
         reason: input.reason,
         actorType: input.actorType || 'system',
         actorId: input.actorId,
@@ -290,9 +293,10 @@ export async function recordPaymentSucceeded(input: RecordPaymentSucceededInput,
         provider: payment.paymentMethod, providerEventId: input.providerEventId, metadata: input.metadata as Prisma.InputJsonValue | undefined,
         providerKey: payment.providerKey, providerPaymentId: input.providerPaymentId,
         actorType: input.actorType || 'system', manualReference: reference, refundRequired: decision.refundRequired,
-        refundReason: decision.refundReason, createdAt: await paymentNow(tx),
+        refundReason: decision.refundReason, createdAt: receivedAt,
       } });
       if (!decision.refundRequired) {
+        await publishOrderFunding(tx, identity.orderId, payment.currency, capture.id);
         if (identity.order?.checkoutQuoteId) await consumePromotionReservations(tx, identity.orderId, capture.id, capture.createdAt);
         const paid = await emitOrderPaidEvent(tx, identity.orderId, {
           paymentId: payment.id, paymentMethod: payment.paymentMethod, paymentIntentId: input.paymentIntentId || payment.paymentIntentId,
@@ -416,15 +420,15 @@ export async function recordPaymentNotCharged(
 
 export async function queryPaymentByRequestKey(paymentId: string, claimToken?: string): Promise<boolean> {
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { providerAccount: true,
-    order: { select: { classification: true, checkoutQuoteId: true, checkoutTerms: true } } } });
+    order: { select: { classification: true, checkoutQuoteId: true, checkoutTerms: true, advancedOrderVersion: true } } } });
   if (!payment || claimToken && payment.claimToken !== claimToken) return false;
   const account = { namespace: payment.providerAccount.namespace, merchantAccount: payment.providerAccount.merchantAccount,
     environment: payment.providerAccount.environment as 'live' | 'test' };
-  assertOrderPaymentAccount(payment.order, account);
+  assertOrderPaymentAccount(payment.order, account, payment.paymentMethod);
   const captures = await prisma.paymentLedger.findMany({ where: { paymentId, eventType: 'SUCCEEDED' } });
   const fact = await callContract(payment.paymentMethod, 'payment', PLUGIN_CONTRACT_VERSIONS.payment, 'queryByRequestKey', { requestKey: payment.idempotencyKey!, account,
     request: { orderId: payment.orderId, amountMinor: decimalToMinor(payment.amount.toString(), payment.currency), currency: payment.currency,
-      createdAt: payment.createdAt.toISOString(), expiresAt: new Date(payment.createdAt.getTime() + PAYMENT_SESSION_LIFETIME_MS).toISOString(),
+      createdAt: payment.createdAt.toISOString(), expiresAt: (payment.expiresAt ?? new Date(payment.createdAt.getTime() + PAYMENT_SESSION_LIFETIME_MS)).toISOString(),
       knownCaptures: captures.map(capture => ({ account, requestKey: payment.idempotencyKey!, sessionId: payment.sessionId!, providerPaymentId: capture.providerPaymentId!,
         amountMinor: decimalToMinor(capture.amount.toString(), capture.currency), currency: capture.currency, observedAt: capture.createdAt.toISOString() })),
     },

@@ -63,6 +63,21 @@ export async function setupTestDatabase(): Promise<void> {
   }
 }
 
+async function assertCommerceFixtureDatabase(client: PrismaClient) {
+  resolveTestDatabaseUrl();
+  if (process.env.NODE_ENV !== 'test') throw new Error('Commerce fixture cleanup requires test mode');
+  const [{ name, system }] = await client.$queryRaw<[{ name: string; system: string }]>`
+    SELECT current_database() AS name, system_identifier::text AS system FROM pg_control_system()`;
+  assertCurrentDatabase(name);
+  if (process.env.VERIFY_POSTGRES_SYSTEM_ID && process.env.VERIFY_POSTGRES_SYSTEM_ID !== system) throw new Error('Commerce fixture database identity does not match');
+}
+
+export async function truncateOrderFixtures(): Promise<void> {
+  const client = getTestPrisma();
+  await assertCommerceFixtureDatabase(client);
+  await client.$executeRaw`TRUNCATE TABLE public.orders CASCADE`;
+}
+
 /**
  * Cleanup all data from database
  * Use with caution - deletes all data
@@ -79,31 +94,19 @@ export async function cleanupDatabase(): Promise<void> {
     client.eventRecord.deleteMany(),
   ]);
 
+  // Commerce facts are append-only. The serial file owns the fixture data;
+  // truncation clears the related facts without weakening runtime guards.
+  await truncateOrderFixtures();
+
   try {
     // Delete in correct order to avoid foreign key constraints
     await client.pluginPageSession.deleteMany({});
-    await client.promotionRedemption.deleteMany({});
     await client.promotion.deleteMany({});
-    await client.guestOrderCredential.deleteMany({});
-    await client.providerRefundRequest.deleteMany({});
-    await client.refundAllocation.deleteMany({});
-    await client.payment.updateMany({ data: { closureObservationId: null, closedAt: null } });
-    await client.paymentObservation.deleteMany({});
-    await client.refundLedger.deleteMany({});
-    await client.paymentLedger.deleteMany({ where: { eventType: 'REFUNDED' } });
-    await client.refund.deleteMany({});
-    await client.refundObservation.deleteMany({});
-    await client.paymentLedger.deleteMany({});
-    await client.payment.deleteMany({});
     await client.paymentProviderBinding.deleteMany({});
     await client.paymentProviderAccount.deleteMany({});
-    await client.shipmentItem.deleteMany({});
-    await client.shipment.deleteMany({});
     // Order: dependent tables first, then parent tables
     const tablesToClean = [
       'AdminAuditEvent',
-      'OrderItem',
-      'Order',
       'CheckoutQuote',
       'PluginPurchaseOrigin',
       'CartItem',

@@ -11,11 +11,11 @@ import { useOrders, useOrderStats, type Order } from '@/lib/hooks/use-api';
 import { ordersApi, type PaginationParams } from '@/lib/api';
 import { useListState, useListSelection, listDateRange } from '@/lib/hooks/use-list-state';
 import { BulkBar, ColumnPicker, FilterChips, ListEmpty, ListSearch, ListFilter, PaginationBar, SavedViews, SelectionBanner, SortHeader, StatusTabs, useListColumns } from '@/components/list';
-import { PaymentPill, StatusShape } from '@/components/orders/order-badges';
+import { noPaymentRequired, PaymentPill, StatusShape } from '@/components/orders/order-badges';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatCurrency, cn } from '@/lib/utils';
-import { orderListFields as fields, orderListFilter, orderStatuses, orderStatusSelection } from '@/lib/order-list-state';
+import { emptyOrderDimensions, orderDimensionKeys, orderDimensions, orderListFields as fields, orderListFilter, orderStatuses, orderStatusSelection } from '@/lib/order-list-state';
 import { classificationCopy, orderClassifications, projectedClassification } from '@/lib/order-classification';
 
 type OrderColumn = { key: string; labelKey: string; className: string; sortable?: boolean; field?: string; align?: 'left' | 'right' };
@@ -30,6 +30,16 @@ const orderColumns: OrderColumn[] = [
 ];
 
 const emptyRows: Order[] = [];
+const dimensionCountHelp = {
+  en: 'Counts use the current filters apart from the order status tabs. An order may count under more than one status.',
+  'zh-Hans': '计数包含当前筛选条件，订单状态标签除外。同一订单可能计入多个状态。',
+  'zh-Hant': '計數包含目前篩選條件，訂單狀態頁籤除外。同一訂單可能計入多個狀態。',
+} as const;
+const dimensionsCopy = {
+  en: { title: 'Order dimensions', unitStatus: 'Fulfillment unit status', shipmentStatus: 'Shipment status', refundStatus: 'Refund status', promotionStatus: 'Promotion status', WAITING_FUNDS: 'Awaiting funds', READY: 'Ready', IN_PROGRESS: 'In progress', UNKNOWN: 'Unknown', PENDING: 'Pending', SHIPPED: 'Shipped', DELIVERED: 'Delivered', FAILED: 'Failed', CANCELLED: 'Cancelled', COMPLETED: 'Completed', RESERVED: 'Reserved', CONSUMED: 'Consumed', RELEASED: 'Released' },
+  'zh-Hans': { title: '订单维度', unitStatus: '履约单元状态', shipmentStatus: '发货状态', refundStatus: '退款状态', promotionStatus: '促销状态', WAITING_FUNDS: '等待付款', READY: '就绪', IN_PROGRESS: '进行中', UNKNOWN: '未知', PENDING: '待处理', SHIPPED: '已发货', DELIVERED: '已送达', FAILED: '失败', CANCELLED: '已取消', COMPLETED: '已完成', RESERVED: '已预留', CONSUMED: '已使用', RELEASED: '已释放' },
+  'zh-Hant': { title: '訂單維度', unitStatus: '履約單元狀態', shipmentStatus: '出貨狀態', refundStatus: '退款狀態', promotionStatus: '促銷狀態', WAITING_FUNDS: '等待付款', READY: '就緒', IN_PROGRESS: '進行中', UNKNOWN: '未知', PENDING: '待處理', SHIPPED: '已出貨', DELIVERED: '已送達', FAILED: '失敗', CANCELLED: '已取消', COMPLETED: '已完成', RESERVED: '已預留', CONSUMED: '已使用', RELEASED: '已釋放' },
+} as const;
 const subscribeViewport = (notify: () => void) => {
   window.addEventListener('resize', notify);
   return () => window.removeEventListener('resize', notify);
@@ -58,10 +68,15 @@ export default function OrdersPage() {
   let dates: Pick<PaginationParams, 'createdFrom' | 'createdTo'> = {}, invalidDates = false;
   try { dates = listDateRange(date, start, end, timezone); } catch { invalidDates = true; }
   const filter = { ...orderListFilter(state), ...dates };
-  const { data, isLoading, error, refetch } = useOrders({ ...filter, ...sort, page, limit: pageSize }, () => invalidDates ? {} : listDateRange(date, start, end, timezone));
-  const stats = useOrderStats(), orders = invalidDates ? emptyRows : data?.data ?? emptyRows, total = invalidDates ? 0 : data?.pagination?.total ?? 0;
+  const { data, isLoading, error, refetch } = useOrders({ ...filter, ...sort, page, limit: pageSize }, undefined, !invalidDates);
+  const countFilter = { ...filter, status: undefined, statuses: undefined };
+  const stats = useOrderStats(countFilter, !invalidDates);
+  const orders = invalidDates ? emptyRows : data?.data ?? emptyRows, total = invalidDates ? 0 : data?.pagination?.total ?? 0;
+  const statsData = invalidDates ? undefined : stats.data;
   const classCopy = classificationCopy(locale);
-  const classificationCounts = stats.data?.classificationCounts;
+  const dimensionCopy = dimensionsCopy[locale as keyof typeof dimensionsCopy] ?? dimensionsCopy.en;
+  const dimensionCounts = statsData?.dimensionCounts;
+  const classificationCounts = statsData?.classificationCounts;
   const hasClassification = Boolean(classificationCounts || filter.classification) || orders.some(order => projectedClassification(order) !== undefined);
   useEffect(() => {
     if (data?.pagination?.page === page && page > Math.max(1, Math.ceil(total / pageSize))) update({ page: '1' });
@@ -72,13 +87,13 @@ export default function OrdersPage() {
   const exportOrders = async (selected: boolean) => {
     setExporting(true); setExportError(false); setRetrySelected(selected);
     try {
-      const result = await ordersApi.export(selected ? selection.selection : { mode: 'filter', filter: { ...filter, ...listDateRange(date, start, end, timezone) } }, sort, locale);
+      const result = await ordersApi.export(selected ? selection.selection : { mode: 'filter', filter }, sort, locale);
       const objectUrl = URL.createObjectURL(result.blob), anchor = document.createElement('a');
       anchor.href = objectUrl; anchor.download = result.filename; document.body.append(anchor); anchor.click(); anchor.remove();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch { setExportError(true); } finally { setExporting(false); }
   };
-  const clear = () => change({ statuses: '', classification: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '' });
+  const clear = () => change({ status: 'All', statuses: '', classification: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '', ...emptyOrderDimensions });
   const printHref = () => {
     const current = selection.selection;
     const params = new URLSearchParams(url.split('?')[1] ?? '');
@@ -89,18 +104,23 @@ export default function OrdersPage() {
     }
     return '/' + locale + '/orders/print?' + params.toString();
   };
-  const filtered = !!search || !!customerId || !!selectedStatuses.length || !!filter.classification || payment !== 'all' || date !== 'all';
+  const filtered = !!filter.search || !!customerId || !!selectedStatuses.length || !!filter.classification || payment !== 'all' || date !== 'all' || orderDimensionKeys.some(key => filter[key]);
   const statusTabs = ['All', ...orderStatuses].map(value => ({ value, label: statusLabel(value),
-    count: stats.data ? value === 'All' ? Object.values(stats.data.statusCounts).reduce((sum, count) => sum + count, 0) : stats.data.statusCounts[value] : undefined,
+    count: statsData ? value === 'All' ? Object.values(statsData.statusCounts).reduce((sum, count) => sum + count, 0) : statsData.statusCounts[value] : undefined,
   }));
   if (groupedStatuses.length) statusTabs.push({ value: 'group', label: groupedStatuses.map(statusLabel).join(', '), count: undefined });
-  const paymentLabel = payment === 'all' ? copy('all') : payment === 'review' ? copy('requiresReview') : payment === 'unpaid' ? copy('unpaid') : t('merchant.orders.' + payment);
+  const paymentLabel = (value: string) => value === 'all' ? copy('all') : value === 'review' ? copy('requiresReview') : value === 'unpaid' ? copy('unpaid')
+    : value === 'not_required' ? noPaymentRequired(locale) : t('merchant.orders.' + value);
   const dateLabel = date === 'custom' ? [start, end].filter(Boolean).join(' – ') || copy('custom') : copy(date);
   const chips = [
     ...(filter.classification ? [{ key: 'classification', name: classCopy.title, value: classCopy[filter.classification], remove: () => change({ classification: '' }) }] : []),
     ...(customerId ? [{ key: 'customer', name: copy('customer'), value: customerEmail || orders[0]?.customer.email || customerId, remove: () => change({ customerId: '', customerEmail: '' }) }] : []),
-    ...(payment !== 'all' ? [{ key: 'payment', name: copy('payment'), value: paymentLabel, remove: () => change({ payment: 'all' }) }] : []),
+    ...(payment !== 'all' ? [{ key: 'payment', name: copy('payment'), value: paymentLabel(payment), remove: () => change({ payment: 'all' }) }] : []),
     ...(date !== 'all' ? [{ key: 'date', name: copy('placed'), value: dateLabel, remove: () => change({ date: 'all', start: '', end: '' }) }] : []),
+    ...orderDimensionKeys.flatMap(key => {
+      const value = filter[key];
+      return value ? [{ key, name: dimensionCopy[key], value: dimensionCopy[value], remove: () => change({ [key]: '' }) }] : [];
+    }),
   ];
   const detailUrl = (order: Order) => '/' + locale + '/orders/' + order.id;
   const openRow = (event: MouseEvent, order: Order) => {
@@ -160,7 +180,22 @@ export default function OrdersPage() {
           </label>)}
         </fieldset>
       </details>
-      <ListFilter label={copy('payment')} value={payment} onChange={value => change({ payment: value })} options={['all', 'paid', 'unpaid', 'review', 'refunded'].map(value => ({ value, label: value === 'all' ? copy('all') : value === 'review' ? copy('requiresReview') : value === 'unpaid' ? copy('unpaid') : t('merchant.orders.' + value) }))} />
+      <ListFilter label={copy('payment')} value={payment} onChange={value => change({ payment: value })} options={['all', 'paid', 'unpaid', 'review', 'refunded', 'not_required'].map(value => ({ value, label: paymentLabel(value) }))} />
+      <details className="relative">
+        <summary className="flex h-[34px] cursor-pointer items-center rounded-md border border-border bg-ground px-3 text-[13px] focus-visible:outline-2 focus-visible:outline-ring">{dimensionCopy.title}</summary>
+        <div className="absolute z-30 mt-1 grid min-w-52 gap-2 rounded-md border border-border bg-ground p-3 shadow-lg">
+          {dimensionCounts && <p className="max-w-56 text-xs text-muted-foreground">{dimensionCountHelp[locale as keyof typeof dimensionCountHelp] ?? dimensionCountHelp.en}</p>}
+          {orderDimensionKeys.map(key => <label key={key} className="grid gap-1 text-[13px]">{dimensionCopy[key]}
+            <select className="rounded border border-border bg-ground p-1.5" value={state[key]} onChange={event => change({ [key]: event.target.value })}>
+              <option value="">{copy('all')}</option>
+              {orderDimensions[key].map(value => {
+                const count = dimensionCounts?.[key]?.[value];
+                return <option key={value} value={value}>{dimensionCopy[value]}{typeof count === 'number' ? ` (${count})` : ''}</option>;
+              })}
+            </select>
+          </label>)}
+        </div>
+      </details>
       <ListFilter label={copy('placed')} value={date} onChange={value => change({ date: value })} options={['all', 'today', 'last7', 'last30', 'custom'].map(value => ({ value, label: copy(value) }))}>
         {date === 'custom' && (['start', 'end'] as const).map(key => <label key={key} className="block space-y-1 text-xs text-muted-foreground">{copy(key === 'start' ? 'startDate' : 'endDate')}<Input type="date" aria-label={copy(key === 'start' ? 'startDate' : 'endDate')} value={state[key]} onChange={event => change({ [key]: event.target.value })} /></label>)}
       </ListFilter>
@@ -175,7 +210,7 @@ export default function OrdersPage() {
         {(selection.pageChecked || selection.selection.mode === 'filter') && <SelectionBanner all={selection.selection.mode === 'filter'} count={selection.selection.mode === 'filter' ? selection.count : orders.length} total={total} copy={copy} selectAll={selection.allMatching} onlyPage={selection.onlyPage} />}
         {!compactViewport && <div className="overflow-x-auto"><table className="w-full text-left text-[13px]"><thead className="bg-raised text-xs text-faint"><tr><th scope="col" className="w-10 py-2.5 pl-4">{pageCheckbox}</th>{visibleColumns.map(column => column.sortable ? <SortHeader key={column.key} label={t(column.labelKey, { timezone })} field={column.field ?? column.key} {...sort} onSort={(sortBy, sortOrder) => change({ sortBy, sortOrder })} align={column.align} /> : <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">{t(column.labelKey, { timezone })}</th>)}</tr></thead><tbody>{deferredRows.map(order => <tr key={order.id} onClick={event => openRow(event, order)} className={cn('cursor-pointer border-t border-border hover:bg-active', selection.checked(order.id) && 'bg-active')}><td className="py-2.5 pl-4">{checkbox(order)}</td>{visibleColumns.map(column => <td key={column.key} className={column.className}>{orderCell(column.key, order)}</td>)}</tr>)}</tbody></table></div>}
         {compactViewport && <div aria-label={t('merchant.orders.title')} className="divide-y divide-border"><p className="px-4 py-2 text-xs text-faint">{copy('placedAt', { timezone })}</p>{!!orders.length && <label className="flex items-center gap-2 px-4 py-3 text-xs">{pageCheckbox}{copy('selectPage')}</label>}{deferredRows.map(order => <article key={order.id} aria-label={copy('detail', { id: order.orderNumber })} onClick={event => openRow(event, order)} className={cn('min-w-0 cursor-pointer space-y-3 p-4', selection.checked(order.id) && 'bg-active')}><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-2">{checkbox(order)}<div>{orderLink(order)}<p className="mt-1 text-xs text-faint">{copy('items', { count: order.itemQuantitySum })}</p></div></div><span className="shrink-0 font-mono">{display.get(order.id)?.money}</span></div><p className="break-all text-muted-foreground">{order.customer.email || t('merchant.orders.noEmail')}</p><div className="flex flex-wrap items-center justify-between gap-2">{statusText(order)}<PaymentPill {...order} /></div><p className="flex flex-wrap justify-between gap-1 text-xs text-faint"><span>{copy('placed')}</span><time dateTime={order.createdAt}>{display.get(order.id)?.created}</time></p></article>)}</div>}
-        {!orders.length && <ListEmpty filtered={filtered} copy={copy} clear={() => change({ status: 'All', statuses: '', classification: '', search: '', payment: 'all', date: 'all', start: '', end: '', customerId: '', customerEmail: '' })} />}
+        {!orders.length && <ListEmpty filtered={filtered} copy={copy} clear={clear} />}
       </div>
     </>}
     <PaginationBar page={page} pageSize={pageSize} total={total} copy={copy} onPage={value => update({ page: String(value) })} onPageSize={value => change({ pageSize: String(value) })}>

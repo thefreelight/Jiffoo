@@ -1,0 +1,112 @@
+enum FulfillmentUnitKind {
+  PHYSICAL
+  DIGITAL
+  SERVICE
+
+  @@schema("public")
+}
+
+enum FulfillmentUnitStatus {
+  WAITING_FUNDS
+  READY
+  IN_PROGRESS
+  UNKNOWN
+  DELIVERED
+  FAILED
+  CANCELLED
+
+  @@schema("public")
+}
+
+enum FulfillmentExecutionStatus {
+  PREPARED
+  SUBMITTED
+  UNKNOWN
+  SUCCEEDED
+  NOT_EXECUTED
+  FAILED_CONFIRMED
+
+  @@schema("public")
+}
+
+enum FulfillmentObservationDisposition {
+  APPLIED
+  REJECTED
+  CONFLICT
+  STALE
+
+  @@schema("public")
+}
+
+model FulfillmentUnit {
+  id                  String                @id @default(cuid())
+  orderId             String
+  orderItemId         String
+  ordinal             Int
+  kind                FulfillmentUnitKind
+  status              FulfillmentUnitStatus @default(WAITING_FUNDS)
+  revision            Int                   @default(0)
+  grossMinor          BigInt
+  discountMinor       BigInt
+  merchandiseNetMinor BigInt
+  itemTaxMinor        BigInt
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+
+  orderItem  OrderItem              @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict, onUpdate: Restrict)
+  executions FulfillmentExecution[]
+  shipments  ShipmentItem[]
+  refunds    RefundAllocation[]
+
+  @@unique([orderItemId, ordinal])
+  @@unique([id, orderId, orderItemId])
+  @@index([orderId, status])
+  @@map("fulfillment_units")
+  @@schema("public")
+}
+
+model FulfillmentExecution {
+  id                     String                     @id @default(cuid())
+  fulfillmentUnitId      String
+  sequence               Int
+  requestKey             String                     @unique
+  inputDigest            Bytes
+  providerScope          String
+  installationId         String?
+  installationGeneration BigInt?
+  shipmentItemId         String?
+  status                 FulfillmentExecutionStatus @default(PREPARED)
+  createdAt              DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                   @updatedAt @db.Timestamptz(3)
+  finalizedAt            DateTime?                  @db.Timestamptz(3)
+
+  unit         FulfillmentUnit          @relation(fields: [fulfillmentUnitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentItem ShipmentItem?            @relation(fields: [shipmentItemId, fulfillmentUnitId], references: [id, fulfillmentUnitId], onDelete: Restrict, onUpdate: Restrict)
+  observations FulfillmentObservation[]
+
+  @@unique([fulfillmentUnitId, sequence])
+  @@index([status, updatedAt])
+  @@map("fulfillment_executions")
+  @@schema("public")
+}
+
+model FulfillmentObservation {
+  id             String                            @id @default(cuid())
+  executionId    String
+  sourceScope    String
+  sourceEventKey String
+  sourceRevision BigInt?
+  observedAt     DateTime?                         @db.Timestamptz(3)
+  receivedAt     DateTime                          @default(now()) @db.Timestamptz(3)
+  evidenceDigest Bytes
+  evidence       Json
+  disposition    FulfillmentObservationDisposition
+  outcome        FulfillmentExecutionStatus?
+
+  execution FulfillmentExecution @relation(fields: [executionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([executionId, sourceScope, sourceEventKey, evidenceDigest])
+  @@index([executionId, receivedAt])
+  @@map("fulfillment_observations")
+  @@schema("public")
+}

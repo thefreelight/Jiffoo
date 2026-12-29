@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions } from './verify-selection.mjs';
+import { extensionConsumerTests, parseSelection, quickRequirements, mandatorySuites, mandatoryAdditions, plannedSuiteLines, ciOnlyScriptTests, ciOnlyVitestWrappers, localQuickVitestExclusions, orderRuntimeRegressionSuites } from './verify-selection.mjs';
 import { apiStaticStep, localSteps, localShardSteps, ciSteps, executableStepArgs, parallelApiPlan, parallelApiThreshold, prepareVerificationSteps, augmentImplicitQuickSteps } from './verify-steps.mjs';
 import { apiVerificationEnvironment, verificationCleanup } from './verify-run-support.mjs';
 
@@ -91,6 +91,15 @@ test('non-Vitest verification commands remain unchanged', () => {
 });
 
 const select = args => parseSelection(['--quick', ...args], () => true);
+test('order runtime edits preserve the Phase 4 and advanced-order suites across application scopes', () => {
+  const contract = 'apps/api/tests/contract/openapi-contract.test.ts';
+  const catalogue = [...orderRuntimeRegressionSuites, contract];
+  for (const file of catalogue) assert.ok(readFileSync(new URL(`../${file}`, import.meta.url)).length > 0, file);
+  const adds = (files) => mandatorySuites(files, ['shop'], catalogue, { sharedSuites: new Map() }).map(({ file }) => file);
+  assert.deepEqual(new Set(adds(['apps/api/src/core/order/fulfillment.ts'])), new Set(orderRuntimeRegressionSuites));
+  assert.deepEqual(new Set(adds(['apps/api/src/core/guest/routes.ts'])), new Set(catalogue));
+  assert.deepEqual(adds(['apps/api/src/core/search/service.ts']), []);
+});
 test('file selection matches the supported app test patterns and deduplicates UI files', () => {
   const admin = 'apps/admin/lib/navigation.test.tsx';
   const shop = 'apps/shop/tests/plugin-navigation.test.tsx';

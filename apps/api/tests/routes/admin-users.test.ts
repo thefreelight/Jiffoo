@@ -21,7 +21,7 @@ import {
   deleteAllTestUsers,
 } from '../helpers/auth';
 import { v4 as uuidv4 } from 'uuid';
-import { getTestPrisma } from '../helpers/db';
+import { getTestPrisma, truncateOrderFixtures } from '../helpers/db';
 import { hashAuthToken } from '@/core/auth/auth-token';
 import { systemSettingsService } from '@/core/settings/service';
 import { adminUserSchemas } from '@/core/admin/user-management/schemas';
@@ -296,16 +296,18 @@ describe('Admin Users Endpoints', () => {
       const provider = await prisma.paymentProviderAccount.create({ data: { namespace: prefix, merchantAccount: prefix, environment: 'test' } }); providerKey = provider.providerKey;
       const payment = await prisma.payment.create({ data: { orderId: protectedOrderId, paymentMethod: 'manual', providerKey, amount: 10, currency: 'USD', status: 'SUCCEEDED', idempotencyKey: uuidv4() } });
       const capture = await prisma.paymentLedger.create({ data: { paymentId: payment.id, orderId: protectedOrderId, eventType: 'SUCCEEDED', amount: 10, currency: 'USD', providerKey, providerPaymentId: uuidv4() } });
-      await prisma.refund.create({ data: { paymentId: payment.id, paymentLedgerId: capture.id, orderId: protectedOrderId, amount: 10, currency: 'USD', idempotencyKey: uuidv4() } });
+      await prisma.$transaction(async tx => {
+        const refund = await tx.refund.create({ data: { paymentId: payment.id, paymentLedgerId: capture.id, orderId: protectedOrderId,
+          amount: 10, currency: 'USD', idempotencyKey: uuidv4(), providerKey, origin: 'PROVIDER_REQUESTED', purpose: 'ORDER_REFUND', mode: 'FULL',
+          metadata: { allocationBasis: { unallocatedEvidenceMinor: '0', unassignedMinor: '1000' } },
+        } });
+        await tx.refundAllocation.create({ data: { orderId: protectedOrderId, refundId: refund.id, amount: 10, kind: 'UNALLOCATED', componentKey: 'UNALLOCATED' } });
+      });
       await prisma.shipment.create({ data: { orderId: protectedOrderId } });
     });
     afterAll(async () => {
-      const prisma = getTestPrisma(), where = { userId: { in: customers.map(customer => customer.id) } };
-      const orders = await prisma.order.findMany({ where, select: { id: true } }), orderId = { in: orders.map(order => order.id) };
-      await prisma.refund.deleteMany({ where: { orderId } });
-      await prisma.paymentLedger.deleteMany({ where: { orderId } });
-      await prisma.payment.deleteMany({ where: { orderId } });
-      await prisma.order.deleteMany({ where });
+      const prisma = getTestPrisma();
+      await truncateOrderFixtures();
       await prisma.user.deleteMany({ where: { id: { in: customers.map(customer => customer.id) } } });
       await prisma.paymentProviderAccount.delete({ where: { providerKey } });
     });

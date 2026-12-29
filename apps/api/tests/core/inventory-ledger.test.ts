@@ -16,6 +16,7 @@ import type { Prisma } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 
 import { prisma } from '@/config/database';
+import { truncateOrderFixtures } from '../helpers/db';
 import { OrderService } from '@/core/order/service';
 import { InventoryService } from '@/core/inventory/service';
 import { CacheService } from '@/core/cache/service';
@@ -105,7 +106,7 @@ describe('inventory ledger', () => {
 
   afterAll(async () => {
     if (orderId) {
-      await prisma.order.deleteMany({ where: { id: orderId } });
+      await truncateOrderFixtures();
     }
     if (quoteId) {
       await prisma.checkoutQuote.deleteMany({ where: { id: quoteId } });

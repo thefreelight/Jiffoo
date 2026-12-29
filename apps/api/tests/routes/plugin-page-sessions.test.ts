@@ -5,7 +5,8 @@ import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import jwt from 'jsonwebtoken';
 import { buildApp } from '@/server';
-import { getTestPrisma } from '../helpers/db';
+import { getTestPrisma, truncateOrderFixtures } from '../helpers/db';
+import { restoreHistoricalOrder } from '../helpers/numbered-order';
 import { createUserWithToken } from '../helpers/auth';
 import { createTestProduct } from '../helpers/fixtures';
 import { confirmQuote, quoteFromItems } from '../helpers/purchase';
@@ -259,7 +260,7 @@ it('purchase attribution rejects arbitrary paths and binds once to an order owne
   const response = await app.inject({ method: 'POST', url: endpoint, headers: headers(customer.token), payload: { pageId: 'studio', path: '/studio' } });
   expect(response.statusCode, response.body).toBe(200);
   const id = response.json().data.id;
-  const createOrder = () => prisma.order.create({ data: { orderNumber: `JF-20261022-${Date.now()}${Math.floor(Math.random() * 10000)}`,
+  const createOrder = () => restoreHistoricalOrder(prisma, { data: { orderNumber: `JF-20261022-${Date.now()}${Math.floor(Math.random() * 10000)}`,
     userId: customer.user.id, subtotalAmount: 1, totalAmount: 1 } });
   const first = await createOrder(), second = await createOrder();
   try {
@@ -374,7 +375,7 @@ it('binds the quotation to its origin and account across replay', async () => {
     }
   } finally {
     await prisma.eventRecord.deleteMany({ where: { aggregateId: { in: orderIds } } });
-    await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+    await truncateOrderFixtures();
     await prisma.checkoutQuote.deleteMany({ where: { id: { in: quoteIds } } });
     await prisma.pluginPurchaseOrigin.deleteMany({ where: { id: { in: ids } } });
     await prisma.inventoryAdjustment.deleteMany({ where: { referenceId: { in: orderIds } } });
@@ -388,7 +389,7 @@ it('concurrent orders cannot both consume one purchase origin', async () => {
     headers: headers(customer.token), payload: { pageId: 'studio', path: '/studio' } });
   expect(response.statusCode, response.body).toBe(200);
   const id = response.json().data.id;
-  const orders = await Promise.all([0, 1].map(() => prisma.order.create({ data: {
+  const orders = await Promise.all([0, 1].map(() => restoreHistoricalOrder(prisma, { data: {
     orderNumber: `JF-RACE-${randomUUID()}`, userId: customer.user.id, subtotalAmount: 1, totalAmount: 1,
   } })));
   try {

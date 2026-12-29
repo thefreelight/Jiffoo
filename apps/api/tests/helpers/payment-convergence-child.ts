@@ -5,7 +5,7 @@ import { startCoreProcess, drainCoreProcess, finishCoreProcess } from '../../src
 import { createPaymentSession } from '../../src/core/payment/session';
 import { reconcilePendingPayments } from '../../src/core/payment/reconciliation';
 import { withPluginDatabaseTestControl } from '../../src/core/extensions/runtime/plugin-database-test-control';
-import { withPaymentTestClock } from '../../src/core/payment/clock';
+import { withCommerceTestClock } from '../../src/core/shared/commerce-clock';
 import { withPaymentSessionTestControl } from '../../src/core/payment/session-test-control';
 import { drainContractInvocations } from '../../src/core/extensions/runtime/plugin-runtime';
 import { closePluginDatabase } from '../../src/core/extensions/runtime/plugin-database';
@@ -27,7 +27,7 @@ process.on('message', (message: any) => {
     })();
     return;
   }
-  const work = withPluginDatabaseTestControl({ limits: { invocationMs: message.invocationMs ?? 10_000 } }, () => withPaymentTestClock(true, message.offsetMs ?? 0, () => message.command === 'create'
+  const work = withPluginDatabaseTestControl({ limits: { invocationMs: message.invocationMs ?? 10_000 } }, () => withCommerceTestClock(true, message.offsetMs ?? 0, () => message.command === 'create'
     ? withPaymentSessionTestControl(true, async paymentId => {
       process.send?.({ stage: 'reserved', paymentId });
       if (message.holdReservation) await new Promise<void>(resolve => { releaseReservation = resolve; });

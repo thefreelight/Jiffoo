@@ -2,7 +2,7 @@ import { validateDatabaseUrl, validateRedisUrl } from '../../src/config/test-lan
 import { startWorkerRuntime } from '../../src/worker-runtime';
 import { PaymentReconciliationJob } from '../../src/jobs/payment-reconciliation';
 import { sharedProtection } from '../../src/infra/shared-protection';
-import { withPaymentTestClock } from '../../src/core/payment/clock';
+import { withCommerceTestClock } from '../../src/core/shared/commerce-clock';
 
 async function main() {
   validateDatabaseUrl(process.env.DATABASE_URL!);
@@ -16,7 +16,7 @@ async function main() {
     try {
       const result = message.kind === 'warm'
         ? await sharedProtection.rate(`${message.namespace}:ready`, 60000, 1000)
-        : await withPaymentTestClock(true, message.offsetMs ?? 0, () => PaymentReconciliationJob.reconcileNow());
+        : await withCommerceTestClock(true, message.offsetMs ?? 0, () => PaymentReconciliationJob.reconcileNow());
       process.send?.({ id: message.id, result, state: runtime.state() });
     } catch (error) { process.send?.({ id: message.id, error: String(error) }); }
   });

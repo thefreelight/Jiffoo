@@ -33,12 +33,14 @@ vi.mock('@/config/database', () => ({
     refundLedger: { create: vi.fn() },
     paymentLedger: { create: vi.fn() },
     payment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    fulfillmentUnit: { createMany: vi.fn().mockResolvedValue({ count: 2 }), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     cart: { findUnique: vi.fn().mockResolvedValue(null) },
     eventRecord: { create: vi.fn().mockResolvedValue({ id: 'event-1' }) },
     eventDelivery: { create: vi.fn().mockResolvedValue({ id: 'delivery-1' }), createMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $queryRaw: vi.fn(async (query: any) => {
       const sql = (Array.isArray(query) ? query : query.strings ?? []).join(' ');
-      return sql.includes('order_number_counters') ? [{ last_value: 1 }] : [];
+      if (sql.includes('order_number_counters')) return [{ last_value: 1 }];
+      return sql.includes('clock_timestamp()') ? [{ now: new Date('2025-06-01T12:00:00Z') }] : [];
     }),
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
   },
@@ -194,6 +196,7 @@ describe('OrderService', () => {
     mockInventory.getAvailableStockByVariantIds.mockResolvedValue(new Map([['var-1', 10]]));
     vi.mocked(CheckoutService.priceOrder).mockResolvedValue({
       shipping: { id: 'free-shipping:free', providerSlug: 'free-shipping', label: 'Free shipping', amountMinor: 0 },
+      paymentAccounts: [],
       unpaidTimeoutMinutes: 4320,
       tax: { pricesIncludeTax: false, lines: [], totalTaxMinor: 0 },
     });

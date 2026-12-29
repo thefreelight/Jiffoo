@@ -80,8 +80,13 @@ export function generateSnapshot() {
   const promotionSource = path.join(shared, 'extensions/contracts/promotion-v1.ts');
   const publication = checker.getTypeAtLocation(variable(promotionSource, 'promotionPublicationSchema').name);
   lines.push(`export type PromotionPublication = ${render(checker.getTypeOfSymbolAtLocation(publication.getProperty('_input'), source(promotionSource)))};`);
+  const advancedOrderSource = path.join(shared, 'advanced-orders.ts');
+  const observation = checker.getTypeAtLocation(variable(advancedOrderSource, 'fulfillmentObservationEvidence').name);
+  lines.push(`export type FulfillmentObservationEvidence = ${render(checker.getTypeOfSymbolAtLocation(observation.getProperty('_output'), source(advancedOrderSource)))};`);
   for (const name of ['BoundPrincipal', 'ProviderOutcome', 'ServiceResult', 'ProviderInvocation', 'ProviderHandler', 'PluginServiceCall', 'PluginServices', 'PluginCommerce', 'PaidOrder', 'PurchasableVariant', 'PluginCustomer', 'PluginCustomers'])
-    lines.push(declaration(files[0], name).getFullText().trim().replace("import('./contracts/promotion-v1').PromotionPublication", 'PromotionPublication'));
+    lines.push(declaration(files[0], name).getFullText().trim()
+      .replace("import('./contracts/promotion-v1').PromotionPublication", 'PromotionPublication')
+      .replace("import('../advanced-orders').FulfillmentObservationEvidence", 'FulfillmentObservationEvidence'));
   lines.push(`export type ApiErrorCode = ${render(checker.getTypeAtLocation(declaration(errorCodesPath, 'ApiErrorCode').name))};`);
   lines.push(declaration(lifecyclePath, 'LifecycleContext').getText());
   const hooks = checker.getTypeAtLocation(variable(files[0], 'PLUGIN_LIFECYCLE_HOOKS').name);

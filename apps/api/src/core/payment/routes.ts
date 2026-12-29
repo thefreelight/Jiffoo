@@ -17,14 +17,14 @@ import { declaresContract, getAllPluginPackages, getDefaultInstance } from '@/co
 import { PLUGIN_CONTRACT_VERSIONS } from '@jiffoo/shared';
 import { systemSettingsService } from '@/core/settings/service';
 import { sendSuccess, sendError } from '@/utils/response';
-import { paymentSchemas } from './schemas';
+import { orderPaymentChannelsResponses, paymentSchemas } from './schemas';
 import { CacheService } from '@/core/cache/service';
 import { LoggerService } from '@/core/logger/unified-logger';
 import { queryPaymentByRequestKey } from '@/core/payment/reconciliation';
 import { callContract } from '@/core/extensions/runtime/plugin-runtime';
 import { SharedProtectionUnavailable, sendProtectionUnavailable, sharedProtection } from '@/infra/shared-protection';
 import { ApiError, sendKnownError, sendMappedError } from '@/utils/api-errors';
-import { createPaymentSession, resumePaymentSession } from './session';
+import { createPaymentSession, readOrderChannelPolicy, readOrderPaymentChannels, resumePaymentSession } from './session';
 import { paymentWebhookRoutes } from './webhook-routes';
 
 function setHttpCache(reply: FastifyReply, data: unknown) {
@@ -181,6 +181,9 @@ function paymentBuyer(request: FastifyRequest) {
     : { userId: null, email: '', guestAccess: phase4Core().guestOrderAccessDigest(request) ?? undefined };
 }
 
+const paymentBuyerSecurity = [{ bearerAuth: [] }, { guestSessionCookie: [] }, { guestSessionHeader: [] },
+  { guestOrderCookie: [] }, { guestOrderHeader: [] }];
+
 export async function paymentRoutes(fastify: FastifyInstance) {
   // Get available payment methods based on installed plugins
   fastify.get('/available-methods', {
@@ -216,10 +219,25 @@ export async function paymentRoutes(fastify: FastifyInstance) {
     return sendSuccess(reply, methods);
   });
 
+  fastify.get<{ Params: { orderId: string } }>('/orders/:orderId/channels', {
+    onRequest: [paymentBuyerMiddleware],
+    schema: {
+      tags: ['payments'], security: paymentBuyerSecurity, summary: 'Read payment channels for the current order',
+      description: 'Private snapshot of the frozen order channels and the latest attempt. A blocked channel never authorizes a new charge. Use resume with existingOnly to recover the original request; submit a selected eligible pluginSlug as paymentMethod to create-session with an idempotency key. Both mutations recheck the current order and attempt.',
+      params: { type: 'object', required: ['orderId'], properties: { orderId: { type: 'string', minLength: 1, maxLength: 255 } } },
+      response: orderPaymentChannelsResponses,
+    },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    try { return sendSuccess(reply, await readOrderPaymentChannels({ orderId: request.params.orderId, ...paymentBuyer(request) })); }
+    catch (error) { return sendMappedError(reply, error); }
+  });
+
   fastify.post('/resume', {
     onRequest: [paymentBuyerMiddleware],
     schema: {
-      tags: ['payments'], security: [{ bearerAuth: [] }],
+      tags: ['payments'], security: paymentBuyerSecurity,
+      summary: 'Recover or resume the latest payment session',
       response: paymentSchemas.createSession.response,
       body: {
         type: 'object', additionalProperties: false, required: ['orderId', 'returnUrl', 'cancelUrl'],
@@ -227,12 +245,13 @@ export async function paymentRoutes(fastify: FastifyInstance) {
           orderId: { type: 'string', minLength: 1 },
           returnUrl: { type: 'string', format: 'uri' },
           cancelUrl: { type: 'string', format: 'uri' },
+          existingOnly: { type: 'boolean', description: 'Query or return the original session only. If it cannot be resumed, never create a replacement.' },
         },
       },
     },
   }, async (request, reply) => {
     try {
-      const input = request.body as { orderId: string; returnUrl: string; cancelUrl: string };
+      const input = request.body as { orderId: string; returnUrl: string; cancelUrl: string; existingOnly?: boolean };
       const origin = new URL(getShopOrigin()).origin;
       for (const url of [input.returnUrl, input.cancelUrl]) {
         let target: URL;
@@ -256,12 +275,11 @@ export async function paymentRoutes(fastify: FastifyInstance) {
       tags: ['payments'],
       summary: 'Create payment session',
       description: 'Create a payment session for an order, returns redirect URL',
-      security: [{ bearerAuth: [] }],
+      security: paymentBuyerSecurity,
       ...paymentSchemas.createSession,
     }
   }, async (request, reply) => {
     try {
-      const availableMethods = await getEnabledPaymentMethods();
       const { paymentMethod, orderId, successUrl, cancelUrl, idempotencyKey: rawIdempotencyKey } = request.body as {
         paymentMethod: string;
         orderId: string;
@@ -273,7 +291,8 @@ export async function paymentRoutes(fastify: FastifyInstance) {
       for (const url of [successUrl, cancelUrl]) {
         if (url) {
           try {
-            if (new URL(url).origin !== shopOrigin) {
+            const target = new URL(url);
+            if (target.origin !== shopOrigin || target.username || target.password) {
               return sendError(reply, 400, 'INVALID_PAYMENT_RETURN_ORIGIN', 'Payment return URL must use the storefront origin');
             }
           } catch {
@@ -281,7 +300,11 @@ export async function paymentRoutes(fastify: FastifyInstance) {
           }
         }
       }
-      const pluginSlug = resolvePluginSlugByMethod(paymentMethod, availableMethods);
+      const buyer = { orderId, ...paymentBuyer(request) };
+      const policy = await readOrderChannelPolicy(buyer);
+      if (policy.advanced && !policy.methods.includes(paymentMethod)) throw new ApiError('PAYMENT_METHOD_MISMATCH');
+      const availableMethods = policy.advanced ? [] : await getEnabledPaymentMethods();
+      const pluginSlug = policy.advanced ? paymentMethod : resolvePluginSlugByMethod(paymentMethod, availableMethods);
       if (!pluginSlug) {
         return sendError(
           reply,
@@ -291,7 +314,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
         );
       }
 
-      if (!availableMethods.some((m) => m.pluginSlug === pluginSlug)) {
+      if (!policy.advanced && !availableMethods.some((m) => m.pluginSlug === pluginSlug)) {
         return sendError(
           reply,
           409,
@@ -301,7 +324,7 @@ export async function paymentRoutes(fastify: FastifyInstance) {
       }
 
       const result = await createPaymentSession({
-        orderId, ...paymentBuyer(request), pluginSlug,
+        ...buyer, pluginSlug,
         idempotencyKey: rawIdempotencyKey, returnUrl: successUrl || `${getShopOrigin()}/payment/return`,
         cancelUrl: cancelUrl || `${getShopOrigin()}/payment/cancel`,
       });

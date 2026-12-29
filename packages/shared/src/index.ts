@@ -19,6 +19,7 @@ export * from './extensions/storefront-code';
 export * from './extensions/contracts';
 
 export * from './events/registry';
+export * from './advanced-orders';
 export { default as phase4OpenApi } from '../contracts/phase4.openapi.json';
 
 // Admin list preferences (saved views and custom columns)

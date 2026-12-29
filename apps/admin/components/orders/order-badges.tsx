@@ -1,6 +1,6 @@
 'use client';
 
-import { useT } from 'shared/src/i18n/react';
+import { useLocale, useT } from 'shared/src/i18n/react';
 import { cn } from '@/lib/utils';
 
 export function StatusShape({ status }: { status: string }) {
@@ -13,8 +13,14 @@ export function StatusShape({ status }: { status: string }) {
   </svg>;
 }
 
+export function noPaymentRequired(locale: string) {
+  return locale === 'zh-Hans' ? '无需付款' : locale === 'zh-Hant' ? '無需付款' : 'No payment required';
+}
+
 export function PaymentPill({ paymentStatus, requiresPaymentReview }: { paymentStatus?: string | null; requiresPaymentReview: boolean }) {
   const t = useT();
-  const label = requiresPaymentReview ? t('merchant.orders.list.requiresReview') : paymentStatus === 'PAID' ? t('merchant.orders.paid') : paymentStatus === 'REFUNDED' ? t('merchant.orders.refunded') : t('merchant.orders.list.unpaid');
+  const locale = useLocale();
+  const label = requiresPaymentReview ? t('merchant.orders.list.requiresReview') : paymentStatus === 'PAID' ? t('merchant.orders.paid')
+    : paymentStatus === 'REFUNDED' ? t('merchant.orders.refunded') : paymentStatus === 'NOT_REQUIRED' ? noPaymentRequired(locale) : t('merchant.orders.list.unpaid');
   return <span className={cn('inline-flex rounded-md border px-2 py-0.5 text-xs whitespace-nowrap', requiresPaymentReview ? 'border-attention-line bg-attention-soft text-attention' : paymentStatus === 'PAID' ? 'border-border text-foreground' : 'border-border text-faint')}>{label}</span>;
 }

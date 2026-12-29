@@ -10,6 +10,7 @@ import {
   errorResponseSchema,
 } from '@/types/common-dto';
 import { orderStatusValues, paymentStatusValues, shipmentStatusValues } from '@/core/order/policy';
+import { orderDimensionFilterValues } from './list-query';
 
 const orderStatusEnum = [...orderStatusValues()];
 
@@ -198,6 +199,11 @@ const adminOrderStatsSchema = {
       properties: { NORMAL: { type: 'integer' }, GIFT: { type: 'integer' }, TEST: { type: 'integer' }, UNCLASSIFIED: { type: 'integer' } },
     },
     statusCounts: { type: 'object', properties: Object.fromEntries(orderStatusEnum.map(status => [status, { type: 'integer' }])), required: orderStatusEnum },
+    dimensionCounts: { type: 'object', description: 'Distinct orders within the current filter. Counts within a dimension can overlap.',
+      properties: Object.fromEntries(Object.entries(orderDimensionFilterValues).map(([dimension, statuses]) => [dimension, {
+        type: 'object', required: statuses, properties: Object.fromEntries(statuses.map(status => [status, { type: 'integer', minimum: 0 }])),
+      }])), required: Object.keys(orderDimensionFilterValues),
+    },
     paymentReviewCount: { type: 'integer' },
     metrics: {
       type: 'object',
@@ -230,7 +236,7 @@ const adminOrderStatsSchema = {
       ],
     }
   },
-  required: ['metrics', 'statusCounts', 'paymentReviewCount'],
+  required: ['metrics', 'statusCounts', 'paymentReviewCount', 'dimensionCounts'],
 } as const;
 
 // ============================================================================
@@ -242,8 +248,12 @@ export const orderFilterProperties = {
   customerId: { type: 'string', minLength: 1, description: 'Exact customer user ID' },
   status: { type: 'string', enum: orderStatusEnum, description: 'Filter by order status' },
   statuses: { type: 'string', minLength: 1, maxLength: 256, description: 'Filter by a comma-separated list of order statuses; cannot be combined with status' },
-  paymentStatus: { type: 'string', enum: ['PAID', 'UNPAID', 'REFUNDED'], description: 'Unpaid includes pending and failed payments' },
+  paymentStatus: { type: 'string', enum: orderDimensionFilterValues.paymentStatus, description: 'Unpaid includes pending and failed payments' },
   paymentReview: { type: 'string', enum: ['required'], description: 'Filter orders with unresolved payment reviews' },
+  unitStatus: { type: 'string', enum: orderDimensionFilterValues.unitStatus },
+  shipmentStatus: { type: 'string', enum: orderDimensionFilterValues.shipmentStatus },
+  refundStatus: { type: 'string', enum: orderDimensionFilterValues.refundStatus },
+  promotionStatus: { type: 'string', enum: orderDimensionFilterValues.promotionStatus },
   search: { type: 'string', description: 'Search by order number, internal id, customer email, or username' },
   createdFrom: { type: 'string', format: 'date-time', description: 'Inclusive UTC lower bound' },
   createdTo: { type: 'string', format: 'date-time', description: 'Exclusive UTC upper bound' },
@@ -417,6 +427,7 @@ export const adminOrderSchemas = {
 
   // GET /api/admin/orders/stats
   getOrderStats: {
+    querystring: { type: 'object', additionalProperties: false, properties: orderFilterProperties },
     response: createTypedReadResponses(adminOrderStatsSchema),
   },
 

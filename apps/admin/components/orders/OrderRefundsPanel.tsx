@@ -14,7 +14,7 @@ const labels = {
   'zh-Hant': { title: '退款', completed: '已完成', pending: '處理中／已保留', remaining: '剩餘可退', offline: '登記線下退款', provider: '申請渠道退款', reference: '憑證編號', referenceNamespace: '憑證命名空間', amount: '金額', reason: '原因', submit: '登記退款', unknown: '結果未知。請先核對原請求。', check: '核對原請求', failed: '無法登記退款，請核對金額和憑證。', accepted: '已登記退款', cancelled: '已取消', load: '正在讀取退款', unavailable: '無法讀取退款餘額。' },
 };
 
-export function OrderRefundsPanel({ id, onRefresh }: { id: string; onRefresh(): void }) {
+export function OrderRefundsPanel({ id, onRefresh, correctionsOnly = false }: { id: string; onRefresh(): void; correctionsOnly?: boolean }) {
   const locale = useLocale();
   const providerRequests = useRef(new Map<string, string>());
   const queries = useQueryClient();
@@ -22,7 +22,7 @@ export function OrderRefundsPanel({ id, onRefresh }: { id: string; onRefresh(): 
   const query = useQuery({ queryKey: ['order-refunds', id], queryFn: () => ordersApi.refundBalances(id) });
   if (query.isLoading) return <p role="status">{copy.load}</p>;
   if (query.error) return <p role="alert">{copy.unavailable}</p>;
-  const captures = query.data?.captures ?? [];
+  const captures = (query.data?.captures ?? []).filter(capture => !correctionsOnly || capture.refundRequired);
   if (!captures.length) return null;
   async function perform({ channel, input, key }: Parameters<RefundPort['submit']>[0], recover: boolean): ReturnType<RefundPort['submit']> {
     const amount = minorRefund(input.amount, input.currency);
@@ -30,7 +30,7 @@ export function OrderRefundsPanel({ id, onRefresh }: { id: string; onRefresh(): 
     if (!amount || (!recover && !capture)) return { kind: 'failed' };
     try {
       if (channel === 'provider') {
-        if (!recover && capture?.canRequestProviderRefund !== true) return { kind: 'failed' };
+        if (!recover && (capture?.refundRequired || capture?.canRequestProviderRefund !== true)) return { kind: 'failed' };
         const requestId = providerRequests.current.get(key);
         const result = requestId
           ? await ordersApi.providerRefundRequest(id, requestId)
@@ -49,13 +49,14 @@ export function OrderRefundsPanel({ id, onRefresh }: { id: string; onRefresh(): 
       return { kind: status && status >= 400 && status < 500 && ![408, 409, 429].includes(status) ? 'failed' : 'unknown' };
     }
   }
+  const correction = ({ en: 'Additional or late payment', 'zh-Hans': '额外或迟到的收款', 'zh-Hant': '額外或遲到的收款' })[locale as keyof typeof labels] ?? 'Additional or late payment';
   return <RefundProjection captures={captures.map(capture => ({
-    id: capture.captureId, label: capture.captureId, currency: capture.currency,
+    id: capture.captureId, label: capture.refundRequired ? `${correction} · ${capture.captureId}` : capture.captureId, currency: capture.currency,
     completed: decimalRefund(capture.refundedAmount, capture.currency),
     pending: decimalRefund(capture.pendingRefundAmount, capture.currency),
     remaining: decimalRefund(capture.remainingRefundableAmount, capture.currency),
     enabledActions: /^[0-9]*[1-9][0-9]*$/.test(capture.remainingRefundableAmount)
-      ? (capture.canRequestProviderRefund === true ? ['offline', 'provider'] : ['offline']) : [],
+      ? (capture.canRequestProviderRefund === true && !capture.refundRequired ? ['offline', 'provider'] : ['offline']) : [],
     entries: capture.refunds.map(refund => ({ id: refund.id, amount: decimalRefund(refund.amount, refund.currency),
       reference: refund.reference ?? undefined, label: copy[refund.status.toLowerCase() as 'completed' | 'pending' | 'failed' | 'cancelled'] })),
   }))} port={{ submit: attempt => perform(attempt, false), recover: attempt => perform(attempt, true) }} copy={copy} onRefresh={() => {

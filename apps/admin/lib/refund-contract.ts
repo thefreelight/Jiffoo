@@ -2,7 +2,8 @@ export type RefundCapture = {
   captureId: string; paymentId: string; currency: string; refundRequired: boolean;
   capturedAmount: string; refundedAmount: string; pendingRefundAmount: string; remainingRefundableAmount: string;
   canRequestProviderRefund?: boolean;
-  refunds: Array<{ id: string; amount: string; currency: string; reference: string | null; status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' }>;
+  refunds: Array<{ id: string; amount: string; currency: string; reference: string | null; status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    providerRequestId?: string | null; providerRequestStatus?: RefundRequest['status'] | null }>;
 };
 export type RefundRequest = { id: string; refundId: string; status: 'QUEUED' | 'SUBMITTING' | 'PENDING' | 'UNKNOWN' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' };
 

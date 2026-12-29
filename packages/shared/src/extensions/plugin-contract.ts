@@ -317,6 +317,9 @@ export interface PaidOrder {
 
 /** The commerce read a plugin may ask for, with the permission `commerce:orders.read`. */
 export interface PurchasableVariant {
+  categoryId?: string | null;
+  spuCode?: string;
+  skuCode?: string;
   variantId: string;
   productId: string;
   slug: string;
@@ -338,6 +341,10 @@ export interface PluginCustomers {
   search(request: { query: string; afterId?: string; limit?: number }): Promise<{ items: PluginCustomer[]; nextCursor: string | null }>;
 }
 export interface PluginCommerce {
+  fulfillment?: {
+    start(input: { orderId: string; unitId: string; idempotencyKey: string }): Promise<{ id: string; requestKey: string; status: string }>;
+    observe(input: { orderId: string; executionId: string; observation: import('../advanced-orders').FulfillmentObservationEvidence }): Promise<{ id: string; disposition: string }>;
+  };
   purchase?: {
     propose(request: { offerRef: string; externalReference: string }): Promise<{
       id: string; expiresAt: string; items: Array<{ productId: string; variantId: string; quantity: number }>;

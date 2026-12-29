@@ -3,6 +3,9 @@ import { prisma } from '@/config/database';
 import { authMiddleware } from '@/core/auth/middleware';
 import { lockOrder } from '@/core/shared/locks';
 import { OrderService } from '@/core/order/service';
+import { customerAdvancedOrder, readAdvancedOrderSnapshot } from '@/core/order/advanced-read';
+import { customerAdvancedOrderSchema } from '@/core/order/advanced-order-schemas';
+import { createTypedReadResponses } from '@/types/common-dto';
 import { SharedProtectionUnavailable, sendProtectionUnavailable, sharedProtection } from '@/infra/shared-protection';
 import { ApiError, sendMappedError } from '@/utils/api-errors';
 import { sendSuccess } from '@/utils/response';
@@ -100,6 +103,23 @@ export async function guestRoutes(app: FastifyInstance) {
       });
       if (!order) throw new ApiError('NOT_FOUND');
       return sendSuccess(privateReply(reply), order);
+    } catch (error) { return errorReply(privateReply(reply), error); }
+  });
+
+  app.get<{ Params: { id: string } }>('/orders/:id/guest/advanced', {
+    schema: { tags: ['orders'], params: orderParams, summary: 'Read an advanced order with guest checkout or recovery access',
+      response: createTypedReadResponses(customerAdvancedOrderSchema),
+      security: [{ guestSessionCookie: [] }, { guestSessionHeader: [] }, { guestOrderCookie: [] }, { guestOrderHeader: [] }] },
+  }, async (request, reply) => {
+    try {
+      const proof = guestOrderAccessDigest(request);
+      if (!proof) throw new ApiError('UNAUTHORIZED');
+      const { id } = request.params;
+      const result = await prisma.$transaction(async tx => {
+        await requireGuestOrderAccess(tx, id, proof);
+        return customerAdvancedOrder(await readAdvancedOrderSnapshot(tx, id));
+      }, { isolationLevel: 'RepeatableRead' });
+      return sendSuccess(privateReply(reply), result);
     } catch (error) { return errorReply(privateReply(reply), error); }
   });
 
