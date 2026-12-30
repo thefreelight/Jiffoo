@@ -6,10 +6,11 @@ import { captureThemeCodeState } from './theme-code-captures';
 import { chooseOverviewMode } from './overview-captures';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { readAdminEditorHeader } from './admin-presentation-checks';
 
 test('C1a activates Admin assets on every auth screen and restores the default', async ({ page, newObservedContext }) => {
   test.setTimeout(180000);
-  const bytes = await adminThemePackage(true), hash = createHash('sha256').update(bytes).digest('hex');
+  const bytes = await adminThemePackage(true, { control: '9px', panel: '14px' }), hash = createHash('sha256').update(bytes).digest('hex');
   await login(page, ownerEmail, 'FinalOwnerPassword123!'); await page.getByRole('link', { name: 'Themes', exact: true }).click();
   await page.getByRole('tab', { name: 'Admin themes', exact: true }).click(); await expect(page).toHaveURL(/target=admin/);
   await expect(page.getByRole('heading', { name: 'Default Admin', exact: true })).toBeVisible();
@@ -25,6 +26,14 @@ test('C1a activates Admin assets on every auth screen and restores the default',
   await expect(page.getByRole('button', { name: 'Upload theme', exact: true })).toHaveCSS('color', 'rgb(204, 0, 51)');
   expect(fonts.some(url => url.endsWith(`/themes/e2e-admin-theme/${hash}/fonts/outfit.woff2`))).toBe(true);
   await captureThemeCodeState(page, 'themes-admin');
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS('border-top-left-radius', '9px');
+  await expect(page.getByRole('region', { name: 'Shop information', exact: true })).toHaveCSS('border-top-left-radius', '14px');
+  const settingsHeader = await readAdminEditorHeader(page);
+  await page.getByRole('link', { name: 'Tracking & custom code', exact: true }).click();
+  expect(await readAdminEditorHeader(page)).toEqual(settingsHeader);
+  await page.getByRole('link', { name: 'Themes', exact: true }).click();
+  await page.getByRole('tab', { name: 'Admin themes', exact: true }).click();
   await page.getByRole('link', { name: 'View settings', exact: true }).click();
   await expect(page.getByText('This theme has no adjustable settings.', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Home sections', exact: true })).toHaveCount(0);

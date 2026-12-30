@@ -1,33 +1,22 @@
 // @vitest-environment jsdom
 
-it('renders one viewport layout and preserves selected product IDs across resizing', async () => {
-  const originalWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
-  const resize = async (width: number) => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    await act(async () => window.dispatchEvent(new Event('resize')));
-  };
+it('renders one layout and preserves selected product IDs when available content width changes', async () => {
+  const resize = measureListWidth(720);
   const selectedLabel = merchant.catalog.selectProduct.replace('{name}', 'Available');
   const selected = (node: ParentNode) => Array.from(node.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(input => input.getAttribute('aria-label') === selectedLabel)!;
-  try {
-    await resize(1024);
-    const node = await mount();
-    expect(node.querySelectorAll('table')).toHaveLength(1);
-    expect(node.querySelectorAll('article')).toHaveLength(0);
-    await act(async () => selected(node).click());
-    expect(selected(node).checked).toBe(true);
-    await resize(390);
-    expect(node.querySelectorAll('table')).toHaveLength(0);
-    expect(node.querySelectorAll('article')).toHaveLength(3);
-    expect(selected(node).checked).toBe(true);
-    await resize(769);
-    expect(node.querySelectorAll('table')).toHaveLength(1);
-    expect(node.querySelectorAll('article')).toHaveLength(0);
-    expect(selected(node).checked).toBe(true);
-  } finally {
-    if (originalWidth) Object.defineProperty(window, 'innerWidth', originalWidth);
-    else Reflect.deleteProperty(window, 'innerWidth');
-    await act(async () => window.dispatchEvent(new Event('resize')));
-  }
+  const node = await mount();
+  expect(node.querySelectorAll('table')).toHaveLength(1);
+  expect(node.querySelectorAll('article')).toHaveLength(0);
+  await act(async () => selected(node).click());
+  expect(selected(node).checked).toBe(true);
+  await resize(679);
+  expect(node.querySelectorAll('table')).toHaveLength(0);
+  expect(node.querySelectorAll('article')).toHaveLength(3);
+  expect(selected(node).checked).toBe(true);
+  await resize(680);
+  expect(node.querySelectorAll('table')).toHaveLength(1);
+  expect(node.querySelectorAll('article')).toHaveLength(0);
+  expect(selected(node).checked).toBe(true);
 });
 import { act, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -41,6 +30,7 @@ import { merchant as hans } from '../../../packages/shared/src/i18n/messages/zh-
 import { merchant as hant } from '../../../packages/shared/src/i18n/messages/zh-Hant/merchant';
 import { AdminApiError, productsApi } from '../lib/api';
 import { common } from '../../../packages/shared/src/i18n/messages/en/common';
+import { measureListWidth } from './helpers/list-width';
 const state = vi.hoisted(() => ({ url: '', total: 3, params: {} as any, replace: vi.fn(), update: vi.fn(), remove: vi.fn(), create: vi.fn() }));
 vi.mock('shared/src/i18n/react', () => ({ useLocale: () => 'en', useT: () => (key: string, values?: Record<string, string | number>) => {
   const value = key.split('.').reduce<any>((v, k) => v?.[k], { merchant, common });

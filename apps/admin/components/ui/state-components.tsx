@@ -29,6 +29,19 @@ class NetworkError extends Error {
 
 export { TimeoutError, NetworkError };
 
+export function InlineListState({ state, message, children, className }: {
+  state: 'loading' | 'empty' | 'error';
+  message: React.ReactNode;
+  children?: React.ReactNode;
+  className?: string;
+}) {
+  return <div role={state === 'error' ? 'alert' : state === 'loading' ? 'status' : undefined} className={cn(
+    state === 'error' ? 'flex flex-wrap items-center gap-3 text-destructive' : 'py-10 text-center text-muted-foreground',
+    state === 'loading' && 'min-h-[calc(100dvh-10rem)]',
+    className,
+  )}><p>{message}</p>{children}</div>;
+}
+
 // ============================================
 // LoadingState Component
 // ============================================

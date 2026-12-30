@@ -1,4 +1,5 @@
 import { captureVisual } from './visual-capture';
+import { assertAdminTableViewport } from './admin-presentation-checks';
 import { restoreHistoricalOrderInTransaction } from '../apps/api/tests/helpers/numbered-order';
 import { assertCurrentDatabase, assertIntegrationE2e, validateDatabaseUrl } from '../apps/api/src/config/test-lane';
 import { allocateOrderNumber } from '../apps/api/src/core/order/number';
@@ -262,6 +263,10 @@ test('U1c Orders filters, compact cards and review banner use real data in both 
     for (const mode of ['Light', 'Dark']) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await chooseMode(page, mode);
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await assertAdminTableViewport(page, 'Orders', page.getByRole('link', { name: /^View order / }).first());
+      }
       for (const [width, height] of [[1440, 900], [390, 844]]) {
         await page.setViewportSize({ width, height });
         await expect(page.getByRole('link', { name: /^View order / }).first()).toBeVisible();

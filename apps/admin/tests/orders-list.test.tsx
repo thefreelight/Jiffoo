@@ -8,6 +8,7 @@ import { ordersApi } from '../lib/api';
 import { merchant as en } from '../../../packages/shared/src/i18n/messages/en/merchant';
 import { merchant as hans } from '../../../packages/shared/src/i18n/messages/zh-Hans/merchant';
 import { merchant as hant } from '../../../packages/shared/src/i18n/messages/zh-Hant/merchant';
+import { measureListWidth } from './helpers/list-width';
 
 const state = vi.hoisted(() => ({ params: {} as any, locale: 'en', data: {} as any, stats: {} as any, url: '', replace: vi.fn() }));
 const messages = { en, 'zh-Hans': hans, 'zh-Hant': hant };
@@ -68,12 +69,13 @@ beforeEach(() => {
 });
 afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
 it('shows global status counts, the quantity sum, an absolute store-time header and named mobile details', async () => {
+  const resize = measureListWidth(720);
   const container = await mount();
   expect(Array.from(container.querySelectorAll('[role="tab"]')).map(tab => tab.textContent)).toEqual(['All25', 'Pending3', 'Processing4', 'Shipped5', 'Delivered6', 'Cancelled2', 'Refunded5']);
   expect(container.querySelector('thead')?.textContent).toContain('Placed at (Asia/Shanghai)');
   expect(container.querySelector('tbody')?.textContent).toContain('5 items');
   expect(container.querySelector('tbody')?.textContent).toContain('2026-10-12 08:15');
-  await act(async () => { vi.stubGlobal('innerWidth', 768); window.dispatchEvent(new Event('resize')); });
+  await resize(679);
   const card = container.querySelector('article')!;
   expect(container.querySelector('tbody')).toBeNull();
   expect(card.textContent).toContain('5 items'); expect(card.textContent).toContain('buyer@example.test'); expect(card.textContent).toContain('Requires review');
@@ -277,28 +279,17 @@ it('keeps typing immediate and resets pagination only when the 300ms debounce co
   expect(state.params).toMatchObject({ search: 'buyer', page: 1 });
 });
 
-it('mounts only the active viewport layout across the breakpoint', async () => {
-  const originalWidth = window.innerWidth;
-  try {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 769 });
-    const container = await mount();
-    expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('article')).toHaveLength(0);
-    await act(async () => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 768 });
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(0);
-    expect(container.querySelectorAll('article').length).toBeGreaterThan(0);
-    await act(async () => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 769 });
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(container.querySelectorAll('article')).toHaveLength(0);
-    expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
-  } finally {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
-  }
+it('mounts only the active layout as available content width crosses the breakpoint', async () => {
+  const resize = measureListWidth(680);
+  const container = await mount();
+  expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+  expect(container.querySelectorAll('article')).toHaveLength(0);
+  await resize(679);
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(0);
+  expect(container.querySelectorAll('article').length).toBeGreaterThan(0);
+  await resize(680);
+  expect(container.querySelectorAll('article')).toHaveLength(0);
+  expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
 });
 
 it('keeps monetary projections stable on selection and refreshes data and timezone projections', async () => {

@@ -1,5 +1,5 @@
 'use client';
-import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { MoreHorizontal, Package, Download } from 'lucide-react';
@@ -12,6 +12,9 @@ import { productsApi, type ProductSelection, type ProductBulkAction, type Produc
 import { useListState, useListSelection } from '@/lib/hooks/use-list-state';
 import { productListFields as fields } from '@/lib/product-list-state';
 import { BulkBar, ColumnPicker, FilterChips, ListEmpty, ListSearch, ListFilter, PaginationBar, SavedViews, SelectionBanner, SortHeader, StatusTabs, useListColumns } from '@/components/list';
+import { AdminListPage, PageHeader } from '@/components/layout/page-layout';
+import { TableViewport, useCompactList } from '@/components/list/table-viewport';
+import { StatusBadge } from '@/components/ui/badge';
 import { CategoryPicker, useCategoryLabel } from '@/components/products/CategoryPicker';
 import { BulkDeleteDialog } from '@/components/products/BulkDeleteDialog';
 import { BulkPriceEditDialog } from '@/components/products/BulkPriceEditDialog';
@@ -25,12 +28,6 @@ const emptyProducts: AdminProductListItemDTO[] = [];
 type PresentedProduct = AdminProductListItemDTO & { displayPrice: string; displayUpdatedAt: string };
 
 const statuses = ['all', 'active', 'inactive', 'outOfStock'];
-const subscribeViewport = (notify: () => void) => {
-  window.addEventListener('resize', notify);
-  return () => window.removeEventListener('resize', notify);
-};
-const readCompactViewport = () => window.innerWidth < 769;
-const readServerViewport = () => false;
 const sharedKeys = ['clearAll', 'clearFilters', 'removeFilter', 'pagination', 'perPage', 'perPageBefore', 'perPageAfter', 'pageLabel'];
 
 type ProductColumn = { key: string; labelKey: string; className: string; sortable?: boolean; field?: string; align?: 'left' | 'right' };
@@ -44,7 +41,7 @@ const productColumns: ProductColumn[] = [
 ];
 
 export default function ProductsPage() {
-  const compactViewport = useSyncExternalStore(subscribeViewport, readCompactViewport, readServerViewport);
+  const { contentRef, compact: compactViewport } = useCompactList();
   const t = useT(), locale = useLocale(), router = useRouter(), client = useQueryClient(), { timezone } = useStoreDate();
   const c = (key: string, values?: Record<string, string | number>) => t('merchant.catalog.' + key, values);
   const l = (key: string, values?: Record<string, string | number>) => sharedKeys.includes(key) ? t('merchant.orders.list.' + key, values) : c(key, values);
@@ -96,7 +93,10 @@ export default function ProductsPage() {
   const clear = () => change({ search: '', category: '' });
   const chips = state.category ? [{ key: 'category', name: c('category'), value: categoryOptions.find(option => option.value === state.category)?.label ?? categoryLabel.data?.name ?? state.category, remove: () => change({ category: '' }) }] : [];
   const productState = (product: AdminProductListItemDTO) => product.isActive ? product.stock === 0 ? 'outOfStock' : 'active' : 'inactive';
-  const status = (product: AdminProductListItemDTO) => <span className={cn('inline-flex items-center gap-2 whitespace-nowrap', productState(product) === 'outOfStock' ? 'text-attention' : productState(product) === 'inactive' ? 'text-faint' : 'text-foreground')}><span aria-hidden="true" className={cn('size-1.5 rounded-full', productState(product) === 'inactive' ? 'border border-current' : 'bg-current')} />{c(productState(product))}</span>;
+  const status = (product: AdminProductListItemDTO) => {
+    const state = productState(product);
+    return <StatusBadge tone={state === 'outOfStock' ? 'attention' : state === 'inactive' ? 'muted' : 'default'} marker={state === 'inactive' ? 'outline' : 'solid'}>{c(state)}</StatusBadge>;
+  };
   const href = (product: AdminProductListItemDTO) => '/' + locale + '/products/' + product.id + '/edit';
   const open = (event: MouseEvent, product: AdminProductListItemDTO) => { if (!(event.target as Element).closest('a,button,input,label,[role^="menuitem"]')) router.push(href(product)); };
   const identity = (product: AdminProductListItemDTO) => <div className="flex min-w-0 items-center gap-3">{product.images[0] ? <img src={product.images[0]} alt="" className="size-9 shrink-0 rounded-md object-cover" /> : <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-raised"><Package aria-hidden="true" className="size-4 text-faint" /></span>}<div className="min-w-0"><Link href={href(product)} className="font-medium hover:underline">{product.name}</Link><p className="mt-0.5 text-xs text-faint"><span className="font-mono">{product.spuCode}</span>{' · '}{product.categoryName || c('uncategorized')}{' · '}{c('variantCount', { count: product.variantsCount ?? 0 })}</p></div></div>;
@@ -115,13 +115,13 @@ export default function ProductsPage() {
     if (key === 'stock') return <span className={cn('font-mono text-xs', productState(product) === 'outOfStock' && 'text-attention')}>{product.stock}</span>;
     return product.displayUpdatedAt;
   };
-  const actions = (product: AdminProductListItemDTO) => <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-[30px]" aria-label={c('more', { name: product.name })}><MoreHorizontal aria-hidden="true" className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
+  const actions = (product: AdminProductListItemDTO) => <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={c('more', { name: product.name })}><MoreHorizontal aria-hidden="true" className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
     <DropdownMenuItem asChild><Link href={href(product)}>{c('edit')}</Link></DropdownMenuItem>
     <DropdownMenuItem disabled={pending} onSelect={() => apply(product.isActive ? 'deactivate' : 'activate', { mode: 'ids', ids: [product.id] })}>{c(product.isActive ? 'deactivate' : 'activate')}</DropdownMenuItem>
     <DropdownMenuItem disabled={pending || product.hasOrders} onSelect={() => confirmDelete({ mode: 'ids', ids: [product.id] })} className="flex max-w-72 flex-col items-start"><span>{c('delete')}</span>{product.hasOrders && <span className="whitespace-normal text-xs text-faint">{c('soldReason')}</span>}</DropdownMenuItem>
   </DropdownMenuContent></DropdownMenu>;
-  return <section className="mx-auto flex min-h-[calc(100dvh-72px)] min-w-0 max-w-[1120px] flex-col gap-4 [&:not(:first-child)]:mt-6">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-[26px] font-semibold">{c('products')}</h1><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" asChild><Link href={'/' + locale + '/products/categories'}>{c('manageCategories')}</Link></Button><Button size="sm" variant="outline" disabled={pending} onClick={() => exportProducts(false)}><Download aria-hidden="true" className="mr-1 size-3.5" />{c('export')}</Button><Button size="sm" asChild><Link href={'/' + locale + '/products/create'}>{c('addProduct')}</Link></Button></div></header>
+  return <AdminListPage contentRef={contentRef}>
+    <PageHeader title={c('products')} actions={<><Button size="sm" variant="outline" asChild><Link href={'/' + locale + '/products/categories'}>{c('manageCategories')}</Link></Button><Button size="sm" variant="outline" disabled={pending} onClick={() => exportProducts(false)}><Download aria-hidden="true" className="mr-1 size-3.5" />{c('export')}</Button><Button size="sm" asChild><Link href={'/' + locale + '/products/create'}>{c('addProduct')}</Link></Button></>} />
     <StatusTabs label={c('status')} value={state.status} onChange={status => change({ status })} tabs={statuses.map(value => ({ value, label: c(value), attention: value === 'outOfStock', count: stats.data?.statusCounts[value as keyof typeof stats.data.statusCounts] }))} />
     {stats.error && <p role="status">{c('statsError')}</p>}
     {categoryLabel.error && <div role="alert"><p>{c('categoryError')}</p><Button type="button" size="sm" variant="outline" onClick={() => void categoryLabel.refetch()}>{c('retry')}</Button></div>}
@@ -129,7 +129,7 @@ export default function ProductsPage() {
     <FilterChips chips={chips} copy={l} clear={clear} />{failure && <p role="alert" className="text-destructive">{failure}</p>}{message && <p role="status">{message}</p>}
     {list.error ? <div role="alert"><p>{c('listError')}</p><Button variant="outline" onClick={() => list.refetch()}>{c('retry')}</Button></div> : list.isLoading || deferredProducts !== products ? <p role="status" className="min-h-[calc(100dvh-10rem)]">{c('loading')}</p> : <div className="overflow-hidden rounded-lg border border-border">
       {(selection.pageChecked || selection.selection.mode === 'filter') && <SelectionBanner all={selection.selection.mode === 'filter'} count={selection.selection.mode === 'filter' ? selection.count : products.length} total={total} copy={l} selectAll={selection.allMatching} onlyPage={selection.onlyPage} />}
-      {!compactViewport ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-[13px]"><thead className="bg-raised text-xs text-faint"><tr><th scope="col" className="w-10 py-2.5 pl-4">{pageCheckbox}</th>{visibleColumns.map(column => column.sortable ? <SortHeader key={column.key} label={t(column.labelKey, { timezone })} field={column.field ?? column.key} {...sort} onSort={(sortBy, sortOrder) => change({ sortBy, sortOrder })} align={column.align} /> : <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">{t(column.labelKey, { timezone })}</th>)}<th scope="col" className="pr-4"><span className="sr-only">{c('actions')}</span></th></tr></thead><tbody>{presentedProducts.map(product => <tr key={product.id} onClick={event => open(event, product)} className={cn('cursor-pointer border-t border-border hover:bg-active', selection.checked(product.id) && 'bg-active')}><td className="py-2.5 pl-4">{checkbox(product)}</td>{visibleColumns.map(column => <td key={column.key} className={column.className}>{productCell(column.key, product)}</td>)}<td className="py-1.5 pl-3 pr-4 text-right">{actions(product)}</td></tr>)}</tbody></table></div> :
+      {!compactViewport ? <TableViewport label={c('products')} pinnedEnd><table className="w-full min-w-[760px] text-left text-[13px]"><thead className="bg-raised text-xs text-faint"><tr><th scope="col" className="w-10 py-2.5 pl-4">{pageCheckbox}</th>{visibleColumns.map(column => column.sortable ? <SortHeader key={column.key} label={t(column.labelKey, { timezone })} field={column.field ?? column.key} {...sort} onSort={(sortBy, sortOrder) => change({ sortBy, sortOrder })} align={column.align} /> : <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">{t(column.labelKey, { timezone })}</th>)}<th scope="col" className="sticky right-0 z-10 min-w-14 bg-raised pr-4"><span className="sr-only">{c('actions')}</span></th></tr></thead><tbody>{presentedProducts.map(product => <tr key={product.id} onClick={event => open(event, product)} className={cn('group/product-row cursor-pointer border-t border-border hover:bg-active', selection.checked(product.id) && 'bg-active')}><td className="py-2.5 pl-4">{checkbox(product)}</td>{visibleColumns.map(column => <td key={column.key} className={column.className}>{productCell(column.key, product)}</td>)}<td className={cn("sticky right-0 z-10 bg-ground py-1.5 pl-3 pr-4 text-right before:pointer-events-none before:absolute before:inset-0 group-hover/product-row:before:bg-active", selection.checked(product.id) && "before:bg-active")}><div className="relative">{actions(product)}</div></td></tr>)}</tbody></table></TableViewport> :
       <div className="divide-y divide-border"><p className="px-4 py-2 text-xs text-faint">{c('updatedAt', { timezone })}</p>{!!products.length && <label className="flex items-center gap-2 p-4">{pageCheckbox}{c('selectPage')}</label>}{presentedProducts.map(product => <article aria-label={product.name} key={product.id} onClick={event => open(event, product)} className={cn('space-y-3 p-4', selection.checked(product.id) && 'bg-active')}><div className="flex items-start gap-2">{checkbox(product)}{identity(product)}</div><div className="flex items-center justify-between gap-2">{status(product)}<span className="font-mono">{price(product)}</span></div><p className="flex justify-between text-muted-foreground"><span>{c('stock')}</span><span className="font-mono">{product.stock}</span></p><div className="flex items-center justify-between gap-2"><time dateTime={product.updatedAt} className="text-xs text-faint">{product.displayUpdatedAt}</time>{actions(product)}</div></article>)}</div>}
       {!products.length && <ListEmpty filtered={!!state.search || !!state.category || state.status !== 'all'} copy={l} clear={() => change({ status: 'all', category: '', search: '' })} />}
     </div>}
@@ -138,5 +138,5 @@ export default function ProductsPage() {
     </PaginationBar>
     <BulkDeleteDialog result={preview} pending={pending} error={failure} onCancel={() => setPreview(null)} onConfirm={() => { if (deleteSelection) apply('delete', deleteSelection); }} />
     {priceOpen && <BulkPriceEditDialog selection={selection.selection} onClose={() => setPriceOpen(false)} onApplied={async () => { selection.clear(); await refresh(); }} />}
-  </section>;
+  </AdminListPage>;
 }

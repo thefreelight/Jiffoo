@@ -5,6 +5,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import CustomersPage from '../app/[locale]/(themed)/customers/page';
 import { StoreTimeProvider } from '../lib/store-time';
 import { merchant } from '../../../packages/shared/src/i18n/messages/en/merchant';
+import { measureListWidth } from './helpers/list-width';
 
 const state = vi.hoisted(() => ({ params: {} as any, url: '', replace: vi.fn(), data: {} as any, exportCsv: vi.fn(), deferredRows: undefined as any }));
 vi.mock('react', async () => {
@@ -24,7 +25,7 @@ vi.mock('../lib/hooks/use-api', () => ({ useUsers: (params: any) => { state.para
 vi.mock('../lib/api', () => ({ usersApi: { export: state.exportCsv }, isAdminApiError: () => false, unwrapApiResponse: (response: any) => response.data, listPreferencesApi: { listViews: vi.fn(async () => ({ success: true, data: { views: [] } })), getPreference: vi.fn(async () => ({ success: true, data: { listKey: 'customers', columns: [] } })), setPreference: vi.fn(async () => ({ success: true, data: { listKey: 'customers', columns: [] } })) } }));
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
-  vi.stubGlobal('innerWidth', 1280); state.deferredRows = undefined;
+  state.deferredRows = undefined;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); state.url = ''; state.replace.mockClear(); state.exportCsv.mockReset();
   state.data = { data: { data: [{ id: 'one', username: 'Buyer', email: 'buyer@example.com', isActive: true, orderCount: 3, paidTotal: 39.98, currency: 'USD', lastOrderAt: '2026-10-12T00:15:00Z', createdAt: '2026-10-01T00:00:00Z' }], pagination: { page: 1, limit: 20, total: 25 }, statusCounts: { all: 25, active: 20, inactive: 5 } } };
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
@@ -33,11 +34,12 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 async function mount() { await act(async () => root.render(<StoreTimeProvider timezone="Asia/Shanghai" now="2026-10-14T00:00:00Z"><CustomersPage /></StoreTimeProvider>)); }
 function button(name: string) { const element = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.startsWith(name) || button.getAttribute('aria-label') === name); if (!element) throw new Error('Missing button: ' + name); return element; }
 it('shows real aggregates, filtered tab counts, store time and mobile cards', async () => {
+  const resize = measureListWidth(976);
   await mount();
   expect(Array.from(container.querySelectorAll('[role="tab"]')).map(tab => tab.textContent)).toEqual(['All25', 'Active20', 'Inactive5']);
   expect(container.querySelector('tbody')?.textContent).toContain('$39.98'); expect(container.querySelector('tbody')?.textContent).toContain('2026-10-12 08:15');
   expect(container.querySelector('thead')?.textContent).toContain('Registered (Asia/Shanghai)');
-  await act(async () => { vi.stubGlobal('innerWidth', 1099); window.dispatchEvent(new Event('resize')); });
+  await resize(720);
   expect(container.querySelector('tbody')).toBeNull();
   expect(container.querySelector('article')?.textContent).toContain('Orders 3');
   expect(container.textContent).not.toMatch(/Role|VIP|vs yesterday/);
@@ -67,7 +69,9 @@ it('selects the current page, offers all matching customers and clears selection
   const checkbox = container.querySelector<HTMLInputElement>('input[aria-label="Select all customers on this page"]')!;
   await act(async () => checkbox.click()); expect(container.textContent).toContain('Select all 25 matching customers');
   await act(async () => button('Select all 25').click()); expect(container.textContent).toContain('All 25 customers selected');
-  await act(async () => button('Inactive').click()); expect(container.querySelector('[role="region"]')).toBeNull();
+  await act(async () => button('Inactive').click());
+  expect(container.querySelector(`[role="region"][aria-label="${merchant.orders.list.bulkActions}"]`)).toBeNull();
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Select all customers on this page"]')?.checked).toBe(false);
 });
 it('restores URL filters and distinguishes filtered and new-store empty states', async () => {
   state.url = 'registered=last30&search=missing'; state.data.data.data = []; state.data.data.pagination.total = 0;
@@ -107,28 +111,17 @@ it('does not reformat monetary projections when selection changes', async () => 
   }
 });
 
-it('mounts only the active viewport layout across the breakpoint', async () => {
-  const originalWidth = window.innerWidth;
-  try {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 });
-    await mount();
-    expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('article')).toHaveLength(0);
-    await act(async () => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1099 });
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(0);
-    expect(container.querySelectorAll('article').length).toBeGreaterThan(0);
-    await act(async () => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 });
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(container.querySelectorAll('article')).toHaveLength(0);
-    expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
-  } finally {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
-  }
+it('mounts only the active layout as available content width crosses the breakpoint', async () => {
+  const resize = measureListWidth(796);
+  await mount();
+  expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+  expect(container.querySelectorAll('article')).toHaveLength(0);
+  await resize(795);
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(0);
+  expect(container.querySelectorAll('article').length).toBeGreaterThan(0);
+  await resize(796);
+  expect(container.querySelectorAll('article')).toHaveLength(0);
+  expect(container.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
 });
 
 it('disables both export paths and hides old rows while results are deferred', async () => {

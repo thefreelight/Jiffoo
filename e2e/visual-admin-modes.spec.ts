@@ -2,6 +2,7 @@ import { captureVisual } from './visual-capture';
 import { expect, test } from './local-requests';
 import { login, ownerEmail } from './helpers';
 import { mkdir } from 'node:fs/promises';
+import { assertAdminControlSize, assertAdminTableViewport, readAdminEditorHeader } from './admin-presentation-checks';
 test('captures Admin shell in light and dark at desktop and mobile widths', async ({ page }) => {
   test.setTimeout(180000);
   const directory = 'e2e/visual-results/' + process.env.VISUAL_SET;
@@ -12,6 +13,18 @@ test('captures Admin shell in light and dark at desktop and mobile widths', asyn
     await page.getByRole('button', { name: 'Account menu', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Appearance', exact: true }).focus(); await page.keyboard.press('ArrowRight');
     await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/en/products');
+      await assertAdminTableViewport(page, 'Products', page.getByRole('button', { name: /^More actions for / }).first());
+      await assertAdminControlSize(page.getByRole('combobox', { name: 'Rows per page', exact: true }));
+      await page.goto('/en/orders');
+      await assertAdminTableViewport(page, 'Orders', page.getByRole('link', { name: /^View order / }).first());
+      await page.goto('/en/settings');
+      const settingsHeader = await readAdminEditorHeader(page);
+      await page.goto('/en/storefront-code');
+      expect(await readAdminEditorHeader(page)).toEqual(settingsHeader);
+    }
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
       for (const name of ['dashboard', 'orders', 'products', 'products/categories']) {

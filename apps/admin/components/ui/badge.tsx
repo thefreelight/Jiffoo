@@ -32,4 +32,32 @@ function Badge({ className, variant, ...props }: BadgeProps) {
   )
 }
 
-export { Badge, badgeVariants }
+const statusTones = {
+  default: "text-foreground",
+  muted: "text-faint",
+  attention: "text-attention",
+  destructive: "text-destructive",
+} as const
+
+function StatusBadge({ children, className, tone = "default", marker = "outline" }: {
+  children: React.ReactNode
+  className?: string
+  tone?: keyof typeof statusTones
+  marker?: "solid" | "outline" | "dashed"
+}) {
+  return (
+    <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", statusTones[tone], className)}>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 shrink-0 rounded-full border border-current",
+          marker === "solid" && "bg-current",
+          marker === "dashed" && "border-dashed"
+        )}
+      />
+      {children}
+    </span>
+  )
+}
+
+export { Badge, badgeVariants, StatusBadge }

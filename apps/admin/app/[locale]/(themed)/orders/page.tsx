@@ -1,6 +1,6 @@
 'use client';
 
-import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Download } from 'lucide-react';
@@ -11,6 +11,8 @@ import { useOrders, useOrderStats, type Order } from '@/lib/hooks/use-api';
 import { ordersApi, type PaginationParams } from '@/lib/api';
 import { useListState, useListSelection, listDateRange } from '@/lib/hooks/use-list-state';
 import { BulkBar, ColumnPicker, FilterChips, ListEmpty, ListSearch, ListFilter, PaginationBar, SavedViews, SelectionBanner, SortHeader, StatusTabs, useListColumns } from '@/components/list';
+import { AdminListPage, PageHeader } from '@/components/layout/page-layout';
+import { TableViewport, useCompactList } from '@/components/list/table-viewport';
 import { noPaymentRequired, PaymentPill, StatusShape } from '@/components/orders/order-badges';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,15 +42,9 @@ const dimensionsCopy = {
   'zh-Hans': { title: '订单维度', unitStatus: '履约单元状态', shipmentStatus: '发货状态', refundStatus: '退款状态', promotionStatus: '促销状态', WAITING_FUNDS: '等待付款', READY: '就绪', IN_PROGRESS: '进行中', UNKNOWN: '未知', PENDING: '待处理', SHIPPED: '已发货', DELIVERED: '已送达', FAILED: '失败', CANCELLED: '已取消', COMPLETED: '已完成', RESERVED: '已预留', CONSUMED: '已使用', RELEASED: '已释放' },
   'zh-Hant': { title: '訂單維度', unitStatus: '履約單元狀態', shipmentStatus: '出貨狀態', refundStatus: '退款狀態', promotionStatus: '促銷狀態', WAITING_FUNDS: '等待付款', READY: '就緒', IN_PROGRESS: '進行中', UNKNOWN: '未知', PENDING: '待處理', SHIPPED: '已出貨', DELIVERED: '已送達', FAILED: '失敗', CANCELLED: '已取消', COMPLETED: '已完成', RESERVED: '已預留', CONSUMED: '已使用', RELEASED: '已釋放' },
 } as const;
-const subscribeViewport = (notify: () => void) => {
-  window.addEventListener('resize', notify);
-  return () => window.removeEventListener('resize', notify);
-};
-const readCompactViewport = () => window.innerWidth < 769;
-const readServerViewport = () => false;
 
 export default function OrdersPage() {
-  const compactViewport = useSyncExternalStore(subscribeViewport, readCompactViewport, readServerViewport);
+  const { contentRef, compact: compactViewport } = useCompactList();
   const t = useT(), locale = useLocale(), { timezone } = useStoreDate(), router = useRouter();
   const copy = (key: string, values?: Record<string, string | number>) => t('merchant.orders.list.' + key, values);
   const statusLabel = (value: string) => value === 'All' ? copy('all') : t('merchant.orders.' + value.toLowerCase());
@@ -156,8 +152,8 @@ export default function OrdersPage() {
     if (key === 'totalAmount') return display.get(order.id)?.money;
     return display.get(order.id)?.created;
   };
-  return <section className="mx-auto flex min-h-[calc(100dvh-72px)] min-w-0 max-w-[1120px] flex-col gap-4 [&:not(:first-child)]:mt-6">
-    <header className="flex items-center justify-between gap-3"><h1 className="text-[26px] font-semibold tracking-[-0.025em]">{t('merchant.orders.title')}</h1><Button variant="outline" size="sm" className="bg-ground" disabled={exporting || invalidDates || renderingPending} onClick={() => exportOrders(false)}><Download aria-hidden="true" className="mr-1.5 size-3.5" />{copy('export')}</Button></header>
+  return <AdminListPage contentRef={contentRef}>
+    <PageHeader title={t('merchant.orders.title')} actions={<Button variant="outline" size="sm" className="bg-ground" disabled={exporting || invalidDates || renderingPending} onClick={() => exportOrders(false)}><Download aria-hidden="true" className="mr-1.5 size-3.5" />{copy('export')}</Button>} />
     <StatusTabs label={copy('status')} value={groupedStatuses.length ? 'group' : status} onChange={value => { if (value !== 'group') change({ status: value, statuses: '' }); }} tabs={statusTabs} />
     {stats.error && <p role="status" className="text-muted-foreground">{copy('statsError')}</p>}
     {classificationCounts && <dl aria-label={classCopy.title} className="flex flex-wrap gap-4 text-sm">
@@ -208,7 +204,7 @@ export default function OrdersPage() {
     {error ? <div role="alert" className="space-y-3 py-8"><p>{copy('error')}</p><Button variant="outline" onClick={() => refetch()}>{copy('retry')}</Button></div> : isLoading || renderingPending ? <p role="status" className="min-h-[calc(100dvh-10rem)] py-8 text-muted-foreground">{copy('loading')}</p> : <>
       <div className="overflow-hidden rounded-lg border border-border">
         {(selection.pageChecked || selection.selection.mode === 'filter') && <SelectionBanner all={selection.selection.mode === 'filter'} count={selection.selection.mode === 'filter' ? selection.count : orders.length} total={total} copy={copy} selectAll={selection.allMatching} onlyPage={selection.onlyPage} />}
-        {!compactViewport && <div className="overflow-x-auto"><table className="w-full text-left text-[13px]"><thead className="bg-raised text-xs text-faint"><tr><th scope="col" className="w-10 py-2.5 pl-4">{pageCheckbox}</th>{visibleColumns.map(column => column.sortable ? <SortHeader key={column.key} label={t(column.labelKey, { timezone })} field={column.field ?? column.key} {...sort} onSort={(sortBy, sortOrder) => change({ sortBy, sortOrder })} align={column.align} /> : <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">{t(column.labelKey, { timezone })}</th>)}</tr></thead><tbody>{deferredRows.map(order => <tr key={order.id} onClick={event => openRow(event, order)} className={cn('cursor-pointer border-t border-border hover:bg-active', selection.checked(order.id) && 'bg-active')}><td className="py-2.5 pl-4">{checkbox(order)}</td>{visibleColumns.map(column => <td key={column.key} className={column.className}>{orderCell(column.key, order)}</td>)}</tr>)}</tbody></table></div>}
+        {!compactViewport && <TableViewport label={t('merchant.orders.title')}><table className="w-full text-left text-[13px]"><thead className="bg-raised text-xs text-faint"><tr><th scope="col" className="w-10 py-2.5 pl-4">{pageCheckbox}</th>{visibleColumns.map(column => column.sortable ? <SortHeader key={column.key} label={t(column.labelKey, { timezone })} field={column.field ?? column.key} {...sort} onSort={(sortBy, sortOrder) => change({ sortBy, sortOrder })} align={column.align} /> : <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">{t(column.labelKey, { timezone })}</th>)}</tr></thead><tbody>{deferredRows.map(order => <tr key={order.id} onClick={event => openRow(event, order)} className={cn('cursor-pointer border-t border-border hover:bg-active', selection.checked(order.id) && 'bg-active')}><td className="py-2.5 pl-4">{checkbox(order)}</td>{visibleColumns.map(column => <td key={column.key} className={column.className}>{orderCell(column.key, order)}</td>)}</tr>)}</tbody></table></TableViewport>}
         {compactViewport && <div aria-label={t('merchant.orders.title')} className="divide-y divide-border"><p className="px-4 py-2 text-xs text-faint">{copy('placedAt', { timezone })}</p>{!!orders.length && <label className="flex items-center gap-2 px-4 py-3 text-xs">{pageCheckbox}{copy('selectPage')}</label>}{deferredRows.map(order => <article key={order.id} aria-label={copy('detail', { id: order.orderNumber })} onClick={event => openRow(event, order)} className={cn('min-w-0 cursor-pointer space-y-3 p-4', selection.checked(order.id) && 'bg-active')}><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-2">{checkbox(order)}<div>{orderLink(order)}<p className="mt-1 text-xs text-faint">{copy('items', { count: order.itemQuantitySum })}</p></div></div><span className="shrink-0 font-mono">{display.get(order.id)?.money}</span></div><p className="break-all text-muted-foreground">{order.customer.email || t('merchant.orders.noEmail')}</p><div className="flex flex-wrap items-center justify-between gap-2">{statusText(order)}<PaymentPill {...order} /></div><p className="flex flex-wrap justify-between gap-1 text-xs text-faint"><span>{copy('placed')}</span><time dateTime={order.createdAt}>{display.get(order.id)?.created}</time></p></article>)}</div>}
         {!orders.length && <ListEmpty filtered={filtered} copy={copy} clear={clear} />}
       </div>
@@ -216,5 +212,5 @@ export default function OrdersPage() {
     <PaginationBar page={page} pageSize={pageSize} total={total} copy={copy} onPage={value => update({ page: String(value) })} onPageSize={value => change({ pageSize: String(value) })}>
       <BulkBar count={selection.count} copy={copy} allMatching={selection.selection.mode === 'filter'} clear={selection.clear}><Button size="sm" disabled={exporting || invalidDates || renderingPending} onClick={() => exportOrders(true)}><Download aria-hidden="true" className="mr-1.5 size-3.5" />{copy('exportSelected')}</Button><Button size="sm" variant="outline" disabled={exporting || invalidDates || renderingPending} asChild><Link href={printHref()}>{t('merchant.bulkActions.print.print')}</Link></Button></BulkBar>
     </PaginationBar>
-  </section>;
+  </AdminListPage>;
 }

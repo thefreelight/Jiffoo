@@ -3,6 +3,7 @@ import { expect, test } from './local-requests';
 import { api, changedPassword, login, ownerEmail } from './helpers';
 import { getTestPrisma, disconnectDatabase } from '../apps/api/tests/helpers/db';
 import { createOrderWithItems } from '../apps/api/tests/helpers/fixtures';
+import { assertAdminControlSize, assertAdminTableViewport } from './admin-presentation-checks';
 import { captureU4, appearanceU4 } from './u4-captures';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -181,6 +182,11 @@ test('A5 product editor guards changes, reorders images, navigates, duplicates a
   await page.getByRole('link', { name: '← Products', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search name, SPU or SKU', exact: true }).fill('A5 Editor');
   await expect(page).toHaveURL(/search=A5/);
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await assertAdminTableViewport(page, 'Products', page.getByRole('button', { name: 'More actions for A5 Editor Alpha', exact: true }));
+    await assertAdminControlSize(page.getByRole('combobox', { name: 'Rows per page', exact: true }));
+  }
   await page.getByRole('button', { name: 'Products', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Products', exact: true })).toHaveAttribute('aria-sort', 'ascending');
   await expect(page).toHaveURL(/sortBy=name/);

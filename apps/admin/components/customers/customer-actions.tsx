@@ -7,12 +7,13 @@ import { useDeleteUser, useUpdateUser } from '@/lib/hooks/use-api';
 import { customerOrdersUrl } from '@/lib/customer-list-state';
 import type { Customer } from '@/lib/types';
 import { Button } from '@/components/ui/button';
+import { StatusBadge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogCancel } from '@/components/ui/alert-dialog';
 
 export function CustomerStatus({ active }: { active: boolean }) {
   const t = useT();
-  return <span className={'inline-flex items-center gap-[7px] whitespace-nowrap ' + (active ? '' : 'text-faint')}><span aria-hidden="true" className={'size-[7px] rounded-full border-[1.4px] border-current ' + (active ? 'bg-current' : '')} />{t('merchant.customers.workspace.' + (active ? 'active' : 'inactive'))}</span>;
+  return <StatusBadge tone={active ? 'default' : 'muted'} marker={active ? 'solid' : 'outline'}>{t('merchant.customers.workspace.' + (active ? 'active' : 'inactive'))}</StatusBadge>;
 }
 export function CustomerActions({ customer, detail = false, onDelete }: { customer: Customer; detail?: boolean; onDelete: () => void }) {
   const t = useT(), locale = useLocale(), update = useUpdateUser();
