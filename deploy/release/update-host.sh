@@ -350,11 +350,17 @@ while IFS="$(printf '\t')" read -r name reference; do
   docker image inspect "$reference" > "$work/config-$name.json"
 done < "$work/config-images.tsv"
 docker compose --project-name "$project" --env-file "$target/deploy/compose/.env" -f "$target/deploy/compose/compose.yml" -f "$target/deploy/compose/compose.release.yml" config --format json > "$work/target-config.json" 2>/dev/null
-if [ -n "$adoption" ]; then
-  schema_diff "$image"
-  schema_diff "$target_image"
-fi
+[ -z "$adoption" ] || schema_diff "$image"
 helper plan
+retired_core=no
+if [ -n "$adoption" ]; then
+  retired_core=$(helper retired-core-migration-required)
+  case "$retired_core" in
+    yes) [ -n "$retirement" ] && [ -z "$retire$reuse_backup" ] || fail 'Retired Core migration requires completed retirement and a fresh backup';;
+    no) schema_diff "$target_image";;
+    *) fail 'Invalid retired Core migration mode';;
+  esac
+fi
 [ "$action" != plan ] || { success=1; exit 0; }
 helper confirm
 if [ -n "$adoption" ]; then
@@ -389,9 +395,13 @@ phase=pre-write-audit; journal audit-intent; state
 verify "$current" "$current_commit"; verify "$target" "$commit"
 schema_diff "$image"; helper audit
 if [ -n "$adoption" ]; then
-  schema_diff "$target_image"
+  [ "$retired_core" = yes ] || schema_diff "$target_image"
   if [ -n "$retire$retirement" ]; then helper snapshot; snapshot_ready=1; fi
   if [ -n "$retire" ]; then helper retirement-prepare; finish_retirement; fi
+  if [ "$retired_core" = yes ]; then
+    phase=core-migrations; journal core-migrations-intent; helper core-migrations
+    schema_diff "$target_image"
+  fi
   phase=adoption-start-proof; helper adoption-start-proof
 else
   helper snapshot; snapshot_ready=1

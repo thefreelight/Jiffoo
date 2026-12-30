@@ -8,9 +8,87 @@ import { assertManifest, assertDeployment, assertImage, assertSuccessfulCi, asse
 import { assertAdoptedInitializers, initializerShapeSha256, readAdoption } from '../deploy/release/adoption.mjs';
 import { checkPrivateBundleInventory } from './check-private-bundle-inventory.mjs';
 import { readRetirementState } from '../deploy/release/adoption-context.mjs';
+import { coreHistorySql, executeCoreMigrations } from '../deploy/release/core-migrations.mjs';
+import { assertCoreRollbackEvents, assertRetiredCoreMigrationCompleted, confirmedPlan, planDigest,
+  requiresRetiredCoreMigration } from '../deploy/release/update.mjs';
 import { persistRetirementEvidence, readRetirementIntent, remainingRetirementContainers, retiredCompose, retirementCompletion, retirementIntent, validateRetiredDeployment } from '../deploy/release/retirement.mjs';
 
 const commit = 'a'.repeat(40), digest = 'sha256:' + 'b'.repeat(64);
+
+const coreSource = (name, sql) => ({ name, sql, checksum: sha256(Buffer.from(sql)) });
+const coreIdentity = ({ name, checksum }) => ({ name, checksum });
+const coreWitness = ({ name, checksum }) => ({ migration_name: name, checksum, finished_at: 'finished', rolled_back_at: null });
+const priorCore = coreSource('001_base', 'SELECT 1');
+const pendingCore = [coreSource('002_first', 'SELECT 2'), coreSource('003_second', 'SELECT 3')];
+
+function retiredCorePlan(overrides = {}) {
+  const plan = {
+    paths: { confirmation: '' },
+    adoption: { retired: { services: ['db-init', 'silo-volume-init'], intentSha256: 'a'.repeat(64), completionSha256: 'b'.repeat(64) } },
+    initializerIsolation: [], packages: [], environmentAdditions: [], restartPolicyChanges: [], loggingChanges: [],
+    migrations: pendingCore.map(coreIdentity), ...overrides,
+  };
+  plan.digest = planDigest(plan);
+  plan.paths.confirmation = plan.digest;
+  return plan;
+}
+
+test('confirmed updates admit only completed retirement and a fresh backup for pending Core migrations', () => {
+  const plan = retiredCorePlan();
+  assert.doesNotThrow(() => confirmedPlan(plan));
+  assert.equal(requiresRetiredCoreMigration(plan), true);
+  assert.throws(() => confirmedPlan({ ...plan, paths: { confirmation: 'wrong' } }), /confirmation/);
+  assert.throws(() => confirmedPlan(retiredCorePlan({ reusedBackupSha256: 'c'.repeat(64) })), /fresh backup/);
+  assert.throws(() => confirmedPlan(retiredCorePlan({ adoption: { retired: { ...plan.adoption.retired, completionSha256: null } } })), /completed initializer retirement/);
+  assert.throws(() => confirmedPlan(retiredCorePlan({ retire: true, adoption: {}, initializerIsolation: ['db-init', 'silo-volume-init'] })), /cannot be combined/);
+  assert.throws(() => confirmedPlan(retiredCorePlan({ adoption: {} })), /must not migrate/);
+  const unchanged = retiredCorePlan({ migrations: [] });
+  assert.doesNotThrow(() => confirmedPlan(unchanged));
+  assert.equal(requiresRetiredCoreMigration(unchanged), false);
+  assert.doesNotThrow(() => assertRetiredCoreMigrationCompleted(unchanged, []));
+});
+
+test('retired update activation and recovery distinguish success, partial rollback and an unknown COMMIT', async t => {
+  for (const outcome of ['success', 'partial failure', 'unknown commit', 'lost commit acknowledgement']) {
+    await t.test(outcome, async () => {
+      const plan = retiredCorePlan(), events = [], ledger = [coreWitness(priorCore)];
+      confirmedPlan(plan);
+      let staged;
+      const client = { async query(sql, params) {
+        if (sql === coreHistorySql) return { rows: [...ledger] };
+        if (sql === 'BEGIN') staged = null;
+        else if (sql === 'ROLLBACK') staged = null;
+        else if (sql.startsWith('INSERT INTO public._prisma_migrations')) {
+          staged = coreWitness({ checksum: params[1], name: params[2] });
+        } else if (sql === 'COMMIT') {
+          assert.ok(staged);
+          if (outcome === 'unknown commit') throw Object.assign(new Error('connection lost during COMMIT'), { code: 'ECONNRESET' });
+          ledger.push(staged);
+          staged = null;
+          if (outcome === 'lost commit acknowledgement') throw Object.assign(new Error('connection lost after COMMIT'), { code: 'ECONNRESET' });
+        } else if (outcome === 'partial failure' && sql === pendingCore[1].sql) {
+          throw Object.assign(new Error('invalid statement'), { code: '22012' });
+        }
+        return { rows: [] };
+      } };
+      const execute = () => executeCoreMigrations(client, [priorCore, ...pendingCore], [coreIdentity(priorCore)],
+        sql => ({ sql, wrapperStripped: false }), async event => events.push(event));
+      if (outcome === 'success') {
+        await execute();
+        assert.deepEqual(ledger, [priorCore, ...pendingCore].map(coreWitness));
+        assert.doesNotThrow(() => assertRetiredCoreMigrationCompleted(plan, events));
+      } else {
+        await assert.rejects(execute, { code: outcome === 'partial failure' ? '22012' : 'ECONNRESET' });
+        const committed = outcome === 'unknown commit' ? [priorCore] : [priorCore, pendingCore[0]];
+        assert.deepEqual(ledger, committed.map(coreWitness));
+        assert.equal(events.at(-1).status, outcome === 'partial failure' ? 'aborted' : 'unknown');
+        assert.throws(() => assertRetiredCoreMigrationCompleted(plan, events), /confirmed Core migration results/);
+      }
+      assert.throws(() => assertCoreRollbackEvents(events), /forbids application rollback/);
+    });
+  }
+});
+
 function fixture() {
   return { schemaVersion: 1, repository: 'thefreelight/Jiffoo', version: '1.0.154', sourceCommit: commit, mode: 'acceptance', platform: 'linux/amd64', verifierImage: digest, ci: null,
     images: Object.fromEntries(roles.map(role => [role, { reference: digest, digest, platformDigest: digest }])),

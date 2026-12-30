@@ -10,7 +10,7 @@ import { readCoreMigrations, assertCorePrefix, executeCoreMigrations, coreHistor
 import { proveDatabaseQuiescence } from './maintenance-proof.mjs';
 import { adoptionContext } from './adoption-context.mjs';
 import { assertRetainedSiloInitializer, historicalInitializerRoles, readAdoption } from './adoption.mjs';
-import { persistRetirementEvidence, readRetirementIntent, remainingRetirementContainers, retiredCompose, retirementCompletion, retirementIntent } from './retirement.mjs';
+import { persistRetirementEvidence, readRetirementIntent, remainingRetirementContainers, retiredCompose, retiredInitializers, retirementCompletion, retirementIntent } from './retirement.mjs';
 
 const require = createRequire('/app/apps/api/package.json');
 const limit = 128 * 1024 * 1024;
@@ -45,11 +45,26 @@ export function confirmedPlan(plan) {
 }
 
 function assertRetirementUpdate(plan) {
-  need(!plan.migrations.length && !plan.packages.length && !plan.environmentAdditions.length &&
+  need(!plan.packages.length && !plan.environmentAdditions.length &&
     !plan.restartPolicyChanges.length && !plan.loggingChanges.length && !plan.shopNetworkAdoption,
-  'Retirement updates cannot change migrations, uploaded plugins or unrelated configuration');
-  if (plan.retire) need(plan.initializerIsolation.length === 2, 'Retirement requires both initializer isolation changes');
-  else need(!plan.initializerIsolation.length, 'Retired configuration cannot be converted again');
+  'Retirement updates cannot change uploaded plugins or unrelated configuration');
+  if (plan.retire) {
+    need(!plan.adoption.retired && !plan.migrations.length, 'Initializer retirement cannot be combined with Core migration');
+    need(plan.initializerIsolation.length === 2, 'Retirement requires both initializer isolation changes');
+  } else {
+    need(!plan.initializerIsolation.length, 'Retired configuration cannot be converted again');
+    requiresRetiredCoreMigration(plan);
+  }
+}
+
+export function requiresRetiredCoreMigration(plan) {
+  if (!plan.adoption || !plan.migrations.length) return false;
+  const proof = plan.adoption.retired;
+  need(!plan.retire && proof && canonicalJson(proof.services) === canonicalJson(retiredInitializers) &&
+    [proof.intentSha256, proof.completionSha256].every(value => /^[a-f0-9]{64}$/.test(value ?? '')),
+  'Core migration requires completed initializer retirement');
+  need(!plan.reusedBackupSha256, 'Retired Core migration requires a fresh backup');
+  return true;
 }
 
 export function assertAdoptionIsReadOnly(plan) {
@@ -500,6 +515,7 @@ async function maintenance(client, containers, project, expectedBoots, owned, ad
 
 async function proveRollback(client,containers,project,plan,journal,stopped,adoption) {
   need(journal.planHash===planDigest(plan),'Rollback plan integrity mismatch');
+  assertCoreRollbackEvents(journal.events);
   assertCorePrefix((await client.query(coreHistorySql)).rows,plan.currentInventory,true);
   const intents=journal.events.filter(item=>item.status==='intent');
   if(intents.length || stopped) {
@@ -519,6 +535,19 @@ async function proveRollback(client,containers,project,plan,journal,stopped,adop
       need(canonicalJson(successes)===canonicalJson(item.applied),'Committed plugin migration forbids application rollback');
     }
   }
+}
+
+export function assertCoreRollbackEvents(events) {
+  need(!events.some(event => event.kind === 'core' && ['committed', 'unknown'].includes(event.status)),
+    'Committed or unknown Core migration forbids application rollback');
+}
+
+export function assertRetiredCoreMigrationCompleted(plan, events) {
+  if (!requiresRetiredCoreMigration(plan)) return;
+  const outcomes = events.filter(event => event.kind === 'core' && event.status !== 'intent');
+  need(outcomes.every(event => event.status === 'committed') &&
+    canonicalJson(outcomes.map(({ name, checksum }) => ({ name, checksum }))) === canonicalJson(plan.migrations),
+  'Retired application activation requires confirmed Core migration results');
 }
 
 const tables = {
@@ -654,7 +683,7 @@ async function main() {
       const history = (await client.query(coreHistorySql)).rows;
       const currentInventory = json('/work/current-inventory.json');
       assertCorePrefix(history, currentInventory, true);
-      assertCorePrefix(history, targetInventory, Boolean(adoption));
+      assertCorePrefix(history, targetInventory, Boolean(adoption && !alreadyRetired));
       for (const item of targetSources) validateCoreMigrationSql(item.sql);
       const plugins = await pluginPlan(client, existsSync('/plugins') ? '/plugins' : undefined);
       let adopted = {};
@@ -736,6 +765,8 @@ async function main() {
   } else if (command === 'confirm') {
     const plan = json('/work/plan.json');
     confirmedPlan(plan);
+  } else if (command === 'retired-core-migration-required') {
+    console.log(requiresRetiredCoreMigration(json('/work/plan.json')) ? 'yes' : 'no');
   } else if (command === 'initialize') {
     need(!existsSync('/state/journal.json'), 'Update journal already exists; use --resume or --restore-prior');
     const plan = json('/work/plan.json');
@@ -850,6 +881,7 @@ async function main() {
       && Object.values(config.volumes).length === 3 && Object.values(config.volumes).every(volume => volume.external === true),
     'Adopted application start requires verified external network and volumes');
     if (side === 'target') {
+      assertRetiredCoreMigrationCompleted(plan, journal.events);
       need(journal.auditHash && journal.backupHash && existsSync('/backup/backup.sha256'), 'Verified fresh native backup is required for adoption');
       const backup = verifyBackup('/backup', journal.backupHash, mode, sourceFiles);
       need(backup.adoptionSha256 === adoption.digest && backup.project === project && backup.sourceCommit === source.sourceCommit
@@ -858,21 +890,40 @@ async function main() {
     checkAdoptedRuntime(config, containers, releaseImages(side), project, adoption.historical, adoptedBindHashes(), releaseImages(side === 'current' ? 'target' : 'current'), adoption);
     await database(containers, async client => {
       await maintenance(client, containers, project, plan.boots, undefined, adoption);
-      assertCorePrefix((await client.query(coreHistorySql)).rows, plan.currentInventory, true);
+      assertCorePrefix((await client.query(coreHistorySql)).rows,
+        side === 'target' ? plan.targetInventory : plan.currentInventory, true);
       need(await adoptionDatabaseState(client, plan.retire || plan.adoption.retired) === plan.adoption.protectedAssetsSha256, 'Protected package or namespace state changed before start');
     });
   } else if (command === 'core-migrations') {
-    const plan = json('/state/plan.json');
-    need(!plan.adoption, 'Historical adoption may not execute Core migrations');
+    const plan = json('/state/plan.json'), journal = json('/state/journal.json');
+    confirmedPlan(plan);
+    const adoption = revalidateAdoption(project, containers, plan, 'current');
+    if (plan.adoption) {
+      need(adoption?.retired && requiresRetiredCoreMigration(plan), 'Core migration requires revalidated initializer retirement');
+      assertRecoveryState({ project, journal, plan, paths: json('/work/paths.json'),
+        priorConfig: json('/state/prior-config.json'), nextConfig: json('/state/next-config.json') });
+      need(journal.phase === 'core-migrations-intent' && journal.auditHash && journal.backupHash &&
+        !journal.events.some(event => event.kind === 'core'), 'Core migration requires a fresh audited update');
+      need(journal.auditHash === hash(json('/state/audit.json')) && hash(source) === plan.currentReleaseHash &&
+        hash(target) === plan.targetReleaseHash, 'Retired update audit or release evidence changed');
+      checkAdoptedRuntime(json('/state/prior-config.json'), containers, releaseImages('current'), project,
+        adoption.historical, adoptedBindHashes(), undefined, adoption);
+      const backup = verifyBackup('/backup', journal.backupHash, mode, sourceFiles);
+      need(backup.schemaVersion === 3 && backup.adoptionSha256 === adoption.digest && backup.project === project &&
+        backup.sourceCommit === source.sourceCommit && backup.verifierImage === source.verifierImage,
+      'Core migration backup differs from the retired deployment');
+    }
     const sources = migrationInventory();
     need(canonicalJson(identities(sources)) === canonicalJson(plan.targetInventory), 'Target Core inventory changed after audit');
     const { validateCoreMigrationSql } = require('/app/packages/shared/dist/shared/src/core-migration-sql.js');
     await database(containers, async client => {
       await client.query("SET lock_timeout='5s'");
       await client.query('SELECT pg_advisory_lock(1246316110,1)');
-      await maintenance(client, containers, project, plan.boots);
+      await maintenance(client, containers, project, plan.boots, undefined, adoption);
+      if (adoption) need(await adoptionDatabaseState(client, true) === plan.adoption.protectedAssetsSha256,
+        'Protected namespace state changed before Core migration');
       await executeCoreMigrations(client, sources, plan.currentInventory, validateCoreMigrationSql, async event => {
-        if(event.status==='intent')await maintenance(client,containers,project,plan.boots);
+        if(event.status==='intent')await maintenance(client,containers,project,plan.boots,undefined,adoption);
         migrationEvent(event);
         if (mode === 'acceptance' && event.status === 'committed' && existsSync('/app/deploy/compose/update-crash-checkpoint')) {
           // Only disposable acceptance images contain this deterministic crash checkpoint.
