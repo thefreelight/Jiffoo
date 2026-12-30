@@ -47,7 +47,7 @@ export async function readExecutionHistory(orderId: string, unitId: string, sign
   return result;
 }
 
-export function providerRefundBody(command: OrderRefundCommand, currency: string) {
+export function refundCommandBody(command: OrderRefundCommand, currency: string) {
   const common = { mode: command.mode, captureId: command.captureId, currency, reason: command.reason };
   if (command.mode === 'FULL') return common;
   const allocations = command.allocations.map(({ amountMinor, ...allocation }) => ({ ...allocation, amount: amountMinor }));
@@ -57,6 +57,33 @@ export function providerRefundBody(command: OrderRefundCommand, currency: string
 export async function sendAdvancedProviderRefund(id: string, currency: string, command: OrderRefundCommand, key: string, requestId?: string) {
   if (requestId) return ordersApi.providerRefundRequest(id, requestId);
   return unwrapApiResponse(await apiClient.post<{ request: RefundRequest }>(
-    `${orderPath(id)}/refund-requests`, providerRefundBody(command, currency), { headers: { 'Idempotency-Key': key } },
+    `${orderPath(id)}/refund-requests`, refundCommandBody(command, currency), { headers: { 'Idempotency-Key': key } },
   ));
+}
+
+type OfflineRefundReference = Readonly<{ reference: string; referenceNamespace: string }>;
+type OfflineRefundResult = {
+  refund: {
+    id: string; orderId: string; captureId: string; currency: string; reference: string;
+    amount: string; origin: 'OFFLINE_RECORDED'; status: 'COMPLETED'; mode: 'PARTIAL' | 'FULL';
+  };
+  replayed: boolean;
+};
+
+export async function sendAdvancedOfflineRefund(id: string, currency: string, command: OrderRefundCommand,
+  key: string, reference: OfflineRefundReference) {
+  const body = refundCommandBody(command, currency);
+  const result = unwrapApiResponse(await apiClient.post<OfflineRefundResult>(
+    `${orderPath(id)}/refunds`, { ...body, reference: reference.reference, referenceNamespace: reference.referenceNamespace },
+    { headers: { 'Idempotency-Key': key } },
+  ));
+  const refund = result?.refund;
+  if (!refund?.id || refund.orderId !== id || refund.captureId !== command.captureId || refund.currency !== currency
+    || refund.reference !== reference.reference || refund.mode !== command.mode
+    || refund.origin !== 'OFFLINE_RECORDED' || refund.status !== 'COMPLETED'
+    || typeof refund.amount !== 'string' || !/^[1-9][0-9]*$/.test(refund.amount)
+    || ('amount' in body && refund.amount !== body.amount)) {
+    throw new Error('Unexpected completed offline refund record');
+  }
+  return refund;
 }

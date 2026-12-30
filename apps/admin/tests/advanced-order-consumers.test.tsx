@@ -14,7 +14,7 @@ import { ExistingRefundRequest } from '../components/orders/ExistingRefundReques
 import { OrderExecutionHistory } from '../components/orders/OrderExecutionHistory';
 import { ordersApi } from '../lib/api';
 import * as advancedApi from '../lib/advanced-order-api';
-const { providerRefundBody } = advancedApi;
+const { refundCommandBody } = advancedApi;
 
 const fixture = advancedOrderProjection.parse({
   orderId: 'synthetic-order', currency: 'USD', evidence: 'UNIT_LEVEL',
@@ -179,6 +179,105 @@ it('submits only explicit eligible item and shipping components during a partial
   }
 });
 
+it('records a manual payment’s offline FULL refund with a receipt and no provider operation', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container), client = new QueryClient();
+  const provider = { submit: vi.fn(), recover: vi.fn() };
+  const offline = { submit: vi.fn().mockResolvedValue({ outcome: 'completed' }), recover: vi.fn() };
+  const onChanged = vi.fn();
+  const render = (fullRemainingMinor: string) => act(async () => root.render(<QueryClientProvider client={client}>
+    <AdvancedRefundForm projection={fixture} captureId="synthetic-capture" unitNames={{}} fullRemainingMinor={fullRemainingMinor}
+      allowPartial={false} allowFull={false} locale="en" port={provider} offlinePort={offline} onChanged={onChanged} />
+  </QueryClientProvider>));
+  try {
+    await render('1050');
+    expect(container.textContent).toContain('This does not move money.');
+    expect(container.textContent).not.toContain('Provider-executed refund');
+    const mode = container.querySelector<HTMLSelectElement>('select')!;
+    const reference = container.querySelector<HTMLInputElement>('input[name="reference"]')!;
+    const namespace = container.querySelector<HTMLInputElement>('input[name="referenceNamespace"]')!;
+    const button = container.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    expect(button.textContent).toBe('Record offline refund');
+    await act(async () => {
+      mode.value = 'FULL';
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Core confirmed remaining amount: 10.50 USD');
+    reference.value = '   ';
+    namespace.value = 'settlement-check';
+    await act(async () => button.click());
+    expect(offline.submit).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Enter a refund reference');
+    reference.value = ' receipt-42 ';
+    namespace.value = ' invalid/namespace ';
+    await act(async () => button.click());
+    expect(offline.submit).not.toHaveBeenCalled();
+    namespace.value = ' settlement-check ';
+    await act(async () => button.click());
+    expect(offline.submit).toHaveBeenCalledExactlyOnceWith({
+      key: expect.any(String),
+      command: { mode: 'FULL', captureId: 'synthetic-capture', reason: undefined },
+      offline: { reference: 'receipt-42', referenceNamespace: 'settlement-check' },
+    });
+    expect(provider.submit).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    await render('0');
+    expect(container.textContent).toContain('Offline refund recorded.');
+    expect(container.querySelector('form')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    container.remove();
+  }
+});
+
+it('keeps provider actions blocked while reconciling an unknown offline PARTIAL refund', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container), client = new QueryClient();
+  const provider = { submit: vi.fn(), recover: vi.fn() };
+  const offline = { submit: vi.fn().mockRejectedValue(new Error('Synthetic lost response')), recover: vi.fn().mockResolvedValue({ outcome: 'completed' }) };
+  const form = <QueryClientProvider client={client}><AdvancedRefundForm projection={fixture} captureId="synthetic-capture"
+    unitNames={{}} fullRemainingMinor="140" allowPartial allowFull locale="en" port={provider} offlinePort={offline} /></QueryClientProvider>;
+  try {
+    await act(async () => root.render(form));
+    expect(container.textContent).toContain('The payment provider executes this refund.');
+    const method = container.querySelector<HTMLSelectElement>('select')!;
+    await act(async () => {
+      method.value = 'offline';
+      method.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    for (const [name, value] of [['reference', 'receipt-43'], ['referenceNamespace', 'settlement-check'], ['net:synthetic-unit-digital', '1.20'], ['shippingTax', '0.20']]) {
+      container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value = value;
+    }
+    await act(async () => container.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
+    const [attempt] = offline.submit.mock.calls[0];
+    expect(attempt.command).toMatchObject({
+      mode: 'PARTIAL',
+      allocations: [
+        { kind: 'ITEM_MERCHANDISE', unitId: 'synthetic-unit-digital', orderItemId: 'synthetic-line', amountMinor: '120' },
+        { kind: 'SHIPPING_TAX', amountMinor: '20' },
+      ],
+    });
+    expect(attempt.offline).toEqual({ reference: 'receipt-43', referenceNamespace: 'settlement-check' });
+    await act(async () => root.render(null));
+    await act(async () => root.render(form));
+    expect(container.querySelector('form')).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    expect(offline.recover).toHaveBeenCalledExactlyOnceWith(attempt, undefined);
+    expect(offline.submit).toHaveBeenCalledTimes(1);
+    expect(provider.submit).not.toHaveBeenCalled();
+    expect(provider.recover).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    container.remove();
+  }
+});
+
 it('adapts the shared refund command to the published HTTP body without inventing a FULL amount', () => {
   const { partialRefund, fullRefund } = advancedFixtures;
   const partialCommand = orderRefundCommand.parse({
@@ -186,9 +285,9 @@ it('adapts the shared refund command to the published HTTP body without inventin
     allocations: partialRefund.allocations.map(({ amount, ...line }) => ({ ...line, amountMinor: amount })),
   });
   const fullCommand = orderRefundCommand.parse({ mode: fullRefund.mode, captureId: fullRefund.captureId });
-  expect(providerRefundBody(partialCommand, partialRefund.currency)).toEqual(partialRefund);
-  expect(providerRefundBody(fullCommand, fullRefund.currency)).toEqual(fullRefund);
-  expect(providerRefundBody(fullCommand, fullRefund.currency)).not.toHaveProperty('amount');
+  expect(refundCommandBody(partialCommand, partialRefund.currency)).toEqual(partialRefund);
+  expect(refundCommandBody(fullCommand, fullRefund.currency)).toEqual(fullRefund);
+  expect(refundCommandBody(fullCommand, fullRefund.currency)).not.toHaveProperty('amount');
 });
 
 it('refreshes shipping-only refund limits from the published balance fixture', async () => {

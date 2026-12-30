@@ -3,6 +3,15 @@ import { captureViewportProof } from './review-capture';
 import { login, ownerEmail, shopLogin, shopAccountAction } from './helpers';
 
 test('customer order history, detail, and cancellation are reflected in Admin', async ({ page, newObservedContext }) => {
+  await login(page, ownerEmail, 'FinalOwnerPassword123!');
+  await page.goto('/en/products');
+  await page.getByRole('textbox', { name: 'Search name, SPU or SKU', exact: true }).fill('E2E-001');
+  await page.getByRole('link', { name: 'E2E Product', exact: true }).click();
+  const stock = page.getByRole('spinbutton', { name: /^Stock:/ }).first();
+  await expect(stock).toHaveValue(/^[1-9]\d*$/);
+  const stockBeforeOrder = Number(await stock.inputValue());
+  const productUrl = page.url();
+
   const shopContext = await newObservedContext({ baseURL: 'http://127.0.0.1:3003' });
   const shop = await shopContext.newPage();
   try {
@@ -32,6 +41,8 @@ test('customer order history, detail, and cancellation are reflected in Admin', 
     await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
     const orderId = new URL(shop.url()).searchParams.get('order');
     expect(orderId).toBeTruthy();
+    await page.goto(productUrl);
+    await expect(stock).toHaveValue(String(stockBeforeOrder - 1));
     await shopAccountAction(shop, 'en', 'orders');
     await expect(shop.getByRole('heading', { name: 'My orders' })).toBeVisible();
     await expect(shop.getByText('Pending', { exact: true }).first()).toBeVisible();
@@ -45,7 +56,8 @@ test('customer order history, detail, and cancellation are reflected in Admin', 
     await expect(shop.getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(shop.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
     await expect(shop.getByText('Pay manually.')).toHaveCount(0);
-    await login(page, ownerEmail, 'FinalOwnerPassword123!');
+    await page.goto(productUrl);
+    await expect(stock).toHaveValue(String(stockBeforeOrder));
     await page.goto(`/en/orders/${orderId}`);
     await expect(page.getByText('Please cancel this test purchase')).toBeVisible();
   } finally {

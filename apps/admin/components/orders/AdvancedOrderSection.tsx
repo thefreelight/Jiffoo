@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminOrderDetailDTO } from 'shared';
 import { isAdminApiError, ordersApi } from '@/lib/api';
-import { orderExecutionHistoryKey, sendAdvancedProviderRefund, sendFulfillmentAction, type useAdvancedOrder } from '@/lib/advanced-order-api';
+import { orderExecutionHistoryKey, sendAdvancedOfflineRefund, sendAdvancedProviderRefund, sendFulfillmentAction, type useAdvancedOrder } from '@/lib/advanced-order-api';
 import { queryKeys } from '@/lib/hooks/use-api';
 import { orderRefundBalancesKey } from '@/lib/order-query-keys';
 import { AdvancedFulfillmentActions, type AdvancedFulfillmentPort } from './AdvancedFulfillmentActions';
@@ -64,13 +64,21 @@ export function AdvancedOrderSection({ order, locale, paymentLabel, onRefresh, a
       return { outcome, requestId: result.request.id };
     } catch (error) { return { outcome: requestId ? 'unknown' : rejected(error) ? 'failed' : 'unknown' }; }
   };
+  const recordOfflineRefund = async (attempt: Parameters<AdvancedRefundPort['submit']>[0], recover: boolean): ReturnType<AdvancedRefundPort['submit']> => {
+    if (!attempt.offline) return { outcome: 'failed' };
+    try {
+      await sendAdvancedOfflineRefund(id, projection.currency, attempt.command, attempt.key, attempt.offline);
+      return { outcome: 'completed' };
+    } catch (error) { return { outcome: !recover && rejected(error) ? 'failed' : 'unknown' }; }
+  };
   return <div className="space-y-4">
     <AdvancedOrderDetails projection={projection} lines={order.items} locale={locale} paymentLabel={paymentLabel} showExecutionHistory={unitLevel} />
     {unitLevel && <AdvancedFulfillmentActions projection={projection} unitNames={units} locale={locale}
       allowed={['start', 'retry', 'allocateShipment']} port={{ submit: fulfill, recover: fulfill }} onChanged={refresh} />}
     {unitLevel && capture && <AdvancedRefundForm projection={projection} captureId={capture.captureId} unitNames={units}
       fullRemainingMinor={capture.remainingRefundableAmount} allowPartial={capture.canRequestProviderRefund === true}
-      allowFull={capture.canRequestProviderRefund === true} locale={locale} port={{ submit: refund, recover: refund }} onChanged={refresh} />}
+      allowFull={capture.canRequestProviderRefund === true} locale={locale} port={{ submit: refund, recover: refund }}
+      offlinePort={{ submit: attempt => recordOfflineRefund(attempt, false), recover: attempt => recordOfflineRefund(attempt, true) }} onChanged={refresh} />}
     {unitLevel && capture?.refunds.map(row => row.providerRequestId && row.providerRequestStatus &&
       <ExistingRefundRequest key={row.id} orderId={id} requestId={row.providerRequestId} initialStatus={row.providerRequestStatus}
         amount={row.amount} currency={row.currency} locale={locale} onRead={refresh} />)}
