@@ -94,10 +94,16 @@ it.each(['GET', 'HEAD'])('Shop %s asset transport strips identity and preserves 
   expect(response.headers.get('set-cookie')).toBeNull();
   expect(response.headers.get('access-control-allow-credentials')).toBeNull();
 });
-it('keeps the canonical Core API rewrite after the stateless dynamic asset handler', async () => {
+it('routes only the existing plugin gateway to Core before the storefront catch-all', async () => {
+  vi.stubEnv('API_SERVICE_URL', 'http://127.0.0.1:3011/core');
   const require = createRequire(path.resolve('package.json'));
   const config = require('./next.config.js');
   const rewrites = await config.rewrites();
-  expect(rewrites.afterFiles.some((rule: { source: string }) => rule.source === '/api/v1/:path*')).toBe(false);
-  expect(rewrites.fallback.map((rule: { source: string }) => rule.source)).toEqual(['/api/v1/:path*']);
+  const gateway = '/api/v1/extensions/plugin/:slug/api/:path*';
+  expect(rewrites.afterFiles.filter((rule: { source: string }) => rule.source.startsWith('/api/v1/'))).toEqual([
+    { source: gateway, destination: `http://127.0.0.1:3011/core${gateway}` },
+  ]);
+  expect(rewrites.fallback).toEqual([
+    { source: '/api/v1/:path*', destination: 'http://127.0.0.1:3011/core/api/v1/:path*' },
+  ]);
 });

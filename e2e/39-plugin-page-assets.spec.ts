@@ -35,10 +35,19 @@ for (const surface of ['shop', 'admin'] as const) test(`${surface}: Vite modules
     await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
     const forbiddenSubmissions: string[] = [];
     page.on('request', outgoing => { if (new URL(outgoing.url()).pathname === '/must-not-submit') forbiddenSubmissions.push(outgoing.url()); });
-    const hash = createHash('sha256').update(fixture.bytes).digest('hex');
     const origin = surface === 'shop' ? 'http://127.0.0.1:3003' : 'http://127.0.0.1:3002';
-    await page.goto(`${origin}/api/v1/extensions/plugin/${slug}/api/proof-host?hash=${hash}&surface=${surface}`);
-    const frame = page.getByRole('document', { name: 'Plugin asset proof', exact: true }).contentFrame();
+    const iframe = page.getByRole('document', { name: surface === 'shop' ? 'Studio' : 'Plugin asset proof', exact: true });
+    if (surface === 'shop') {
+      const document = await page.goto(`${origin}/en/apps/${slug}/studio`);
+      expect(document?.status()).toBe(200);
+      expect(document?.headers()['content-security-policy']).toContain(`frame-src ${origin}/api/v1/plugin-assets/;`);
+      await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-forms');
+      await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
+    } else {
+      const hash = createHash('sha256').update(fixture.bytes).digest('hex');
+      await page.goto(`${origin}/api/v1/extensions/plugin/${slug}/api/proof-host?hash=${hash}&surface=${surface}`);
+    }
+    const frame = iframe.contentFrame();
     await expect(frame.getByRole('heading', { name: 'Vite module rendered', exact: true })).toBeVisible();
     await expect(frame.getByText('Dynamic import rendered', { exact: true })).toBeVisible();
     await expect(frame.getByText('Bundled font rendered', { exact: true })).toBeVisible();

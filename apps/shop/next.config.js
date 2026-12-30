@@ -20,10 +20,19 @@ module.exports = {
   },
   async rewrites() {
     const rules = await baseConfig.rewrites();
+    const coreApi = '/api/v1/:path*';
+    const gateway = '/api/v1/extensions/plugin/:slug/api/:path*';
+    const fallback = rules.filter(rule => rule.source === coreApi);
     return {
-      afterFiles: rules.filter(rule => rule.source !== '/api/v1/:path*'),
-      // Let the stateless dynamic asset handler run before the existing API proxy.
-      fallback: rules.filter(rule => rule.source === '/api/v1/:path*'),
+      afterFiles: [
+        ...rules.filter(rule => rule.source !== coreApi),
+        // The dynamic storefront catch-all otherwise handles the existing plugin gateway.
+        ...fallback.map(rule => ({
+          ...rule, source: gateway, destination: rule.destination.slice(0, -coreApi.length) + gateway,
+        })),
+      ],
+      // Keep the local dynamic asset handler ahead of the catch-all Core API proxy.
+      fallback,
     };
   },
   output: undefined,
