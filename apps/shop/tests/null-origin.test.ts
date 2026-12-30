@@ -94,14 +94,21 @@ it.each(['GET', 'HEAD'])('Shop %s asset transport strips identity and preserves 
   expect(response.headers.get('set-cookie')).toBeNull();
   expect(response.headers.get('access-control-allow-credentials')).toBeNull();
 });
-it('routes only the existing plugin gateway to Core before the storefront catch-all', async () => {
+it('routes only the existing plugin gateway and private file APIs to Core before the storefront catch-all', async () => {
   vi.stubEnv('API_SERVICE_URL', 'http://127.0.0.1:3011/core');
   const require = createRequire(path.resolve('package.json'));
   const config = require('./next.config.js');
   const rewrites = await config.rewrites();
   const gateway = '/api/v1/extensions/plugin/:slug/api/:path*';
+  const storage = '/api/v1/plugin-storage/:slug/:path+';
+  const privateFile = '/api/v1/plugin-files/:id';
   expect(rewrites.afterFiles.filter((rule: { source: string }) => rule.source.startsWith('/api/v1/'))).toEqual([
     { source: gateway, destination: `http://127.0.0.1:3011/core${gateway}` },
+    { source: storage, destination: `http://127.0.0.1:3011/core${storage}` },
+    {
+      source: `${privateFile}([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})`,
+      destination: `http://127.0.0.1:3011/core${privateFile}`,
+    },
   ]);
   expect(rewrites.fallback).toEqual([
     { source: '/api/v1/:path*', destination: 'http://127.0.0.1:3011/core/api/v1/:path*' },

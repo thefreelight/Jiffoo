@@ -21,15 +21,22 @@ module.exports = {
   async rewrites() {
     const rules = await baseConfig.rewrites();
     const coreApi = '/api/v1/:path*';
-    const gateway = '/api/v1/extensions/plugin/:slug/api/:path*';
+    const pluginApiPaths = [
+      { path: '/api/v1/extensions/plugin/:slug/api/:path*' },
+      { path: '/api/v1/plugin-storage/:slug/:path+' },
+      {
+        path: '/api/v1/plugin-files/:id',
+        match: '/api/v1/plugin-files/:id([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})',
+      },
+    ];
     const fallback = rules.filter(rule => rule.source === coreApi);
     return {
       afterFiles: [
         ...rules.filter(rule => rule.source !== coreApi),
-        // The dynamic storefront catch-all otherwise handles the existing plugin gateway.
-        ...fallback.map(rule => ({
-          ...rule, source: gateway, destination: rule.destination.slice(0, -coreApi.length) + gateway,
-        })),
+        // Keep the existing plugin gateway and private file APIs ahead of the storefront catch-all.
+        ...fallback.flatMap(rule => pluginApiPaths.map(({ path, match = path }) => ({
+          ...rule, source: match, destination: rule.destination.slice(0, -coreApi.length) + path,
+        }))),
       ],
       // Keep the local dynamic asset handler ahead of the catch-all Core API proxy.
       fallback,
