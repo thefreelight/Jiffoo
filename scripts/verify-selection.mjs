@@ -42,9 +42,11 @@ export const apiQualitySuites = [
 // API suites keep the integration setup and serial cleanup by default.
 export const apiNoDatabaseSuites = [
   ...apiQualitySuites,
+  'tests/contract/api-standards.test.ts',
   'tests/core/advanced-promotion-allocation.test.ts',
   'tests/core/digital-delivery-boundary.test.ts',
   'tests/core/digital-delivery-runtime.test.ts',
+  'tests/core/module-state-audit.test.ts',
   'tests/core/version-utils.test.ts',
   'tests/utils/api-version.test.ts',
 ];

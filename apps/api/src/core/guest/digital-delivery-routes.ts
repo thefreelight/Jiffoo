@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { digitalDeliveryByteLimit, digitalDeliveryOperations, type DigitalDeliveryOperation } from '@jiffoo/shared';
 import { verifiedRequestSession } from '@/core/auth/middleware';
 import { sharedProtection } from '@/infra/shared-protection';
+import { createSuccessResponseSchema } from '@/types/common-dto';
 import { ApiError } from '@/utils/api-errors';
 import { accessDigitalDelivery } from './digital-delivery';
 import { assertGuestOrigin, guestOrderAccessDigest } from './service';
@@ -18,6 +19,7 @@ export async function digitalDeliveryRoutes(app: FastifyInstance) {
       bodyLimit: digitalDeliveryByteLimit,
       config: { cache: { directive: 'no-store', etag: false } },
       schema: { tags: ['orders'], summary: 'Access protected digital delivery for one fulfillment unit',
+        response: { 200: createSuccessResponseSchema({ type: 'object', additionalProperties: true }) },
         security: [{ bearerAuth: [] }, { guestSessionCookie: [] }, { guestSessionHeader: [] }, { guestOrderCookie: [] }, { guestOrderHeader: [] }] },
       onRequest: async (_request, reply) => {
         reply.header('Cache-Control', 'private, no-store').header('Referrer-Policy', 'no-referrer')

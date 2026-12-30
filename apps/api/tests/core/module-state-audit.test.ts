@@ -20,6 +20,9 @@ const codeConstants = [
   'core/guest/routes.ts:orderSchema',
   'core/guest/routes.ts:tokenSchema',
   'core/guest/service.ts:credentialPattern',
+  'core/guest/digital-delivery-routes.ts:entity',
+  'core/guest/digital-delivery-routes.ts:params',
+  'core/guest/digital-delivery-routes.ts:body',
   // Admin order route contracts: parameter, filter, refund, and fulfillment wire metadata.
   'core/admin/order-management/advanced-routes.ts:id',
   'core/admin/order-management/advanced-routes.ts:keyHeader',
@@ -493,6 +496,8 @@ const pluginState: Record<string, Entry> = {
   'core/extensions/host-capabilities/service.ts:adapters': { category: 2, reason: 'Process composition registry contains frozen public service callbacks only, never request or principal data; initialization replaces the complete adapter set.' },
   'core/admin/extension-installer/routes.ts:repairBootstrapErrors': { category: 2, reason: 'Weak request keys retain only the current repair admission error code until response auditing; no cross-request outcome cache or durable authority.' },
   'core/auth/middleware.ts:verifiedSessions': { category: 2, reason: 'Weak request keys retain the signature-verified subject and session version only for that request; transactional admission rechecks the live user row and this is not a reusable session cache.' },
+  'core/extensions/runtime/digital-delivery-scope.ts:scope': { category: 2, reason: 'One invocation-local admission; only the matching installation and handler may consume it, and it is closed on settlement.' },
+  'core/extensions/runtime/digital-delivery-scope.ts:invoked': { category: 2, reason: 'Weak identity markers reject repeat admission of the same authorization object without retaining the authorization or response.' },
   'core/plugins/tasks.ts:scopes': { category: 2, reason: 'Invocation-local identity and claim authority; closed on actual handler settlement, never a cached identity.' },
   'core/plugins/task-worker.ts:PluginTaskWorker.pending': { category: 2, reason: 'Actual in-flight task promises retain physical occupancy until settlement; PostgreSQL owns admission and policy.' },
   'core/plugins/task-worker.ts:PluginTaskWorker.settledSlots': { category: 2, reason: 'Bounded slot IDs with confirmed local promise settlement await an idempotent PostgreSQL release acknowledgement.' },
