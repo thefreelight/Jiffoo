@@ -184,7 +184,9 @@ export async function claimGuestOrder(orderId: string, userId: string, token: st
     }
     if (order.userId || order.claimedAt) throw new ApiError('NOT_FOUND');
     await takeCredential(tx, orderId, token, 'CLAIM');
-    const now = new Date();
+    // Delivery providers may check the claim against PostgreSQL time. Using
+    // the same authority avoids an apparently future claim on another host.
+    const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS now`;
     await assignGuestOrder(tx, orderId, userId, now);
     await tx.guestOrderCredential.updateMany({ where: { orderId, revokedAt: null }, data: { revokedAt: now } });
     return { orderId, claimed: true };

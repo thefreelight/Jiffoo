@@ -162,7 +162,14 @@ it('serializes claim and independent revocation with the final PostgreSQL releas
     running = accessDigitalDelivery(ref, guest, 'release', {}).catch(error => error);
     await Promise.race([started.promise, running.then(() => { throw new Error('Provider was not invoked'); })]);
     // Claim commits while plugin work is suspended, proving the Core order lock was released.
-    await expect(claimGuestOrder(orderId, buyer.id, claim)).resolves.toEqual({ orderId, claimed: true });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 5_000);
+    try {
+      await expect(claimGuestOrder(orderId, buyer.id, claim)).resolves.toEqual({ orderId, claimed: true });
+      const [clock] = await prisma.$queryRaw<[{ current: boolean }]>`
+        SELECT "claimedAt" <= clock_timestamp() AS current FROM public.orders WHERE id = ${orderId}`;
+      expect(clock.current).toBe(true);
+    } finally { vi.useRealTimers(); }
     resume.resolve();
     await expect(running).resolves.toMatchObject({ code: 'NOT_FOUND' });
     await expect(accessDigitalDelivery(ref, guest, 'release', {})).rejects.toMatchObject({ code: 'NOT_FOUND' });

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/utils/api-errors';
+vi.mock('@/plugins/rate-limiter', () => ({ isProtectionExempt: () => false }));
 
 const mocks = vi.hoisted(() => ({
   db: { $transaction: vi.fn() }, call: vi.fn(), account: vi.fn(), rate: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('@/core/extensions/registry', () => ({ lockDigitalDeliveryInstallation: 
 vi.mock('@/core/order/fulfillment', () => ({ readDigitalDeliveryExecution: mocks.readExecution }));
 
 import { digitalDeliveryRoutes } from '@/core/guest/digital-delivery-routes';
+import { declareErrorSchemas } from '@/utils/error-schemas';
 import { guestOrderAccessDigest, requireGuestOrderAccess } from '@/core/guest/service';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -32,6 +34,7 @@ const sessionCookie = `jiffoo_guest_checkout=${correct}`;
 
 describe('order-scoped digital delivery HTTP boundary without services', () => {
   const app = Fastify({ logger: false });
+  declareErrorSchemas(app);
   const expires = new Date();
   let owner: string | null;
   let claimedAt: Date | null;
@@ -120,7 +123,15 @@ describe('order-scoped digital delivery HTTP boundary without services', () => {
   ] as const)('refuses %s', async (_label, headers, path, status) => {
     const result = await run(headers, path);
     expect(result.statusCode).toBe(status);
+    expect(result.json()).toMatchObject({ success: false, error: { code: expect.any(String), message: expect.any(String) } });
     expect(result.headers['cache-control']).toBe('private, no-store');
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it('returns a typed authentication refusal without identity or Origin', async () => {
+    const result = await app.inject({ method: 'POST', url, payload: { payload: {} } });
+    expect(result.statusCode).toBe(401);
+    expect(result.json()).toMatchObject({ success: false, error: { code: 'UNAUTHORIZED', message: expect.any(String) } });
     expect(mocks.call).not.toHaveBeenCalled();
   });
 
