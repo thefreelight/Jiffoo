@@ -109,7 +109,8 @@ async function placeOrder(shop: Page, request: APIRequestContext, token: string,
     await option.check();
   } else await shop.getByRole('radio', { name: /Free shipping/i }).check();
   await shop.getByRole('radio', { name: paymentName, exact: true }).check();
-  await shop.getByRole('button', { name: /^Pay / }).click();
+  await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+  await shop.getByRole('region', { name: 'Review purchase', exact: true }).getByRole('button', { name: /^Pay / }).click();
   await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
   const id = new URL(shop.url()).searchParams.get('order')!;
   ownedOrders.add(id);

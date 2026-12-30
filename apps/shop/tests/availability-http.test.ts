@@ -4,6 +4,8 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { chromium, expect as browserExpect, type Browser, type Page } from '@playwright/test';
+import { customerAdvancedOrderProjection, orderPaymentChannels } from 'shared/src/advanced-orders';
+import advancedFixtures from '../../../packages/shared/contracts/advanced-order.fixtures.json';
 import { listenOnUsablePort } from './helpers/mock-server-port';
 
 let core: Server;
@@ -24,13 +26,32 @@ const quoteId = 'a32a869a-83b9-4bfd-90b4-bbf287248cb6';
 const confirmationDigest = 'a'.repeat(64);
 const address = { firstName: 'Retained', lastName: 'Buyer', phone: '+1-555-0100', addressLine1: '1 Real HTTP Road', addressLine2: '', city: 'Boston', state: 'MA', postalCode: '02101', country: 'US' };
 const orders: Array<{ id: string; owner: string }> = [];
-const sessionOrders: string[] = [];
+const paymentRequests: Array<{ path: string; orderId: string; paymentMethod?: string }> = [];
+const formalQuotes: unknown[] = [];
 let arrivals = new Set<string>();
 let releaseProfiles: (() => void) | undefined;
 let profileLatch: Promise<void> | undefined;
 const product = { id: 'cm8abcdefghijklmnopqrstuv', slug: 'fixture-product', name: 'Fixture product', description: null, categoryName: null, categorySlug: null, requiresShipping: true, price: 10, stock: 20, images: [], variants: [{ id: 'cm7abcdefghijklmnopqrstuv', name: 'Standard', skuCode: 'SKU', salePrice: 10, stock: 20, attributes: null }] };
+const orderLine = { id: 'fixture-order-line', productId: product.id, variantId: product.variants[0].id, productName: product.name, unitPrice: 10, quantity: 3, totalPrice: 30 };
+const units = Array.from({ length: orderLine.quantity }, (_, index) => ({
+  unitId: `fixture-unit-${index + 1}`, orderItemId: orderLine.id, ordinal: index + 1, kind: 'PHYSICAL', status: 'WAITING_FUNDS', revision: 0,
+  grossMinor: '1000', discountMinor: '0', merchandiseNetMinor: '1000', itemTaxMinor: '0',
+  refundableMerchandiseMinor: '0', refundableItemTaxMinor: '0', eligibility: { start: false, retry: false, allocateShipment: false },
+}));
+const orderProgress = customerAdvancedOrderProjection.parse({
+  orderId, currency: 'USD', evidence: 'UNIT_LEVEL', units, shipments: [], paymentAttempts: [],
+  lines: [{ orderItemId: orderLine.id, productId: orderLine.productId, variantId: orderLine.variantId, quantity: orderLine.quantity,
+    counts: { WAITING_FUNDS: units.length }, unitIds: units.map(unit => unit.unitId) }],
+  dimensions: { payment: { status: 'PENDING', deadline: null }, fulfillment: { counts: { WAITING_FUNDS: units.length }, total: units.length },
+    logistics: { shipmentCount: 0, shippedUnits: 0, deliveredUnits: 0 }, refund: { completedMinor: '0', reservedMinor: '0', refundableMinor: '0' } },
+});
+const paymentChannels = orderPaymentChannels.parse({
+  orderId, currency: 'USD', deadline: null,
+  channels: [{ pluginSlug: 'manual', displayName: 'Manual payment', eligible: true, reason: null }],
+  ...advancedFixtures.orderPaymentChannelCases.beforeAttempt,
+});
 function cartFor(name: string, count: number) { return { id: 'fixture-cart', revision: '1', items: [{ id: 'cm6abcdefghijklmnopqrstuv', productId: product.id, variantId: product.variants[0].id, productName: `${name} private cart`, variantName: 'Standard', requiresShipping: true, price: 10, quantity: count, maxQuantity: 20, subtotal: count * 10 }], itemCount: count, subtotal: count * 10 }; }
-function orderFor(id: string) { return { id, orderNumber: 'JF-20261005-0001', createdAt: '2026-10-05T00:00:00Z', status: 'PENDING', paymentStatus: 'PENDING', paymentInstructions: null, paymentSessionId: null, items: [], shippingAddress: address, currency: 'USD', subtotalAmount: 30, shippingAmount: 0, taxAmount: 0, totalAmount: 30, taxInclusive: false, shippingMethod: { label: 'Free shipping' }, shipments: [], cancelReason: null, cancelledAt: null, unpaidExpiresAt: null }; }
+function orderFor(id: string) { return { id, orderNumber: 'JF-20261005-0001', createdAt: '2026-10-05T00:00:00Z', status: 'PENDING', paymentStatus: 'PENDING', paymentInstructions: null, paymentSessionId: null, items: [orderLine], shippingAddress: address, currency: 'USD', subtotalAmount: 30, shippingAmount: 0, taxAmount: 0, totalAmount: 30, taxInclusive: false, shippingMethod: { label: 'Free shipping' }, shipments: [], cancelReason: null, cancelledAt: null, unpaidExpiresAt: null }; }
 const calls: Array<{ path: string; authorization?: string }> = [];
 
 beforeAll(async () => {
@@ -49,7 +70,12 @@ beforeAll(async () => {
         send({ access_token: found.token, refresh_token: 'FIXTURE_REFRESH', expires_in: 3600 }); return;
       }
       if ((deniedPath === path && (req.method !== 'GET' || path === '/api/v1/auth/verify-email')) || (sessionFailure && path === '/api/v1/payments/create-session')) {
-        if (path === '/api/v1/payments/create-session') { let raw = ''; for await (const chunk of req) raw += chunk; sessionOrders.push(JSON.parse(raw).orderId); sessionFailure = false; }
+        if (path === '/api/v1/payments/create-session') {
+          let raw = ''; for await (const chunk of req) raw += chunk;
+          const { orderId, paymentMethod } = JSON.parse(raw);
+          paymentRequests.push({ path, orderId, paymentMethod });
+          sessionFailure = false;
+        }
         res.writeHead(status, { 'Content-Type': 'application/json', 'Retry-After': path.includes('create-session') ? '1' : '30' });
         res.end(JSON.stringify({ success: false, error: { code: status === 429 ? 'RATE_LIMITED' : 'SHARED_PROTECTION_UNAVAILABLE' } })); return;
       }
@@ -67,11 +93,20 @@ beforeAll(async () => {
       if (path === '/api/v1/cart') { send(user ? cartFor(user.username, user.count) : null, user ? 200 : 401); return; }
       if (path === '/api/v1/account/addresses') { send({ revision: '0', defaultAddressId: null, items: [] }); return; }
       if (path === '/api/v1/orders') { send({ items: orders.filter((order) => order.owner === user?.token).map((order) => orderFor(order.id)), page: 1, totalPages: 1, total: orders.length }); return; }
-      if (path === `/api/v1/orders/${orderId}`) { send(orderFor(orderId)); return; }
+      if (path === `/api/v1/orders/${orderId}` || path === `/api/v1/orders/${orderId}/advanced` || path === `/api/v1/payments/orders/${orderId}/channels`) {
+        const owned = !!user && orders.some(order => order.id === orderId && order.owner === user.token);
+        if (!owned) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: { code: 'NOT_FOUND' } })); return;
+        }
+        send(path.endsWith('/channels') ? paymentChannels : path.endsWith('/advanced') ? orderProgress : orderFor(orderId)); return;
+      }
       if (path === '/api/v1/checkout/quote') { send({ currency: 'USD', subtotal: '30.00', shippingOptions: [{ id: 'free', label: 'Free shipping', amount: '0.00' }], paymentMethods: [{ providerSlug: 'manual', displayName: 'Manual payment' }], tax: '0.00', total: '30.00' }); return; }
       if (path === '/api/v1/checkout/quotes' && req.method === 'POST') {
         let raw = ''; for await (const chunk of req) raw += chunk;
-        expect(JSON.parse(raw).source).toEqual({ type: 'CART', cartId: 'fixture-cart', revision: '1' });
+        const purchase = JSON.parse(raw);
+        formalQuotes.push(purchase);
+        expect(purchase.source).toEqual({ type: 'CART', cartId: 'fixture-cart', revision: '1' });
         send({ quoteId, confirmationDigest, expiresAt: new Date(Date.now() + 60_000).toISOString(), currency: 'USD', lines: [
           { productId: product.id, variantId: product.variants[0].id, quantity: user!.count, unitPriceMinor: '1000', discountMinor: '0', taxMinor: '0' },
         ], totals: { subtotalMinor: '3000', discountMinor: '0', shippingMinor: '0', taxMinor: '0', totalMinor: '3000', taxInclusive: false },
@@ -84,7 +119,12 @@ beforeAll(async () => {
         orders.push({ id: orderId, owner: user!.token });
         send({ order: orderFor(orderId), replayed: false }, 201); return;
       }
-      if (path === '/api/v1/payments/create-session' || path === '/api/v1/payments/resume') { let raw = ''; for await (const chunk of req) raw += chunk; sessionOrders.push(JSON.parse(raw).orderId); send({ action: { type: 'instructions' } }); return; }
+      if (path === '/api/v1/payments/create-session' || path === '/api/v1/payments/resume') {
+        let raw = ''; for await (const chunk of req) raw += chunk;
+        const { orderId, paymentMethod } = JSON.parse(raw);
+        paymentRequests.push({ path, orderId, paymentMethod });
+        send({ action: { type: 'instructions' } }); return;
+      }
       send(null, 404); return;
     }
     if (refreshOnly && path !== '/api/v1/auth/refresh') {
@@ -210,7 +250,7 @@ async function quotePage(page: Page) {
 
 it('G2 real checkout recovers after a 429 or 503 payment session using the existing order', async () => {
   for (const failure of [429, 503]) {
-    orders.length = 0; sessionOrders.length = 0;
+    orders.length = 0; paymentRequests.length = 0; formalQuotes.length = 0;
     const page = await signedInPage();
     try {
       await quotePage(page);
@@ -218,21 +258,36 @@ it('G2 real checkout recovers after a 429 or 503 payment session using the exist
       await page.getByRole('radio', { name: /Free shipping/ }).check();
       await page.getByRole('radio', { name: 'Manual payment' }).check();
       await page.getByRole('button', { name: 'Review purchase', exact: true }).click();
+      await browserExpect(page.getByRole('region', { name: 'Review purchase', exact: true })).toBeVisible();
+      expect(formalQuotes).toHaveLength(1);
+      expect(orders).toHaveLength(0);
+      expect(paymentRequests).toHaveLength(0);
+      expect(formalQuotes[0]).toMatchObject({
+        shippingAddress: { type: 'INLINE', address: { firstName: address.firstName, addressLine1: address.addressLine1, country: address.country } },
+        shippingOptionId: 'free', paymentMethod: 'manual',
+      });
       status = failure; sessionFailure = true;
       await page.getByRole('button', { name: /^Pay /, exact: false }).click();
       await browserExpect(page.getByRole('main').getByRole('alert')).toContainText(failure === 429 ? 'Too many requests' : 'Shop temporarily unavailable');
       expect(orders).toHaveLength(1);
-      expect(sessionOrders).toEqual([orderId]);
-      await browserExpect(page.getByLabel('First name')).toHaveValue(address.firstName);
+      const expectedPayment = { path: '/api/v1/payments/create-session', orderId, paymentMethod: 'manual' };
+      expect(paymentRequests).toEqual([expectedPayment]);
+      await browserExpect(page.getByLabel('First name', { exact: true })).toHaveCount(0);
       await page.getByRole('link', { name: 'View order', exact: true }).click();
       await browserExpect(page).toHaveURL(new RegExp(`/en/account/orders/${orderId}$`));
-      expect(sessionOrders).toEqual([orderId]);
-      await page.getByRole('button', { name: 'Continue payment', exact: true }).click();
+      await browserExpect(page.getByText(new RegExp(address.addressLine1))).toBeVisible();
+      expect(paymentRequests).toEqual([expectedPayment]);
+      // The availability rejection occurred before an attempt existed. Core offers an
+      // eligible channel on this order, not an existing session to recover.
+      await browserExpect(page.getByRole('button', { name: 'Continue payment', exact: true })).toHaveCount(0);
+      await page.getByRole('radio', { name: 'Manual payment', exact: true }).check();
+      await page.getByRole('button', { name: 'Pay with selected channel', exact: true }).click();
       await browserExpect(page).toHaveURL(new RegExp(`/en/checkout/complete\\?order=${orderId}$`));
       const response = await page.request.get(`${shop}/bff/orders`);
       expect((await response.json()).data.items).toHaveLength(1);
       expect(orders).toHaveLength(1);
-      expect(sessionOrders).toEqual([orderId, orderId]);
+      expect(formalQuotes).toHaveLength(1);
+      expect(paymentRequests).toEqual([expectedPayment, expectedPayment]);
     } finally { await page.close(); }
   }
 }, 180000);
@@ -270,7 +325,7 @@ it.each(['account-management', 'auth-form', 'auth-links', 'cart-view', 'checkout
         await page.getByRole('button', { name: 'Get shipping options' }).click();
         await browserExpect(page.getByRole('main').getByRole('alert')).toContainText(failure === 429 ? 'Too many requests' : 'Shop temporarily unavailable');
         await browserExpect(page.getByLabel('First name', { exact: true })).toHaveValue(address.firstName);
-        deniedPath = ''; await page.reload();
+        deniedPath = ''; await quotePage(page);
         await page.getByRole('button', { name: 'Get shipping options' }).click();
         await browserExpect(page.getByRole('radio', { name: /Free shipping/ })).toBeVisible();
         deniedPath = '/api/v1/checkout/quote';
@@ -279,6 +334,8 @@ it.each(['account-management', 'auth-form', 'auth-links', 'cart-view', 'checkout
         await browserExpect(page.getByRole('radio', { name: /Free shipping/ })).toHaveCount(0);
         await browserExpect(page.getByLabel('First name', { exact: true })).toHaveValue(address.firstName);
       } else if (component === 'order-detail') {
+        orders.length = 0;
+        orders.push({ id: orderId, owner: users.get('alice@example.test')!.token });
         await page.goto(`${shop}/en/account/orders/${orderId}`); deniedPath = `/api/v1/orders/${orderId}/cancel`;
         await page.getByRole('button', { name: 'Cancel order', exact: true }).click();
         await page.getByRole('combobox', { name: 'Reason', exact: true }).selectOption('other');

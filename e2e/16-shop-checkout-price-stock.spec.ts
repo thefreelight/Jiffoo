@@ -79,16 +79,46 @@ test('stock limit and changed price require a fresh checkout confirmation', asyn
     await shop.getByRole('radio', { name: 'Manual payment' }).check();
     await captureS4State(shop, 'checkout-ready');
 
+    const paymentStarts: string[] = [];
+    shop.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/bff/payments/create-session') {
+        paymentStarts.push(request.url());
+      }
+    });
+    const review = shop.getByRole('region', { name: 'Review purchase', exact: true });
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    const oldAmount = review.getByRole('button', { name: 'Pay $10.00', exact: true });
+    await expect(oldAmount).toBeVisible();
+    expect(paymentStarts).toHaveLength(0);
+
     await page.getByRole('spinbutton', { name: /^Price:/ }).first().fill('15.00');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Product saved.', { exact: true })).toHaveCount(1);
-    await shop.getByRole('button', { name: /^Pay /, exact: false }).click();
-    await expect(shop.getByText('The total is now $15.00. Confirm before paying.', { exact: true })).toHaveText('The total is now $15.00. Confirm before paying.');
+
+    const rejectedConfirmation = shop.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/bff/checkout/confirm');
+    await oldAmount.click();
+    const rejected = await rejectedConfirmation;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: { code: 'QUOTE_CHANGED' } });
+    await expect(review.getByRole('alert')).toHaveText('Price changed. Review the new total and confirm again.');
+    await expect(oldAmount).toHaveCount(0);
+    expect(paymentStarts).toHaveLength(0);
+    await review.getByRole('button', { name: 'Refresh quote', exact: true }).click();
+    await expect(shop.getByRole('main').getByRole('alert')).toHaveText('Price changed. Review the new total and confirm again.');
+    await shop.getByRole('button', { name: 'Get shipping options', exact: true }).click();
+    await shop.getByRole('radio', { name: /Free shipping/i }).check();
     await expect(shop.getByRole('status', { name: 'Total $15.00' })).toBeVisible();
+    await shop.getByRole('radio', { name: 'Manual payment', exact: true }).check();
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    const newAmount = review.getByRole('button', { name: 'Pay $15.00', exact: true });
+    await expect(newAmount).toBeVisible();
     await captureS4State(shop, 'checkout-changed');
-    await shop.getByRole('button', { name: 'Confirm new total and pay $15.00', exact: true }).click();
+    expect(paymentStarts).toHaveLength(0);
+    await newAmount.click();
     await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
+    expect(paymentStarts).toHaveLength(1);
     await expect(shop.getByRole('heading', { name: 'Payment instructions' })).toBeVisible();
     await expect(shop.getByText('Pay manually.')).toBeVisible();
   } finally {

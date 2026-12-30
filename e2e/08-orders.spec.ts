@@ -42,7 +42,9 @@ test('record payment, ship a Shop checkout order, and resend its notification', 
     await expect(shop.getByText('Tax (Tax added)', { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(shop.getByRole('status', { name: 'Total $39.98' })).toBeVisible();
     await shop.getByRole('radio', { name: 'Manual payment' }).check();
-    await shop.getByRole('button', { name: /^Pay /, exact: false }).click();
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    await shop.getByRole('region', { name: 'Review purchase', exact: true })
+      .getByRole('button', { name: 'Pay $39.98', exact: true }).click();
     await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
     await expect(shop.getByRole('heading', { name: 'Payment instructions' })).toBeVisible();
     await expect(shop.getByText('Pay manually.')).toBeVisible();
@@ -79,8 +81,10 @@ test('record payment, ship a Shop checkout order, and resend its notification', 
     const download = await downloadPromise, file = await download.path();
     expect(file).toBeTruthy();
     const exported = await readFile(file!, 'utf8');
-    expect(exported.split('\r\n')[0]).toBe('\uFEFFOrder number,Placed at,Time zone,Status,Payment status,Payment review pending,Customer email,Customer name,Item count,Item quantity,Subtotal,Shipping,Tax,Tax inclusive,Total,Currency,Payment method,Recipient name,Phone,Address line 1,Address line 2,City,State / province,Postal code,Country,Carrier,Tracking number,Shipped at');
-    expect(exported).toContain(orderNumber);
+    const [header, row] = exported.split('\r\n');
+    expect(header).toBe('\uFEFFOrder number,Placed at,Time zone,Status,Payment status,Payment review pending,Customer email,Customer name,Item count,Item quantity,Subtotal,Shipping,Tax,Tax inclusive,Total,Currency,Payment method,Recipient name,Phone,Address line 1,Address line 2,City,State / province,Postal code,Country,Carrier,Tracking number,Shipped at,Classification');
+    expect(row).toContain(orderNumber);
+    expect(row).toMatch(/,NORMAL$/);
     const listUrl = page.url();
     await page.getByRole('link', { name: 'View order ' + orderNumber, exact: true }).click();
     await page.getByRole('link', { name: '← Orders', exact: true }).click();
@@ -133,13 +137,8 @@ test('record payment, ship a Shop checkout order, and resend its notification', 
     await expect(page).toHaveURL(filteredUrl);
     const cancelled = await shop.request.post(`/bff/orders/${companionId!}/cancel`, { headers: { origin: 'http://127.0.0.1:3003' }, data: { cancelReason: 'E2E companion cleanup' } });
     expect(cancelled.ok(), await cancelled.text()).toBe(true);
-    expect((await cancelled.json()).data.orderNumber).toBe(companionNumber!);
-    const cleanup = getTestPrisma();
-    try {
-      await cleanup.notification.deleteMany({ where: { relatedType: 'order', relatedId: companionId! } });
-      await cleanup.order.delete({ where: { id: companionId! } });
-    }
-    finally { await disconnectDatabase(); }
+    // Keep the cancelled purchase evidence for customer order counts without retaining its stock reservation.
+    expect((await cancelled.json()).data).toMatchObject({ orderNumber: companionNumber!, status: 'CANCELLED' });
     await page.goto(`/en/orders/${orderId}`);
     await page.getByRole('button', { name: 'Copy order number', exact: true }).click();
     await expect(page.getByText(new RegExp('^Order\\s*' + orderNumber + '\\s*Copied$')).getByText('Copied', { exact: true })).toBeVisible();
@@ -160,26 +159,43 @@ test('record payment, ship a Shop checkout order, and resend its notification', 
     await captureOrderDetail(page, 'processing');
     await page.getByRole('heading', { name: 'Order history', exact: true }).scrollIntoViewIfNeeded();
     await expect(page.getByRole('button', { name: 'Copy order number', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Ship order', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Ship order' }).click();
-    await page.getByRole('textbox', { name: 'Carrier' }).fill('E2E Carrier');
-    await page.getByRole('textbox', { name: 'Tracking number' }).fill('E2E-TRACK-001');
-    await page.getByRole('button', { name: 'Ship order' }).click();
-    await expect(page.getByText('Shipped', { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: 'Copy tracking number', exact: true }).click();
-    await expect(page.getByLabel('Shipping', { exact: true }).getByText('Copied', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Track shipment (opens in 17TRACK)', exact: true })).toHaveAttribute('href', 'https://t.17track.net/en#nums=E2E-TRACK-001');
+    const fulfillment = page.getByRole('region', { name: 'Fulfillment operations', exact: true });
+    const progress = page.getByRole('region', { name: 'Order progress', exact: true });
+    const shipping = page.getByRole('region', { name: 'Shipping', exact: true });
+    await fulfillment.getByRole('combobox', { name: 'Fulfillment operations', exact: true })
+      .selectOption({ label: 'Create package' });
+    await fulfillment.getByRole('checkbox', { name: 'E2E Product #1', exact: true }).check();
+    await fulfillment.getByRole('checkbox', { name: 'E2E Product #2', exact: true }).check();
+    await fulfillment.getByRole('button', { name: 'Confirm selection', exact: true }).click();
+    await expect(progress.getByText('1 · Units shipped 0 · Units delivered 0', { exact: true })).toBeVisible();
+    await shipping.getByRole('button', { name: 'Dispatch shipment', exact: true }).click();
+    const dispatch = shipping.getByRole('form', { name: 'Dispatch shipment', exact: true });
+    await dispatch.getByRole('textbox', { name: 'Carrier', exact: true }).fill('E2E Carrier');
+    await dispatch.getByRole('textbox', { name: 'Tracking number', exact: true }).fill('E2E-TRACK-001');
+    await dispatch.getByRole('button', { name: 'Confirm · Dispatch shipment', exact: true }).click();
+    await expect(shipping.getByText('Shipped', { exact: true })).toBeVisible();
+    await expect(progress.getByText('1 · Units shipped 2 · Units delivered 0', { exact: true })).toBeVisible();
+    await shipping.getByRole('button', { name: 'Copy tracking number', exact: true }).click();
+    await expect(shipping.getByText('Copied', { exact: true })).toBeVisible();
+    await expect(shipping.getByRole('link', { name: 'Track shipment (opens in 17TRACK)', exact: true })).toHaveAttribute('href', 'https://t.17track.net/en#nums=E2E-TRACK-001');
     await captureOrderDetail(page, 'shipped');
     if (process.env.VISUAL_SET) {
       const shipment = await shopContext.newPage();
       try {
         await shipment.goto(`/en/account/orders/${orderId}`);
-        await expect(shipment.getByText('Shipped', { exact: true })).toBeVisible();
-        await expect(shipment.getByText('E2E-TRACK-001', { exact: true })).toBeVisible();
+        const parcel = shipment.getByRole('listitem').filter({
+          has: shipment.getByRole('heading', { name: 'Package 1', exact: true }),
+        });
+        await expect(parcel.getByText('Shipped', { exact: true })).toBeVisible();
+        await expect(parcel.getByText('E2E-TRACK-001', { exact: true })).toBeVisible();
         await captureS4State(shipment, 'order-shipped');
       } finally { await shipment.close(); }
     }
-    await page.getByRole('button', { name: 'Mark as delivered' }).click();
+    await shipping.getByRole('button', { name: 'Mark shipment delivered', exact: true }).click();
+    await shipping.getByRole('form', { name: 'Mark shipment delivered', exact: true })
+      .getByRole('button', { name: 'Confirm · Mark shipment delivered', exact: true }).click();
+    await expect(shipping.getByText('Delivered', { exact: true })).toBeVisible();
+    await expect(progress.getByText('1 · Units shipped 2 · Units delivered 2', { exact: true })).toBeVisible();
     await expect(page.getByText('Delivered', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Delivered', { exact: true }).first()).toHaveCSS('flex-shrink', '0');
     await page.goto('/en/notifications');
@@ -195,9 +211,14 @@ test('record payment, ship a Shop checkout order, and resend its notification', 
     await expect(shop.getByText('Pay manually.')).toHaveCount(0);
     await shop.getByRole('link', { name: 'View order' }).click();
     await expect(shop.getByRole('heading', { name: 'Order details' })).toBeVisible();
-    await expect(shop.getByText('Delivered', { exact: true })).toBeVisible();
+    const parcel = shop.getByRole('listitem').filter({
+      has: shop.getByRole('heading', { name: 'Package 1', exact: true }),
+    });
+    await expect(parcel.getByText('Delivered', { exact: true })).toBeVisible();
+    await expect(shop.getByRole('region', { name: 'Fulfillment progress', exact: true })
+      .getByText(/^E2E Product.* · 2\/2 Delivered$/)).toBeVisible();
     await expect(shop.getByText('Paid', { exact: true })).toBeVisible();
-    await expect(shop.getByText('E2E-TRACK-001')).toBeVisible();
+    await expect(parcel.getByText('E2E-TRACK-001', { exact: true })).toBeVisible();
     await captureS4State(shop, 'order-shipment');
   } finally {
     await shopContext.close();

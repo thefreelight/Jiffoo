@@ -50,7 +50,8 @@ test('J Admin edits manual payment configuration and a new customer order displa
     await shop.getByRole('button', { name: 'Get shipping options' }).click();
     await shop.getByRole('radio', { name: /Free shipping/i }).check();
     await shop.getByRole('radio', { name: 'Manual payment' }).check();
-    await shop.getByRole('button', { name: /^Pay /, exact: false }).click();
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    await shop.getByRole('region', { name: 'Review purchase', exact: true }).getByRole('button', { name: /^Pay / }).click();
     await expect(shop.getByText(updated, { exact: true })).toBeVisible();
   } finally {
     await instructions.fill(previousInstructions.trim() || 'Pay manually.');

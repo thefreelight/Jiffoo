@@ -143,6 +143,16 @@ async function register(fixture: Fixture) {
   await openCheckout(shop);
 }
 
+function purchaseWrites(shop: Page) {
+  const writes: string[] = [];
+  shop.on('request', request => {
+    if (request.method() !== 'POST') return;
+    const path = new URL(request.url()).pathname;
+    if (path === '/bff/checkout/confirm' || path === '/bff/payments/create-session') writes.push(path);
+  });
+  return writes;
+}
+
 async function cleanup(fixture: Fixture) {
   try {
     if (fixture.orderId) {
@@ -166,10 +176,20 @@ test('B warns for a pending payment, Cancel preserves enablement and Disable any
   const fixture = await setupFixture(page, request, newObservedContext);
   try {
     await register(fixture);
-    await fixture.shop.getByRole('button', { name: /^Pay /, exact: false }).click();
-    await expect(fixture.shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
-    fixture.orderId = new URL(fixture.shop.url()).searchParams.get('order');
+    const { shop } = fixture;
+    const writes = purchaseWrites(shop);
+    const review = shop.getByRole('region', { name: 'Review purchase', exact: true });
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    await review.getByRole('button', { name: /^Pay / }).click();
+    await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
+    fixture.orderId = new URL(shop.url()).searchParams.get('order');
     expect(fixture.orderId).toBeTruthy();
+    expect(writes).toEqual(['/bff/checkout/confirm', '/bff/payments/create-session']);
+
+    await openCheckout(shop);
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    const stalePay = review.getByRole('button', { name: /^Pay / });
+    await expect(stalePay).toBeVisible();
     await page.getByRole('button', { name: 'Disable' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Disable payment method?' });
     await expect(dialog).toContainText('1 orders awaiting payment use Fixture payment.');
@@ -179,21 +199,27 @@ test('B warns for a pending payment, Cancel preserves enablement and Disable any
     await page.getByRole('button', { name: 'Disable' }).click();
     await dialog.getByRole('button', { name: 'Disable anyway' }).click();
     await expect(page.getByRole('button', { name: 'Enable' })).toBeVisible();
-    await fixture.shop.goto('/en/products');
-    await fixture.shop.getByRole('searchbox', { name: 'Search products' }).fill('E2E Product');
-    await fixture.shop.getByRole('button', { name: 'Search', exact: true }).click();
-    await fixture.shop.getByRole('link', { name: /E2E Product/ }).click();
-    await fixture.shop.getByRole('button', { name: 'Add to cart' }).click();
-    await fixture.shop.getByRole('link', { name: 'Checkout', exact: true }).click();
-    await fixture.shop.getByLabel('First name').fill('Isolation');
-    await fixture.shop.getByLabel('Last name').fill('Buyer');
-    await fixture.shop.getByLabel('Phone').fill('+1-555-0128');
-    await fixture.shop.getByLabel('Address line 1').fill('28 Test Street');
-    await fixture.shop.getByRole('textbox', { name: 'City', exact: true }).fill('San Francisco');
-    await fixture.shop.getByRole('combobox', { name: 'Country', exact: true }).selectOption({ label: 'United States' });
-    await fixture.shop.getByRole('button', { name: 'Get shipping options' }).click();
-    await fixture.shop.getByRole('radio', { name: /Free shipping/i }).check();
-    await expect(fixture.shop.getByRole('radio', { name: 'Fixture payment' })).toHaveCount(0);
+
+    const rejectedConfirmation = shop.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/bff/checkout/confirm');
+    await stalePay.click();
+    const rejected = await rejectedConfirmation;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: { code: 'QUOTE_CHANGED' } });
+    await review.getByRole('button', { name: 'Refresh quote', exact: true }).click();
+    await expect(shop.getByRole('main').getByRole('alert')).toHaveText('Price changed. Review the new total and confirm again.');
+    await shop.getByRole('button', { name: 'Get shipping options' }).click();
+    await shop.getByRole('radio', { name: /Free shipping/i }).check();
+    await expect(shop.getByRole('radio', { name: 'Manual payment', exact: true })).toBeVisible();
+    await expect(shop.getByRole('radio', { name: 'Fixture payment', exact: true })).toHaveCount(0);
+    expect(writes).toEqual(['/bff/checkout/confirm', '/bff/payments/create-session', '/bff/checkout/confirm']);
+
+    await shop.goto('/en/account/orders');
+    const orderDetails = shop.getByRole('link', { name: /^View details/ }).filter({ visible: true });
+    await expect(orderDetails).toHaveCount(1);
+    await orderDetails.click();
+    await expect(shop).toHaveURL(new RegExp(`/en/account/orders/${fixture.orderId}$`));
+    await expect(shop.getByRole('heading', { name: 'Order details', exact: true })).toBeVisible();
   } finally {
     await cleanup(fixture);
   }
@@ -204,14 +230,22 @@ test('C stale checkout shows the unavailable payment message, refreshes methods 
   const fixture = await setupFixture(page, request, newObservedContext);
   try {
     await register(fixture);
+    const writes = purchaseWrites(fixture.shop);
     await page.getByRole('button', { name: 'Disable' }).click();
     await expect(page.getByRole('alertdialog', { name: 'Disable payment method?' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Enable' })).toBeVisible();
-    await fixture.shop.getByRole('button', { name: /^Pay /, exact: false }).click();
+    const quoteFailure = fixture.shop.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/bff/checkout/quotes');
+    await fixture.shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    const rejected = await quoteFailure;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: { code: 'PAYMENT_METHOD_UNAVAILABLE' } });
+    expect(writes).toEqual([]);
     await expect(fixture.shop.getByText('This payment method is temporarily unavailable', { exact: true })).toBeVisible();
     await captureS4State(fixture.shop, 'checkout-payment-unavailable');
     await expect(fixture.shop.getByRole('radio', { name: 'Fixture payment' })).toHaveCount(0);
     await captureReview(fixture.shop, 'disabled-plugin-review', 'disabled-plugin-checkout-message');
+    expect(writes).toEqual([]);
     await fixture.shop.goto('/en/account/orders');
     await expect(fixture.shop.getByRole('link', { name: /^View details/ })).toHaveCount(0);
   } finally {

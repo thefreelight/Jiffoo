@@ -42,7 +42,8 @@ test('refund before shipment restores stock and notifies the customer', async ({
     await shop.getByRole('button', { name: 'Get shipping options' }).click();
     await shop.getByRole('radio', { name: /Free shipping/i }).check();
     await shop.getByRole('radio', { name: 'Manual payment' }).check();
-    await shop.getByRole('button', { name: /^Pay /, exact: false }).click();
+    await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    await shop.getByRole('region', { name: 'Review purchase', exact: true }).getByRole('button', { name: /^Pay / }).click();
     await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/);
     const id = new URL(shop.url()).searchParams.get('order');
     expect(id).toBeTruthy();

@@ -182,8 +182,12 @@ export function CheckoutView({ cart, locale, address: initialAddress, countries,
       const body = await result.json();
       if (!result.ok || !body.success) {
         showFieldErrors(body);
-        if (['QUOTE_CHANGED', 'OUT_OF_STOCK'].includes(body.error?.code)) await refreshCart();
-        else setError(t.genericError);
+        const code = body.error?.code;
+        if (['QUOTE_CHANGED', 'OUT_OF_STOCK'].includes(code)) await refreshCart();
+        else if (code === 'PAYMENT_METHOD_UNAVAILABLE') {
+          setPaymentMethod('');
+          if (await requestQuote(shippingOptionId || undefined)) setError(t.paymentUnavailable);
+        } else setError(t.genericError);
         return;
       }
       const review = body.data as FormalQuote;

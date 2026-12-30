@@ -154,7 +154,8 @@ test('M typed purge blocks unfinished payments and keeps payment order history r
     await shop.getByLabel('First name').fill('Removal'); await shop.getByLabel('Last name').fill('Buyer'); await shop.getByLabel('Phone').fill('+1-555-0132'); await shop.getByLabel('Address line 1').fill('32 Test Street');
     await shop.getByRole('textbox', { name: 'City', exact: true }).fill('San Francisco'); await shop.getByLabel('State / province').fill('CA'); await shop.getByLabel('Postal code').fill('94105');
     await shop.getByRole('combobox', { name: 'Country', exact: true }).selectOption({ label: 'United States' }); await shop.getByRole('button', { name: 'Get shipping options' }).click();
-    await shop.getByRole('radio', { name: /Free shipping/i }).check(); await shop.getByRole('radio', { name: 'Removal payment', exact: true }).check(); await shop.getByRole('button', { name: /^Pay /, exact: false }).click();
+    await shop.getByRole('radio', { name: /Free shipping/i }).check(); await shop.getByRole('radio', { name: 'Removal payment', exact: true }).check(); await shop.getByRole('button', { name: 'Review purchase', exact: true }).click();
+    await shop.getByRole('region', { name: 'Review purchase', exact: true }).getByRole('button', { name: /^Pay / }).click();
     await expect(shop).toHaveURL(/\/en\/checkout\/complete\?order=/); const orderId = new URL(shop.url()).searchParams.get('order')!;
     for (const locale of ['en', 'zh-Hans'] as const) {
       if (locale === 'en') await uninstall(page); else { await page.goto(`/${locale}/plugins`); await page.getByRole('tab', { name: labels[locale].removed, exact: true }).click(); }

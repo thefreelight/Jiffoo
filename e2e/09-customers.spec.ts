@@ -25,6 +25,12 @@ test('customer filters, real order totals, navigation, rename, status, protected
   try {
     const customer = await db.user.findUniqueOrThrow({ where: { email: customerEmail } });
     const orders = await db.order.findMany({ where: { userId: customer.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    expect(orders, 'The order journey supplies a delivered paid order and a retained cancelled companion').toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ orderNumber: expect.stringMatching(/^JF-/), status: 'DELIVERED', paymentStatus: 'PAID' }),
+        expect.objectContaining({ orderNumber: expect.stringMatching(/^SHOP-/), status: 'CANCELLED' }),
+      ]),
+    );
     const paid = orders.filter(order => order.paymentStatus === 'PAID' && !['CANCELLED', 'REFUNDED'].includes(order.status)).reduce((sum, order) => sum + Number(order.totalAmount), 0);
     const settings = await db.systemSettings.findFirstOrThrow();
     const timezone = String((settings.settings as Record<string, unknown>)['localization.timezone'] ?? 'UTC');

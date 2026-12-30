@@ -140,7 +140,8 @@ async function placeOrder(page: Page) {
   await page.getByRole('radio', { name: /Free shipping/i }).check();
   await page.getByRole('radio', { name: 'Manual payment', exact: true }).check();
   const claim = nextClaim(page);
-  await page.getByRole('button', { name: /^Pay / }).click();
+  await page.getByRole('button', { name: 'Review purchase', exact: true }).click();
+  await page.getByRole('region', { name: 'Review purchase', exact: true }).getByRole('button', { name: /^Pay / }).click();
   await expect(page.getByRole('heading', { name: 'Payment instructions', exact: true })).toBeVisible();
   await checkClaim(await claim, true);
   const id = new URL(page.url()).searchParams.get('order');
