@@ -7,7 +7,7 @@
   "apps/api/builtin-plugins/manual-fulfillment/manifest.json": "2f9c4d991917b8ee2a7dd68f462a60bbd1c0fe01797299ddae8c536821fe5f3a",
   "apps/api/builtin-plugins/manual-payment/index.js": "700cfe3b49594fc064b992205660e09535d27ddceae42b5ea8d31569ed0283a7",
   "apps/api/builtin-plugins/manual-payment/manifest.json": "760115e0e5f5cafaaa0aa70e0ff1969545b124b3688db2451ea5862e34b61337",
-  "apps/api/builtin-plugins/tsconfig.json": "eddd263711ce3f5713e7d1c3e6b44a616fd46a99d8077243eb17479cec5769fe",
+  "apps/api/builtin-plugins/tsconfig.json": "e02d69a1e61a74d284f5731691da42c1bc2505fa9aa57f620b6ad684dce09d85",
   "apps/api/builtin-plugins/zero-tax/index.js": "3adce821a47e394565bbac195c05ccbee4a7594cb100914c08229a52da1e9256",
   "apps/api/builtin-plugins/zero-tax/manifest.json": "413d740969d2410265dd76bb1b2172a14198024506e3631d7eb7bd5f7d02919a",
   "apps/api/builtin-themes/default-admin/theme.json": "0ca2bd7eb9825ed8480c047db349634c35d90046e91bbee49b1e1dddda418ddb",
