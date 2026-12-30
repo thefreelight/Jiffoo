@@ -73,6 +73,7 @@ export const PLUGIN_CONTRACT_VERSIONS = {
   shipping: 1,
   tax: 1,
   fulfillment: 1,
+  digitalDelivery: 1,
   notification: 3,
   identity: 1,
   attribution: 1,
@@ -85,7 +86,7 @@ export type PluginContractName = keyof typeof PLUGIN_CONTRACT_VERSIONS;
 export type PluginContractDeclaration = { name: 'payment'; version: 2 }
   | { name: 'shipping' | 'tax' | 'fulfillment' | 'refund'; version: 1 }
   | { name: 'notification'; version: 3 }
-  | { name: 'identity' | 'attribution' | 'promotion'; version: 1 };
+  | { name: 'identity' | 'attribution' | 'promotion' | 'digitalDelivery'; version: 1 };
 
 export type PluginDatabaseJson = null | boolean | number | string | readonly PluginDatabaseJson[] | { readonly [key: string]: PluginDatabaseJson };
 export type PluginDatabaseParameter = PluginDatabaseJson | Date | Uint8Array;

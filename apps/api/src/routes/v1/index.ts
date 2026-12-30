@@ -22,6 +22,7 @@ import { orderRoutes } from '@/core/order/routes';
 import { paymentRoutes } from '@/core/payment/routes';
 import { checkoutRoutes, adminCheckoutRoutes } from '@/core/checkout/routes';
 import { guestRoutes } from '@/core/guest/routes';
+import { digitalDeliveryRoutes } from '@/core/guest/digital-delivery-routes';
 
 // Admin routes
 import { adminUserRoutes } from '@/core/admin/user-management/routes';
@@ -99,6 +100,7 @@ export async function registerV1Routes(fastify: FastifyInstance) {
   await fastify.register(paymentRoutes, { prefix: '/payments' });
   await fastify.register(checkoutRoutes, { prefix: '/checkout' });
   await fastify.register(guestRoutes);
+  await fastify.register(digitalDeliveryRoutes);
 
 
   // Extension installer routes

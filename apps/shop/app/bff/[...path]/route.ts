@@ -7,7 +7,7 @@ import { IDENTITY_BINDING_COOKIE, IDENTITY_BINDING_SECONDS, identityStartPath, i
 import { GUEST_ACCESS_COOKIE, GUEST_SESSION_COOKIE, guestCookie } from '@/lib/guest-contract';
 import {
   ACCESS_COOKIE, REFRESH_COOKIE, REFRESH_SECONDS, ORIGIN_ERROR,
-  allowedBffRoute, cookieOptions, stripTokens,
+  allowedBffRoute, cookieOptions, digitalDeliveryPath, stripTokens,
   PURCHASE_ORIGIN_COOKIE, purchaseOriginId,
 } from '@/lib/auth-contract';
 
@@ -53,17 +53,22 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   if (!allowedBffRoute(request.method, path)) return NextResponse.json({ success: false, error: { code: 'NOT_FOUND' } }, { status: 404 });
   const guestCartRead = path === '/cart' && request.method === 'GET' && request.nextUrl.searchParams.get('owner') === 'guest';
   const guestPayment = path.startsWith('/payments/') && request.nextUrl.searchParams.get('owner') === 'guest';
-  const upstreamPath = guestCartRead || guestPayment ? path : `${path}${request.nextUrl.search}`;
+  const digitalDelivery = digitalDeliveryPath(path);
+  const guestDelivery = digitalDelivery && request.nextUrl.searchParams.get('owner') === 'guest';
+  if (digitalDelivery && request.nextUrl.search && request.nextUrl.search !== '?owner=guest') {
+    return NextResponse.json({ success: false, error: { code: 'INVALID_DELIVERY_REQUEST' } }, { status: 400 });
+  }
+  const upstreamPath = guestCartRead || guestPayment || digitalDelivery ? path : `${path}${request.nextUrl.search}`;
   const payload = request.method === 'GET' ? undefined : await request.text();
   const init: RequestInit = { method: request.method, ...(payload ? { body: payload, headers: { 'Content-Type': 'application/json' } } : {}) };
   const guestCheckout = guestCookie(GUEST_SESSION_COOKIE, request.cookies.get(GUEST_SESSION_COOKIE)?.value);
   const guestOrder = guestCookie(GUEST_ACCESS_COOKIE, request.cookies.get(GUEST_ACCESS_COOKIE)?.value);
-  const guestOnly = guestCartRead || guestPayment || path.startsWith('/checkout/guest/') || path.endsWith('/guest');
+  const guestOnly = guestCartRead || guestPayment || guestDelivery || path.startsWith('/checkout/guest/') || path.endsWith('/guest');
   const cartRoute = path === '/cart' || path.startsWith('/cart/');
   const quoteRoute = path.startsWith('/checkout/') && !path.startsWith('/checkout/guest/');
   const paymentRoute = path.startsWith('/payments/');
   const addressRoute = path === '/account/addresses' || path.startsWith('/account/addresses/');
-  const phase4 = guestOnly || cartRoute || quoteRoute || paymentRoute || addressRoute || path.endsWith('/claim');
+  const phase4 = guestOnly || cartRoute || quoteRoute || paymentRoute || addressRoute || digitalDelivery || path.endsWith('/claim');
   let quoteOrigin: unknown;
   let confirmedQuoteId: unknown;
   if (request.method === 'POST' && (path === '/checkout/quotes' || path === '/checkout/confirm')) {
@@ -87,8 +92,8 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   if (phase4) {
     const headers = new Headers(init.headers);
     if (request.method !== 'GET') headers.set('Origin', storefrontOrigin());
-    const forwarded = cartRoute || quoteRoute || paymentRoute || path.endsWith('/guest')
-      ? [guestCheckout, ...((paymentRoute || path.endsWith('/guest')) ? [guestOrder] : [])].filter(Boolean).join('; ') : '';
+    const forwarded = cartRoute || quoteRoute || paymentRoute || guestDelivery || path.endsWith('/guest')
+      ? [guestCheckout, ...((paymentRoute || guestDelivery || path.endsWith('/guest')) ? [guestOrder] : [])].filter(Boolean).join('; ') : '';
     if (forwarded) headers.set('Cookie', forwarded);
     const key = request.headers.get('idempotency-key');
     if (path === '/checkout/confirm' && key) headers.set('Idempotency-Key', key);
@@ -205,7 +210,7 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   }
   const publicBody = path === '/auth/identity/exchange' && upstream.ok && body.data?.intent === 'login'
     ? { success: true, data: { intent: 'login', returnTo: body.data.returnTo, user: body.data.auth?.user } }
-    : stripTokens(body);
+    : digitalDelivery ? body : stripTokens(body);
   const response = NextResponse.json(publicBody, { status: upstream.status });
   if (phase4) {
     response.headers.set('Cache-Control', 'private, no-store');
@@ -264,8 +269,20 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
 }
 
 async function guardedHandle(request: NextRequest, context: Params): Promise<NextResponse> {
-  const response = await handle(request, context);
-  if (new URL(request.url).pathname.startsWith('/bff/auth/identity')) {
+  const pathname = new URL(request.url).pathname;
+  const protectedDelivery = digitalDeliveryPath(pathname.slice('/bff'.length));
+  let response: NextResponse;
+  try {
+    response = await handle(request, context);
+  } catch (error) {
+    if (!protectedDelivery) throw error;
+    response = NextResponse.json({ success: false, error: { code: 'DIGITAL_DELIVERY_UNAVAILABLE' } }, { status: 503 });
+  }
+  if (protectedDelivery) {
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+  } else if (pathname.startsWith('/bff/auth/identity')) {
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('Referrer-Policy', 'no-referrer');
   }

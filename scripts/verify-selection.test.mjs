@@ -151,6 +151,30 @@ test('plan inspection reports exact selectors and resources without preflight, c
   assert.equal(lastWrite(), before);
 });
 
+test('QA preservation is confined to one pinned diagnostic and cannot change the commit gate', () => {
+  const runner = fileURLToPath(new URL('./verify.mjs', import.meta.url));
+  const cwd = new URL('../', import.meta.url);
+  const env = { ...process.env, LANE_ID: '', VERIFY_POSTGRES_SYSTEM_ID: 'qa-plan-pin',
+    DATABASE_URL_TEST: 'postgresql://example:preview-secret@127.0.0.1:55432/jiffoo_core_test',
+    REDIS_URL: 'redis://127.0.0.1:56379/15' };
+  const base = ['--quick', '--plan', '--scope=api'];
+  const file = '--test-files=apps/api/tests/routes/digital-delivery-postgres.test.ts';
+  const call = (args, runnerEnv = env) => spawnSync(process.execPath, [runner, ...base, ...args], { cwd, env: runnerEnv, encoding: 'utf8' });
+  const diagnostic = call(['--diagnostic', '--preserve-qa', file]);
+  assert.equal(diagnostic.status, 0, diagnostic.stderr);
+  const plan = JSON.parse(diagnostic.stdout);
+  assert.match(plan.mode, /diagnostic/);
+  assert.equal(plan.resources.uploadStorage, false);
+  assert.deepEqual(plan.stages.map(stage => stage.name), ['Prisma generate', 'Check Prisma migration drift', 'Run API tests']);
+  assert.doesNotMatch(diagnostic.stdout, /preview-secret/);
+  assert.match(call(['--preserve-qa', file]).stderr, /only for the pinned digital-delivery/);
+  assert.match(call(['--diagnostic', '--preserve-qa', `${file},apps/api/tests/routes/phase4-identity.test.ts`]).stderr, /only for the pinned digital-delivery/);
+  assert.match(call(['--diagnostic', '--preserve-qa', file], { ...env, VERIFY_POSTGRES_SYSTEM_ID: '' }).stderr, /only for the pinned digital-delivery/);
+  const gate = call([file]);
+  assert.equal(gate.status, 0, gate.stderr);
+  assert.ok(JSON.parse(gate.stdout).stages.some(stage => stage.name === 'Reset test database'));
+});
+
 test('only reviewed suites bypass service setup, and the API quality suite is executed once', () => {
   const runner = fileURLToPath(new URL('./verify.mjs', import.meta.url));
   const cwd = new URL('../', import.meta.url);

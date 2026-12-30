@@ -509,6 +509,21 @@ export async function findDefaultInstallationSlug(installationId: string) {
   return installation?.pluginSlug ?? null;
 }
 
+/** The row fence orders the final delivery decision against installation lifecycle writes. */
+export async function lockDigitalDeliveryInstallation(
+  tx: RegistryTransactionClient, installationId: string,
+) {
+  await tx.$queryRaw`SELECT id FROM public.plugin_installations WHERE id = ${installationId} FOR SHARE`;
+  const installation = await tx.pluginInstallation.findFirst({
+    where: { id: installationId, instanceKey: 'default', enabled: true, deletedAt: null,
+      taskDependencyUnavailable: false, plugin: { deletedAt: null } },
+    select: { id: true, pluginSlug: true, protectionGeneration: true, plugin: { select: { zipHash: true, manifestJson: true } } },
+  });
+  if (!installation?.plugin.zipHash || !declaresContract(installation.plugin.manifestJson, 'digitalDelivery')) return null;
+  return { id: installation.id, pluginSlug: installation.pluginSlug,
+    protectionGeneration: installation.protectionGeneration, zipHash: installation.plugin.zipHash };
+}
+
 export async function getDefaultInstance(slug: string, client: RegistryTransactionClient = prisma): Promise<PluginInstanceProjection | null> {
   const installation = await client.pluginInstallation.findUnique({
     where: {

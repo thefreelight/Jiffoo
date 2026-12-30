@@ -6,7 +6,7 @@ import jwt from 'jsonwebtoken';
 import { ApiTokenService, type ApiTokenScope } from './api-token';
 import { isPluginAssetRequest, pluginPageAdmission } from '@/core/plugin-pages/origin-policy';
 
-const verifiedSessions = new WeakMap<FastifyRequest, Readonly<{ userId: string; sessionVersion: number }>>();
+const verifiedSessions = new WeakMap<FastifyRequest, Readonly<{ userId: string; sessionVersion: number; expiresAt?: number }>>();
 export function verifiedRequestSession(request: FastifyRequest) {
   return verifiedSessions.get(request);
 }
@@ -39,7 +39,6 @@ export async function authMiddleware(
     const payload = JwtUtils.verify(token);
     if (typeof payload.userId !== 'string' || payload.type === 'refresh') return sendError(reply, 401, 'INVALID_TOKEN', 'Invalid token claims');
     if (!Number.isSafeInteger(payload.sv)) return sendError(reply, 401, 'SESSION_REVOKED', 'Session revoked');
-    verifiedSessions.set(request, Object.freeze({ userId: payload.userId, sessionVersion: payload.sv! }));
 
     // Get user info from database
     const user = await findAuthIdentityById(payload.userId);
@@ -55,6 +54,7 @@ export async function authMiddleware(
     }
 
     const roles = [user.role];
+    verifiedSessions.set(request, Object.freeze({ userId: payload.userId, sessionVersion: payload.sv!, expiresAt: payload.exp === undefined ? undefined : payload.exp * 1000 }));
 
     request.user = {
       id: user.id,
@@ -109,7 +109,7 @@ export async function optionalAuthMiddleware(
     const user = await findAuthIdentityById(payload.userId);
 
     if (user && user.isActive && payload.sv === user.sessionVersion) {
-      verifiedSessions.set(request, Object.freeze({ userId: payload.userId, sessionVersion: payload.sv! }));
+      verifiedSessions.set(request, Object.freeze({ userId: payload.userId, sessionVersion: payload.sv!, expiresAt: payload.exp === undefined ? undefined : payload.exp * 1000 }));
       request.user = {
         id: user.id,
         userId: user.id,

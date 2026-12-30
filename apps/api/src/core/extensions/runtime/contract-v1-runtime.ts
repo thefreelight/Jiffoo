@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { attributionV1Methods, isEventVersion, promotionV1Methods, refundV1Methods } from '@jiffoo/shared';
+import { digitalDeliveryByteLimit, digitalDeliveryV1Methods } from '@jiffoo/shared';
+import { consumeDigitalDelivery, isDigitalDeliveryInvocation } from './digital-delivery-scope';
 import { ApiError } from '@/utils/api-errors';
 import { identityV1Methods, fulfillmentV1Methods, notificationV3Methods, paymentV2Methods, shippingV1Methods, taxV1Methods, PLUGIN_CONTRACT_VERSIONS, type PluginContext, type PluginEntryModule, type EventSubscription, type PluginEvent, type PluginEventHandler } from '@jiffoo/shared';
 import { redactPluginText } from '@/core/extensions/shared/config-crypto';
@@ -27,8 +29,8 @@ type RuntimeOptions = {
   callService?: (request: PluginServiceCall) => Promise<ServiceResult<unknown>>;
   listPaidOrders?: (request: { from: string; to: string; cursor?: string | null; limit?: number }) => Promise<{ items: PaidOrder[]; nextCursor: string | null; from: string; to: string }>;
 };
-const contractMethods = { refund: refundV1Methods, payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods, promotion: promotionV1Methods } as const;
-const requiredMethods: Record<keyof typeof contractMethods, string[]> = { refund: ['describe', 'request', 'queryByRequestKey'], payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'], promotion: ['qualify'] };
+const contractMethods = { refund: refundV1Methods, payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, digitalDelivery: digitalDeliveryV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods, promotion: promotionV1Methods } as const;
+const requiredMethods: Record<keyof typeof contractMethods, string[]> = { refund: ['describe', 'request', 'queryByRequestKey'], payment: ['describe', 'createSession', 'queryByRequestKey'], shipping: ['quote'], tax: ['calculate'], fulfillment: ['createFulfillment'], digitalDelivery: ['prepare', 'release'], notification: ['send', 'verifyReceipt'], identity: ['describe', 'authorize', 'complete'], attribution: ['describe', 'resolve'], promotion: ['qualify'] };
 const eventHandlers = new Map<string, Map<string, PluginEventHandler>>();
 
 export async function invokeEventHandler(installationId: string, event: PluginEvent): Promise<void> {
@@ -71,7 +73,11 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
         || Object.keys(policy).some(k => !['concurrency', 'maxAttempts', 'maxRuntimeSeconds', 'onFinalFailure'].includes(k))) throw new ApiError('PLUGIN_TASK_DECLARATION_INVALID');
       taskHandlers.set(key, { handler, options: Object.freeze({ ...policy, ...(policy.onFinalFailure ? { onFinalFailure: Object.freeze({ ...policy.onFinalFailure }) } : {}) }) });
     }),
-    logger: { info: (message, data) => console.info(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)), warn: (message, data) => console.warn(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)), error: (message, data) => console.error(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)) },
+    logger: {
+      info: (message, data) => { if (!isDigitalDeliveryInvocation()) console.info(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)); },
+      warn: (message, data) => { if (!isDigitalDeliveryInvocation()) console.warn(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)); },
+      error: (message, data) => { if (!isDigitalDeliveryInvocation()) console.error(`[plugin:${options.slug}] ${redact(message)}`, data === undefined ? '' : redact(data)); },
+    },
     http: { route: (route) => app.route({ method: route.method as any, url: route.path, handler: (request, reply) => withInstallationTaskHandler(options.installationId, options.generation, options.zipHash, () => withPluginDatabaseHandler(options.slug, options.installationId, () => route.handler(request, reply))) }) },
     events: { subscribe: (eventType, version, handler) => {
       const key = `${eventType}:${version}`;
@@ -91,6 +97,21 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
       implemented.add(`${name}:v${version}`);
       for (const [method, handler] of Object.entries(implementation)) {
         if (!(method in methods) || typeof handler !== 'function') throw new Error(`Unknown ${name} v${version} method ${method}`);
+        if (name === 'digitalDelivery') {
+          app.post(`/__contracts/${name}/v${version}/${method}`, async (_request, reply) => {
+            const input = consumeDigitalDelivery(options.installationId, options.generation, method);
+            if (!input) return reply.code(404).send();
+            try {
+              const output = await withPluginDatabaseHandler(options.slug, options.installationId, () => handler(input));
+              const body = JSON.stringify(output);
+              if (body === undefined || Buffer.byteLength(body) > digitalDeliveryByteLimit) return reply.code(502).send();
+              return reply.type('application/json').send(body);
+            } catch {
+              return reply.code(502).send();
+            }
+          });
+          continue;
+        }
         const webhook = (name === 'payment' || name === 'refund') && method === 'handleWebhook';
         app.post(`/__contracts/${name}/v${version}/${method}`, webhook ? { bodyLimit: PAYMENT_WEBHOOK_WIRE_LIMIT } : {}, async (request: FastifyRequest, reply: FastifyReply) => {
           try {
@@ -120,6 +141,9 @@ export async function registerContractV1Runtime(app: FastifyInstance, runtime: P
         }
       },
       call: (request: PluginServiceCall) => {
+        if (isDigitalDeliveryInvocation()) {
+          return Promise.resolve(serviceCoreError('PLUGIN_SERVICE_PERMISSION_DENIED', 'Digital delivery does not authorize plugin service calls'));
+        }
         if (!options.callService) return Promise.resolve(serviceCoreError('PLUGIN_SERVICE_DEPENDENCY_INVALID', 'This runtime cannot call a service'));
         return options.callService(request);
       },

@@ -50,6 +50,10 @@ declare module 'fastify' {
   interface RouteShorthandOptions {
     cache?: CacheControlConfig;
   }
+
+  interface FastifyContextConfig {
+    cache?: CacheControlConfig;
+  }
 }
 
 /**
@@ -133,7 +137,7 @@ const cacheControlPlugin: FastifyPluginAsync<CacheControlPluginOptions> = async 
     if (skipPaths.some((p) => request.url.startsWith(p))) return;
 
     // Get route-specific configuration
-    const routeCache = (request.routeOptions?.config as any)?.cache as CacheControlConfig | undefined;
+    const routeCache = request.routeOptions?.config?.cache;
     const routeConfig = routes[request.routeOptions?.url ?? ''];
 
     // Merge configurations (route-specific > routes > global)
@@ -149,7 +153,7 @@ const cacheControlPlugin: FastifyPluginAsync<CacheControlPluginOptions> = async 
     if (skipPaths.some((p) => request.url.startsWith(p))) return payload;
 
     // Get route-specific configuration
-    const routeCache = (request.routeOptions?.config as any)?.cache as CacheControlConfig | undefined;
+    const routeCache = request.routeOptions?.config?.cache;
     const routeConfig = routes[request.routeOptions?.url ?? ''];
     const config = { ...global, ...routeConfig, ...routeCache };
 

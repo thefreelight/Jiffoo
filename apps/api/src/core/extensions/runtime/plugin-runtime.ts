@@ -1,4 +1,6 @@
 import { attributionV1Methods, promotionV1Methods, refundV1Methods } from '@jiffoo/shared';
+import { digitalDeliveryV1Methods, type DigitalDeliveryV1Output } from '@jiffoo/shared';
+import { reserveDigitalDelivery, withDigitalDeliveryInvocation, type DigitalDeliveryAdmission } from './digital-delivery-scope';
 /**
  * Plugin Runtime (Immediate Activation)
  *
@@ -812,7 +814,7 @@ export async function dropInternalRuntime(installationId: string): Promise<boole
   return false;
 }
 
-const contractMethods = { refund: refundV1Methods, payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods, promotion: promotionV1Methods } as const;
+const contractMethods = { refund: refundV1Methods, payment: paymentV2Methods, shipping: shippingV1Methods, tax: taxV1Methods, fulfillment: fulfillmentV1Methods, digitalDelivery: digitalDeliveryV1Methods, notification: notificationV3Methods, identity: identityV1Methods, attribution: attributionV1Methods, promotion: promotionV1Methods } as const;
 
 function isValidTaxResult(input: unknown, output: unknown): boolean {
   if (!input || typeof input !== 'object' || !output || typeof output !== 'object') return false;
@@ -824,7 +826,7 @@ function isValidTaxResult(input: unknown, output: unknown): boolean {
   return result.totalTaxMinor === result.shippingTaxMinor + result.lines.reduce((sum, line) => sum + line.taxMinor, 0);
 }
 
-type ContractInvocationLabel = { kind: string; id: string; expectedProvider?: { installationId: string; generation: bigint } };
+type ContractInvocationLabel = { kind: string; id: string; expectedProvider?: { installationId: string; generation: bigint; zipHash?: string } };
 
 /** Tax uses the ordinary, schema-validated capability transport. */
 export function callContract<M extends TaxV1Method>(
@@ -836,7 +838,7 @@ export function callContract<M extends TaxV1Method>(
   invocationLabel?: ContractInvocationLabel,
   timing?: CheckoutStageObserver,
 ): Promise<TaxV1Output<M>>;
-export function callContract<C extends Exclude<PluginContractName, 'tax'>>(
+export function callContract<C extends Exclude<PluginContractName, 'tax' | 'digitalDelivery'>>(
   slug: string,
   contractName: C,
   version: PluginContractVersion<C>,
@@ -845,7 +847,7 @@ export function callContract<C extends Exclude<PluginContractName, 'tax'>>(
   invocationLabel?: ContractInvocationLabel,
   timing?: CheckoutStageObserver,
 ): Promise<unknown>;
-export async function callContract(
+export function callContract(
   slug: string,
   contractKey: ContractName,
   contractVersion: number,
@@ -854,6 +856,27 @@ export async function callContract(
   invocationLabel?: ContractInvocationLabel,
   timing?: CheckoutStageObserver,
 ): Promise<unknown> {
+  return invokeContract(slug, contractKey, contractVersion, method, input, invocationLabel, timing);
+}
+
+export async function callDigitalDelivery(
+  slug: string, provider: { generation: bigint; zipHash: string }, input: DigitalDeliveryAdmission,
+): Promise<DigitalDeliveryV1Output> {
+  const admission = reserveDigitalDelivery(input, provider.generation);
+  const { capability, requestId, installationId } = admission.input.authorization;
+  return await invokeContract(slug, 'digitalDelivery', PLUGIN_CONTRACT_VERSIONS.digitalDelivery, capability, undefined,
+    { kind: 'digital-delivery', id: requestId, expectedProvider: { installationId, ...provider } },
+    undefined, admission) as DigitalDeliveryV1Output;
+}
+
+async function invokeContract(
+  slug: string, contractKey: ContractName, contractVersion: number, method: string, input: unknown,
+  invocationLabel?: ContractInvocationLabel, timing?: CheckoutStageObserver,
+  delivery?: ReturnType<typeof reserveDigitalDelivery>,
+): Promise<unknown> {
+  if ((contractKey === 'digitalDelivery') !== Boolean(delivery)) {
+    throw new ContractCallError('CONTRACT_CALL_FAILED', 'Digital delivery requires Core admission');
+  }
   if (!Object.hasOwn(contractMethods, contractKey) || contractVersion !== PLUGIN_CONTRACT_VERSIONS[contractKey]
     || !Object.hasOwn(contractMethods[contractKey], method)) {
     throw new ContractCallError('CONTRACT_CALL_FAILED', `Unsupported contract ${contractKey} v${contractVersion}/${method}`);
@@ -875,9 +898,10 @@ export async function callContract(
   const pkg = await timeCheckoutStage(timing, 'runtime-package', () => getPluginPackage(slug));
   const instance = await timeCheckoutStage(timing, 'runtime-installation', () => getDefaultInstance(slug));
   if (!pkg || !instance) throw new ContractCallError('PLUGIN_NOT_FOUND', `Plugin ${slug} is not installed`);
-  if (!instance.enabled || instance.deletedAt) throw new ContractCallError('PLUGIN_DISABLED', `Plugin ${slug} is not enabled`);
+  if (!instance.enabled || instance.deletedAt || (delivery && instance.taskDependencyUnavailable)) throw new ContractCallError('PLUGIN_DISABLED', `Plugin ${slug} is not enabled`);
   const expected = invocationLabel?.expectedProvider;
-  if (expected && (instance.id !== expected.installationId || instance.protectionGeneration !== expected.generation)) {
+  if (expected && (instance.id !== expected.installationId || instance.protectionGeneration !== expected.generation
+    || (expected.zipHash !== undefined && expected.zipHash !== pkg.zipHash))) {
     throw new ContractCallError('PLUGIN_DISABLED', 'Provider identity changed after the execution was reserved');
   }
   const signingError = pluginSigningError(pkg);
@@ -891,6 +915,7 @@ export async function callContract(
     throw error;
   }
   if (!manifest.contracts?.some((declaration) => declaration.name === contractKey && declaration.version === contractVersion)) throw new ContractCallError('CONTRACT_CALL_FAILED', `Plugin ${slug} does not declare ${contractKey} v${contractVersion}`);
+  if (delivery) validatePluginCompatibility(manifest);
   const permit = await sharedProtection.breaker(pluginProtectionScope(instance.id, instance.protectionGeneration));
   if (!permit) throw new ContractCallError('PLUGIN_CIRCUIT_OPEN', `Plugin ${slug} circuit breaker is open`);
   const config = decryptPluginConfig(manifest, parseJsonObject(instance.configJson));
@@ -928,11 +953,16 @@ export async function callContract(
     });
     try {
       const latest = await timeCheckoutStage(timing, 'runtime-reauthorize', () => prisma.pluginInstallation.findUnique({ where: { id: instance.id } }));
-      if (!latest?.enabled || latest.deletedAt || latest.protectionGeneration !== instance.protectionGeneration) {
+      if (!latest?.enabled || latest.deletedAt || latest.protectionGeneration !== instance.protectionGeneration || (delivery && latest.taskDependencyUnavailable)) {
         throw new ContractCallError('PLUGIN_DISABLED', 'Plugin is disabled');
       }
       const webhook = (contractKey === 'payment' || contractKey === 'refund') && method === 'handleWebhook';
-      const invocation = withPluginMigrationGate(slug, () => withPluginDatabaseInvocation(slug, instance.id, () => timeCheckoutStage(timing, 'provider-execution', () => activeRuntime.app.inject({ method: 'POST', url: `/__contracts/${contractKey}/v${contractVersion}/${method}`, payload: webhook ? encodePaymentWebhook(input) : input as Record<string, unknown> })), databaseAbort.signal), timing);
+      const url = `/__contracts/${contractKey}/v${contractVersion}/${method}`;
+      const invocation = withPluginMigrationGate(slug, () => withPluginDatabaseInvocation(slug, instance.id, () => timeCheckoutStage(timing, 'provider-execution', () =>
+        delivery
+          ? withDigitalDeliveryInvocation(delivery, async () => activeRuntime.app.inject({ method: 'POST', url }), databaseAbort.signal)
+          : activeRuntime.app.inject({ method: 'POST', url, payload: webhook ? encodePaymentWebhook(input) : input as Record<string, unknown> })),
+      databaseAbort.signal), timing);
       const invocationKey = Symbol();
       contractInvocations.set(invocationKey, { kind: invocationLabel?.kind ?? `contract-${contractKey}`, id: invocationLabel?.id ?? instance.id, installationId: instance.id, promise: invocation });
       void invocation.finally(() => contractInvocations.delete(invocationKey)).catch(() => undefined);
@@ -940,7 +970,7 @@ export async function callContract(
       void invocation.finally(() => releaseRuntime(activeRuntime)).catch((error) => console.error('Failed to close retired plugin runtime', redactPluginText(String(error), config, manifest)));
       const response = await Promise.race([invocation, deadline]);
       if (response.statusCode >= 400) {
-        if (webhook) throw new ContractCallError('PLUGIN_ERROR', `Contract route returned ${response.statusCode}`);
+        if (webhook || delivery) throw new ContractCallError('PLUGIN_ERROR', `Contract route returned ${response.statusCode}`);
         let failureMessage = 'Plugin failure';
         try {
           const failure = response.json() as { error?: unknown };
@@ -964,17 +994,21 @@ export async function callContract(
       const parsed = receiptLimitError ? { success: false, error: receiptLimitError, data: undefined }
         : (contractMethods[contractKey][method as keyof typeof contractMethods[typeof contractKey]] as { output: { safeParse(value: unknown): { success: boolean; data?: unknown; error?: { message: string } } } }).output.safeParse(responseBody);
       if (!parsed.success || (contractKey === 'tax' && !isValidTaxResult(input, parsed.data))) {
-        const error = new ContractCallError(webhook ? 'PLUGIN_ERROR' : 'CONTRACT_RESPONSE_INVALID', `Invalid ${contractKey} v${contractVersion} ${method} response: ${parsed.success ? 'tax totals or lines are inconsistent' : parsed.error?.message}`);
+        const error = new ContractCallError(webhook || delivery ? 'PLUGIN_ERROR' : 'CONTRACT_RESPONSE_INVALID',
+          delivery ? 'Invalid digital delivery response' : `Invalid ${contractKey} v${contractVersion} ${method} response: ${parsed.success ? 'tax totals or lines are inconsistent' : parsed.error?.message}`);
         throw error;
       }
       await sharedProtection.result(permit, true);
       return parsed.data;
     } catch (error) {
-      if ((error instanceof ContractCallError || isPluginDatabaseError(error) && ['PLUGIN_ERROR', 'PLUGIN_TIMEOUT'].includes(error.code)) && injected) {
-        await recordPluginFailure(slug, error, 'contract', instance.id);
+      const failure = delivery && injected
+        ? new ContractCallError(error instanceof ContractCallError && error.code === 'PLUGIN_TIMEOUT' ? 'PLUGIN_TIMEOUT' : 'PLUGIN_ERROR', 'Digital delivery invocation failed')
+        : error;
+      if ((failure instanceof ContractCallError || isPluginDatabaseError(failure) && ['PLUGIN_ERROR', 'PLUGIN_TIMEOUT'].includes(failure.code)) && injected) {
+        await recordPluginFailure(slug, failure, 'contract', instance.id);
         await sharedProtection.result(permit, false);
       }
-      throw error;
+      throw failure;
     } finally {
       if (timeout) clearTimeout(timeout);
     }

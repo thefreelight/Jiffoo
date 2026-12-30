@@ -14,6 +14,21 @@ type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Executor = { installationId: string; generation: bigint; ownsDispatch?: boolean };
 const dispatchRecoveryGraceMs = 120_000;
 
+/** Called with the order row locked. Only the effective digital execution owns delivery. */
+export async function readDigitalDeliveryExecution(tx: Pick<Tx, 'fulfillmentUnit'>, orderId: string, unitId: string) {
+  const unit = await tx.fulfillmentUnit.findFirst({
+    where: { id: unitId, orderId, kind: 'DIGITAL', status: 'DELIVERED' },
+    select: { revision: true, executions: { orderBy: { sequence: 'desc' }, take: 1,
+      select: { id: true, status: true, installationId: true, providerScope: true } } },
+  });
+  const execution = unit?.executions[0];
+  if (!unit || execution?.status !== 'SUCCEEDED' || !execution.installationId ||
+    ![`extension:${execution.installationId}`, `host:${execution.installationId}`].includes(execution.providerScope)) {
+    throw new ApiError('NOT_FOUND');
+  }
+  return { id: execution.id, installationId: execution.installationId, unitRevision: unit.revision };
+}
+
 export function invalidateFulfillmentOrder(orderId: string) {
   return CacheService.incrementOrderVersion({ scope: 'order.fulfillment', reference: orderId });
 }

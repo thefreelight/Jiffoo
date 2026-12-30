@@ -118,6 +118,14 @@ if (group && selection.scopes.length) throw new Error('CI cannot use local scope
 const selectedFiles = selection.files;
 const requestedFiles = Object.fromEntries(Object.entries(selectedFiles).map(([scope, files]) => [scope, [...files]]));
 const config = laneConfig();
+const preserveQa = process.argv.includes('--preserve-qa');
+const qaDeliverySuite = 'tests/routes/digital-delivery-postgres.test.ts';
+if (preserveQa && (!selection.diagnostic || group || shardMode || impact || !pinnedPostgres ||
+  selectedFiles.api.length !== 1 || selectedFiles.api[0] !== qaDeliverySuite ||
+  Object.entries(selectedFiles).some(([app, files]) => app !== 'api' && files.length) ||
+  selection.scopes.some(app => app !== 'api'))) {
+  throw new Error('--preserve-qa is only for the pinned digital-delivery PostgreSQL diagnostic.');
+}
 const catalogue = quick ? [...new Set(gitFiles(['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'apps/api/tests', 'apps/admin/tests', 'apps/admin/lib', 'apps/shop/tests', 'packages/shared/src/versioning/__tests__']))].filter(vitestSuitePath) : [];
 async function sharedReachability() {
   // The application suites a shared contract or extension package change reaches. The workspace import graph decides it: a suite that
@@ -266,10 +274,11 @@ try {
     releasePorts = reserveVerificationPorts(databaseUrl, childEnv.REDIS_URL);
     const manifest = assertMigrationFiles();
     await assertIdleVerificationResources(databaseUrl, childEnv.REDIS_URL, databaseName, pinnedPostgres);
-    await assertPreResetLedger(databaseUrl, manifest, restoreLineEndings);
+    if (preserveQa) await assertReplayedMigrations(databaseUrl, manifest);
+    else await assertPreResetLedger(databaseUrl, manifest, restoreLineEndings);
   }
   writeFileSync(summaryPath, '', 'utf8');
-  if (needsDatabase) {
+  if (needsDatabase && !preserveQa) {
     uploadStorage = await startUploadTestStorage();
     Object.assign(childEnv, uploadStorage.env);
   }
@@ -352,6 +361,11 @@ function runPrismaGenerate() {
 }
 
 function verificationSteps(useShards) {
+  if (preserveQa) return [
+    ['Prisma generate', [['--filter', 'api', 'exec', 'prisma', 'generate']]],
+    ['Check Prisma migration drift', [['--filter', 'api', 'exec', 'prisma', 'migrate', 'diff', '--from-url', databaseUrl, '--to-schema-datamodel', 'prisma/schema', '--exit-code']]],
+    ['Run API tests', [['--filter', 'api', 'exec', 'vitest', 'run', '--config=vitest.qa-delivery.config.ts', qaDeliverySuite]]],
+  ];
   const schemaChanged = changed.some(file => file.startsWith('apps/api/prisma/'));
   const options = scoped ? { ...requirements, drift: Boolean(pinnedPostgres) || schemaChanged } : undefined;
   let result = plannedSteps ?? (shardMode
@@ -390,12 +404,13 @@ function describeVerificationPlan() {
     requested: { scopes: selection.scopes, files: requestedFiles },
     appended: [...added, ...scriptAdditions],
     ...(selection.diagnostic ? { certificationWouldConsider: plannedSuites } : {}),
+    ...(preserveQa ? { preservation: 'No reset, schema cleanup, or shared fixture teardown; one guarded PostgreSQL suite.' } : {}),
     resources: {
       lane: config.laneId || 'integration',
       postgres: needsDatabase ? { database: config.databaseName, endpoint: endpoint(databaseUrl, '5432'), pinnedSystem: pinnedPostgres ?? null } : null,
       redis: needsDatabase ? { database: config.apiRedisDb, endpoint: endpoint(process.env.REDIS_URL ?? 'redis://localhost', '6379') } : null,
       ...(steps.some(([name]) => name === 'Run browser E2E') ? { browserRedisDatabase: config.e2eRedisDb } : {}),
-      uploadStorage: needsDatabase,
+      uploadStorage: needsDatabase && !preserveQa,
       shards: shardMode ? shardCount : useParallelPlan ? parallelPlan.shards : null,
       ...(planOnly && parallelPlan ? { conditionalShards: { count: parallelPlan.shards, condition: 'Docker available; separate PostgreSQL and Redis per shard', apiStage: `Run API tests in ${parallelPlan.shards} shards` } } : {}),
     },

@@ -64,9 +64,14 @@ export function recoveryNavigation(
   };
 }
 
+export function digitalDeliveryPath(path: string): boolean {
+  return /^\/orders\/[A-Za-z0-9_-]{1,128}\/fulfillment-units\/[A-Za-z0-9_-]{1,128}\/digital-delivery\/(prepare|release)$/.test(path);
+}
+
 export function allowedBffRoute(method: string, path: string): boolean {
   if (/(?:%|\\|\/\/|\.\.)/i.test(path)) return false;
   if (identityStartPath(path)) return method === 'POST';
+  if (digitalDeliveryPath(path)) return method === 'POST';
   if (identityConnectionPath(path)) return method === 'DELETE';
   if (path === '/auth/identity/providers' || path === '/auth/identity/connections') return method === 'GET';
   if (path === '/auth/identity/exchange') return method === 'POST';

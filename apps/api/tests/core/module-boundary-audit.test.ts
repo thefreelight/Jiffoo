@@ -223,6 +223,8 @@ const LEGAL_EDGES: Record<string, string> = {
   'extensions/shared -> storage': 'the neutral extension helpers resolve package roots through the public plugin package store.',
   'guest -> account': 'order claiming uses the Account customer state lock before acquiring the order lock.',
   'guest -> auth': 'claiming requires a verified authenticated customer session.',
+  'guest -> extensions/registry': 'digital delivery reads the eligible installation through the registry row fence.',
+  'guest -> extensions/runtime': 'digital delivery invokes the registered private capability through the runtime.',
   'guest -> infra/shared-protection': 'the recovery API rate limits enumeration and token exchanges.',
   'guest -> notifications': 'guest recovery delegates delivery to the public protected notification service.',
   'guest -> order': 'guest reads and claims use Order-owned projections and mutation boundaries.',

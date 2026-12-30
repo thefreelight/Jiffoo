@@ -6,6 +6,7 @@ export interface JwtPayload {
   email: string;
   role: string;
   sv: number;
+  exp?: number;
   type?: 'access' | 'refresh';
 }
 

@@ -43,6 +43,8 @@ export const apiQualitySuites = [
 export const apiNoDatabaseSuites = [
   ...apiQualitySuites,
   'tests/core/advanced-promotion-allocation.test.ts',
+  'tests/core/digital-delivery-boundary.test.ts',
+  'tests/core/digital-delivery-runtime.test.ts',
   'tests/core/version-utils.test.ts',
   'tests/utils/api-version.test.ts',
 ];

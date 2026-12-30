@@ -69,21 +69,40 @@ export async function requireGuestSession(request: FastifyRequest, tx: GuestRead
   return principal;
 }
 
-export async function requireGuestOrderAccess(tx: OrderReader, orderId: string, proof: GuestAccess) {
+async function findGuestOrderAccess(tx: OrderReader, orderId: string, proof: GuestAccess) {
   const order = await tx.order.findFirst({
     where: { id: orderId, userId: null, claimedAt: null, guestPrincipalId: { not: null } },
     select: { id: true, guestPrincipalId: true, customerEmail: true },
   });
   if (!order?.guestPrincipalId || !order.customerEmail) throw new ApiError('NOT_FOUND');
-  if (proof.credential && await tx.guestOrderCredential.findFirst({
+  const credential = proof.credential && await tx.guestOrderCredential.findFirst({
     where: { orderId, digest: proof.credential, purpose: 'ACCESS', revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { id: true },
-  })) return { ...order, guestPrincipalId: order.guestPrincipalId, customerEmail: order.customerEmail };
-  if (proof.session && await tx.checkoutGuestPrincipal.findFirst({
+    select: { id: true, expiresAt: true },
+  });
+  const authorizedOrder = { ...order, guestPrincipalId: order.guestPrincipalId, customerEmail: order.customerEmail };
+  if (credential) return { order: authorizedOrder, proof: { ...credential, kind: 'credential' as const } };
+  const session = proof.session && await tx.checkoutGuestPrincipal.findFirst({
     where: { id: order.guestPrincipalId, sessionDigest: proof.session, revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { id: true },
-  })) return { ...order, guestPrincipalId: order.guestPrincipalId, customerEmail: order.customerEmail };
+    select: { id: true, expiresAt: true },
+  });
+  if (session) return { order: authorizedOrder, proof: { ...session, kind: 'session' as const } };
   throw new ApiError('NOT_FOUND');
+}
+
+export async function requireGuestOrderAccess(tx: OrderReader, orderId: string, proof: GuestAccess) {
+  return (await findGuestOrderAccess(tx, orderId, proof)).order;
+}
+
+/** The order is already locked. This proof row also fences revocation by cart merge. */
+export async function lockGuestDeliveryProof(tx: OrderReader & Pick<Tx, '$queryRaw'>, orderId: string, proof: GuestAccess) {
+  const admitted = await findGuestOrderAccess(tx, orderId, proof);
+  const rows = admitted.proof.kind === 'credential'
+    ? await tx.$queryRaw<{ expiresAt: Date }[]>`SELECT "expiresAt" FROM public.guest_order_credentials
+        WHERE id = ${admitted.proof.id}::uuid AND "revokedAt" IS NULL FOR SHARE`
+    : await tx.$queryRaw<{ expiresAt: Date }[]>`SELECT "expiresAt" FROM public.checkout_guest_principals
+        WHERE id = ${admitted.proof.id}::uuid AND "revokedAt" IS NULL FOR SHARE`;
+  if (!rows[0] || rows[0].expiresAt.getTime() <= Date.now()) throw new ApiError('NOT_FOUND');
+  return { ...admitted.proof, expiresAt: rows[0].expiresAt };
 }
 
 export async function createGuestSession() {

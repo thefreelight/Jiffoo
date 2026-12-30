@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const shared = path.join(root, 'packages/shared/src');
-const contracts = ['payment', 'shipping', 'tax', 'fulfillment', 'notification', 'identity', 'attribution', 'promotion', 'refund'];
+const contracts = ['payment', 'shipping', 'tax', 'fulfillment', 'digitalDelivery', 'notification', 'identity', 'attribution', 'promotion', 'refund'];
 const files = [
   'extensions/plugin-contract.ts', 'events/registry.ts',
   ...contracts.map(name => `extensions/contracts/${name}-v${name === 'notification' ? 3 : name === 'payment' ? 2 : 1}.ts`),
