@@ -38,9 +38,17 @@ for (const surface of ['shop', 'admin'] as const) test(`${surface}: Vite modules
     const origin = surface === 'shop' ? 'http://127.0.0.1:3003' : 'http://127.0.0.1:3002';
     const iframe = page.getByRole('document', { name: surface === 'shop' ? 'Studio' : 'Plugin asset proof', exact: true });
     if (surface === 'shop') {
+      const frameDocument = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.origin === origin && url.pathname.startsWith('/api/v1/plugin-assets/')
+          && url.pathname.endsWith('/index.html') && response.request().resourceType() === 'document';
+      });
       const document = await page.goto(`${origin}/en/apps/${slug}/studio`);
       expect(document?.status()).toBe(200);
       expect(document?.headers()['content-security-policy']).toContain(`frame-src ${origin}/api/v1/plugin-assets/;`);
+      const asset = await frameDocument;
+      expect(asset.status()).toBe(200);
+      expect(asset.headers()['content-security-policy']).toMatch(/(?:^|;)\s*form-action 'none'(?:;|$)/);
       await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-forms');
       await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
     } else {
@@ -86,9 +94,31 @@ for (const surface of ['shop', 'admin'] as const) test(`${surface}: Vite modules
     expect(control.ok()).toBe(true);
     expect(await control.json()).toEqual({ executed: true, executions: 1 });
     expect(await executions()).toEqual({ executions: 1 });
-    await frame.getByRole('button', { name: 'Attempt real submission', exact: true }).click();
-    await expect(frame.getByRole('status', { name: 'Submission proof' })).toHaveText('Real submission blocked');
-    await expect(frame.getByRole('heading', { name: 'Vite module rendered', exact: true })).toBeVisible();
+    const submit = frame.getByRole('button', { name: 'Attempt real submission', exact: true });
+    if (surface === 'shop') {
+      // The real shell revokes the bridge when the blocked navigation reloads the frame.
+      const [blocked, revoked] = await Promise.all([
+        page.waitForEvent('console', message => {
+          const text = message.text();
+          return text.includes('/must-not-submit') && text.includes('Content Security Policy')
+            && text.includes('frame-src') && text.includes('blocked');
+        }),
+        page.waitForResponse(response => {
+          const url = new URL(response.url());
+          return url.origin === origin && url.pathname.startsWith(`/bff/plugin-pages/${slug}/sessions/`)
+            && response.request().method() === 'DELETE';
+        }),
+        submit.click(),
+      ]);
+      expect(blocked.text()).toContain('The request has been blocked');
+      expect(revoked.status()).toBe(200);
+      await expect(iframe).toHaveCount(0);
+      await expect(page.getByRole('region', { name: 'Studio', exact: true }).getByRole('alert')).toContainText('This plugin page is unavailable.');
+    } else {
+      await submit.click();
+      await expect(frame.getByRole('status', { name: 'Submission proof' })).toHaveText('Real submission blocked');
+      await expect(frame.getByRole('heading', { name: 'Vite module rendered', exact: true })).toBeVisible();
+    }
     expect(forbiddenSubmissions).toEqual([]);
   } finally {
     if (installed) {
