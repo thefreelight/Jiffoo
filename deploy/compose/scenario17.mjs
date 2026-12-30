@@ -189,8 +189,48 @@ async function state() {
       await writeFile('/compose-notifications/payment.digest', createHash('sha256').update(notification.id).digest('hex') + '\n', { flag: 'wx', mode: 0o644 });
     });
     await checks.run('Shipping and delivery across APIs', ['Manual payment across APIs'], async () => {
-      await http(bases[0], `/api/v1/admin/orders/${order.id}/ship`, 'POST', { trackingNumber: 'compose-tracking', carrier: 'Compose carrier' }, owner);
-      await http(bases[1], `/api/v1/admin/orders/${order.id}/deliver`, 'POST', {}, owner);
+      const path = `/api/v1/admin/orders/${order.id}`;
+      const read = async base => (await http(base, path + '/advanced', 'GET', undefined, owner)).data;
+      const before = await read(bases[1]);
+      assert.equal(before.evidence, 'UNIT_LEVEL');
+      assert.equal(before.units.length, 1);
+      const [unit] = before.units;
+      assert.equal(unit.kind, 'PHYSICAL');
+      assert.equal(unit.status, 'READY');
+      assert.equal(unit.eligibility.allocateShipment, true);
+      assert.deepEqual(before.shipments, []);
+
+      const allocated = (await http(bases[0], path + '/shipments', 'POST', { unitIds: [unit.unitId] },
+        owner, 200, { 'Idempotency-Key': randomUUID() })).data;
+      assert.equal(allocated.status, 'PENDING');
+      const pending = await read(bases[1]);
+      assert.deepEqual(pending.shipments, [{ ...allocated, unitIds: [unit.unitId] }]);
+      assert.equal(pending.units[0].eligibility.allocateShipment, false);
+
+      const shipmentPath = `${path}/shipments/${allocated.id}`;
+      const tracking = { trackingNumber: 'compose-tracking', carrier: 'Compose carrier' };
+      const shipped = (await http(bases[1], shipmentPath + '/dispatch', 'POST', tracking, owner)).data;
+      assert.equal(shipped.status, 'SHIPPED');
+      assert.equal(shipped.carrier, tracking.carrier);
+      assert.equal(shipped.trackingNumber, tracking.trackingNumber);
+      assert.ok(shipped.shippedAt);
+      const inTransit = await read(bases[0]);
+      assert.deepEqual(inTransit.shipments, [{ ...shipped, unitIds: [unit.unitId] }]);
+      assert.deepEqual(inTransit.dimensions.fulfillment, { counts: { IN_PROGRESS: 1 }, total: 1 });
+      assert.deepEqual(inTransit.dimensions.logistics, { shipmentCount: 1, shippedUnits: 1, deliveredUnits: 0 });
+      assert.equal((await http(bases[0], path, 'GET', undefined, owner)).data.status, 'SHIPPED');
+
+      const delivered = (await http(bases[0], shipmentPath + '/deliver', 'POST', undefined, owner)).data;
+      assert.deepEqual(delivered, { ...shipped, status: 'DELIVERED', deliveredAt: delivered.deliveredAt });
+      assert.ok(delivered.deliveredAt);
+      for (const base of bases) {
+        const completed = await read(base);
+        assert.deepEqual(completed.shipments, [{ ...delivered, unitIds: [unit.unitId] }]);
+        assert.deepEqual(completed.dimensions.fulfillment, { counts: { DELIVERED: 1 }, total: 1 });
+        assert.deepEqual(completed.dimensions.logistics, { shipmentCount: 1, shippedUnits: 1, deliveredUnits: 1 });
+        assert.equal(completed.dimensions.payment.status, 'PAID');
+        assert.equal((await http(base, path, 'GET', undefined, owner)).data.status, 'DELIVERED');
+      }
     });
   } finally { await db.$disconnect(); }
 }

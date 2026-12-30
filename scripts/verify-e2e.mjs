@@ -527,7 +527,11 @@ async function runPlaywrightGroup(args, mailProject) {
   const reportPath = resolve(mailProject ? privateResults : resultsDir, 'playwright-report.json');
   if (existsSync(reportPath)) unlinkSync(reportPath);
   try {
-    await asyncCommand(args, mailProject ? { JIFFOO_E2E_MAIL_REPORT: reportPath } : {});
+    // Playwright owns the guarded test fixtures; the application services keep the production environment.
+    await asyncCommand(args, {
+      NODE_ENV: 'test',
+      ...(mailProject ? { JIFFOO_E2E_MAIL_REPORT: reportPath } : {}),
+    });
   } finally {
     if (existsSync(reportPath)) {
       const { stats } = JSON.parse(readFileSync(reportPath, 'utf8'));
