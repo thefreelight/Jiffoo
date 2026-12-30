@@ -70,6 +70,14 @@ it('displays customer eSIM facts on the product and checkout without leaking var
   expect(container.textContent).not.toMatch(/\[object Object\]|internal|279|supplier-only|private-provenance/);
 });
 
+it('distinguishes ordinary product choices without exposing operational attributes', async () => {
+  const variant = { ...variants[0], attributes: { Size: 42, Colour: 'Navy', provider: 'internal reference', private: { id: 'hidden' } } };
+  await act(async () => root.render(<VariantPicker locale="en" currency="USD" labels={storefrontMessages('en').product}
+    slug="synthetic-product" productId="synthetic-product" loggedIn variants={[variant]} />));
+  expect(container.querySelector('label')?.textContent).toContain('Size: 42 / Colour: Navy');
+  expect(container.textContent).not.toMatch(/internal reference|hidden|\[object Object\]/);
+});
+
 describe('branded direct checkout', () => {
   it('does not offer active purchase controls until the server markup becomes interactive', async () => {
     const picker = <VariantPicker locale="en" currency="USD" labels={storefrontMessages('en').product}

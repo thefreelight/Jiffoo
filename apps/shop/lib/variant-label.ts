@@ -28,3 +28,15 @@ export function variantLabel(name: string | undefined, attributes: unknown, loca
   const coverage = [...new Set(destinations)].join(', ');
   return `${labels.coverage}: ${coverage} · ${labels.allowance}: ${gb} GB · ${labels.validity}: ${labels.days(days)}`;
 }
+
+export function variantOptionLabel(name: string, attributes: unknown, locale: ShopLocale) {
+  const fields = record(attributes);
+  if (fields && 'esim' in fields) return variantLabel(name, fields, locale);
+
+  const options = Object.entries(fields ?? {})
+    .filter(([key, value]) => /^(size|colou?r)$/i.test(key)
+      && ((typeof value === 'string' && value.trim().length > 0)
+        || (typeof value === 'number' && Number.isFinite(value))))
+    .map(([key, value]) => `${key}: ${value}`);
+  return options.length ? options.join(' / ') : name;
+}

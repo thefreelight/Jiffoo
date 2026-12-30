@@ -9,7 +9,7 @@ import { availabilityFetch, useShopAvailability } from '@/lib/client-availabilit
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { useCartUI } from '@/lib/cart-ui';
 import { productSelectionPath, selectProductVariant } from '@/lib/product-selection';
-import { variantLabel } from '@/lib/variant-label';
+import { variantOptionLabel } from '@/lib/variant-label';
 import { useHydrated } from '@/lib/use-hydrated';
 import { QuantityStepper } from './quantity-stepper';
 import { guestCopy, startGuestCart } from './guest-checkout-actions';
@@ -112,7 +112,7 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
                 className="peer sr-only"
               />
               <span className="inline-block rounded-md border border-line px-3 py-2 text-sm peer-checked:border-action peer-checked:ring-1 peer-checked:ring-action peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-action peer-disabled:cursor-not-allowed peer-disabled:text-subtle peer-disabled:line-through">
-                {variantLabel(variant.name, variant.attributes, locale)}
+                {variantOptionLabel(variant.name, variant.attributes, locale)}
               </span>
             </label>
           ))}

@@ -236,6 +236,7 @@ const codeConstants = [
   'core/admin/product-management/schemas.ts:categorySchema',
   'core/admin/product-management/schemas.ts:deleteProductResultSchema',
   'core/admin/product-management/schemas.ts:productStatsSchema',
+  'core/admin/product-management/schemas.ts:productTypeWriteSchema',
   'core/admin/product-management/schemas.ts:productVariantSchema',
   'core/admin/product-management/schemas.ts:translationSchema',
   'core/admin/product-management/schemas.ts:translationsSchema',
