@@ -61,6 +61,7 @@ test('record partial and full offline refunds without restocking, then notify th
 
     const progress = page.getByRole('region', { name: 'Order progress', exact: true });
     const refund = page.getByRole('region', { name: 'Merchandise refund', exact: true });
+    const refundMode = refund.getByRole('combobox', { name: 'Refund mode', exact: true });
     const offline = refund.getByRole('button', { name: 'Record offline refund', exact: true });
     const expectRefundBalance = async (completed: string, remaining: string) => {
       await expect(progress.getByText(`Completed ${completed} USD · Reserved 0.00 USD · Remaining ${remaining} USD`, { exact: true })).toBeVisible();
@@ -74,7 +75,7 @@ test('record partial and full offline refunds without restocking, then notify th
     await expect(refund.getByRole('button', { name: /^Request (provider )?refund$/i })).toHaveCount(0);
     await expect(refund.getByRole('option', { name: /provider/i })).toHaveCount(0);
 
-    await refund.getByLabel('Refund mode', { exact: true }).selectOption({ label: 'Partial refund' });
+    await refundMode.selectOption({ label: 'Partial refund' });
     await refund.getByRole('textbox', { name: 'Refund Flow Product #1 · Merchandise · Remaining refundable 18.00 USD', exact: true }).fill('6.00');
     await enterReceipt('e2e-offline-refund-partial');
     await offline.click();
@@ -82,7 +83,7 @@ test('record partial and full offline refunds without restocking, then notify th
     await expectRefundBalance('6.00', '12.00');
     await expect(page.getByText('Paid', { exact: true }).first()).toBeVisible();
 
-    await refund.getByLabel('Refund mode', { exact: true }).selectOption({ label: 'Full remaining refund' });
+    await refundMode.selectOption({ label: 'Full remaining refund' });
     await expect(refund.getByText('Core confirmed remaining amount: 12.00 USD', { exact: true })).toBeVisible();
     await enterReceipt('e2e-offline-refund-remaining');
     await offline.click();
