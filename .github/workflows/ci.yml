@@ -241,6 +241,23 @@ jobs:
         run: corepack enable && corepack pnpm install --frozen-lockfile
       - name: Verify local release identity and tamper refusal
         run: node scripts/verify-release.mjs
+      - name: Verify the standard frozen Docker images
+        if: github.ref == 'refs/heads/dev'
+        env:
+          JIFFOO_STOREFRONT_BRAND: default
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet
+          output="$RUNNER_TEMP/standard-image-$GITHUB_RUN_ATTEMPT"
+          node deploy/private/build.mjs "$GITHUB_SHA" "$output"
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const { commit, sourceArchiveSha256, images } = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            console.log(JSON.stringify({ commit, sourceArchiveSha256, images: Object.fromEntries(
+              Object.entries(images).map(([role, value]) => [role, value.id])
+            ) }));
+          ' "$output/image-build.json"
       - name: Upload release verification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
