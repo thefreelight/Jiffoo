@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
-import { orderPaymentChannels, unitExecutionHistory } from '@jiffoo/shared';
+import { orderPaymentChannels, unitExecutionHistory, type PluginEvent } from '@jiffoo/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/config/database';
 import { assertCurrentDatabase } from '@/config/test-lane';
@@ -9,16 +9,20 @@ import { CheckoutService } from '@/core/checkout/service';
 import { readAdvancedOrder } from '@/core/order/advanced-read';
 import { OrderService } from '@/core/order/service';
 import { allocateOrderShipment, dispatchUnitFulfillment, observeUnitFulfillment, readUnitExecutionHistory, recoverUnitFulfillment, startUnitFulfillment, transitionOrderShipment } from '@/core/order/fulfillment';
-import { recordOfflineRefund } from '@/core/payment/refunds';
+import { recordOfflineRefund, type RefundTx } from '@/core/payment/refunds';
 import { reconcileProviderRefundRequests } from '@/core/payment/refund-requests';
 import { recordPaymentSucceeded } from '@/core/payment/reconciliation';
 import { clearFulfillmentPolicies, registerFulfillmentPolicy } from '@/core/shared/fulfillment-policy';
 import * as paymentProviders from '@/core/payment/provider-account';
+import * as paymentService from '@/core/payment/service';
 import * as contractRuntime from '@/core/extensions/runtime/plugin-runtime';
 import { createPaymentSession, resumePaymentSession } from '@/core/payment/session';
 import { createTestApp } from '../helpers/create-test-app';
 import { createAdminWithToken, createUserWithToken } from '../helpers/auth';
 import { createTestProduct } from '../helpers/fixtures';
+import { truncateOrderFixtures } from '../helpers/db';
+import { createWorkerEventDelivery } from '@/worker-events';
+import { syncEventSubscriptions } from '@/infra/events/emit';
 import { ApiError } from '@/utils/api-errors';
 import { withCommerceTestClock } from '@/core/shared/commerce-clock';
 import { env } from '@/config/env';
@@ -29,10 +33,12 @@ const address = { type: 'INLINE', address: {
   firstName: 'Test', lastName: 'Buyer', phone: '+1-555-0133', addressLine1: '1 Test Lane',
   city: 'Toronto', state: 'ON', postalCode: 'M5V 2T6', country: 'CA',
 } };
+const digest = (token: string) => createHash('sha256').update(token).digest();
 
 describe('advanced purchase on the certified database', () => {
   let app: FastifyInstance;
   let validated = false;
+  const guestIds: string[] = [];
   beforeAll(async () => {
     const [identity] = await prisma.$queryRaw<Array<{ name: string; system: string }>>`
       SELECT current_database() AS name, system_identifier::text AS system FROM pg_control_system()`;
@@ -49,6 +55,8 @@ describe('advanced purchase on the certified database', () => {
     assertCurrentDatabase(identity?.name);
     if (process.env.VERIFY_POSTGRES_SYSTEM_ID && identity?.system !== process.env.VERIFY_POSTGRES_SYSTEM_ID) throw new Error('Refusing commerce fixture cleanup on an unpinned cluster');
     await prisma.$executeRaw`TRUNCATE TABLE public.orders CASCADE`;
+    await prisma.checkoutQuote.deleteMany({ where: { guestPrincipalId: { in: guestIds } } });
+    await prisma.checkoutGuestPrincipal.deleteMany({ where: { id: { in: guestIds } } });
     clearFulfillmentPolicies();
     vi.restoreAllMocks();
   });
@@ -102,11 +110,30 @@ describe('advanced purchase on the certified database', () => {
     const second = await allocateOrderShipment(id, [secondUnit.unitId], randomUUID());
     await transitionOrderShipment(id, second.id, { status: 'CANCELLED' });
     await expect(transitionOrderShipment(id, second.id, { status: 'DELIVERED' })).rejects.toMatchObject({ code: 'INVALID_ORDER_TRANSITION' });
-    const replacement = await allocateOrderShipment(id, [secondUnit.unitId, thirdUnit.unitId], randomUUID());
+    const allocationKey = randomUUID();
+    const replacement = await allocateOrderShipment(id, [secondUnit.unitId, thirdUnit.unitId], allocationKey);
+    const allocate = (unitIds: string[]) => app.inject({ method: 'POST', url: `/api/v1/admin/orders/${id}/shipments`,
+      headers: { ...admin.authHeader, 'idempotency-key': allocationKey }, payload: { unitIds } });
+    const reordered = await allocate([thirdUnit.unitId, secondUnit.unitId]);
+    expect(reordered.statusCode, reordered.body).toBe(200);
+    expect(reordered.json().data.id).toBe(replacement.id);
+    const changed = await allocate([secondUnit.unitId]);
+    expect(changed.statusCode, changed.body).toBe(409);
+    expect(changed.json().error.code).toBe('ORDER_IDEMPOTENCY_CONFLICT');
+    expect(await prisma.shipment.count({ where: { orderId: id } })).toBe(3);
+    expect((await readAdvancedOrder(id)).shipments.find(row => row.id === replacement.id)?.unitIds)
+      .toEqual([secondUnit.unitId, thirdUnit.unitId].sort());
     await transitionOrderShipment(id, replacement.id, { status: 'SHIPPED', carrier: 'Fixture', trackingNumber: 'PHASE5G-2' });
     await transitionOrderShipment(id, replacement.id, { status: 'DELIVERED' });
     expect((await readAdvancedOrder(id)).dimensions).toMatchObject({ fulfillment: { counts: { DELIVERED: 3 } }, logistics: { shippedUnits: 3, deliveredUnits: 3 } });
-    expect((await counter('shipmentStatus=DELIVERED')).json().data.dimensionCounts.shipmentStatus.DELIVERED).toBe(1);
+    for (const dimension of ['shipmentStatus', 'unitStatus'] as const) {
+      const filtered = await counter(`${dimension}=DELIVERED`);
+      expect(filtered.statusCode, filtered.body).toBe(200);
+      expect(filtered.json().data.dimensionCounts[dimension].DELIVERED).toBe(1);
+      const excluded = await counter(`${dimension}=FAILED`);
+      expect(excluded.statusCode, excluded.body).toBe(200);
+      expect(excluded.json().data.dimensionCounts[dimension].DELIVERED).toBe(0);
+    }
     await expect(recordOfflineRefund({ orderId: id, captureId: randomUUID(), actorId: buyer.user.id, reference: 'not-a-capture', idempotencyKey: randomUUID() }))
       .rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
@@ -120,22 +147,38 @@ describe('advanced purchase on the certified database', () => {
     const buyer = await createUserWithToken();
     const product = await createTestProduct({ name: 'Paid unit fixture', stock: 5, price: 10 });
     const auth = { authorization: `Bearer ${buyer.token}` };
-    const quote = await app.inject({ method: 'POST', url: '/api/v1/checkout/quotes', headers: auth, payload: {
-      shippingAddress: address, shippingOptionId: 'fixture:ship', paymentMethod: 'fixture',
-      source: { type: 'ITEMS', items: [{ productId: product.id, variantId: product.variants[0]!.id, quantity: 2 }] },
-    } });
-    expect(quote.statusCode, quote.body).toBe(201);
-    const { quoteId, confirmationDigest } = quote.json().data;
-    const response = await app.inject({ method: 'POST', url: '/api/v1/checkout/confirm',
-      headers: { ...auth, 'idempotency-key': randomUUID() }, payload: { quoteId, confirmationDigest } });
-    expect(response.statusCode, response.body).toBe(201);
-    const orderId: string = response.json().data.order.id;
+    const session = randomBytes(32).toString('base64url');
+    const guestHeaders = { 'x-checkout-guest': session };
+    const guest = await prisma.checkoutGuestPrincipal.create({ data: { sessionDigest: digest(session), expiresAt: new Date(Date.now() + 600_000) } });
+    guestIds.push(guest.id);
+    const guestSetting = await prisma.systemSettings.findUnique({ where: { id: 'system' }, select: { guestCheckoutEnabled: true } });
+    await prisma.systemSettings.upsert({ where: { id: 'system' }, update: { guestCheckoutEnabled: true },
+      create: { id: 'system', guestCheckoutEnabled: true } });
+    let orderId: string;
+    try {
+      const quote = await app.inject({ method: 'POST', url: '/api/v1/checkout/quotes', headers: guestHeaders, payload: {
+        customerEmail: buyer.user.email, shippingAddress: address, shippingOptionId: 'fixture:ship', paymentMethod: 'fixture',
+        source: { type: 'ITEMS', items: [{ productId: product.id, variantId: product.variants[0]!.id, quantity: 2 }] },
+      } });
+      expect(quote.statusCode, quote.body).toBe(201);
+      const { quoteId, confirmationDigest } = quote.json().data;
+      const response = await app.inject({ method: 'POST', url: '/api/v1/checkout/confirm',
+        headers: { ...guestHeaders, 'idempotency-key': randomUUID() }, payload: { quoteId, confirmationDigest } });
+      expect(response.statusCode, response.body).toBe(201);
+      orderId = response.json().data.order.id;
+    } finally {
+      await prisma.systemSettings.update({ where: { id: 'system' }, data: { guestCheckoutEnabled: guestSetting?.guestCheckoutEnabled ?? false } });
+    }
     const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(order).toMatchObject({ userId: null, guestPrincipalId: guest.id });
     expect(order.totalAmount.toString()).toBe('28');
     const provider = await prisma.paymentProviderAccount.upsert({ where: { namespace_merchantAccount_environment: paymentAccount },
       create: paymentAccount, update: {} });
+    const sessionMarker = `private-session-${randomUUID()}`;
+    const actionMarker = `private-action-${randomUUID()}`;
     const payment = await prisma.payment.create({ data: { orderId, providerKey: provider.providerKey, paymentMethod: 'fixture',
-      amount: order.totalAmount, currency: order.currency, idempotencyKey: randomUUID(), status: 'PENDING' } });
+      amount: order.totalAmount, currency: order.currency, idempotencyKey: randomUUID(), status: 'PENDING',
+      sessionId: sessionMarker, actionJson: { type: 'instructions', text: actionMarker } } });
     await recordPaymentSucceeded({ paymentId: payment.id, providerPaymentId: randomUUID() });
     const second = await prisma.payment.create({ data: { orderId, providerKey: provider.providerKey, paymentMethod: 'fixture',
       amount: order.totalAmount, currency: order.currency, attemptNumber: 2, idempotencyKey: randomUUID(), status: 'PENDING' } });
@@ -150,11 +193,74 @@ describe('advanced purchase on the certified database', () => {
       orderId, captureId, actorId: buyer.user.id, reference: randomUUID(), idempotencyKey: randomUUID(), ...overrides,
     });
     const unit = snapshot.units[0]!;
-    await refund({ mode: 'PARTIAL', amount: '120', allocations: [
-      { kind: 'ITEM_MERCHANDISE', orderItemId: unit.orderItemId, unitId: unit.unitId, amount: '100' },
-      { kind: 'ITEM_TAX', orderItemId: unit.orderItemId, unitId: unit.unitId, amount: '20' },
-    ] });
     const admin = await createAdminWithToken();
+    const adminPath = `/api/v1/admin/orders/${orderId}`;
+    const merchandise = { kind: 'ITEM_MERCHANDISE' as const, orderItemId: unit.orderItemId, unitId: unit.unitId, amount: '100' };
+    const itemTax = { ...merchandise, kind: 'ITEM_TAX' as const, amount: '20' };
+    const refundEffects = () => Promise.all([
+      prisma.refund.count({ where: { orderId } }), prisma.refundAllocation.count({ where: { orderId } }),
+      prisma.refundLedger.count({ where: { orderId } }), prisma.paymentLedger.count({ where: { orderId, eventType: 'REFUNDED' } }),
+      prisma.eventRecord.count({ where: { aggregateId: orderId, type: 'order.refund_allocated' } }),
+    ]);
+    const initialEffects = await refundEffects();
+    for (const [allocations, amount, status, code] of [
+      [[{ ...merchandise, unitId: randomUUID() }], '100', 400, 'VALIDATION_ERROR'],
+      [[merchandise, merchandise], '200', 400, 'VALIDATION_ERROR'],
+      [[merchandise, itemTax], '119', 400, 'VALIDATION_ERROR'],
+      [[{ ...itemTax, amount: '101' }], '101', 409, 'PAYMENT_IDEMPOTENCY_CONFLICT'],
+    ] as const) {
+      const rejected = await app.inject({ method: 'POST', url: `${adminPath}/refunds`,
+        headers: { ...admin.authHeader, 'idempotency-key': randomUUID() }, payload: {
+          captureId, currency: 'USD', mode: 'PARTIAL', amount, allocations, reference: randomUUID(), referenceNamespace: 'test-allocations',
+        } });
+      expect(rejected.statusCode, rejected.body).toBe(status);
+      expect(rejected.json().error.code).toBe(code);
+    }
+    expect(await refundEffects()).toEqual(initialEffects);
+    expect((await readAdvancedOrder(orderId)).dimensions.refund).toEqual(snapshot.dimensions.refund);
+    const partial = await refund({ mode: 'PARTIAL', amount: '120', allocations: [merchandise, itemTax] });
+    const partialRows = await prisma.refundAllocation.findMany({ where: { refundId: partial.refund.id }, orderBy: { kind: 'asc' } });
+    expect(partialRows.map(row => ({ kind: row.kind, unitId: row.fulfillmentUnitId, orderItemId: row.orderItemId, amount: row.amount.toFixed(2) })))
+      .toEqual([{ ...merchandise, amount: '1.00' }, { ...itemTax, amount: '0.20' }]);
+
+    const buyerPath = `/api/v1/orders/${orderId}/advanced`;
+    const guestPath = `/api/v1/orders/${orderId}/guest/advanced`;
+    const stranger = await createUserWithToken();
+    const adminRead = await app.inject({ method: 'GET', url: `${adminPath}/advanced`, headers: admin.authHeader });
+    expect(adminRead.statusCode, adminRead.body).toBe(200);
+    expect(adminRead.json().data.dimensions).toMatchObject({
+      payment: { acceptedCaptureId: captureId, correctionCaptureIds: snapshot.dimensions.payment.correctionCaptureIds },
+      promotion: expect.any(Object), commission: expect.any(Object), refund: { completedMinor: '120' },
+    });
+    const guestRead = await app.inject({ method: 'GET', url: guestPath, headers: guestHeaders });
+    expect(guestRead.statusCode, guestRead.body).toBe(200);
+    expect(guestRead.headers['cache-control']).toBe('private, no-store');
+    for (const privateValue of [sessionMarker, actionMarker, captureId, ...snapshot.dimensions.payment.correctionCaptureIds]) {
+      expect(guestRead.body).not.toContain(privateValue);
+    }
+    const publicOrder = guestRead.json().data;
+    expect(publicOrder).toMatchObject({ orderId, evidence: 'UNIT_LEVEL', units: expect.arrayContaining([
+      expect.objectContaining({ unitId: unit.unitId, refundableMerchandiseMinor: '900', refundableItemTaxMinor: '80' }),
+    ]), dimensions: { refund: { completedMinor: '120' } } });
+    expect(Object.keys(publicOrder.dimensions).sort()).toEqual(['fulfillment', 'logistics', 'payment', 'refund']);
+    expect(Object.keys(publicOrder.dimensions.payment).sort()).toEqual(['deadline', 'status']);
+    expect((await app.inject({ method: 'GET', url: buyerPath, headers: auth })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `${adminPath}/advanced`, headers: auth })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: guestPath,
+      headers: { 'x-checkout-guest': randomBytes(32).toString('base64url') } })).statusCode).toBe(404);
+
+    await prisma.user.update({ where: { id: buyer.user.id }, data: { emailVerified: true } });
+    const claim = randomBytes(32).toString('base64url');
+    await prisma.guestOrderCredential.create({ data: { orderId, purpose: 'CLAIM', digest: digest(claim), expiresAt: new Date(Date.now() + 60_000) } });
+    const claimed = await app.inject({ method: 'POST', url: `/api/v1/orders/${orderId}/claim`, headers: auth, payload: { token: claim } });
+    expect(claimed.statusCode, claimed.body).toBe(200);
+    const ownerRead = await app.inject({ method: 'GET', url: buyerPath, headers: auth });
+    expect(ownerRead.statusCode, ownerRead.body).toBe(200);
+    expect(ownerRead.headers['cache-control']).toBe('private, no-store');
+    expect(ownerRead.json().data).toEqual(publicOrder);
+    expect((await app.inject({ method: 'GET', url: buyerPath, headers: stranger.authHeader })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: guestPath, headers: guestHeaders })).statusCode).toBe(404);
+
     const mockCalls: Array<[string, string]> = [];
     await prisma.pluginInstall.create({ data: { slug: 'fixture', name: 'Refund fixture', version: '1.0.0', source: 'local-zip', manifestJson: {} } });
     const installation = await prisma.pluginInstallation.create({ data: { pluginSlug: 'fixture', instanceKey: 'default' } });
@@ -203,6 +309,16 @@ describe('advanced purchase on the certified database', () => {
     const full = await refund({ mode: 'FULL' });
     expect(full.refund.amount.toString()).toBe('23');
     await refund({ captureId: snapshot.dimensions.payment.correctionCaptureIds[0]!, requireUnapplied: true });
+    const allocated = await prisma.refundAllocation.groupBy({
+      by: ['kind', 'fulfillmentUnitId'], where: { orderId, refund: { paymentLedgerId: captureId } }, _sum: { amount: true },
+    });
+    expect(allocated.map(row => [row.kind, row.fulfillmentUnitId, row._sum.amount?.toFixed(2)]))
+      .toEqual(expect.arrayContaining([
+        ['ITEM_MERCHANDISE', unit.unitId, '10.00'], ['ITEM_TAX', unit.unitId, '1.00'],
+        ['ITEM_MERCHANDISE', snapshot.units[1]!.unitId, '10.00'], ['ITEM_TAX', snapshot.units[1]!.unitId, '1.00'],
+        ['SHIPPING', null, '5.00'], ['SHIPPING_TAX', null, '1.00'],
+      ]));
+    expect(allocated).toHaveLength(6);
     expect((await readAdvancedOrder(orderId)).dimensions.refund).toMatchObject({ completedMinor: '2800', refundableMinor: '0' });
     expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0]!.id } })).stock).toBe(3);
   });
@@ -218,7 +334,7 @@ describe('advanced purchase on the certified database', () => {
     await prisma.product.update({ where: { id: product.id }, data: { productType: 'digital', requiresShipping: false } });
     const auth = { authorization: `Bearer ${buyer.token}` };
     const quote = await app.inject({ method: 'POST', url: '/api/v1/checkout/quotes', headers: auth, payload: {
-      paymentMethod: 'fixture', source: { type: 'ITEMS', items: [{ productId: product.id, variantId: product.variants[0]!.id, quantity: 2 }] },
+      paymentMethod: 'fixture', source: { type: 'ITEMS', items: [{ productId: product.id, variantId: product.variants[0]!.id, quantity: 3 }] },
     } });
     expect(quote.statusCode, quote.body).toBe(201);
     const { quoteId, confirmationDigest } = quote.json().data;
@@ -285,11 +401,176 @@ describe('advanced purchase on the certified database', () => {
       expect(provider.mock.calls.map(([, , , method, payload]) => [method, (payload as { requestKey: string }).requestKey])).toEqual([
         ['fulfillUnit', originalKey], ['queryUnitExecution', originalKey],
       ]);
+
+      const retryUnit = (await readAdvancedOrder(id)).units[2]!;
+      const start = (clientKey: string) => app.inject({ method: 'POST',
+        url: `/api/v1/admin/orders/${id}/units/${retryUnit.unitId}/executions`,
+        headers: { ...admin.authHeader, 'idempotency-key': clientKey }, payload: { provider: slug } });
+      provider.mockClear();
+      provider.mockRejectedValueOnce(new ApiError('PLUGIN_TIMEOUT'));
+      const firstKey = randomUUID(), nextKey = randomUUID();
+      const firstStart = await start(firstKey);
+      expect(firstStart.statusCode, firstStart.body).toBe(200);
+      const unresolved = firstStart.json().data as { id: string; status: string };
+      expect(unresolved.status).toBe('UNKNOWN');
+      const earlyRetry = await start(nextKey);
+      expect(earlyRetry.statusCode, earlyRetry.body).toBe(409);
+      expect(earlyRetry.json().error.code).toBe('INVALID_ORDER_TRANSITION');
+      expect((await readUnitExecutionHistory(id, retryUnit.unitId)).executions.map(row => row.id)).toEqual([unresolved.id]);
+      expect(provider).toHaveBeenCalledTimes(1);
+
+      await prisma.fulfillmentExecution.update({ where: { id: unresolved.id }, data: { updatedAt: new Date(0) } });
+      provider.mockResolvedValueOnce({ outcome: 'NOT_EXECUTED', sourceEventKey: 'confirmed-absent', evidence: { confirmed: true } });
+      const recovered = await app.inject({ method: 'POST',
+        url: `/api/v1/admin/orders/${id}/executions/${unresolved.id}/recover`, headers: admin.authHeader });
+      expect(recovered.statusCode, recovered.body).toBe(200);
+      expect(recovered.json().data).toMatchObject({ id: unresolved.id, status: 'NOT_EXECUTED' });
+      expect((await start(firstKey)).json().data).toMatchObject({ id: unresolved.id, status: 'NOT_EXECUTED' });
+      expect(provider).toHaveBeenCalledTimes(2);
+
+      provider.mockResolvedValueOnce({ outcome: 'SUCCEEDED', sourceEventKey: 'verified-retry', evidence: { confirmed: true } });
+      const retry = await start(nextKey);
+      expect(retry.statusCode, retry.body).toBe(200);
+      expect(retry.json().data).toMatchObject({ id: expect.any(String), status: 'SUCCEEDED' });
+      expect(retry.json().data.id).not.toBe(unresolved.id);
+      expect((await start(nextKey)).json().data).toEqual(retry.json().data);
+      const calls = provider.mock.calls.map(([, , , method, payload]) => [method, (payload as { requestKey: string }).requestKey]);
+      expect(calls).toEqual([
+        ['fulfillUnit', expect.any(String)], ['queryUnitExecution', calls[0]![1]], ['fulfillUnit', expect.any(String)],
+      ]);
+      expect(calls[2]![1]).not.toBe(calls[0]![1]);
+      expect((await readUnitExecutionHistory(id, retryUnit.unitId)).executions.map(({ sequence, status }) => ({ sequence, status })))
+        .toEqual([{ sequence: 2, status: 'SUCCEEDED' }, { sequence: 1, status: 'NOT_EXECUTED' }]);
+      expect((await readAdvancedOrder(id)).units.find(row => row.unitId === retryUnit.unitId)?.status).toBe('DELIVERED');
     } finally {
       release();
       await dispatch.catch(() => undefined);
       provider.mockRestore();
       await prisma.pluginInstall.delete({ where: { slug } });
+    }
+  });
+
+  it('publishes funding and allocated refund facts only on commit and retries the same events at the subscriber boundary', async () => {
+    const pricing = vi.spyOn(CheckoutService, 'priceOrder').mockResolvedValue({
+      paymentAccount, paymentAccounts: [{ method: 'fixture', account: paymentAccount }],
+      shipping: { id: 'free', providerSlug: 'fixture', label: 'Free', amountMinor: 0 }, unpaidTimeoutMinutes: 30,
+      tax: { totalTaxMinor: 0, shippingTaxMinor: 0, pricesIncludeTax: false, lines: [{ lineId: '0', taxMinor: 0 }] },
+    });
+    const buyer = await createUserWithToken();
+    const admin = await createAdminWithToken();
+    const product = await createTestProduct({ name: 'Commerce event fixture', stock: 2, price: 10 });
+    const slug = `unit-events-${randomUUID().slice(0, 8)}`;
+    const types = ['order.funding_ready', 'order.refund_allocated'] as const;
+    let restoreDelivery: (() => void) | undefined;
+    let quoteId: string | undefined;
+    let orderId: string | undefined;
+    let paymentId: string | undefined;
+    try {
+      const installationId = await prisma.$transaction(async tx => {
+        await tx.pluginInstall.create({ data: { slug, name: slug, version: '1.0.0', source: 'local-zip', manifestJson: {} } });
+        const installation = await tx.pluginInstallation.create({ data: { pluginSlug: slug, instanceKey: 'default', enabled: true } });
+        await syncEventSubscriptions(tx, slug, types.map(type => ({ type, version: 1 })));
+        return installation.id;
+      });
+      const received: PluginEvent[] = [];
+      const deliver = contractRuntime.deliverInstallationEvent;
+      const subscriber = vi.spyOn(contractRuntime, 'deliverInstallationEvent').mockImplementation(async (target, event, signal) => {
+        if (target !== installationId) return deliver(target, event, signal);
+        received.push(event);
+        if (event.attempt === 1) throw new Error('Retry committed commerce fact');
+        return null;
+      });
+      restoreDelivery = () => subscriber.mockRestore();
+      const quote = await app.inject({ method: 'POST', url: '/api/v1/checkout/quotes', headers: buyer.authHeader, payload: {
+        shippingAddress: address, shippingOptionId: 'fixture:free', paymentMethod: 'fixture',
+        source: { type: 'ITEMS', items: [{ productId: product.id, variantId: product.variants[0]!.id, quantity: 1 }] },
+      } });
+      expect(quote.statusCode, quote.body).toBe(201);
+      const quotation = quote.json().data;
+      quoteId = quotation.quoteId;
+      const confirmed = await app.inject({ method: 'POST', url: '/api/v1/checkout/confirm',
+        headers: { ...buyer.authHeader, 'idempotency-key': randomUUID() },
+        payload: { quoteId, confirmationDigest: quotation.confirmationDigest } });
+      expect(confirmed.statusCode, confirmed.body).toBe(201);
+      const id: string = confirmed.json().data.order.id;
+      orderId = id;
+      const unit = await prisma.fulfillmentUnit.findFirstOrThrow({ where: { orderId: id } });
+      const account = await prisma.paymentProviderAccount.upsert({ where: { namespace_merchantAccount_environment: paymentAccount }, update: {}, create: paymentAccount });
+      const payment = await prisma.payment.create({ data: { orderId: id, providerKey: account.providerKey, paymentMethod: 'fixture',
+        amount: '10.00', currency: 'USD', status: 'PENDING', idempotencyKey: randomUUID() } });
+      paymentId = payment.id;
+      const eventWhere = (type: typeof types[number]) => ({ aggregateId: id, type });
+      const notVisible = async (tx: RefundTx, type: typeof types[number]) => {
+        const event = await tx.eventRecord.findFirstOrThrow({ where: eventWhere(type) });
+        const delivery = { eventId: event.id, installationId };
+        expect(await tx.eventDelivery.count({ where: delivery })).toBe(1);
+        expect(await prisma.eventRecord.count({ where: { id: event.id } })).toBe(0);
+        expect(await prisma.eventDelivery.count({ where: delivery })).toBe(0);
+      };
+      const observation = { paymentId: payment.id, providerEventId: randomUUID(), providerPaymentId: randomUUID() };
+      await expect(prisma.$transaction(async tx => {
+        expect(await recordPaymentSucceeded(observation, tx)).toBe(true);
+        await notVisible(tx, types[0]);
+        const stockUnit = await prisma.fulfillmentUnit.findUniqueOrThrow({ where: { id: unit.id } });
+        expect(stockUnit.status).toBe('WAITING_FUNDS');
+        throw new Error('Rollback funding fixture');
+      })).rejects.toThrow('Rollback funding fixture');
+      expect(await prisma.eventRecord.count({ where: eventWhere(types[0]) })).toBe(0);
+      expect(await recordPaymentSucceeded(observation)).toBe(true);
+      const capture = await prisma.paymentLedger.findFirstOrThrow({ where: { orderId: id, eventType: 'SUCCEEDED', refundRequired: false } });
+      const refundInput = { orderId: id, captureId: capture.id, actorId: admin.user.id, reference: randomUUID(),
+        idempotencyKey: randomUUID(), mode: 'PARTIAL' as const, amount: '125', allocations: [
+          { kind: 'ITEM_MERCHANDISE' as const, unitId: unit.id, orderItemId: unit.orderItemId, amount: '125' },
+        ] };
+      const refundAudit = vi.spyOn(paymentService, 'writePaymentAudit').mockImplementationOnce(async tx => {
+        await notVisible(tx as RefundTx, types[1]);
+        expect(await prisma.refund.count({ where: { orderId: id } })).toBe(0);
+        throw new Error('Rollback refund fixture');
+      });
+      try { await expect(recordOfflineRefund(refundInput)).rejects.toThrow('Rollback refund fixture'); }
+      finally { refundAudit.mockRestore(); }
+      expect(await prisma.eventRecord.count({ where: eventWhere(types[1]) })).toBe(0);
+      const { refund } = await recordOfflineRefund(refundInput);
+      const facts = [
+        { funding: 'CAPTURED', captureId: capture.id, units: [expect.objectContaining({ unitId: unit.id, merchandiseNetMinor: '1000' })] },
+        { captureId: capture.id, refundId: refund.id, unallocatedMinor: '0', allocations: [
+          { kind: 'ITEM_MERCHANDISE', unitId: unit.id, orderItemId: unit.orderItemId, amountMinor: '125' },
+        ] },
+      ];
+      await prisma.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() + interval '1 hour'
+        WHERE "installationId" = ${installationId} AND "eventId" IN (SELECT id FROM event_records WHERE "aggregateId" = ${id})`;
+      const worker = createWorkerEventDelivery(randomUUID());
+      for (const [index, type] of types.entries()) {
+        const where = eventWhere(type);
+        const event = await prisma.eventRecord.findFirstOrThrow({ where });
+        expect(await prisma.eventRecord.count({ where })).toBe(1);
+        expect(event.data).toMatchObject({ orderId: id, currency: 'USD', ...facts[index] });
+        const delivery = await prisma.eventDelivery.findUniqueOrThrow({ where: { eventId_installationId: { eventId: event.id, installationId } } });
+        for (const attempt of [1, 2]) {
+          await prisma.$executeRaw`UPDATE event_deliveries SET "nextAttemptAt" = statement_timestamp() - interval '1 second' WHERE id = ${delivery.id}`;
+          await worker.runOnce();
+          await worker.drain();
+          expect(await prisma.eventDelivery.findUniqueOrThrow({ where: { id: delivery.id } }))
+            .toMatchObject({ status: attempt === 1 ? 'PENDING' : 'SUCCEEDED', attempts: attempt });
+        }
+        expect(received.filter(message => message.type === type).map(({ id, attempt, data }) => ({ id, attempt, data })))
+          .toEqual([1, 2].map(attempt => ({ id: event.id, attempt, data: event.data })));
+      }
+    } finally {
+      pricing.mockRestore();
+      restoreDelivery?.();
+      if (orderId) {
+        const aggregateIds = paymentId ? [orderId, paymentId] : [orderId];
+        await prisma.eventDelivery.deleteMany({ where: { event: { aggregateId: { in: aggregateIds } } } });
+        await prisma.eventRecord.deleteMany({ where: { aggregateId: { in: aggregateIds } } });
+        await prisma.notification.deleteMany({ where: { relatedId: orderId } });
+        await prisma.inventoryAdjustment.deleteMany({ where: { referenceId: orderId } });
+        await truncateOrderFixtures();
+      }
+      if (quoteId) await prisma.checkoutQuote.deleteMany({ where: { id: quoteId } });
+      await prisma.product.delete({ where: { id: product.id } });
+      await prisma.user.deleteMany({ where: { id: { in: [buyer.user.id, admin.user.id] } } });
+      await prisma.pluginInstall.deleteMany({ where: { slug } });
     }
   });
 

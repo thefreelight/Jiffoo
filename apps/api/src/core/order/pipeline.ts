@@ -555,7 +555,9 @@ function createOrderPlacementStages(): OrderPlacementStage[] {
           context.promotions = await pricePromotions({
             codes: context.binding.promotionCodes, currency: context.currency,
             buyer: { userId: context.userId ?? undefined, emailVerified: context.buyerVerified },
-            lines: context.orderItems.map((item, index) => ({ ...item, lineId: String(index) })),
+            lines: context.orderItems.map(({ productId, variantId, quantity, unitPriceMinor }, index) => ({
+              lineId: String(index), productId, variantId, quantity, unitPriceMinor,
+            })),
           });
           context.orderItems.forEach((item, index) => { item.discountMinor = context.promotions?.lineDiscounts[String(index)] ?? 0; });
         }

@@ -86,6 +86,39 @@ it('applies the same grouped status filter to lists, navigation, CSV and print',
     }
   }
 });
+it('uses distinct orders for advanced shipment counts and applies the filter to list, navigation, export and print', async () => {
+  const shipmentIds = ['first', 'second', 'third', 'control'].map(suffix => `${prefix}-${suffix}`);
+  await prisma.shipment.createMany({ data: [
+    { id: shipmentIds[0]!, orderId: ids[0]!, status: 'PENDING' },
+    { id: shipmentIds[1]!, orderId: ids[0]!, status: 'PENDING' },
+    { id: shipmentIds[2]!, orderId: ids[3]!, status: 'PENDING' },
+    { id: shipmentIds[3]!, orderId: ids[2]!, status: 'DELIVERED' },
+  ] });
+  await CacheService.incrementOrderVersion();
+  try {
+    const path = '/api/v1/admin/orders';
+    const filter = { customerId: buyer.user.id, shipmentStatus: 'PENDING' };
+    const query = new URLSearchParams(filter);
+    const [stats, list, previous, csv, printed] = await Promise.all([
+      app.inject({ method: 'GET', url: `${path}/stats?${query}`, headers: headers() }),
+      app.inject({ method: 'GET', url: `${path}?${query}`, headers: headers() }),
+      neighbors(ids[0]!, filter),
+      app.inject({ method: 'POST', url: `${path}/export`, headers: headers(), payload: { selection: { mode: 'filter', filter } } }),
+      app.inject({ method: 'POST', url: `${path}/print`, headers: headers(), payload: { selection: { mode: 'filter', filter } } }),
+    ]);
+    for (const result of [stats, list, previous, csv, printed]) expect(result.statusCode, result.body).toBe(200);
+    expect(stats.json().data.dimensionCounts.shipmentStatus).toMatchObject({ PENDING: 2, DELIVERED: 0 });
+    const visible = list.json().data.items as Array<{ id: string; orderNumber: string }>;
+    expect(visible.map(order => order.id)).toEqual([ids[3], ids[0]]);
+    expect(previous.json().data).toEqual({ position: 2, total: 2, previousId: ids[3], nextId: null });
+    expect(csv.body.trimEnd().split('\r\n').slice(1).map(row => row.split(',')[0])).toEqual(visible.map(order => order.orderNumber));
+    expect(printed.json().data).toMatchObject({ matched: 2, truncated: false });
+    expect(printed.json().data.orders.map((order: { orderNumber: string }) => order.orderNumber)).toEqual(visible.map(order => order.orderNumber));
+  } finally {
+    await prisma.shipment.deleteMany({ where: { id: { in: shipmentIds } } });
+    await CacheService.incrementOrderVersion();
+  }
+});
 it.each(['createdAt', 'totalAmount'])('finds first/middle/last neighbours for %s in both directions including ties', async sortBy => {
   for (const sortOrder of ['asc', 'desc']) {
     const ascending = sortBy === 'createdAt' ? ids : [ids[1], ids[4], ids[2], ids[3], ids[0]];
