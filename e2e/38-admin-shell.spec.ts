@@ -1,9 +1,10 @@
 import { captureVisual } from './visual-capture';
-import { createNumberedOrder } from '../apps/api/tests/helpers/numbered-order';
+import { restoreHistoricalOrderInTransaction } from '../apps/api/tests/helpers/numbered-order';
 import { assertCurrentDatabase, assertIntegrationE2e, validateDatabaseUrl } from '../apps/api/src/config/test-lane';
+import { allocateOrderNumber } from '../apps/api/src/core/order/number';
 import { expect, test } from './local-requests';
 import { login, ownerEmail } from './helpers';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type OrderItem } from '@prisma/client';
 import { mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { captureOverview, chooseOverviewMode } from './overview-captures';
@@ -27,6 +28,33 @@ async function connectAdminFixtureDatabase() {
     await db.$disconnect();
     throw error;
   }
+}
+
+async function seedAdminOrderFixture(
+  db: PrismaClient,
+  order: { id: string; userId: string; status: 'PENDING' | 'PROCESSING'; paymentStatus: 'PENDING' | 'PAID' },
+  item: Pick<OrderItem, 'productId' | 'variantId' | 'unitPrice' | 'catalogSnapshot'>,
+  reviewProviderKey?: string,
+) {
+  const quantity = 3;
+  const amount = item.unitPrice.mul(quantity);
+  await db.$transaction(async tx => {
+    const restored = await restoreHistoricalOrderInTransaction(tx, { data: {
+      id: order.id, userId: order.userId, status: order.status, paymentStatus: order.paymentStatus,
+      currency: 'USD', subtotalAmount: amount, totalAmount: amount, ...await allocateOrderNumber(tx),
+    } });
+    // The guarded restore handles only the historical order row. Child rows use normal writes.
+    await tx.orderItem.create({ data: {
+      orderId: restored.id, productId: item.productId, variantId: item.variantId,
+      quantity, unitPrice: item.unitPrice, lineTotal: amount, catalogSnapshot: item.catalogSnapshot!,
+    } });
+    if (reviewProviderKey) {
+      await tx.payment.create({ data: {
+        orderId: restored.id, paymentMethod: 'manual-payment', providerKey: reviewProviderKey,
+        amount, currency: 'USD', status: 'REQUIRES_REVIEW', idempotencyKey: randomUUID(),
+      } });
+    }
+  }, { maxWait: 30_000, timeout: 30_000 });
 }
 
 // The direct database write bypasses the API, so the order cache version is never bumped and the
@@ -140,13 +168,9 @@ test('U2 Overview shows real attention counts and opens the Orders review deep l
     const user = await db.user.findUniqueOrThrow({ where: { email: 'customer@e2e.example' } });
     const item = await db.orderItem.findFirstOrThrow();
     const provider = await db.paymentProviderAccount.findFirstOrThrow({ where: { namespace: 'jiffoo-manual' } });
-    const amount = item.unitPrice.mul(3);
-    for (const [index, id] of ids.entries()) await createNumberedOrder(db, { data: {
+    for (const [index, id] of ids.entries()) await seedAdminOrderFixture(db, {
       id, userId: user.id, status: index === 0 ? 'PENDING' : 'PROCESSING', paymentStatus: index === 0 ? 'PENDING' : 'PAID',
-      currency: 'USD', subtotalAmount: amount, totalAmount: amount,
-      items: { create: { productId: item.productId, variantId: item.variantId, quantity: 3, unitPrice: item.unitPrice, lineTotal: amount, catalogSnapshot: item.catalogSnapshot! } },
-      ...(index === 0 ? { payments: { create: { paymentMethod: 'manual-payment', providerKey: provider.providerKey, amount, currency: 'USD', status: 'REQUIRES_REVIEW', idempotencyKey: randomUUID() } } } : {}),
-    } });
+    }, item, index === 0 ? provider.providerKey : undefined);
     await invalidateAdminOrderCache();
     const count = await db.order.count({ where: { payments: { some: { status: 'REQUIRES_REVIEW', reviewResolution: null } } } });
     const toShip = await db.order.count({ where: { status: 'PROCESSING', paymentStatus: 'PAID' } });
@@ -251,12 +275,8 @@ test('U1c Orders filters, compact cards and review banner use real data in both 
     }
     const user = await db.user.findUniqueOrThrow({ where: { email: 'customer@e2e.example' } });
     const item = await db.orderItem.findFirstOrThrow();
-    const amount = item.unitPrice.mul(3);
     const provider = await db.paymentProviderAccount.findFirstOrThrow({ where: { namespace: 'jiffoo-manual' } });
-    await createNumberedOrder(db, { data: { id, userId: user.id, status: 'PENDING', paymentStatus: 'PENDING', currency: 'USD', subtotalAmount: amount, totalAmount: amount,
-      items: { create: { productId: item.productId, variantId: item.variantId, quantity: 3, unitPrice: item.unitPrice, lineTotal: amount, catalogSnapshot: item.catalogSnapshot! } },
-      payments: { create: { paymentMethod: 'manual-payment', providerKey: provider.providerKey, amount, currency: 'USD', status: 'REQUIRES_REVIEW', idempotencyKey: randomUUID() } },
-    } });
+    await seedAdminOrderFixture(db, { id, userId: user.id, status: 'PENDING', paymentStatus: 'PENDING' }, item, provider.providerKey);
     await invalidateAdminOrderCache();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Review payments', exact: true })).toBeVisible();
