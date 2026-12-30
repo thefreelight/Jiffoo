@@ -1,5 +1,6 @@
 'use client';
 
+import { formatPrice } from '@/lib/official-plugin-price';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { AlertCircle, ArrowRight, Loader2, Search, Download, ShieldCheck, WifiOff } from 'lucide-react';
@@ -53,31 +54,6 @@ interface OfficialPluginsCatalogProps {
   onManage: (item: OfficialCatalogItem) => void;
   getText: (key: string, fallback: string) => string;
   managedPackage?: ManagedPackageDefinition | null;
-}
-
-/** The price line of a catalog card, said through the dictionary so that the
- * card reads as one language on every admin. */
-function formatPrice(item: OfficialCatalogItem, getText: (key: string, fallback: string) => string): string {
-  if (item.freeBase) {
-    // A membership item whose basic features everyone may use.
-    return getText('merchant.extensions.priceFreeBase', 'Free · Pro features with membership');
-  }
-  if (item.pricingModel === 'free' || item.price <= 0) {
-    return getText('merchant.extensions.priceFree', 'Free');
-  }
-  const amount = `${item.currency} ${item.price}`;
-  if (item.pricingModel === 'member') {
-    // Membership-priced items are unlocked by a Jiffoo Pro membership, not bought one by one.
-    return `${getText('merchant.extensions.pricePro', 'Pro')} · ${amount}${getText(
-      'merchant.extensions.pricePerYear',
-      '/yr'
-    )}`;
-  }
-  const kind =
-    item.pricingModel === 'subscription'
-      ? getText('merchant.extensions.priceSubscription', 'Subscription')
-      : getText('merchant.extensions.priceOneTime', 'One-time');
-  return `${kind} · ${amount}`;
 }
 
 /** Only an item that needs an entitlement waits for the platform connection; a

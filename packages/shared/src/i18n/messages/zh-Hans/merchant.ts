@@ -248,6 +248,7 @@ export const merchant = {
 
   // Extensions (Plugins + Themes)
   extensions: {
+    priceIncluded: '会员包含',
     installStateActive: '使用中',
     installStateInstalled: '已安装',
     installStateNotInstalled: '未安装',

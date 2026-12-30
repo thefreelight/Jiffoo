@@ -24,6 +24,7 @@ export const merchant = {
 
   // Extensions (Plugins + Themes)
   extensions: {
+    priceIncluded: '会員特典に含まれます',
     subtitle: 'Official marketplace access and install status for your store.',
     platformConnection: 'Platform connection',
     platformConnectionDescription: 'Use your platform account to access the official marketplace and settlement features.',
