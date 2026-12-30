@@ -15,6 +15,7 @@ import { useAuthStore } from '../store';
 import { resolveApiErrorMessage } from '../error-utils';
 import { createCrudHooks, CrudPaginationParams } from './crud-factory';
 import { pluginLifecycleErrorKey } from '../plugin-lifecycle';
+import { advancedOrderKey, orderRefundBalancesKey } from '../order-query-keys';
 
 // Re-export CRUD factory for convenience
 export { createCrudHooks } from './crud-factory';
@@ -889,6 +890,8 @@ export function useRecordManualPayment() {
     onError: (error: unknown) => toast.error(getErrorMessage(error)),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.order(variables.id) })
+      queryClient.invalidateQueries({ queryKey: advancedOrderKey(variables.id), exact: true })
+      queryClient.invalidateQueries({ queryKey: orderRefundBalancesKey(variables.id), exact: true })
       queryClient.invalidateQueries({ queryKey: queryKeys.orders })
       queryClient.invalidateQueries({ queryKey: queryKeys.orderStats })
       queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard })
@@ -904,6 +907,8 @@ export function useResolvePaymentReview() {
     }) => unwrapApiResponse(await ordersApi.resolvePaymentReview(id, paymentId, outcome, reference)),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.order(variables.id) })
+      queryClient.invalidateQueries({ queryKey: advancedOrderKey(variables.id), exact: true })
+      queryClient.invalidateQueries({ queryKey: orderRefundBalancesKey(variables.id), exact: true })
       queryClient.invalidateQueries({ queryKey: queryKeys.orders })
       queryClient.invalidateQueries({ queryKey: queryKeys.orderStats })
       queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard })

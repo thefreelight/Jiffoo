@@ -1,6 +1,7 @@
 import { advancedOrderProjection, shipmentDispatchCommand, unitExecutionHistory, type OrderRefundCommand } from 'shared/src/advanced-orders';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient, unwrapApiResponse, ordersApi } from '@/lib/api';
+import { advancedOrderKey } from './order-query-keys';
 import type { RefundRequest } from './refund-contract';
 
 const orderPath = (id: string) => `/admin/orders/${encodeURIComponent(id)}`;
@@ -12,7 +13,7 @@ export async function loadAdvancedOrder(id: string, signal: AbortSignal) {
 }
 
 export function useAdvancedOrder(id: string, enabled: boolean) {
-  return useQuery({ queryKey: ['advanced-order', id], queryFn: ({ signal }) => loadAdvancedOrder(id, signal), enabled, retry: false });
+  return useQuery({ queryKey: advancedOrderKey(id), queryFn: ({ signal }) => loadAdvancedOrder(id, signal), enabled, retry: false });
 }
 
 export async function sendFulfillmentAction(id: string, attempt: {

@@ -5,6 +5,7 @@ import type { AdminOrderDetailDTO } from 'shared';
 import { isAdminApiError, ordersApi } from '@/lib/api';
 import { orderExecutionHistoryKey, sendAdvancedProviderRefund, sendFulfillmentAction, type useAdvancedOrder } from '@/lib/advanced-order-api';
 import { queryKeys } from '@/lib/hooks/use-api';
+import { orderRefundBalancesKey } from '@/lib/order-query-keys';
 import { AdvancedFulfillmentActions, type AdvancedFulfillmentPort } from './AdvancedFulfillmentActions';
 import { AdvancedOrderDetails } from './AdvancedOrderDetails';
 import { AdvancedRefundForm, type AdvancedRefundPort } from './AdvancedRefundForm';
@@ -30,11 +31,11 @@ export function AdvancedOrderSection({ order, locale, paymentLabel, onRefresh, a
   const client = useQueryClient();
   const projection = advanced.data;
   const unitLevel = projection?.evidence === 'UNIT_LEVEL';
-  const balances = useQuery({ queryKey: ['order-refunds', id], queryFn: () => ordersApi.refundBalances(id), enabled: unitLevel });
+  const balances = useQuery({ queryKey: orderRefundBalancesKey(id), queryFn: () => ordersApi.refundBalances(id), enabled: unitLevel });
   const capture = balances.data?.captures.find(capture => capture.captureId === projection?.dimensions.payment.acceptedCaptureId && !capture.refundRequired);
   const refresh = () => {
     void advanced.refetch();
-    void client.invalidateQueries({ queryKey: ['order-refunds', id] });
+    void client.invalidateQueries({ queryKey: orderRefundBalancesKey(id) });
     void client.invalidateQueries({ queryKey: orderExecutionHistoryKey(id) });
     void client.invalidateQueries({ queryKey: queryKeys.orders });
     void client.invalidateQueries({ queryKey: queryKeys.orderStats });

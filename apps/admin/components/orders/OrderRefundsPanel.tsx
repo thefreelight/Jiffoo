@@ -7,6 +7,7 @@ import { useLocale } from 'shared/src/i18n/react';
 import { decimalRefund, minorRefund } from '@/lib/refund-contract';
 import { RefundProjection, type RefundPort } from './RefundProjection';
 import { queryKeys } from '@/lib/hooks/use-api';
+import { orderRefundBalancesKey } from '@/lib/order-query-keys';
 
 const labels = {
   en: { title: 'Refunds', completed: 'Completed', pending: 'Reserved / pending', remaining: 'Remaining refundable', offline: 'Record offline refund', provider: 'Request provider refund', reference: 'Receipt or reference', referenceNamespace: 'Reference namespace', amount: 'Amount', reason: 'Reason', submit: 'Record refund', unknown: 'Result unknown. Check the original request before starting another.', check: 'Check original request', failed: 'Refund could not be recorded. Check the amount and reference.', accepted: 'Refund recorded', cancelled: 'Cancelled', load: 'Loading refunds', unavailable: 'Refund balances could not be loaded.' },
@@ -19,7 +20,7 @@ export function OrderRefundsPanel({ id, onRefresh, correctionsOnly = false }: { 
   const providerRequests = useRef(new Map<string, string>());
   const queries = useQueryClient();
   const copy = labels[locale as keyof typeof labels] ?? labels.en;
-  const query = useQuery({ queryKey: ['order-refunds', id], queryFn: () => ordersApi.refundBalances(id) });
+  const query = useQuery({ queryKey: orderRefundBalancesKey(id), queryFn: () => ordersApi.refundBalances(id) });
   if (query.isLoading) return <p role="status">{copy.load}</p>;
   if (query.error) return <p role="alert">{copy.unavailable}</p>;
   const captures = (query.data?.captures ?? []).filter(capture => !correctionsOnly || capture.refundRequired);
