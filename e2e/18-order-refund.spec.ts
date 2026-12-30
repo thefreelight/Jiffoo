@@ -97,7 +97,7 @@ test('record partial and full offline refunds without restocking, then notify th
     const refundHistory = shop.getByRole('region', { name: 'Refunds', exact: true });
     await expect(refundHistory.getByRole('listitem')).toHaveCount(2);
     for (const amount of ['6.00 USD', '12.00 USD']) {
-      const entry = refundHistory.getByRole('listitem').filter({ has: refundHistory.getByText(amount, { exact: true }) });
+      const entry = refundHistory.getByRole('listitem').filter({ has: shop.getByText(amount, { exact: true }) });
       await expect(entry.getByText(/^Refund completed/)).toBeVisible();
     }
     await page.goto('/en/notifications');
