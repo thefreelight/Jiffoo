@@ -165,9 +165,10 @@ test('M typed purge blocks unfinished payments and keeps payment order history r
     await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
     await page.goto(`/en/orders/${orderId}`); await page.getByRole('button', { name: 'More order actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Record payment', exact: true }).click();
-    await page.getByLabel('Payment reference').fill(`e2e-payment-${orderId}`); await page.getByRole('button', { name: 'Record payment', exact: true }).click(); await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+    const paymentStatus = page.getByRole('region', { name: 'Order progress', exact: true }).getByText('Paid', { exact: true });
+    await page.getByLabel('Payment reference').fill(`e2e-payment-${orderId}`); await page.getByRole('button', { name: 'Record payment', exact: true }).click(); await expect(paymentStatus).toBeVisible();
     await uninstall(page); await purge(page, slug);
-    await page.goto(`/en/orders/${orderId}`); await expect(page.getByText('Paid', { exact: true })).toBeVisible(); await expect(page.getByText(slug, { exact: true }).first()).toBeVisible();
+    await page.goto(`/en/orders/${orderId}`); await expect(paymentStatus).toBeVisible(); await expect(page.getByText(slug, { exact: true }).first()).toBeVisible();
     await shop.goto(`/en/account/orders/${orderId}`); await expect(shop.getByText('Paid', { exact: true }).first()).toBeVisible();
   } finally { await context.close(); }
 });
