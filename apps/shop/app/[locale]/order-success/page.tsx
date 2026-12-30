@@ -21,9 +21,16 @@ import {
 } from '@/lib/checkout-selection';
 
 function OrderSuccessContent() {
+  const query = useSearchParams();
+  const sessionId = query?.get('session_id') ?? '';
+  const returnedId = query?.get('orderId') ?? '';
+  return <VerifiedReturn key={JSON.stringify([sessionId, returnedId])} sessionId={sessionId} returnedId={returnedId} />;
+}
+
+function VerifiedReturn({ sessionId, returnedId }: { sessionId: string; returnedId: string }) {
   const { theme, config, isLoading: themeLoading } = useShopTheme();
-  const searchParams = useSearchParams();
   const nav = useLocalizedNavigation();
+  const push = nav.push;
   const { clearCart, removeItem } = useCartStore();
   const t = useT();
   const [orderNumber, setOrderNumber] = React.useState<string>('');
@@ -35,7 +42,7 @@ function OrderSuccessContent() {
     return t ? t(key) : fallback;
   };
 
-  const clearPurchasedItems = React.useCallback(async () => {
+  const clearPurchasedItems = React.useCallback(async (selectedOnly = false) => {
     const selectedItemIds = readSelectedCartItemIds();
 
     try {
@@ -47,7 +54,7 @@ function OrderSuccessContent() {
             console.warn('Failed to remove purchased cart item:', itemId, error);
           }
         }
-      } else {
+      } else if (!selectedOnly) {
         await clearCart();
       }
     } finally {
@@ -55,33 +62,7 @@ function OrderSuccessContent() {
     }
   }, [clearCart, removeItem]);
 
-  const verifyPaymentSession = React.useCallback(async (sessionId: string) => {
-    try {
-      const response = await paymentApi.verifySession(sessionId);
-      if (response.success) {
-        setOrderId(response.data?.orderId || '');
-        setOrderNumber(response.data?.orderNumber || response.data?.orderId || `JF${Date.now().toString().slice(-6)}`);
-      } else {
-        setOrderNumber(`JF${Date.now().toString().slice(-6)}`);
-      }
-    } catch (error) {
-      console.error('Failed to verify payment session:', error);
-      setOrderNumber(`JF${Date.now().toString().slice(-6)}`);
-    } finally {
-      // Always clear purchased cart items after order success.
-      try {
-        await clearPurchasedItems();
-      } catch (e) {
-        console.error('Failed to clear cart:', e);
-      }
-      setIsVerifying(false);
-    }
-  }, [clearPurchasedItems]);
-
   React.useEffect(() => {
-    const sessionId = searchParams?.get('session_id');
-
-    const returnedId = searchParams?.get('orderId');
     if (returnedId && !sessionId) {
       let current = true;
       const verifyOrder = async () => {
@@ -92,7 +73,7 @@ function OrderSuccessContent() {
           if (!current) return;
           if (!result.success || result.data?.id !== returnedId || result.data.paymentStatus !== 'PAID' ||
               result.data.status === 'CANCELLED') {
-            nav.push('/orders');
+            push('/orders');
             return;
           }
           setOrderId(returnedId);
@@ -100,30 +81,42 @@ function OrderSuccessContent() {
           setIsVerifying(false);
           await clearPurchasedItems();
         } catch {
-          if (current) nav.push('/orders');
+          if (current) push('/orders');
         }
       };
       void verifyOrder();
       return () => { current = false; };
     }
-    if (sessionId) {
-      verifyPaymentSession(sessionId);
-    } else {
-      // No session ID - still clear cart and show success
-      setOrderNumber(`JF${Date.now().toString().slice(-6)}`);
-      setIsVerifying(false);
-      // Use async IIFE to properly handle the async clearCart
-      (async () => {
-        try {
-          await clearPurchasedItems();
-        } catch (e) {
-          console.error('Failed to clear cart:', e);
-        }
-      })();
+    if (!sessionId || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) {
+      push('/orders');
+      return;
     }
-  }, [searchParams, clearPurchasedItems, verifyPaymentSession]);
+    let current = true;
+    const verify = async () => {
+      try {
+        const response = await paymentApi.verifySession(sessionId);
+        if (!current) return;
+        const data = response.data;
+        if (!response.success || !data?.orderId || data.status !== 'paid' ||
+            data.sessionId !== sessionId || (returnedId && returnedId !== data.orderId)) {
+          push('/orders');
+          return;
+        }
+        setOrderId(data.orderId);
+        setOrderNumber(data.orderNumber || data.orderId);
+        setIsVerifying(false);
+        // Refreshes and returns from another tab have no purchase selection.
+        // They must not clear an unrelated cart.
+        await clearPurchasedItems(true);
+      } catch {
+        if (current) push('/orders');
+      }
+    };
+    void verify();
+    return () => { current = false; };
+  }, [sessionId, returnedId, clearPurchasedItems, push]);
 
-  if (searchParams?.get('orderId') && !searchParams.get('session_id') && orderId !== searchParams.get('orderId')) {
+  if (isVerifying) {
     return <p role="status" className="p-8 text-center">{nav.locale.startsWith('zh') ? '正在核对付款状态…' : 'Checking payment…'}</p>;
   }
 

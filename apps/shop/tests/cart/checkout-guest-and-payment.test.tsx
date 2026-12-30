@@ -31,7 +31,7 @@ const h = await vi.hoisted(async () => {
       hasAccountToken: false,
     },
     orders: { createOrder: vi.fn(), getOrders: vi.fn() },
-    payment: { getAvailableMethods: vi.fn(), createSession: vi.fn(), createIntent: vi.fn() },
+    payment: { verifySession: vi.fn(), getAvailableMethods: vi.fn(), createSession: vi.fn(), createIntent: vi.fn() },
     associate: vi.fn(),
     toast: vi.fn(),
     nav: { push: vi.fn(), locale: 'zh-Hans' },
@@ -85,6 +85,7 @@ vi.mock('@/lib/api', () => ({
   },
   ordersApi: { createOrder: (...args: unknown[]) => h.orders.createOrder(...args), getOrders: (...args: unknown[]) => h.orders.getOrders(...args) },
   paymentApi: {
+    verifySession: (...args: unknown[]) => h.payment.verifySession(...args),
     getAvailableMethods: (...args: unknown[]) => h.payment.getAvailableMethods(...args),
     createSession: (...args: unknown[]) => h.payment.createSession(...args),
     createIntent: (...args: unknown[]) => h.payment.createIntent(...args),
@@ -121,6 +122,8 @@ async function pressPay() {
 
 describe('the checkout page', () => {
   beforeEach(() => {
+    h.query = new URLSearchParams('orderId=ord_1');
+    h.payment.verifySession.mockReset();
     h.clear.mockReset();
     h.api.get.mockReset().mockResolvedValue({ success: false });
     h.api.post.mockReset();
@@ -206,6 +209,38 @@ describe('the checkout page', () => {
       }));
       expect(sessionStorage.getItem('redirectAfterLogin')).toBe('/zh-Hans/checkout');
     });
+  });
+
+  it.each(['pending', 'failed', 'unavailable', 'mismatch', 'missing', 'invalid', 'rejected'])(
+    'keeps cart contents when a checkout session is %s', async state => {
+      const { default: Success } = await import('@/app/[locale]/order-success/page');
+      h.query = new URLSearchParams(state === 'missing' ? '' : state === 'invalid' ? 'session_id=../bad' : 'session_id=cs_123');
+      sessionStorage.setItem('checkout_selected_item_ids', JSON.stringify(['line-1']));
+      if (state === 'rejected') h.payment.verifySession.mockRejectedValue(new Error('offline'));
+      else h.payment.verifySession.mockResolvedValue({
+        success: state !== 'unavailable',
+        data: { sessionId: state === 'mismatch' ? 'cs_other' : 'cs_123', orderId: 'ord_1',
+          status: state === 'failed' || state === 'pending' ? state : 'paid', orderNumber: 'AB1' },
+      });
+      render(<Success />);
+      await waitFor(() => expect(h.nav.push).toHaveBeenCalledWith('/orders'));
+      expect(h.clear).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('checkout_selected_item_ids')).toBe('["line-1"]');
+      expect(screen.queryByText('AB1')).toBeNull();
+    },
+  );
+
+  it.each([true, false])('clears only selected lines on paid session return, selected: %s', async selected => {
+    const { default: Success } = await import('@/app/[locale]/order-success/page');
+    h.query = new URLSearchParams('session_id=cs_123');
+    if (selected) sessionStorage.setItem('checkout_selected_item_ids', JSON.stringify(['line-1']));
+    h.payment.verifySession.mockResolvedValue({
+      success: true, data: { sessionId: 'cs_123', orderId: 'ord_1', status: 'paid', orderNumber: 'AB1' },
+    });
+    render(<Success />);
+    expect(await screen.findByText('AB1')).toBeTruthy();
+    expect(h.clear).toHaveBeenCalledTimes(selected ? 1 : 0);
+    if (selected) expect(h.clear).toHaveBeenCalledWith('line-1');
   });
 
   it.each(['PAID', 'PENDING'])('checks the returned order before clearing the cart: %s', async paymentStatus => {
