@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { customerAdvancedOrderProjection, orderPaymentChannels } from 'shared/src/advanced-orders';
 import advancedFixtures from '../../../packages/shared/contracts/advanced-order.fixtures.json';
 import { listenOnUsablePort } from './helpers/mock-server-port';
+import { GUEST_ACCESS_COOKIE, GUEST_SESSION_COOKIE } from '../lib/guest-contract';
 
 let core: Server;
 let child: ChildProcess;
@@ -16,6 +17,21 @@ const reads: string[] = [];
 const requests: Array<{ path: string; locale: string | null; authorization: string | undefined }> = [];
 const orderId = 'cm9abcdefghijklmnopqrstuv';
 const accountOrderId = 'cm9abcdefghijklmnopqrstuw';
+const guestCheckout = 's'.repeat(43);
+const guestAccess = 'a'.repeat(43);
+const otherGuestAccess = 'x'.repeat(43);
+
+function isGuestFixtureOwner(cookies: string | undefined, authorization: string | undefined) {
+  if (authorization) return false;
+  const fields = new Map((cookies ?? '').split(';').map(pair => {
+    const [name, value] = pair.trim().split('=');
+    return [name, value] as const;
+  }));
+  const access = fields.get(GUEST_ACCESS_COOKIE), checkout = fields.get(GUEST_SESSION_COOKIE);
+  // Model Core's guest credential boundary: malformed supplied proof is an error.
+  if ([access, checkout].some(value => value !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(value))) return false;
+  return access === guestAccess || checkout === guestCheckout;
+}
 const product = { id: 'fixture-product', slug: 'fixture', name: 'Fixture catalog item', price: 10, stock: 8, images: [] };
 const guestUnit = advancedFixtures.wholeOrderCapture.units[0];
 const guestProjection = customerAdvancedOrderProjection.parse({
@@ -73,7 +89,7 @@ beforeAll(async () => {
     }
     if (path === '/api/v1/orders') return send({ items: [], page: 1, totalPages: 1, total: 0 });
     if (path === `/api/v1/payments/orders/${orderId}/channels`) {
-      const guest = request.headers.cookie?.includes('jiffoo_guest_order_access=fixture-guest') && !authorization;
+      const guest = isGuestFixtureOwner(request.headers.cookie, authorization);
       return guest ? send(guestChannels) : send(null, 404);
     }
     if (path === `/api/v1/payments/orders/${accountOrderId}/channels`) {
@@ -89,7 +105,7 @@ beforeAll(async () => {
         taxAmount: 0, shipments: [], items: [{ id: guestUnit.orderItemId, productId: product.id, productName: 'Account digital plan', quantity: 1, totalPrice: 10 }] });
     }
     if (path === `/api/v1/orders/${orderId}/guest` || path === `/api/v1/orders/${orderId}/guest/advanced`) {
-      if (!request.headers.cookie?.includes('jiffoo_guest_order_access=fixture-guest') || authorization) return send(null, 404);
+      if (!isGuestFixtureOwner(request.headers.cookie, authorization)) return send(null, 404);
       if (path.endsWith('/advanced')) return send({ ...guestProjection,
         units: guestProjection.units.map(unit => ({ ...unit, providerDiagnostic: 'INTERNAL_GUEST_MARKER' })),
       });
@@ -139,11 +155,15 @@ it('renders the newly verified paid order and plugin return link in the first HT
 
 it('renders the guest advanced projection only with guest ownership and strips provider diagnostics', async () => {
   const url = `${shop}/en/guest-order/${orderId}`;
-  const [owner, visitor] = await Promise.all([
-    fetch(url, { headers: { Cookie: 'jiffoo_guest_order_access=fixture-guest; shop_access=fixture-a' } }),
-    fetch(url, { headers: { Cookie: 'jiffoo_guest_order_access=wrong-guest; shop_access=fixture-a' } }),
+  const [owner, ownerWithStaleCookie, visitor] = await Promise.all([
+    fetch(url, { headers: { Cookie: `${GUEST_ACCESS_COOKIE}=${guestAccess}; shop_access=fixture-a` } }),
+    fetch(url, { headers: { Cookie: `${GUEST_SESSION_COOKIE}=${guestCheckout}; ${GUEST_ACCESS_COOKIE}=fixture-guest` } }),
+    fetch(url, { headers: { Cookie: `${GUEST_ACCESS_COOKIE}=${otherGuestAccess}; shop_access=fixture-a` } }),
   ]);
   expect(owner.status).toBe(200);
+  expect(ownerWithStaleCookie.status).toBe(200);
+  expect(await ownerWithStaleCookie.text()).toContain('Guest digital plan');
+  expect(visitor.status).toBe(404);
   expect(owner.headers.get('Cache-Control')).toContain('no-store');
   const owned = await owner.text();
   expect(owned).toContain('Guest digital plan');

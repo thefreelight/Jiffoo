@@ -10,6 +10,7 @@ import { DownloadAppPage } from './components/DownloadAppPage';
 import { HelpPage } from './components/HelpPage';
 import { HardwareSection, hardwareKind } from './components/HardwareSection';
 import { HomePage } from './components/HomePage';
+import { LocalPlanCatalog } from './components/LocalPlanCatalog';
 import { PrivacyPage } from './components/PrivacyPage';
 import { TermsPage } from './components/TermsPage';
 import { pickCopy } from './site';
@@ -21,6 +22,7 @@ function HomeIntroduction(props: BrandHomeProps) {
 
 const links = [
   ['products', { en: 'Products', hans: '产品', hant: '產品' }],
+  ['plans', { en: 'eSIM plans', hans: 'eSIM 套餐', hant: 'eSIM 套餐' }],
   ['help', { en: 'Support', hans: '支持', hant: '支援' }],
   ['contact', { en: 'Contact', hans: '联系', hant: '聯絡' }],
   ['download/app', { en: 'Download the app', hans: '下载 App', hant: '下載 App' }],
@@ -33,7 +35,7 @@ function Navigation({ locale }: BrandLocaleProps) {
     <nav className="bokmoo-brand" aria-label="BOKMOO">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 md:px-8">
         <Link href={localePath(locale)} className="font-semibold tracking-widest text-[var(--bokmoo-gold)]">BOKMOO</Link>
-        {links.slice(0, 4).map(([path, label]) => (
+        {links.slice(0, 5).map(([path, label]) => (
           <Link key={path} href={localePath(locale, '/' + path)} className="text-sm hover:text-[var(--bokmoo-gold)]">{pickCopy(locale, label)}</Link>
         ))}
       </div>
@@ -74,6 +76,7 @@ export const storefrontBrand: StorefrontBrand = {
   productArt,
   buyNowLabel: (locale) => pickCopy(locale, { en: 'Buy now', hans: '立即购买', hant: '立即購買' }),
   ContentPages: defineBrandPages([
+    ['plans', ({ locale }) => <LocalPlanCatalog locale={locale} />],
     ['help', ({ locale }) => <div className="bokmoo-brand"><HelpPage locale={locale} /></div>],
     ['contact', ({ locale }) => <div className="bokmoo-brand"><ContactPage locale={locale} /></div>],
     ['download/app', ({ locale }) => <div className="bokmoo-brand"><DownloadAppPage locale={locale} /></div>],

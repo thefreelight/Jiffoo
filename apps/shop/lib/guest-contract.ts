@@ -2,7 +2,9 @@ export const GUEST_SESSION_COOKIE = 'jiffoo_guest_checkout';
 export const GUEST_ACCESS_COOKIE = 'jiffoo_guest_order_access';
 
 export function guestCookie(name: string, value: string | undefined) {
-  return value && /^[A-Za-z0-9_-]{1,512}$/.test(value) ? `${name}=${value}` : '';
+  // Core accepts exactly 43 base64url characters for either guest credential.
+  // An unrelated malformed order cookie must not mask an otherwise usable checkout cookie.
+  return value && value.length === 43 && /^[A-Za-z0-9_-]+$/.test(value) ? `${name}=${value}` : '';
 }
 
 export function guestRecoveryFragment(hash: string): { token: string; orderId: string; purpose: 'RECOVER' | 'CLAIM' } | null {

@@ -1,4 +1,5 @@
 import type { ShopLocale } from './locale';
+import { variantLabel } from './variant-label';
 
 export type CartLine = {
   requiresShipping: boolean;
@@ -34,10 +35,8 @@ export type FormalQuote = {
   payment: { paymentMethod: string };
 };
 
-export function variantText(line: CartLine) {
-  return line.variantAttributes && Object.keys(line.variantAttributes).length
-    ? Object.entries(line.variantAttributes).map(([key, value]) => `${key}: ${String(value)}`).join(' / ')
-    : line.variantName;
+export function variantText(line: CartLine, locale: ShopLocale) {
+  return variantLabel(line.variantName, line.variantAttributes, locale);
 }
 
 export type Address = {

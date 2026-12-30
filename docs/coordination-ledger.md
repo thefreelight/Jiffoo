@@ -23,6 +23,11 @@ is a Git-conflict-avoidance measure only; it is not a seniority relation.
 
 ## 0. The state of the line
 
+### Bokmoo Self-Hosted commerce integration
+
+- Baseline: `f1b96d8add013389f7cf5941a91d9b1cd2242763`; applied the Shop changes from `a5a53dadd527e268b9b9ddd62dbdad0fd98248cb` and `c4784b70505d8d870d29c20810ff6a277b95ab08` in order.
+- The Admin product create and update routes accept the Core fulfillment catalog's product types and reject unsupported values with HTTP 400. Omitting the field still uses the normal create default or keeps the existing type on update. Create, update, and detail responses expose the persisted type. The Admin product route regression covers the wire contract and persistence; the fulfillment and purchase suites cover the unchanged shipping and inventory policies.
+
 ### Verification performance Phase 2
 
 - Tooling baseline: `d12349570896e371b25dda3f2d6181c8856ecf12`, above accepted local candidate `cb421bea2431b9cc8719d15b986e33728a0e5fd3`. Scope: local test selection, API prerequisites, reuse of the database-free Vitest config and the fixtures needed to prove service independence. No runtime or migration inputs changed.

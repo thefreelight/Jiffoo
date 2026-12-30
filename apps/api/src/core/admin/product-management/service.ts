@@ -538,7 +538,7 @@ export class AdminProductService {
    * Get single product
    */
   static async getProductById(productId: string) {
-    const key = `admin:product:editor-v1:${await CacheService.getProductVersion()}:${productId}`;
+    const key = `admin:product:editor-v2:${await CacheService.getProductVersion()}:${productId}`;
     const decorate = async (dto: any) => {
       const [ordered, currency, stock] = await Promise.all([
         prisma.orderItem.findMany({ where: { variantId: { in: dto.variants.map((variant: any) => variant.id) } }, distinct: ['variantId'], select: { variantId: true } }),
@@ -582,6 +582,7 @@ export class AdminProductService {
       categoryName: product.category?.name || null,
       translations: product.translations.map(({ locale, name, description }) => ({ locale, name, description })),
       images: parseImageList(product.typeData),
+      productType: product.productType,
       requiresShipping: product.requiresShipping,
       variants: product.variants.map(v => ({
         id: v.id,

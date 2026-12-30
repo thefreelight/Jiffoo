@@ -48,7 +48,7 @@ export function CartView({ initial, locale, currency, productLinks }: { initial:
           <div className="relative aspect-square overflow-hidden rounded-lg bg-highlight">{line.productImage && <ShopImage src={line.productImage} alt={line.productName} fill sizes="96px" className="object-cover" />}</div>
           <div className="min-w-0 space-y-1.5">
             {productLinks[line.productId] ? <Link href={productLinks[line.productId]} className="font-medium">{line.productName}</Link> : <p className="font-medium">{line.productName}</p>}
-            {variantText(line) && <p className="text-[13px] text-subtle">{variantText(line)}</p>}
+            {(line.variantName || line.variantAttributes) && <p className="text-[13px] text-subtle">{variantText(line, locale)}</p>}
             <p className="text-[13px] text-subtle">{t.s4.unitPrice} {money(line.price)}</p>
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <QuantityStepper compact value={quantities[line.id] ?? line.quantity} max={line.maxQuantity} disabled={busy || availability.blocked}

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import fixtures from '../../../packages/shared/contracts/phase4.fixtures.json';
 import { addressBookPort } from '../lib/address-book';
-import { guestRecoveryFragment } from '../lib/guest-contract';
+import { GUEST_ACCESS_COOKIE, GUEST_SESSION_COOKIE, guestRecoveryFragment } from '../lib/guest-contract';
 
 vi.mock('server-only', () => ({}));
 vi.mock('../lib/core-transport', () => ({ shopApi: vi.fn() }));
@@ -10,11 +10,14 @@ import { shopApi } from '../lib/core-transport';
 import { GET, POST } from '../app/bff/[...path]/route';
 
 const origin = 'https://shop.example.invalid';
+const guestCheckoutCredential = 'a'.repeat(43);
+const guestOrderCredential = 'b'.repeat(43);
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 async function post(path: string, body: object, headers: Record<string, string> = {}) {
   vi.stubEnv('STOREFRONT_URL', origin);
-  return POST(new NextRequest(origin + '/bff/' + path, { method: 'POST', headers: { Origin: origin, ...headers },
-    body: JSON.stringify(body) }), { params: Promise.resolve({ path: path.split('/') }) });
+  const url = new URL('/bff/' + path, origin);
+  return POST(new NextRequest(url, { method: 'POST', headers: { Origin: origin, ...headers },
+    body: JSON.stringify(body) }), { params: Promise.resolve({ path: url.pathname.slice('/bff/'.length).split('/') }) });
 }
 
 it('forwards the trusted origin and makes a guest credential HttpOnly without exposing a token in the body', async () => {
@@ -34,12 +37,42 @@ it('rejects cross-origin guests, forwards only guest proof on recovery reads, an
   expect((await post('orders', {})).status).toBe(404);
   expect(shopApi).not.toHaveBeenCalled();
   vi.mocked(shopApi).mockResolvedValue(Response.json({ success: true, data: { id: 'order-fixture' } }));
-  await GET(new NextRequest(origin + '/bff/orders/order-fixture/guest', { headers: { Cookie: 'shop_access=customer; jiffoo_guest_order_access=synthetic; unrelated=discard' } }),
+  await GET(new NextRequest(origin + '/bff/orders/order-fixture/guest', { headers: { Cookie: `shop_access=customer; ${GUEST_ACCESS_COOKIE}=${guestOrderCredential}; unrelated=discard` } }),
     { params: Promise.resolve({ path: ['orders', 'order-fixture', 'guest'] }) });
   expect(vi.mocked(shopApi).mock.calls[0][1]).toBeUndefined();
-  expect(new Headers(vi.mocked(shopApi).mock.calls[0][2]?.headers).get('cookie')).toBe('jiffoo_guest_order_access=synthetic');
+  expect(new Headers(vi.mocked(shopApi).mock.calls[0][2]?.headers).get('cookie')).toBe(`${GUEST_ACCESS_COOKIE}=${guestOrderCredential}`);
   const link = new URL(fixtures.guestRecoveryLink.url);
   expect(guestRecoveryFragment(link.hash)).toEqual({ token: fixtures.guestRecoveryLink.exchange.token, purpose: 'RECOVER', orderId: 'order-fixture' });
+});
+
+it.each([
+  {
+    case: 'keeps the checkout proof when a stale guest order cookie is malformed',
+    cookies: `${GUEST_SESSION_COOKIE}=${guestCheckoutCredential}; ${GUEST_ACCESS_COOKIE}=fixture-guest`,
+    forwarded: `${GUEST_SESSION_COOKIE}=${guestCheckoutCredential}`,
+    status: 200,
+  },
+  {
+    case: 'forwards no proof if both guest cookies are malformed',
+    cookies: `${GUEST_SESSION_COOKIE}=short; ${GUEST_ACCESS_COOKIE}=fixture-guest`,
+    forwarded: null,
+    status: 401,
+  },
+  {
+    case: 'leaves ownership of canonical order proof to Core',
+    cookies: `${GUEST_ACCESS_COOKIE}=${guestOrderCredential}`,
+    forwarded: `${GUEST_ACCESS_COOKIE}=${guestOrderCredential}`,
+    status: 404,
+  },
+])('$case for guest payment', async ({ cookies, forwarded, status }) => {
+  vi.mocked(shopApi).mockResolvedValue(Response.json({ success: status === 200 }, { status }));
+  const response = await post('payments/create-session?owner=guest', { orderId: 'order-fixture' },
+    { Cookie: `shop_access=customer; ${cookies}` });
+  expect(response.status).toBe(status);
+  const [path, token, init] = vi.mocked(shopApi).mock.calls[0];
+  expect(path).toBe('/payments/create-session');
+  expect(token).toBeUndefined();
+  expect(new Headers(init?.headers).get('cookie')).toBe(forwarded);
 });
 
 it('uses the revision ETag on explicit default selection and recognizes a conflict', async () => {

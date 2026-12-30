@@ -21,15 +21,14 @@ const POPULAR_DESTINATIONS: Array<{
   { code: 'KR', query: 'Korea', label: { en: 'South Korea', hans: '韩国', hant: '韓國', ja: '韓国', ko: '한국', fr: 'Corée du Sud', de: 'Südkorea' } },
   { code: 'US', query: 'United States', label: { en: 'United States', hans: '美国', hant: '美國', ja: 'アメリカ', ko: '미국', fr: 'États-Unis', de: 'USA' } },
   { code: 'SG', query: 'Singapore', label: { en: 'Singapore', hans: '新加坡', hant: '新加坡', ja: 'シンガポール', ko: '싱가포르', fr: 'Singapour', de: 'Singapur' } },
-  { code: 'EU', query: 'Europe', label: { en: 'Europe 30+', hans: '欧洲 30+ 国', hant: '歐洲 30+ 國', ja: 'ヨーロッパ 30+ カ国', ko: '유럽 30+ 개국', fr: 'Europe 30+ pays', de: 'Europa 30+ Länder' } },
-  { code: 'HK', query: 'Hong Kong', label: { en: 'Hong Kong & Macao', hans: '中国港澳', hant: '港澳地區', ja: '香港・マカオ', ko: '홍콩·마카오', fr: 'Hong Kong & Macao', de: 'Hongkong & Macau' } },
+  { code: 'EU', query: 'Europe', label: { en: 'Europe', hans: '欧洲', hant: '歐洲', ja: 'ヨーロッパ', ko: '유럽', fr: 'Europe', de: 'Europa' } },
+  { code: 'HKMO', query: 'Hong Kong & Macao', label: { en: 'Hong Kong & Macao', hans: '中国港澳', hant: '港澳地區', ja: '香港・マカオ', ko: '홍콩·마카오', fr: 'Hong Kong & Macao', de: 'Hongkong & Macau' } },
 ];
 
 export const HomePage = React.memo(function HomePage({ locale, hardware }: BrandLocaleProps & { hardware?: React.ReactNode }) {
   const t = (copy: { en: string; hans: string; hant: string; ja?: string; ko?: string; fr?: string; de?: string }) => pickCopy(locale, copy);
 
-  const mallLocale = locale === 'zh-Hans' || locale === 'zh-Hant' ? locale : 'en';
-  const mallSearchUrl = `https://esim.bokmoo.com/${mallLocale}/search`;
+  const plansUrl = localePath(locale, '/plans');
 
   const heroCardAlt = t({
     en: 'The BOKMOO Bluetooth Smart eSIM card floating above a misty mountain lake',
@@ -77,13 +76,13 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
         <div className="bokmoo-hero-bottom">
           <p className="bokmoo-hero-mobile-meta" data-purpose="hero-proof">
             {t({
-              en: '190+ destinations',
-              hans: '覆盖 190+ 个目的地',
-              hant: '覆蓋 190+ 個目的地',
-              ja: '190+ の国と地域',
-              ko: '190+ 국가 지원',
-              fr: '190+ destinations',
-              de: '190+ Reiseziele',
+              en: 'Travel eSIM plans',
+              hans: '旅行 eSIM 套餐',
+              hant: '旅行 eSIM 套餐',
+              ja: '旅行用 eSIM プラン',
+              ko: '여행 eSIM 요금제',
+              fr: 'Forfaits eSIM de voyage',
+              de: 'Reise-eSIM-Tarife',
             })}
           </p>
         </div>
@@ -162,7 +161,7 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
       <section className="bokmoo-dest-section" data-purpose="destination-search" id="destinations">
         <div className="bokmoo-dest-shell">
           <div className="bokmoo-dest-head">
-            <span className="bokmoo-section-kicker">GLOBAL PLANS · 190+ DESTINATIONS</span>
+            <span className="bokmoo-section-kicker">BOKMOO TRAVEL PLANS</span>
             <h2>
               {t({
                 en: 'Find Your Destination',
@@ -176,18 +175,18 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
             </h2>
             <p>
               {t({
-                en: 'Covering 190+ countries and regions — buy and write in seconds, or freely import any standard third-party eSIM QR code.',
-                hans: '覆盖全球 190+ 国家与地区，即买即写；也可自由导入任意第三方标准 eSIM 二维码。',
-                hant: '覆蓋全球 190+ 國家與地區，即買即寫；也可自由匯入任意第三方標準 eSIM QR Code。',
-                ja: '世界 190 以上の国と地域に対応。購入後すぐ書き込みでき、他社の標準 eSIM QR も自由に利用可能です。',
-                ko: '전 세계 190+ 국가 및 지역 지원 — 구매 즉시 기록하고 타사 표준 eSIM QR 코드도 자유롭게 등록하세요.',
-                fr: 'Couverture dans 190+ pays et régions : achetez et écrivez instantanément, ou importez tout QR code eSIM standard.',
-                de: 'In 190+ Ländern und Regionen verfügbar – sofort kaufen & schreiben oder jeden Standard-eSIM-QR importieren.',
+                en: 'Compare coverage, data allowance and validity before you choose a travel plan.',
+                hans: '选择旅行套餐前，先比较覆盖地区、流量和有效期。',
+                hant: '選擇旅行套餐前，先比較覆蓋地區、流量和有效期。',
+                ja: '旅行プランを選ぶ前に、対応エリア、データ容量、有効期間を比較できます。',
+                ko: '여행 요금제를 선택하기 전에 지원 지역, 데이터, 유효 기간을 비교하세요.',
+                fr: 'Comparez la couverture, le volume de données et la durée de validité avant de choisir.',
+                de: 'Vergleichen Sie Abdeckung, Datenvolumen und Gültigkeit, bevor Sie einen Reisetarif wählen.',
               })}
             </p>
           </div>
 
-          <form className="bokmoo-dest-form" action={mallSearchUrl} method="get" role="search"
+          <form className="bokmoo-dest-form" action={plansUrl} method="get" role="search"
             aria-label={t({ en: 'Search the BOKMOO eSIM mall', hans: '搜索 BOKMOO eSIM 商城', hant: '搜尋 BOKMOO eSIM 商城' })}>
             <div className="bokmoo-dest-search-box">
               <svg className="bokmoo-dest-search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -225,16 +224,13 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
               return (
                 <a
                   className="bokmoo-dest-chip"
-                  href={`${mallSearchUrl}?q=${encodeURIComponent(dest.query)}`}
+                  href={`${plansUrl}?destination=${encodeURIComponent(dest.code)}`}
                   key={dest.query}
-                  rel="noopener noreferrer"
-                  target="_blank"
                 >
                   <div className="bokmoo-dest-chip-left">
                     <strong className="bokmoo-dest-chip-name">
                       {t(dest.label)}
                     </strong>
-                    <span className="bokmoo-dest-chip-net">4G / 5G</span>
                   </div>
                   <span className="bokmoo-dest-chip-from">
                     {t({ en: 'Explore', hans: '查看套餐', hant: '查看方案', ja: '見る', ko: '보기', fr: 'Voir', de: 'Ansehen' })} ›
@@ -245,15 +241,15 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
           </div>
 
           <div className="bokmoo-dest-more">
-            <a href={`https://esim.bokmoo.com/${mallLocale}`} rel="noopener noreferrer" target="_blank">
+            <a href={plansUrl}>
               {t({
-                en: 'View all 190+ country & region plans →',
-                hans: '查看全部 190+ 国家与地区套餐 →',
-                hant: '查看全部 190+ 國家與地區方案 →',
-                ja: '190 以上の国・地域プランをすべて見る →',
-                ko: '190+ 전체 국가 및 지역 요금제 보기 →',
-                fr: 'Voir tous les forfaits (190+ destinations) →',
-                de: 'Alle 190+ Länder- und Regionentarife ansehen →',
+                en: 'View all country & region plans →',
+                hans: '查看全部国家与地区套餐 →',
+                hant: '查看全部國家與地區方案 →',
+                ja: 'すべての国・地域プランを見る →',
+                ko: '전체 국가 및 지역 요금제 보기 →',
+                fr: 'Voir tous les forfaits →',
+                de: 'Alle Länder- und Regionentarife ansehen →',
               })}
             </a>
           </div>
@@ -440,9 +436,7 @@ export const HomePage = React.memo(function HomePage({ locale, hardware }: Brand
             </a>
             <a
               className="bokmoo-outline-cta"
-              href={`https://esim.bokmoo.com/${mallLocale}`}
-              rel="noopener noreferrer"
-              target="_blank"
+              href={plansUrl}
             >
               {t({
                 en: 'Browse Global Plans',

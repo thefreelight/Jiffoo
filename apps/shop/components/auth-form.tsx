@@ -15,6 +15,7 @@ import { authSchema, serverFieldIssues, type AuthValues } from '@/lib/form-valid
 import { SocialLogin } from './social-login';
 import { recoveryNavigation } from '@/lib/auth-contract';
 import { PasswordRecoveryLinks } from './password-recovery-links';
+import { useHydrated } from '@/lib/use-hydrated';
 
 type Mode = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'verify-email';
 type Labels = Record<string, string>;
@@ -25,6 +26,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [navigating, startNavigation] = useTransition();
+  const hydrated = useHydrated();
   const router = useRouter();
   const navigate = (href: string) => (event: { preventDefault: () => void }) => {
     event.preventDefault();
@@ -35,6 +37,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
   const form = useForm<AuthValues>({ resolver: zodResolver(authSchema(mode, t)), shouldFocusError: true,
     defaultValues: { email: '', username: '', password: '', newPassword: '', confirmPassword: '', code: '' } });
   const availability = useShopAvailability(locale);
+  const disabled = !hydrated || busy || navigating || availability.blocked;
   const submit = async (data: AuthValues) => {
     if (availability.blocked) return;
     availability.clear();
@@ -90,8 +93,8 @@ export function AuthForm({ mode, locale, labels, next, token }: {
     {(mode === 'login' || mode === 'register') && <p className="mt-3 text-subtle">{mode === 'login' ? t.noAccount : labels.alreadyAccount}{' '}
       <Link href={`/${locale}/${mode === 'login' ? 'register' : 'login'}?next=${encodeURIComponent(next)}`} onNavigate={navigate(`/${locale}/${mode === 'login' ? 'register' : 'login'}?next=${encodeURIComponent(next)}`)} className="text-ink underline">{mode === 'login' ? storefrontMessages(locale).navigation.register : labels.login}</Link></p>}
     {mode === 'forgot-password' && <p className="mt-3 text-subtle">{t.forgotBody}</p>}
-    <form noValidate aria-label={title} aria-busy={busy || navigating} onSubmit={form.handleSubmit(submit)} className="mt-5 space-y-5">
-      <fieldset disabled={busy || navigating || availability.blocked} className="space-y-5">
+    <form noValidate aria-label={title} aria-busy={!hydrated || busy || navigating} onSubmit={form.handleSubmit(submit)} className="mt-5 space-y-5">
+      <fieldset disabled={disabled} className="space-y-5">
         {mode === 'register' && field('username', labels.username)}
         {mode !== 'reset-password' && field('email', mode === 'login' ? t.loginIdentifier : labels.email, mode === 'login' ? 'text' : 'email')}
         {(mode === 'login' || mode === 'register') && field('password', labels.password, 'password')}
@@ -99,7 +102,7 @@ export function AuthForm({ mode, locale, labels, next, token }: {
         {mode === 'reset-password' && <>{field('newPassword', labels.newPassword, 'password')}{field('confirmPassword', t.confirmPassword, 'password')}</>}
         {mode === 'verify-email' && field('code', labels.code)}
       </fieldset>
-      <button type="submit" disabled={busy || navigating || availability.blocked} className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{mode === 'forgot-password' ? labels.sendReset : mode === 'reset-password' ? t.savePassword : mode === 'register' ? t.registerAction : title}</button>
+      <button type="submit" disabled={disabled} className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{mode === 'forgot-password' ? labels.sendReset : mode === 'reset-password' ? t.savePassword : mode === 'register' ? t.registerAction : title}</button>
     </form>
     {(availability.message || message) && <p role="status" className="mt-5 rounded-lg bg-highlight p-3.5 text-[13px]">{availability.message || message}</p>}
     {mode === 'reset-password' && <PasswordRecoveryLinks locale={locale} next={next} sendReset={labels.sendReset} />}

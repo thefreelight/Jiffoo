@@ -16,7 +16,7 @@ export function CheckoutSummary({ cart, quote, shippingOptionId, locale, currenc
     {cart.items.map((line) => <div key={line.id} className="grid grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-3">
       <div className="relative"><div className="relative aspect-square overflow-hidden rounded-lg bg-highlight">{line.productImage && <ShopImage src={line.productImage} alt={line.productName} fill sizes="56px" className="object-cover" />}</div>
         <span className="absolute -right-1.5 -top-1.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-action px-1 text-[10px] font-semibold text-action-ink">{line.quantity}</span></div>
-      <div className="min-w-0 text-[13px]"><p className="font-medium">{line.productName}</p><p className="text-subtle">{variantText(line)}</p></div>
+      <div className="min-w-0 text-[13px]"><p className="font-medium">{line.productName}</p><p className="text-subtle">{variantText(line, locale)}</p></div>
       <span className="text-[13px] tabular-nums">{money(line.subtotal)}</span>
     </div>)}
     <dl className="space-y-2.5 border-t border-line pt-4">

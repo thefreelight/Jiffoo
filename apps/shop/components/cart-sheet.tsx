@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 import Link from 'next/link';
 import { ShoppingBag, Trash2 } from 'lucide-react';
-import type { Cart } from '@/lib/checkout-types';
+import { variantText, type Cart } from '@/lib/checkout-types';
 import type { ShopLocale } from '@/lib/locale';
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { formatPrice } from '@/lib/price';
@@ -56,8 +56,7 @@ export function CartSheet({ locale, currency, loggedIn, initial }: { locale: Sho
           : cart.items.map((line) => <div key={line.id} className="flex gap-3 border-b border-line py-4">
             {line.productImage && <div className="relative size-16 shrink-0 overflow-hidden rounded-md bg-highlight"><ShopImage src={line.productImage} alt={line.productName} fill sizes="64px" className="object-cover" /></div>}
             <div className="min-w-0 flex-1"><p className="text-[13px] font-medium">{line.productName}</p>
-              {(line.variantName || line.variantAttributes) && <p className="mb-2 text-xs text-subtle">{line.variantAttributes && Object.keys(line.variantAttributes).length
-                ? Object.entries(line.variantAttributes).map(([key, value]) => `${key}: ${String(value)}`).join(' / ') : line.variantName}</p>}
+              {(line.variantName || line.variantAttributes) && <p className="mb-2 text-xs text-subtle">{variantText(line, locale)}</p>}
               <QuantityStepper compact value={line.quantity} max={line.maxQuantity} disabled={busy || availability.blocked} locale={locale} name={line.productName} onChange={(quantity) => void change(line.id, quantity)} />
               {line.quantity > line.maxQuantity && <p role="alert" className="mt-2 text-destructive">{t.checkout.stockAvailable} {line.maxQuantity}</p>}
             </div><div className="flex flex-col items-end gap-3"><span className="tabular-nums">{formatPrice(line.subtotal, locale, currency)}</span>

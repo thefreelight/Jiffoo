@@ -3,6 +3,8 @@ import type { StorefrontPageProps } from '@/lib/storefront-page';
 import { pickCopy } from './site';
 import { CatalogView } from './components/CatalogView';
 import { HardwareFacts } from './components/HardwareFacts';
+import { LocalPlanDetail } from './components/LocalPlanDetail';
+import { fixtureSlugPrefix } from './lib/plans';
 
 function Panel({ children }: { children: ReactNode }) {
   return <div className="bm-core-panel">{children}</div>;
@@ -51,6 +53,7 @@ function PageContent({ page }: { page: StorefrontPageProps }) {
       return <><div className="bm-page-heading">{page.heading}</div>
         <Regions primary={page.primary} secondary={page.secondary} />
         <HardwareFacts locale={page.locale} slug={page.slug} />
+        {page.slug.startsWith(fixtureSlugPrefix) && <LocalPlanDetail locale={page.locale} slug={page.slug} />}
         {page.footer && <Panel>{page.footer}</Panel>}</>;
     case 'order':
       return <><div className="bm-page-heading">{page.heading}</div>

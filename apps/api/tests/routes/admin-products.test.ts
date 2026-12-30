@@ -431,6 +431,52 @@ describe('Admin Products Endpoints', () => {
     });
   });
 
+  describe('Admin product type contract', () => {
+    const createUrl = '/api/v1/admin/products/';
+
+    it('persists supported types, returns them in detail, and preserves the type on partial update', async () => {
+      const headers = { authorization: `Bearer ${adminToken}` };
+      const created = await app.inject({ method: 'POST', url: createUrl, headers, payload: {
+        name: 'Digital type contract', productType: 'digital', requiresShipping: false,
+        variants: [{ name: 'Standard', salePrice: 12, stock: 4 }],
+      } });
+      expect(created.statusCode).toBe(201);
+      expect(created.json().data).toMatchObject({ productType: 'digital', requiresShipping: false });
+      const { id } = created.json().data;
+      const url = `${createUrl}${id}`;
+      const detail = () => app.inject({ method: 'GET', url, headers });
+      const update = (payload: object) => app.inject({ method: 'PUT', url, headers, payload });
+      expect((await detail()).json().data.productType).toBe('digital');
+      expect((await detail()).json().data.productType).toBe('digital');
+      expect((await update({ name: 'Digital type contract edited' })).json().data.productType).toBe('digital');
+
+      const changed = await update({ productType: 'physical', requiresShipping: true });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json().data).toMatchObject({ productType: 'physical', requiresShipping: true });
+      expect((await detail()).json().data).toMatchObject({ productType: 'physical', requiresShipping: true });
+      expect(await getTestPrisma().product.findUnique({ where: { id } })).toMatchObject({ productType: 'physical' });
+    });
+
+    it('rejects unsupported types on creation and update without changing the product', async () => {
+      const headers = { authorization: `Bearer ${adminToken}` };
+      const name = `Invalid type ${uuidv4()}`;
+      const url = `${createUrl}${testProduct.id}`;
+      const before = await getTestPrisma().product.findUnique({ where: { id: testProduct.id } });
+      for (const productType of ['unsupported', '', null]) {
+        const created = await app.inject({ method: 'POST', url: createUrl, headers, payload: {
+          name, productType, variants: [{ name: 'Standard', salePrice: 12, stock: 4 }],
+        } });
+        const updated = await app.inject({ method: 'PUT', url, headers, payload: { productType } });
+        for (const response of [created, updated]) {
+          expect(response.statusCode).toBe(400);
+          expect(response.json().error.code).toBe('VALIDATION_ERROR');
+        }
+      }
+      expect(await getTestPrisma().product.count({ where: { name } })).toBe(0);
+      expect(await getTestPrisma().product.findUnique({ where: { id: testProduct.id } })).toEqual(before);
+    });
+  });
+
   describe('PUT /api/v1/admin/products/:id', () => {
     it('deactivates with a partial payload without changing variants, images, translations or category', async () => {
       const db = getTestPrisma();

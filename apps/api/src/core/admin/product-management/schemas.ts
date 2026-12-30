@@ -13,6 +13,7 @@ import {
   errorResponseSchema,
   createSuccessResponseSchema,
 } from '@/types/common-dto';
+import { builtinFulfillmentPolicies } from '@/core/shared/fulfillment-policy';
 
 // Require the true end of input: JavaScript's $ also matches before a final newline.
 export const CATEGORY_SLUG_PATTERN = '^[a-z0-9-]+$(?![\\s\\S])';
@@ -29,6 +30,7 @@ const translationSchema = {
 } as const;
 
 const translationsSchema = { type: 'array', items: translationSchema, maxItems: 3, uniqueItems: true } as const;
+const productTypeWriteSchema = { type: 'string', enum: builtinFulfillmentPolicies().map(entry => entry.productType) } as const;
 
 // ============================================================================
 // Product Variant Schema
@@ -112,13 +114,14 @@ const adminProductSchema = {
     translations: translationsSchema,
     isActive: { type: 'boolean', description: 'Whether the product is active' },
     categoryId: { type: 'string', nullable: true, description: 'Category ID' },
+    productType: { type: 'string', description: 'Persisted product type' },
     requiresShipping: { type: 'boolean', description: 'Whether this product requires shipping address' },
     variants: { type: 'array', items: productVariantSchema, description: 'Product variants' },
     status: { type: 'string', description: 'Product status' },
     createdAt: { type: 'string', format: 'date-time', description: 'Creation time' },
     updatedAt: { type: 'string', format: 'date-time', description: 'Last update time' },
   },
-  required: ['id', 'name', 'spuCode', 'slug', 'currency', 'variants', 'createdAt', 'updatedAt'],
+  required: ['id', 'name', 'spuCode', 'slug', 'currency', 'productType', 'variants', 'createdAt', 'updatedAt'],
 } as const;
 
 const categorySchema = {
@@ -320,6 +323,7 @@ export const adminProductSchemas = {
         spuCode: { type: 'string', description: 'SPU code; blank generates a code' },
         description: { type: 'string', description: 'Product description' },
         categoryId: { type: 'string', nullable: true, description: 'Category ID' },
+        productType: productTypeWriteSchema,
         requiresShipping: { type: 'boolean', description: 'Whether this product requires shipping address' },
         images: { type: 'array', items: { type: 'string' }, description: 'Image URLs' },
         translations: translationsSchema,
@@ -369,6 +373,7 @@ export const adminProductSchemas = {
         spuCode: { type: 'string', description: 'SPU code; blank generates a code' },
         description: { type: 'string', description: 'Product description' },
         categoryId: { type: 'string', nullable: true, description: 'Category ID' },
+        productType: productTypeWriteSchema,
         requiresShipping: { type: 'boolean', description: 'Whether this product requires shipping address' },
         images: { type: 'array', items: { type: 'string' }, description: 'Image URLs' },
         translations: translationsSchema,

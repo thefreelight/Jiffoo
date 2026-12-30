@@ -9,6 +9,8 @@ import { availabilityFetch, useShopAvailability } from '@/lib/client-availabilit
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { useCartUI } from '@/lib/cart-ui';
 import { productSelectionPath, selectProductVariant } from '@/lib/product-selection';
+import { variantLabel } from '@/lib/variant-label';
+import { useHydrated } from '@/lib/use-hydrated';
 import { QuantityStepper } from './quantity-stepper';
 import { guestCopy, startGuestCart } from './guest-checkout-actions';
 
@@ -31,6 +33,8 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const availability = useShopAvailability(locale);
+  const hydrated = useHydrated();
+  const controlsDisabled = !hydrated || busy || availability.blocked;
   const t = storefrontMessages(locale);
   const added = useCartUI((state) => state.added);
   const current = selectProductVariant(variants, selected);
@@ -103,14 +107,12 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
                 name="variant"
                 value={variant.id}
                 checked={current?.id === variant.id}
-                disabled={variant.stock < 1 || busy}
+                disabled={variant.stock < 1 || controlsDisabled}
                 onChange={() => choose(variant.id)}
                 className="peer sr-only"
               />
               <span className="inline-block rounded-md border border-line px-3 py-2 text-sm peer-checked:border-action peer-checked:ring-1 peer-checked:ring-action peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-action peer-disabled:cursor-not-allowed peer-disabled:text-subtle peer-disabled:line-through">
-                {variant.attributes && Object.keys(variant.attributes).length
-                  ? Object.entries(variant.attributes).map(([key, value]) => `${key}: ${String(value)}`).join(' / ')
-                  : variant.name}
+                {variantLabel(variant.name, variant.attributes, locale)}
               </span>
             </label>
           ))}
@@ -119,13 +121,13 @@ export function VariantPicker({ variants, locale, currency, labels, productId, s
       {current && <p className={`text-sm ${stock > 5 ? 'text-[var(--shop-extras-success)]' : stock > 0 ? 'text-[var(--shop-core-attention)]' : 'text-subtle'}`}>{stock > 5 ? labels.stock : stock > 0 ? t.shop.lowStock.replace('{count}', String(stock)) : t.shop.soldOut}</p>}
       {!current && <p role="alert" className="rounded-md border border-[var(--shop-core-destructive-line)] bg-[var(--shop-core-destructive-soft)] p-3 text-sm">{t.shop.variantSoldOut}</p>}
       <div className={buyNowLabel ? 'flex flex-wrap items-center gap-2.5' : 'flex items-center gap-2.5'}>
-      <QuantityStepper value={quantity} max={stock} disabled={busy || availability.blocked} locale={locale} onChange={setQuantity} />
-      {!loggedIn && guestAllowed && <button type="button" disabled={busy || availability.blocked || stock < quantity}
-        onClick={() => void add('guest-cart')} className="rounded border border-line px-4 py-2">{guestCopy[locale].guest}</button>}
-      <button type="button" onClick={() => void add('cart')} aria-busy={busy} disabled={busy || availability.blocked || stock < quantity}
+      <QuantityStepper value={quantity} max={stock} disabled={controlsDisabled} locale={locale} onChange={setQuantity} />
+      {!loggedIn && guestAllowed && <button type="button" disabled={controlsDisabled || stock < quantity}
+        onClick={() => void add('guest-cart')} className="rounded border border-line px-4 py-2 disabled:opacity-45">{guestCopy[locale].guest}</button>}
+      <button type="button" onClick={() => void add('cart')} aria-busy={!hydrated || busy} disabled={controlsDisabled || stock < quantity}
         className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-md bg-action px-5 text-action-ink disabled:opacity-45">{current && stock < 1 ? t.shop.soldOut : labels.addToCart}</button>
       </div>
-      {buyNowLabel && <button type="button" onClick={() => void add('checkout')} aria-busy={busy} disabled={busy || availability.blocked || stock < quantity}
+      {buyNowLabel && <button type="button" onClick={() => void add('checkout')} aria-busy={!hydrated || busy} disabled={controlsDisabled || stock < quantity}
         className="min-h-12 w-full rounded-md border border-action px-5 font-medium text-action disabled:opacity-45">{buyNowLabel}</button>}
       {(availability.message || error) && <p role="alert" className="text-sm text-destructive">{availability.message || error}</p>}
     </section>
