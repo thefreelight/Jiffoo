@@ -27,7 +27,24 @@ export const DEFAULT_PARTNER_COMMISSION = 10;
 export const DEFAULT_ORGANIZATION_COMMISSION = 5;
 
 export function newAffiliateCode(): string {
-  return crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
+  // Sixteen distinct letters preserve the original 40 random bits.
+  return crypto.randomUUID().replaceAll('-', '').slice(0, 10).replace(/./g, digit => letters[parseInt(digit, 16)]!);
+}
+
+// Reserve a separate length for aliases. Existing URLs and attribution rows
+// keep their original keys. Only generated hexadecimal codes need translation.
+const hex = '0123456789ABCDEF';
+const letters = 'ABCDEFGHJKLMNPQR';
+export function inviteCode(code: string): string {
+  if (!/^[A-F0-9]{10}$/.test(code) || !/[0-9]/.test(code)) return code;
+  return 'YY' + code.replace(/./g, digit => letters[hex.indexOf(digit)]!);
+}
+
+export function storedInviteCode(input: string): string {
+  const code = input.toUpperCase();
+  if (!/^YY[ABCDEFGHJKLMNPQR]{10}$/.test(code)) return code;
+  const original = code.slice(2).replace(/./g, letter => hex[letters.indexOf(letter)]!);
+  return inviteCode(original) === code ? original : code;
 }
 
 export async function affiliatePartnerIdOf(env: AffiliateOpenEnv, userId: string): Promise<string | null> {
@@ -44,7 +61,7 @@ export async function openNativeAffiliatePartner(env: AffiliateOpenEnv, user: Af
   const existing = await affiliatePartnerIdOf(env, user.id);
   if (existing) return existing;
   const now = new Date().toISOString();
-  // a code is ten hexadecimal characters: a clash with an older code is rare, and tried once more
+  // a code is ten letters: a clash with an older code is rare, and tried once more
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const id = crypto.randomUUID();
     try {

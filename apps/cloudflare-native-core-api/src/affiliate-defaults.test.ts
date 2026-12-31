@@ -11,7 +11,7 @@ vi.mock('./auth', () => ({
 }));
 
 import { createNativeAffiliateCommission, tryNativeAffiliate } from './affiliate';
-import { DEFAULT_ORGANIZATION_COMMISSION, DEFAULT_PARTNER_COMMISSION, openNativeAffiliatePartner } from './affiliate-open';
+import { DEFAULT_ORGANIZATION_COMMISSION, DEFAULT_PARTNER_COMMISSION, inviteCode, storedInviteCode, openNativeAffiliatePartner } from './affiliate-open';
 
 type Row = Record<string, unknown>;
 const ACCOUNTS = {
@@ -155,12 +155,28 @@ beforeEach(() => {
 });
 
 describe('every storefront account is a partner by default', () => {
+  it('displays a stable alphabetic alias without replacing the referral key', async () => {
+    const db = fakeDb();
+    await call(db, 'GET', `${STORE}/partners/me`);
+    const original = '0ABC123DEF';
+    db.state.partners[0]!.code = original;
+    const result = await call(db, 'GET', `${STORE}/partners/me`);
+    const alias = String(result.body.data?.code);
+    expect(alias).toMatch(/^[A-Z]+$/);
+    expect(storedInviteCode(alias.toLowerCase())).toBe(original);
+    expect(storedInviteCode(original)).toBe(original);
+    expect(db.state.partners[0]!.code).toBe(original);
+    for (const code of ['0000000000', 'FFFFFFFFFF', '1234567890', 'CUSTOM', 'A-B_12']) {
+      expect(storedInviteCode(inviteCode(code))).toBe(code);
+    }
+  });
+
   it('the partner page opens the account of an account that has none', async () => {
     const db = fakeDb();
     const first = await call(db, 'GET', `${STORE}/partners/me`);
     expect(first.status).toBe(200);
     expect(first.body.data).toMatchObject({ userId: 'user-2', status: 'active', commissionRate: DEFAULT_PARTNER_COMMISSION, discountValue: 0, scopeMode: 'all', organizationId: null });
-    expect(String(first.body.data?.code)).toMatch(/^[A-Z0-9]{10}$/);
+    expect(String(first.body.data?.code)).toMatch(/^[A-Z]{10}$/);
     // asked again: the same account, and still the only one
     const again = await call(db, 'GET', `${STORE}/partners/me`);
     expect(again.body.data?.id).toBe(first.body.data?.id);
