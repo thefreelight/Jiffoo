@@ -1,3 +1,4 @@
+import { storedInviteCode } from './affiliate-open';
 import { requiresClaim } from './promotion-claims';
 import { authenticateNativeUser, type NativeAuthEnv, type NativeSessionUser } from './auth';
 import { resolveActivePromotion } from './bokmoo-promotions';
@@ -224,7 +225,7 @@ async function createOrder(
     ? await env.DB.prepare(
       `SELECT id, discount_rate, discount_type, scope_mode FROM native_affiliate_partners
        WHERE code = ?1 AND status = 'active' AND discount_rate > 0`,
-    ).bind(affiliateCodeRaw).first<AffiliateBuyerDiscount & { scope_mode?: string | null }>()
+    ).bind(storedInviteCode(affiliateCodeRaw)).first<AffiliateBuyerDiscount & { scope_mode?: string | null }>()
     : null;
   // A code the store limited to certain products takes nothing off the other items.
   const affiliateScopeMode = affiliateScopeModeOf(affiliatePartner?.scope_mode);

@@ -1,7 +1,7 @@
 import { authenticateNativeAdmin, authenticateNativeUser, type NativeAuthEnv, type NativeSessionUser } from './auth';
 import { isNativePluginEnabled } from './plugin-enabled';
 import { affiliateDiscountType, affiliateScopeAllows, affiliateScopeMode, affiliateScopeOf, MAX_FIXED_BUYER_DISCOUNT } from './order-discounts';
-import { DEFAULT_ORGANIZATION_COMMISSION, joinReferrerOrganization, newAffiliateCode, openNativeAffiliatePartner } from './affiliate-open';
+import { DEFAULT_ORGANIZATION_COMMISSION, joinReferrerOrganization, inviteCode, storedInviteCode, newAffiliateCode, openNativeAffiliatePartner } from './affiliate-open';
 
 interface AffiliateEnv extends NativeAuthEnv { DB: D1Database }
 type AffiliateDataEnv = Pick<Cloudflare.Env, 'DB'>;
@@ -48,7 +48,7 @@ function failure(status: number, code: string, message: string): Response {
 
 function partner(row: PartnerRow, scopeProductIds: string[] = []): Record<string, unknown> {
   return {
-    id: row.id, userId: row.user_id, code: row.code, status: row.status,
+    id: row.id, userId: row.user_id, code: inviteCode(row.code), status: row.status,
     displayName: row.display_name, email: row.email,
     commissionType: 'percentage', commissionRate: row.commission_rate,
     organizationId: row.organization_id,
@@ -407,7 +407,7 @@ function visitorId(request: Request, supplied: string | null): string {
 async function recordReferral(request: Request, env: AffiliateEnv, codeValue: string): Promise<Response> {
   const partnerRow = await env.DB.prepare(
     `SELECT * FROM native_affiliate_partners WHERE code = ?1 AND status = 'active'`,
-  ).bind(codeValue).first<PartnerRow>();
+  ).bind(storedInviteCode(codeValue)).first<PartnerRow>();
   if (!partnerRow) return failure(404, 'AFFILIATE_CODE_NOT_FOUND', 'Affiliate code not found');
   const visitor = visitorId(request, new URL(request.url).searchParams.get('visitorId'));
   const landingUrl = new URL(request.url).searchParams.get('url')?.slice(0, 1000) ?? null;
@@ -418,7 +418,7 @@ async function recordReferral(request: Request, env: AffiliateEnv, codeValue: st
      VALUES (?1, ?2, ?3, ?4, 'clicked', ?5, ?6)`,
   ).bind(crypto.randomUUID(), partnerRow.id, partnerRow.code, visitor, landingUrl, expires).run();
   const headers = new Headers({ 'set-cookie': `bokmoo_affiliate_visitor=${encodeURIComponent(visitor)}; Path=/; Max-Age=2592000; Secure; SameSite=Lax` });
-  return success({ code: partnerRow.code, visitorId: visitor, landingUrl, expiresAt: expires }, 200, headers);
+  return success({ code: inviteCode(partnerRow.code), visitorId: visitor, landingUrl, expiresAt: expires }, 200, headers);
 }
 
 async function associate(request: Request, env: AffiliateEnv, user: NativeSessionUser): Promise<Response> {
@@ -636,6 +636,7 @@ async function handleNativeAffiliate(request: Request, env: AffiliateEnv, _url: 
     }
     if (body.code !== undefined) {
       const code = String(body.code).trim().toUpperCase();
+      if (storedInviteCode(code) !== code) return failure(409, 'CONFLICT', 'Reserved invitation code');
       if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) {
         return failure(400, 'VALIDATION_ERROR', 'Codes use 3-32 characters: letters, numbers, dash, underscore');
       }
@@ -801,12 +802,12 @@ async function handleNativeAffiliate(request: Request, env: AffiliateEnv, _url: 
     const partnerRow = await env.DB.prepare(
       `SELECT id, code, discount_rate, discount_type, display_name, scope_mode FROM native_affiliate_partners
        WHERE code = ?1 AND status = 'active' AND discount_rate > 0`,
-    ).bind(code).first<{ id: string; code: string; discount_rate: number; discount_type?: string | null; display_name: string | null; scope_mode?: string | null }>();
+    ).bind(storedInviteCode(code)).first<{ id: string; code: string; discount_rate: number; discount_type?: string | null; display_name: string | null; scope_mode?: string | null }>();
     if (!partnerRow) return success({ valid: false }, 200);
     const discountType = affiliateDiscountType(partnerRow.discount_type);
     const scopeMode = affiliateScopeMode(partnerRow.scope_mode);
     return success({
-      valid: true, code: partnerRow.code, partnerName: partnerRow.display_name,
+      valid: true, code: inviteCode(partnerRow.code), partnerName: partnerRow.display_name,
       discountType, discountValue: partnerRow.discount_rate,
       // kept for callers written before discount types existed
       discountRate: discountType === 'percentage' ? partnerRow.discount_rate : 0,
