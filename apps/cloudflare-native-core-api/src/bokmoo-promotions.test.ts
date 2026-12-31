@@ -130,9 +130,10 @@ describe('the admin routes belong to the promotions plugin, not the core', () =>
   });
 
   it('serves the active public list with locale-picked banner', async () => {
+    const now = Date.now();
     const db = adminDb([{
       id: 'p1', slug: 'black-friday-2026', name: 'Black Friday', status: 'active',
-      starts_at: '2026-01-01T00:00:00.000Z', ends_at: '2026-12-31T00:00:00.000Z',
+      starts_at: new Date(now - 86_400_000).toISOString(), ends_at: new Date(now + 86_400_000).toISOString(),
       discount_type: 'percent', discount_value: 20, product_ids_json: null,
       per_user_limit: 0,
       banner_json: JSON.stringify({ en: { title: 'BF', body: '20% off' }, 'zh-Hans': { title: '黑五', body: '8 折' } }),
