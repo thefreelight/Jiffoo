@@ -1,8 +1,8 @@
 // CrossPilot bridge (native module): the server side of the CrossPilot
 // desktop app's cloud backend. The desktop syncs Taobao back-office orders
 // here, records Kuaidi100 pickup/label shipments, and reads default sender
-// settings; the shop console theme renders the same data from the store
-// routes. Auth: admin routes require an authenticated admin (the desktop
+// settings; the legacy store routes cannot establish ownership of those
+// records. Auth: admin routes require an authenticated admin (the desktop
 // logs in with an admin account); store routes require an authenticated
 // shop user (the console). Receiver PII is only written by shipment
 // submissions and never logged.
@@ -369,48 +369,7 @@ export async function tryNativeCrosspilotBridge(request: Request, env: Env): Pro
   const user: NativeSessionUser | null = await authenticateNativeUser(request, env);
   if (!user) return error('UNAUTHORIZED', 'Sign in to view the CrossPilot console', 401);
 
-  if (request.method === 'GET' && path === `${STORE_PREFIX}/summary`) {
-    const totals = await env.DB.prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM crosspilot_orders) AS orders,
-         (SELECT COUNT(*) FROM crosspilot_orders WHERE status = 'paid') AS awaiting_shipment,
-         (SELECT COUNT(*) FROM crosspilot_shipments) AS shipments,
-         (SELECT COUNT(*) FROM crosspilot_shipments WHERE tracking_no IS NOT NULL AND tracking_no != '') AS waybills_issued,
-         (SELECT MAX(imported_at) FROM crosspilot_orders) AS last_import_at`,
-    ).first<{ orders: number; awaiting_shipment: number; shipments: number; waybills_issued: number; last_import_at: string | null }>();
-    return response({
-      orders: totals?.orders ?? 0,
-      awaitingShipment: totals?.awaiting_shipment ?? 0,
-      shipments: totals?.shipments ?? 0,
-      waybillsIssued: totals?.waybills_issued ?? 0,
-      lastImportAt: totals?.last_import_at ?? null,
-      backendConnected: (totals?.orders ?? 0) > 0,
-    });
-  }
-
-  if (request.method === 'GET' && path === `${STORE_PREFIX}/orders`) {
-    const limit = listParam(request, 'limit', 100, 500);
-    const { results } = await env.DB.prepare(
-      'SELECT * FROM crosspilot_orders ORDER BY imported_at DESC LIMIT ?1',
-    ).bind(limit).all<CrosspilotOrderRow>();
-    const rows = results ?? [];
-    const shipments = await shipmentsForOrders(env, rows.map((row) => row.id));
-    const { total } = await env.DB.prepare('SELECT COUNT(*) AS total FROM crosspilot_orders').first<{ total: number }>() ?? { total: rows.length };
-    return response({ items: rows.map((row) => orderView(row, shipments.get(row.id) ?? [])), total });
-  }
-
-  if (path === `${STORE_PREFIX}/settings`) {
-    if (request.method === 'GET') return response(await readSender(env));
-    if (request.method === 'PUT') {
-      const sender = senderFromBody(await body(request));
-      if (!sender.name || !sender.mobile || !sender.printAddr) return error('VALIDATION_ERROR', 'name, mobile and printAddr are required', 400);
-      await env.DB.prepare(
-        `INSERT INTO crosspilot_sender_settings (id, name, mobile, print_addr, updated_at) VALUES ('default', ?1, ?2, ?3, ?4)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, mobile = excluded.mobile, print_addr = excluded.print_addr, updated_at = excluded.updated_at`,
-      ).bind(sender.name, sender.mobile, sender.printAddr, new Date().toISOString()).run();
-      return response(await readSender(env));
-    }
-  }
-
-  return error('NOT_FOUND', 'Unknown CrossPilot console route', 404);
+  // Legacy records have no customer ownership. A Shop session cannot
+  // authorize access to global orders, shipments or sender settings.
+  return error('FORBIDDEN', 'Account-scoped sync is required', 403);
 }

@@ -141,35 +141,17 @@ describe('native CrossPilot bridge', () => {
     expect(response?.status).toBe(401);
   });
 
-  it('returns the console summary', async () => {
+  it.each([
+    ['GET', 'summary'],
+    ['GET', 'orders'],
+    ['GET', 'settings'],
+    ['PUT', 'settings'],
+  ])('rejects unowned customer access before SQL: %s %s', async (method, endpoint) => {
     const store = db();
-    store.DB.prepare.mockReturnValueOnce(statement({ orders: 3, awaiting_shipment: 2, shipments: 1, waybills_issued: 1, last_import_at: '2026-11-16T08:00:00Z' }));
-    const response = await tryNativeCrosspilotBridge(adminRequest('GET', '/api/v1/plugins/crosspilot/store/summary'), store);
-    await expect(response?.json()).resolves.toMatchObject({
-      success: true,
-      data: { orders: 3, awaitingShipment: 2, shipments: 1, waybillsIssued: 1, backendConnected: true },
-    });
-  });
-
-  it('lists console orders with their shipments', async () => {
-    const store = db();
-    const order = { id: 'cpo_tb-1_TB100', store_id: 'tb-1', platform: 'taobao', platform_order_id: 'TB100', status: 'paid', amount: 59.9, receiver_name: null, receiver_phone: null, receiver_address: null, cargo: null, imported_at: '2026-11-16T08:00:00Z', updated_at: '2026-11-16T08:00:00Z' };
-    const shipment = { id: 'cps_1', order_row_id: 'cpo_tb-1_TB100', kind: 'pickup', kuaidi_com: 'yuantong', tracking_no: 'YT123', task_id: null, state: 'SUBMITTED', result_json: null, created_at: '2026-11-16T09:00:00Z', updated_at: '2026-11-16T09:00:00Z' };
-    store.DB.prepare.mockReturnValueOnce(statement(null, [order]));
-    store.DB.prepare.mockReturnValueOnce(statement(null, [shipment]));
-    store.DB.prepare.mockReturnValueOnce(statement({ total: 1 }));
-    const response = await tryNativeCrosspilotBridge(adminRequest('GET', '/api/v1/plugins/crosspilot/store/orders'), store);
-    const payload = await response?.json();
-    expect(payload?.data?.items?.[0]?.shipments?.[0]?.trackingNo).toBe('YT123');
-    expect(payload?.data?.total).toBe(1);
-  });
-
-  it('validates sender settings on PUT', async () => {
-    const response = await tryNativeCrosspilotBridge(
-      adminRequest('PUT', '/api/v1/plugins/crosspilot/store/settings', { name: '老板', mobile: '', printAddr: '深圳' }),
-      db(),
-    );
-    expect(response?.status).toBe(400);
+    const request = adminRequest(method, `/api/v1/plugins/crosspilot/store/${endpoint}`);
+    const response = await tryNativeCrosspilotBridge(request, store);
+    expect(response?.status).toBe(403);
+    expect(store.DB.prepare).not.toHaveBeenCalled();
   });
 
   describe('pickup orders', () => {
