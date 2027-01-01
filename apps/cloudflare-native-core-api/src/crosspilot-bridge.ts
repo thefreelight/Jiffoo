@@ -6,6 +6,7 @@
 // logs in with an admin account); store routes require an authenticated
 // shop user (the console). Receiver PII is only written by shipment
 // submissions and never logged.
+import { accountOrders } from './crosspilot-account';
 import { authenticateNativeAdmin, authenticateNativeUser, type NativeAuthEnv, type NativeSessionUser } from './auth';
 import { getNativePluginConfig } from './plugin-settings';
 import { Kuaidi100NativeProvider, ShippingProviderError } from './shipping-providers';
@@ -192,6 +193,7 @@ export async function tryNativeCrosspilotBridge(request: Request, env: Env): Pro
   const url = new URL(request.url);
   const path = url.pathname;
 
+  if (path === '/api/v1/plugins/crosspilot/account/orders') return accountOrders(request, env);
   if (!path.startsWith(ADMIN_PREFIX) && !path.startsWith(STORE_PREFIX)) return null;
 
   // ---- Admin (desktop) ----
