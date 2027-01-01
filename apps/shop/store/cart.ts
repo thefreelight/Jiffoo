@@ -16,6 +16,7 @@ interface LocalCartItem {
   variantId: string;
   // Cached product info for display
   productName?: string;
+  variantName?: string;
   productImage?: string;
   price?: number;
   // Only recorded when the product says it is not shipped (a top-up, a
@@ -27,6 +28,7 @@ interface LocalCartItem {
 
 // What the cart keeps about a product it has just read for a local item.
 interface LocalCartProductInfo {
+  variantName?: string;
   name: string;
   image: string;
   price: number;
@@ -39,7 +41,12 @@ const readLocalCartProductInfo = (product: {
   price: number;
   images?: unknown;
   requiresShipping?: boolean;
-}): LocalCartProductInfo => {
+  variants?: unknown;
+}, variantId: string): LocalCartProductInfo => {
+  const variant = Array.isArray(product.variants)
+    ? product.variants.find(v => v?.id === variantId && v.isActive !== false)
+    : undefined;
+  const selectedPrice = variant?.salePrice;
   // Handle image, could be string or ProductImage object
   let imageUrl = '';
   if (Array.isArray(product.images) && product.images.length > 0) {
@@ -53,7 +60,8 @@ const readLocalCartProductInfo = (product: {
   return {
     name: product.name,
     image: imageUrl,
-    price: product.price,
+    price: typeof selectedPrice === 'number' && Number.isFinite(selectedPrice) ? selectedPrice : product.price,
+    ...(typeof variant?.name === 'string' ? { variantName: variant.name } : {}),
     // Only an explicit "not shipped" is kept. Anything else (true, missing,
     // unreadable) stays unset so the line keeps asking for an address.
     ...(product.requiresShipping === false ? { requiresShipping: false as const } : {}),
@@ -115,6 +123,7 @@ const localCartToDisplayCart = (localCart: LocalCartItem[]): Cart => {
     price: item.price || 0,
     quantity: item.quantity,
     variantId: item.variantId || '',
+    variantName: item.variantName,
     // Unset reads as shipped, the same rule the checkout page applies.
     requiresShipping: item.requiresShipping !== false,
     maxQuantity: 99,
@@ -324,7 +333,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 try {
                   const productResponse = await productsApi.getProduct(productId);
                   if (productResponse.success && productResponse.data) {
-                    info = readLocalCartProductInfo(productResponse.data);
+                    info = readLocalCartProductInfo(productResponse.data, variantId);
                   }
                 } catch (e) {
                   console.warn('Failed to fetch product info for local cart:', e);
@@ -339,6 +348,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 productName: info?.name,
                 productImage: info?.image,
                 price: info?.price,
+                variantName: info?.variantName,
                 ...(info?.requiresShipping === false ? { requiresShipping: false as const } : {}),
               }];
             }
@@ -397,7 +407,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 try {
                   const productResponse = await productsApi.getProduct(productId);
                   if (productResponse.success && productResponse.data) {
-                    info = readLocalCartProductInfo(productResponse.data);
+                    info = readLocalCartProductInfo(productResponse.data, variantId);
                   }
                 } catch (e) {
                   console.warn('Failed to fetch product info:', e);
@@ -411,6 +421,7 @@ export const useCartStore = create<CartState & CartActions>()(
                 productName: info?.name,
                 productImage: info?.image,
                 price: info?.price,
+                variantName: info?.variantName,
                 ...(info?.requiresShipping === false ? { requiresShipping: false as const } : {}),
               }];
             }

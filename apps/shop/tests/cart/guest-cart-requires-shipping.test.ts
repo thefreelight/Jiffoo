@@ -63,6 +63,16 @@ describe('guest cart lines and the shipping flag', () => {
     window.localStorage.clear();
   });
 
+  it('shows the selected option in a guest cart instead of the base price', async () => {
+    const { cart, localCart } = await guestAddsToCart(product({ price: 188, variants: [
+      { id: 'base', name: 'Basic', salePrice: 188 },
+      { id: 'plan-plus-variant', name: 'Max', salePrice: 1680 },
+    ] }));
+    expect(localCart[0]).toMatchObject({ price: 1680, variantName: 'Max' });
+    expect(cart.items[0]).toMatchObject({ price: 1680, subtotal: 1680, variantName: 'Max' });
+    expect(cart.total).toBe(1680);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

@@ -78,7 +78,7 @@ export function EasyPayQr({ payment, zh, navigate }: {
         style={{ width: '100%', maxWidth: 280, margin: '16px auto', display: 'block', background: '#fff' }}
         viewBox={`-4 -4 ${qr.size} ${qr.size}`}><path fill="#000" d={qr.path}/></svg>
       <p>{zh ? '用支付宝扫一扫。付款后请留在此页等待确认。' : 'Scan with Alipay and keep this page open.'}</p>
-      <button type="button" style={{ background: '#164aff', color: '#fff', padding: '12px 24px', borderRadius: 12, margin: 16 }}
+      <button type="button" style={{ background: 'var(--rc-ink, #164aff)', color: 'var(--rc-on-inverse, #fff)', padding: '12px 24px', borderRadius: 'var(--rc-pill, 12px)', margin: 16 }}
         onClick={() => check.current()}>{zh ? '我已付款，查询结果' : 'Check payment'}</button>
       <p role="status">{message}</p>
     </>}
