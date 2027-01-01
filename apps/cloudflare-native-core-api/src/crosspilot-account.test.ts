@@ -6,6 +6,8 @@ import { tryNativeCrosspilotBridge } from './crosspilot-bridge';
 const identity = vi.hoisted(() => vi.fn());
 vi.mock('./auth', () => ({ authenticateNativeUser: identity, authenticateNativeAdmin: vi.fn() }));
 
+const config = vi.hoisted(() => vi.fn());
+vi.mock('./plugin-settings', () => ({ getNativePluginConfig: config }));
 function fixture() {
   const db = new DatabaseSync(':memory:');
   db.exec(
@@ -13,7 +15,10 @@ function fixture() {
   );
   db.exec(readFileSync(new URL('../migrations/0101_crosspilot_accounts.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0102_crosspilot_shipments.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0103_crosspilot_pickups.sql', import.meta.url), 'utf8'));
   const env = {
+    PUBLIC_API_BASE_URL: 'https://api.example.test',
+    CROSSPILOT_PICKUP_USER_IDS: 'A,B',
     DB: {
       prepare: (sql: string) => ({
         bind: (...args: string[]) => ({
@@ -44,6 +49,22 @@ function fixture() {
     return { status: response!.status, data: await response!.json() };
   };
   return Object.assign(call, {
+    db,
+    pickup: async (id: string, payload: object, callback?: string) => {
+      identity.mockResolvedValue({ id });
+      const req = new Request(callback || 'https://shop.example/api/v1/plugins/crosspilot/account/pickup', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'sec-fetch-site': 'same-origin',
+          'x-crosspilot-action': 'shipment',
+          cookie: 'auth_token=test',
+        },
+        body: JSON.stringify(payload),
+      });
+      const res = await tryNativeCrosspilotBridge(req, env);
+      return { status: res!.status, data: await res!.json() };
+    },
     shipment: async (id: string, input: object, web = false) => {
       identity.mockResolvedValue({ id });
       const headers = new Headers({ 'content-type': 'application/json' });
@@ -162,4 +183,116 @@ test('only the claiming device sees active tasks, supports verified non-submissi
   await call.shipment('A', { action: 'result', device: 'device', id, state: 'verifying' });
   expect((await call.shipment('A', { action: 'result', device: 'device', id, state: 'unsent' })).status).toBe(200);
   expect((await call.shipment('A', queue, true)).status).toBe(201);
+});
+const pickup = {
+  store: 't1',
+  order: '001',
+  sub: '',
+  carrier: '顺丰',
+  cargo: '配件',
+  weight: 1,
+  confirm: true,
+  sender: { name: '测试甲', mobile: '13000000000', address: '测试地址一号示例' },
+  receiver: { name: '测试乙', mobile: '13000000001', address: '测试地址二号示例' },
+};
+const liveFixture = {
+  enabled: true,
+  config: { mode: 'live', kuaidi100Enabled: true, kuaidi100Key: 'fixture', kuaidi100Secret: 'test-only' },
+};
+test('requires approved account, enabled provider, explicit confirmation and a scoped paid order', async () => {
+  const f = fixture();
+  config.mockResolvedValue(liveFixture);
+  await f('A', [{ ...sample, writeback: true }]);
+  expect((await f.pickup('C', pickup)).status).toBe(403);
+  expect((await f.pickup('A', { ...pickup, confirm: false })).status).toBe(400);
+  expect((await f.pickup('B', pickup)).status).toBe(409);
+  config.mockResolvedValue({ enabled: false });
+  expect((await f.pickup('A', pickup)).status).toBe(503);
+  expect(f.db.prepare('select * from crosspilot_pickups').all()).toEqual([]);
+});
+test('immediate waybill goes once to the desktop; no address persistence or double charge', async () => {
+  const f = fixture();
+  config.mockResolvedValue(liveFixture);
+  await f('A', [{ ...sample, writeback: true }]);
+  const send = vi.fn(async () =>
+    Response.json({ result: true, returnCode: '200', data: { taskId: 'task', kuaidinum: 'SF12345678' } }),
+  );
+  vi.stubGlobal('fetch', send);
+  try {
+    const first = await f.pickup('A', pickup);
+    expect(first.data).toMatchObject({ state: 'issued', tracking: 'SF12345678' });
+    expect((await f.pickup('A', pickup)).status).toBe(409);
+    expect(send).toHaveBeenCalledOnce();
+    expect((await f('A')).data.orders[0].shipment.state).toBe('queued');
+    expect(JSON.stringify(f.db.prepare('SELECT * FROM crosspilot_pickups').all())).not.toContain('1300000000');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+test('delayed signed callback queues once, subsequent callbacks cannot recreate withdrawn jobs', async () => {
+  const f = fixture();
+  config.mockResolvedValue(liveFixture);
+  await f('A', [{ ...sample, writeback: true }]);
+  let cb = '';
+  vi.stubGlobal('fetch', async (_url: string, opts: RequestInit) => {
+    const form = new URLSearchParams(String(opts.body));
+    const input = JSON.parse(form.get('param')!);
+    expect(form.get('method')).toBe('bOrder');
+    expect(input.kuaidicom).toBe('shunfeng');
+    cb = input.callBackUrl;
+    return Response.json({ result: true, data: { taskId: 'a' } });
+  });
+  try {
+    expect((await f.pickup('A', pickup)).data.state).toBe('waiting');
+    expect(new URL(cb).hostname).toBe('api.example.test');
+    expect((await f.shipment('A', queue, true)).status).toBe(409);
+    const receipt = { taskId: 'a', kuaidinum: 'SF12345678' };
+    expect((await f.pickup('A', receipt, cb + 'x')).status).toBe(401);
+    await f.pickup('A', { ...receipt, taskId: 'wrong' }, cb);
+    expect((await f('A')).data.orders[0].shipment).toBeUndefined();
+    await f.pickup('A', receipt, cb);
+    const ship = (await f('A')).data.orders[0].shipment;
+    expect(ship.tracking).toBe(receipt.kuaidinum);
+    await f.shipment('A', { action: 'cancel', id: ship.id }, true);
+    await f.pickup('A', receipt, cb);
+    expect((await f('A')).data.orders[0].shipment).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+test('uncertain network outcome blocks further courier orders', async () => {
+  const f = fixture();
+  config.mockResolvedValue(liveFixture);
+  await f('A', [{ ...sample, writeback: true }]);
+  const send = vi.fn().mockRejectedValue(new Error('lost reply'));
+  vi.stubGlobal('fetch', send);
+  try {
+    expect((await f.pickup('A', pickup)).data.state).toBe('uncertain');
+    expect((await f.pickup('A', pickup)).status).toBe(409);
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+test('a carrier cancellation retracts a queued writeback and a late receipt cannot restore it', async () => {
+  const f = fixture();
+  config.mockResolvedValue(liveFixture);
+  await f('A', [{ ...sample, writeback: true }]);
+  let cb = '';
+  vi.stubGlobal('fetch', async (_url: string, opts: RequestInit) => {
+    const form = new URLSearchParams(String(opts.body));
+    cb = JSON.parse(form.get('param')!).callBackUrl;
+    return Response.json({ result: true, data: { taskId: 'parcel', kuaidinum: 'SF12345678' } });
+  });
+  try {
+    await f.pickup('A', pickup);
+    expect((await f('A')).data.orders[0].shipment.state).toBe('queued');
+    await f.pickup('A', { taskId: 'parcel', status: 99 }, cb);
+    await f.pickup('A', { taskId: 'parcel', kuaidinum: 'SF12345678' }, cb);
+    const after = (await f('A')).data.orders[0];
+    expect(after.pickup.state).toBe('cancelled');
+    expect(after.shipment).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

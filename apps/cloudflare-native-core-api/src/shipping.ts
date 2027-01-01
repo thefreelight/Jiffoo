@@ -110,7 +110,7 @@ async function kuaimai(env: NativeShippingEnv): Promise<KuaiMaiNativeProvider> {
   });
 }
 
-async function borderCallbackToken(secret: string, ref: string): Promise<string> {
+export async function borderCallbackToken(secret: string, ref: string): Promise<string> {
   return (await sha256Hex(`kuaidi100-border:${secret}:${ref}`)).slice(0, 32);
 }
 
@@ -1006,7 +1006,7 @@ function resolveCarrierWaybillAccount(
   };
 }
 
-function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
+export function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
   const width = Number(config.kuaimaiLabelWidthMm);
   const height = Number(config.kuaimaiLabelHeightMm);
   return {
@@ -1234,7 +1234,7 @@ function defaultSfPickupWindow(now = new Date()): { pickupStartTime: string; pic
   };
 }
 
-function buildBorderExtraFields(kuaidicom: string, body: JsonObject, weightKg?: number): JsonObject {
+export function buildBorderExtraFields(kuaidicom: string, body: JsonObject, weightKg?: number): JsonObject {
   const serviceType = string(body.serviceType) ?? defaultBorderServiceType(kuaidicom, weightKg);
   const explicitStart = string(body.pickupStartTime);
   const explicitEnd = string(body.pickupEndTime);

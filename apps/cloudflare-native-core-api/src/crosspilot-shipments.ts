@@ -54,6 +54,8 @@ export async function shipmentRequests(req: Request, env: NativeAuthEnv & { DB: 
       FROM crosspilot_account_orders WHERE owner_id=?1 AND store_id=?2 AND order_ref=?3 AND line_ref=?4
       AND json_extract(payload,'$.status')='paid' AND json_extract(payload,'$.writeback')=1
       AND (SELECT COUNT(*) FROM crosspilot_account_orders WHERE owner_id=?1 AND store_id=?2 AND order_ref=?3)=1
+      AND NOT EXISTS(SELECT 1 FROM crosspilot_pickups WHERE owner_id=?1 AND store_id=?2 AND order_ref=?3
+        AND state NOT IN ('rejected','cancelled') AND NOT (state='issued' AND tracking=?7 AND carrier=?6))
       ON CONFLICT(owner_id,store_id,order_ref) DO UPDATE SET request_id=excluded.request_id,
       carrier=excluded.carrier,tracking=excluded.tracking,state='queued',device=NULL,updated_at=excluded.updated_at
       WHERE crosspilot_shipment_requests.state='failed' RETURNING request_id AS id`,
