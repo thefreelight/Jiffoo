@@ -11,7 +11,7 @@ import { isExternalHref, pickCopy } from '../site';
 
 const APP_STORE_URL = 'https://apps.apple.com/app/id6791455265';
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.bokmoo.app';
-const DIRECT_APK_URL = 'https://bokmoo.com/extensions/downloads/bokmoo-0.0.15-vc36.apk';
+const DIRECT_APK_URL = 'https://bokmoo.com/extensions/downloads/bokmoo-0.0.16-vc37.apk';
 
 const POPULAR_DESTINATIONS: Array<{
   code: string;
