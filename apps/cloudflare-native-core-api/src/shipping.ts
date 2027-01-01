@@ -110,7 +110,7 @@ async function kuaimai(env: NativeShippingEnv): Promise<KuaiMaiNativeProvider> {
   });
 }
 
-async function borderCallbackToken(secret: string, ref: string): Promise<string> {
+export async function borderCallbackToken(secret: string, ref: string): Promise<string> {
   return (await sha256Hex(`kuaidi100-border:${secret}:${ref}`)).slice(0, 32);
 }
 
@@ -237,7 +237,7 @@ async function fourpx(env: NativeShippingEnv): Promise<FourPxNativeProvider> {
   });
 }
 
-async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
+export async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
   const config = await providerConfig(env);
   const appId = string(config.yunyangAppId);
   const appKey = string(config.yunyangAppKey);
@@ -252,7 +252,7 @@ async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
   });
 }
 
-function isYunyangReady(config: JsonObject): boolean {
+export function isYunyangReady(config: JsonObject): boolean {
   return config.yunyangEnabled === true && Boolean(string(config.yunyangAppId)) && Boolean(string(config.yunyangAppKey));
 }
 
@@ -1006,7 +1006,7 @@ function resolveCarrierWaybillAccount(
   };
 }
 
-function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
+export function kuaidi100Settings(config: JsonObject): Kuaidi100RuntimeSettings {
   const width = Number(config.kuaimaiLabelWidthMm);
   const height = Number(config.kuaimaiLabelHeightMm);
   return {
@@ -1234,7 +1234,7 @@ function defaultSfPickupWindow(now = new Date()): { pickupStartTime: string; pic
   };
 }
 
-function buildBorderExtraFields(kuaidicom: string, body: JsonObject, weightKg?: number): JsonObject {
+export function buildBorderExtraFields(kuaidicom: string, body: JsonObject, weightKg?: number): JsonObject {
   const serviceType = string(body.serviceType) ?? defaultBorderServiceType(kuaidicom, weightKg);
   const explicitStart = string(body.pickupStartTime);
   const explicitEnd = string(body.pickupEndTime);

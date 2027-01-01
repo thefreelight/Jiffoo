@@ -39,7 +39,13 @@ function parseOrder(raw: unknown) {
   const store = field(data.store, 160, true);
   const order = field(data.order, 160, true);
   const sub = field(data.sub);
-  const payload = JSON.stringify({ store, order, sub, currency, importedAt, amount,
+  let waybill;
+  if(data.waybill){
+    const bill=record(data.waybill);
+    if(data.status!=='shipped'&&data.status!=='completed') throw Error();
+    waybill={carrier:field(bill.carrier,80,true),tracking:field(bill.tracking,64,true)};
+  }
+  const payload = JSON.stringify({ waybill, store, order, sub, currency, importedAt, amount, writeback: data.writeback === true,
     status: field(data.status, 40, true), items: data.items.map(item) });
   if (new TextEncoder().encode(payload).length > 32000) throw Error();
   return { store, order, sub, payload };
@@ -57,10 +63,19 @@ export async function accountOrders(request: Request, env: NativeAuthEnv & { DB:
     const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0) return reply(400, {});
     const { results } = await env.DB.prepare(
-      'SELECT payload FROM crosspilot_account_orders WHERE owner_id=?1 ORDER BY store_id,order_ref,line_ref LIMIT 51 OFFSET ?2'
-    ).bind(user.id, offset).all<{payload: string}>();
+      `SELECT o.payload,p.provider AS provider,p.state AS pickup_state,p.reference,p.tracking AS waybill,p.carrier AS courier,s.state,s.request_id,s.carrier,s.tracking FROM crosspilot_account_orders o
+       LEFT JOIN crosspilot_shipment_requests s USING(owner_id,store_id,order_ref,line_ref)
+       LEFT JOIN crosspilot_pickups p USING(owner_id,store_id,order_ref,line_ref)
+       WHERE o.owner_id=?1 ORDER BY o.store_id,o.order_ref,o.line_ref LIMIT 51 OFFSET ?2`
+    ).bind(user.id, offset).all<{payload:string;provider:string|null;pickup_state:string|null;reference:string;waybill:string|null;courier:string;state:string|null;request_id:string;carrier:string;tracking:string}>();
     return reply(200, { account: user.id, more: results.length > 50,
-      orders: results.slice(0, 50).map(row => JSON.parse(row.payload)) });
+      orders: results.slice(0, 50).map(row => {
+        const data = JSON.parse(row.payload);
+        if(row.pickup_state)data.pickup={provider:row.provider,state:row.pickup_state,carrier:row.courier,tracking:row.waybill,reference:row.reference};
+        if(row.state) data.shipment={id:row.request_id,state:row.state,carrier:row.carrier,tracking:row.tracking};
+        if(row.state==='success' && data.status==='paid')data.status='shipped';
+        return data;
+      }) });
   }
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415, {});
   const length = Number(request.headers.get('content-length'));
