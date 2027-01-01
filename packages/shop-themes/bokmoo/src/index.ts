@@ -36,6 +36,7 @@ export { Toast, ToastContainer };
 export type { ToastProps, ToastType };
 
 export const theme: ThemePackage = {
+  inlinePasskey: true,
   components: {
     HomePage,
     ProductsPage,

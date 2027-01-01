@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { LoginPageProps, RegisterPageProps } from 'shared/src/types/theme';
 import { LoginPage } from '@shop-themes/bokmoo/src/components/LoginPage';
@@ -70,6 +70,29 @@ describe('bokmoo social sign-in gating', () => {
   });
 
   describe('login page', () => {
+    it('keeps the host credential control beside the other login methods', () => {
+      const onPasskey = vi.fn();
+      const onSubmit = vi.fn();
+      render(<LoginPage {...handlers} locale="en" onSubmit={onSubmit}
+        passkeyControl={<section><button type="button" onClick={onPasskey}>Passkey</button></section>}
+        socialAuthStatus={{ google: true, apple: false, facebook: false, isLoading: false }}
+        onNavigateToRegister={vi.fn()} onNavigateToForgotPassword={vi.fn()} />);
+      const key = screen.getByRole('button', { name: 'Passkey' });
+      const column = key.closest('.bm-access-content');
+      expect(column).toContainElement(screen.getByRole('button', { name: 'Google' }));
+      expect(column).toContainElement(screen.getByLabelText('Email'));
+      expect(screen.getAllByRole('heading')).toHaveLength(1);
+      fireEvent.click(key);
+      expect(onPasskey).toHaveBeenCalledOnce();
+      expect(onSubmit).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'user@example.test' } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+      expect(screen.getByLabelText('Password')).toHaveAttribute('type','text');
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(onSubmit).toHaveBeenCalledWith('user@example.test','example');
+    });
+
     it('shows no social buttons and no "or email" divider when nothing is configured', () => {
       renderLoginPage({ google: false, apple: false, facebook: false, isLoading: false });
 
