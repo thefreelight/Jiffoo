@@ -6,6 +6,10 @@
 
 'use client';
 
+import { PasskeyControls } from 'shared/api/passkeys';
+import { apiClient } from '@/lib/api';
+
+import { useLocale } from 'shared/src/i18n/react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,6 +31,7 @@ interface LoginModalProps {
 }
 
 export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
+  const locale = useLocale();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -83,17 +88,18 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
     };
   }, [isOpen]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setError('');
 
-    if (!email || !password) {
+    if (e && (!email || !password)) {
       setError(getText('merchant.auth.enterBothFields', 'Please enter both email and password'));
       return;
     }
 
     try {
-      await login(email, password);
+      if (e) await login(email, password);
+      else await login('', '', true);
 
       addToast({
         type: 'success',
@@ -267,6 +273,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               {getText('common.cancel', 'Cancel')}
             </Button>
           </form>
+            <PasskeyControls surface="admin" client={apiClient} locale={locale} disabled={isLoading} onLogin={() => handleSubmit()} />
         </CardContent>
       </Card>
     </div>

@@ -61,3 +61,32 @@ IP address, account or user agent is written. Raw sessions and player keys are
 kept for `retentionDays` (90 by default) and the daily rollups are kept.
 `timezoneOffsetMinutes` (0 by default) sets the day boundary. The minute cron
 closes stale sessions, rolls up finished days and prunes raw rows.
+
+## WebAuthn sign-in
+
+Run the instance migration checks and apply through 0100 before enabling the
+feature. Keep the deployed schema expectation aligned with the active migration
+line. Configure the API Worker's PASSKEY_ORIGINS string as JSON, for example
+`{"admin":["https://admin.example.org"],"shop":["https://example.org"]}`.
+Use only verified, canonical HTTPS origins with no path. No wildcards.
+Do not share the administrator origin with the storefront. The proxy must
+preserve the browser Origin. Omitting the setting disables the endpoints.
+An old client can continue using passwords. Never roll back the database to
+disable passkeys. Remove the setting to stop accepting challenges and proofs.
+
+For both the merchant profile and customer profile settings, choose Manage
+passkeys and authenticate with the current password. Save the credential in
+Bitwarden, another WebAuthn provider, or the device. A second site or login
+surface needs separate enrollment. Signing in requires user verification.
+The server stores a public key, identifier, counter and creation date. The
+private key stays with the authenticator. Each challenge expires after two
+minutes and is accepted once. Removing a credential blocks future logins
+with it and does not sign out other devices. Changing the password, email,
+role or deactivating the account invalidates previously enrolled credentials.
+Staff suspension or removal also removes administrator credentials.
+
+On each enabled origin check POST /api/v1/admin/auth/passkeys/status or
+/api/v1/auth/passkeys/status with an application/json body. An untrusted
+origin must be rejected. Verify registration and removal with a dedicated
+test account. Enrollment always requires the account owner to approve the
+authenticator prompt.

@@ -1,5 +1,8 @@
 'use client';
 
+import { PasskeyControls } from 'shared/api/passkeys';
+import { apiClient } from '@/lib/api';
+
 import * as React from 'react';
 import { useShopTheme } from '@/lib/themes/provider';
 import { useLocalizedNavigation } from '@/hooks/use-localized-navigation';
@@ -86,5 +89,5 @@ export default function ProfileSettingsPage() {
       onNavigateToLogin={() => nav.push('/auth/login')}
     />
   );
-  return coreConnections ? <>{settings}{coreConnections}</> : settings;
+  return coreConnections ? <>{settings}{coreConnections}</> : <>{isAuthenticated && user && !selfHosted && user.passwordSet !== false && <PasskeyControls key={user.id} surface="shop" locale={nav.locale} client={apiClient} disabled={isLoading} />}{settings}</>;
 }

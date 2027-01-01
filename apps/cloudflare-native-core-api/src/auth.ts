@@ -5,6 +5,7 @@ import { resolveNativeAdminAccess } from './admin-access';
 import { openNativeAffiliatePartner } from './affiliate-open';
 
 export interface NativeSmtpEnv {
+  PASSKEY_ORIGINS?: string;
   SITE_NAME?: string;
   SMTP_HOST?: string;
   SMTP_PORT?: string;
@@ -377,6 +378,12 @@ export async function tryNativeAuth(
   if (request.headers.get('x-app-type') === 'admin') {
     const adminPath = path.replace(/^\/api\/v1\/auth\//, '/api/v1/admin/auth/');
     if (adminPath !== path) path = adminPath;
+  }
+
+  const passkeys = /^\/api\/v1\/(?:(admin|shop)\/)?auth\/passkeys\/(.*)$/.exec(path);
+  if (passkeys) {
+    const { handlePasskeys } = await import('./passkeys');
+    return handlePasskeys(request, env, passkeys[1] === 'admin' ? 'admin' : 'shop', passkeys[2]);
   }
 
   if (

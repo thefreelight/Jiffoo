@@ -176,6 +176,7 @@
   "dependencies": {
     "@fastify/proxy-addr": "5.1.0",
     "axios": "^1.11.0",
-    "zod": "^3.22.4"
+    "zod": "^3.22.4",
+    "@simplewebauthn/browser": "14.2.0"
   }
 }
