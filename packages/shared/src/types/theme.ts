@@ -190,6 +190,8 @@ export interface ThemeI18nProps {
  * Each theme must implement this interface
  */
 export interface ThemePackage {
+  /** Theme places the host-owned credential control inside its login flow. */
+  inlinePasskey?: boolean;
   // Page and block component dictionary
   components: {
     // Required page components
@@ -782,6 +784,7 @@ export interface SocialAuthStatus {
 }
 
 export interface LoginPageProps extends ThemeI18nProps {
+  passkeyControl?: React.ReactNode;
   isLoading: boolean;
   error?: string | null;
   config?: ThemeConfig;

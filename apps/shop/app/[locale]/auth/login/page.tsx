@@ -149,8 +149,12 @@ export default function LoginPage() {
 
   const LoginPageComponent = theme.components.LoginPage;
 
+  const passkeyControl = !selfHosted && (
+    <PasskeyControls key={nav.locale} surface="shop" locale={nav.locale} client={apiClient} disabled={isLoading} onLogin={() => handleSubmit('', '', true)} />
+  );
   const loginForm = (
     <LoginPageComponent
+      passkeyControl={theme.inlinePasskey ? passkeyControl : undefined}
       isLoading={isLoading}
       error={error}
       config={config}
@@ -172,5 +176,5 @@ export default function LoginPage() {
   );
   return selfHosted && isShopLocale(nav.locale)
     ? <>{loginForm}<CoreIdentityControls locale={nav.locale} /></>
-    : <><PasskeyControls key={nav.locale} surface="shop" locale={nav.locale} client={apiClient} disabled={isLoading} onLogin={() => handleSubmit('', '', true)} />{loginForm}</>;
+    : <>{!theme.inlinePasskey && passkeyControl}{loginForm}</>;
 }

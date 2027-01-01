@@ -31,6 +31,7 @@ import { ProductsPage } from './components/ProductsPage';
 import { TermsPage } from './components/TermsPage';
 
 export const theme: ThemePackage = {
+  inlinePasskey: true,
   components: {
     HomePage,
     ProductsPage,
