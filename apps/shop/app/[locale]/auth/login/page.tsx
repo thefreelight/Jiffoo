@@ -7,6 +7,9 @@
 
 'use client';
 
+import { PasskeyControls } from 'shared/api/passkeys';
+import { apiClient } from '@/lib/api';
+
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
@@ -80,10 +83,11 @@ export default function LoginPage() {
     );
   }
 
-  const handleSubmit = async (email: string, password: string) => {
+  const handleSubmit = async (email: string, password: string, usePasskey = false) => {
     try {
       clearError();
-      await login(email, password);
+      if (usePasskey) await login('', '', true);
+      else await login(email, password);
       toast({
         title: getText('shop.auth.login.success', 'Login successful'),
         description: getText('shop.auth.login.welcomeBack', 'Welcome back!'),
@@ -158,7 +162,7 @@ export default function LoginPage() {
         facebook: socialAuth.facebook,
         isLoading: socialAuth.isLoading,
       }}
-      onSubmit={handleSubmit}
+      onSubmit={(email, password) => handleSubmit(email, password)}
       onNavigateToRegister={handleNavigateToRegister}
       onOAuthClick={() => handleOAuthClick('google')}
       onAppleOAuthClick={() => handleOAuthClick('apple')}
@@ -168,5 +172,5 @@ export default function LoginPage() {
   );
   return selfHosted && isShopLocale(nav.locale)
     ? <>{loginForm}<CoreIdentityControls locale={nav.locale} /></>
-    : loginForm;
+    : <><PasskeyControls key={nav.locale} surface="shop" locale={nav.locale} client={apiClient} disabled={isLoading} onLogin={() => handleSubmit('', '', true)} />{loginForm}</>;
 }

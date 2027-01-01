@@ -1,3 +1,4 @@
+import { passkeyLogin } from 'shared/api/passkeys';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { type UserProfile } from 'shared';
@@ -27,7 +28,7 @@ interface AuthState {
 }
 
 interface AuthActions {
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, usePasskey?: boolean) => Promise<void>;
   register: (data: { email: string; password: string; username?: string; firstName: string; lastName: string }) => Promise<{ emailVerified: boolean }>;
   logout: () => void;
   getProfile: () => Promise<void>;
@@ -66,11 +67,14 @@ export const useAuthStore = create<AuthState & AuthActions>()(
       error: null,
 
       // Actions
-      login: async (email: string, password: string) => {
+      login: async (email: string, password: string, usePasskey = false) => {
         try {
           set({ isLoading: true, error: null });
 
-          const response = await authApi.login(email, password);
+          const response = usePasskey ? await passkeyLogin(apiClient, 'shop') : await authApi.login(email, password);
+          if (usePasskey && response.success && response.data?.access_token) {
+            authApi.storeSession(response.data.access_token, response.data.refresh_token);
+          }
 
           if (response.success && response.data) {
             // AuthClient handles token storage, we just need the profile

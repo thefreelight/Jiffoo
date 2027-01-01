@@ -1,8 +1,10 @@
 interface RateLimitEnv { DB: D1Database }
 
-type VerificationAction = 'register' | 'resend' | 'verify' | 'forgot-password' | 'reset-password' | 'social';
+type VerificationAction = 'register' | 'resend' | 'verify' | 'forgot-password' | 'reset-password' | 'social' | 'passkey' | 'passkey-password';
 
 const limits: Record<VerificationAction, { windowSeconds: number; email: number; ip: number }> = {
+  passkey: { windowSeconds: 300, email: 90, ip: 90 },
+  'passkey-password': { windowSeconds: 900, email: 8, ip: 24 },
   register: { windowSeconds: 3600, email: 3, ip: 10 },
   resend: { windowSeconds: 900, email: 3, ip: 20 },
   verify: { windowSeconds: 900, email: 20, ip: 40 },

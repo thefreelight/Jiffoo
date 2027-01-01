@@ -1,5 +1,9 @@
-'use client'
+'use client';
 
+import { PasskeyControls } from 'shared/api/passkeys';
+import { apiClient } from '@/lib/api'
+
+import { useLocale } from 'shared/src/i18n/react';
 import { useEffect, useState } from 'react'
 import { AtSign, KeyRound, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -24,6 +28,7 @@ export function ProfileSecurityCard({
   onChangePassword,
   t,
 }: ProfileSecurityCardProps) {
+  const locale = useLocale();
   const [email, setEmail] = useState('')
   const [emailPassword, setEmailPassword] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
@@ -91,6 +96,7 @@ export function ProfileSecurityCard({
 
   return (
     <div id="security" className="scroll-mt-24 bg-white rounded-3xl border border-gray-100 shadow-sm p-8 space-y-8">
+      <PasskeyControls surface="admin" client={apiClient} locale={locale} disabled={isProfileLoading} />
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <div className="h-4 w-1 bg-blue-600 rounded-full" />

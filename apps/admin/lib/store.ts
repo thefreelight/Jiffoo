@@ -1,3 +1,4 @@
+import { passkeyLogin } from 'shared/api/passkeys';
 import { create } from 'zustand'
 import { plainText } from '@/lib/plain-text';
 import { persist } from 'zustand/middleware'
@@ -15,7 +16,7 @@ interface AuthState {
   isAuthenticated: boolean
   isLoading: boolean
   isChecking: boolean
-  login: (identifier: string, password: string) => Promise<void>
+  login: (identifier: string, password: string, usePasskey?: boolean) => Promise<void>
   logout: () => void
   checkAuth: () => Promise<void>
   updateUser: (user: AppUser) => void
@@ -28,10 +29,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isLoading: true,
   isChecking: false,
 
-  login: async (identifier: string, password: string) => {
+  login: async (identifier: string, password: string, usePasskey = false) => {
     set({ isLoading: true })
     try {
-      const response = await authApi.login(identifier, password);
+      const response = usePasskey ? await passkeyLogin(apiClient, 'admin') : await authApi.login(identifier, password);
       const loginData = unwrapApiResponse(response);
 
       if (!loginData.access_token) {

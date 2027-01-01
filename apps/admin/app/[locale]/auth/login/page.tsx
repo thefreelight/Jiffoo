@@ -4,7 +4,10 @@
  * Tenant admin authentication page with i18n support.
  */
 
-'use client'
+'use client';
+
+import { PasskeyControls } from 'shared/api/passkeys';
+import { apiClient } from '@/lib/api'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -131,15 +134,16 @@ export default function AdminLoginPage() {
     }
   }, [isAuthenticated, router, locale])
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault()
     setError('')
 
     // Validation using shared Zod schema
     try {
-      loginSchema.parse({ identifier, password });
+      if (e) loginSchema.parse({ identifier, password });
       // Validation passed, proceed with login
-      await login(identifier, password)
+      if (e) await login(identifier, password)
+      else await login('', '', true)
       // Redirect logic after successful login is handled in useEffect
     } catch (error: unknown) {
       if (error instanceof ZodError) {
@@ -299,6 +303,7 @@ export default function AdminLoginPage() {
                 )}
               </Button>
             </form>
+            <PasskeyControls surface="admin" client={apiClient} locale={locale} disabled={isLoading} onLogin={() => handleSubmit()} />
 
             <p className="text-center text-xs text-gray-500">
               <a href={`/${locale}/auth/forgot-password`} className="underline underline-offset-4 hover:text-gray-700">
