@@ -237,7 +237,7 @@ async function fourpx(env: NativeShippingEnv): Promise<FourPxNativeProvider> {
   });
 }
 
-async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
+export async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
   const config = await providerConfig(env);
   const appId = string(config.yunyangAppId);
   const appKey = string(config.yunyangAppKey);
@@ -252,7 +252,7 @@ async function yunyang(env: NativeShippingEnv): Promise<YunyangNativeProvider> {
   });
 }
 
-function isYunyangReady(config: JsonObject): boolean {
+export function isYunyangReady(config: JsonObject): boolean {
   return config.yunyangEnabled === true && Boolean(string(config.yunyangAppId)) && Boolean(string(config.yunyangAppKey));
 }
 

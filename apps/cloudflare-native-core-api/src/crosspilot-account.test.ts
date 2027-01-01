@@ -185,6 +185,7 @@ test('only the claiming device sees active tasks, supports verified non-submissi
   expect((await call.shipment('A', queue, true)).status).toBe(201);
 });
 const pickup = {
+  provider: 'kuaidi100',
   store: 't1',
   order: '001',
   sub: '',
@@ -292,6 +293,56 @@ test('a carrier cancellation retracts a queued writeback and a late receipt cann
     const after = (await f('A')).data.orders[0];
     expect(after.pickup.state).toBe('cancelled');
     expect(after.shipment).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('provider choices expose no credentials, reject missing providers, never substitute a service', async () => {
+  const f = fixture();
+  await f('A', [{ ...sample, writeback: true }]);
+  config.mockResolvedValue(liveFixture);
+  const list = await f.pickup('A', { action: 'options' });
+  expect(list.data.providers.map((p: { id: string; enabled: boolean }) => [p.id, p.enabled])).toEqual([
+    ['kuaidi100', true],
+    ['yunyang', false],
+  ]);
+  expect(JSON.stringify(list.data)).not.toContain('test-only');
+  expect((await f.pickup('A', { ...pickup, provider: undefined })).status).toBe(400);
+  expect((await f.pickup('A', { ...pickup, provider: 'yunyang' })).status).toBe(503);
+  expect((await f.pickup('A', { ...pickup, provider: 'fourpx' })).status).toBe(400);
+  expect(f.db.prepare('select * from crosspilot_pickups').all()).toEqual([]);
+});
+test('Yunyang books only the selected carrier and hands the issued waybill to the same account', async () => {
+  const f = fixture();
+  await f('A', [{ ...sample, writeback: true }]);
+  config.mockResolvedValue({
+    enabled: true,
+    config: { mode: 'live', yunyangEnabled: true, yunyangAppId: 'fixture', yunyangAppKey: 'test-only' },
+  });
+  const send = vi.fn(async (_url: string, init: RequestInit) => {
+    const order = JSON.parse(String(init.body));
+    expect(order.serviceCode).toBe('ADD_BILL_INTELLECT');
+    expect(order.content.channelSubTag).toBe('京东');
+    return Response.json({ code: 1, result: { waybill: 'JD12345678' } });
+  });
+  vi.stubGlobal('fetch', send);
+  try {
+    const input = {
+      ...pickup,
+      provider: 'yunyang',
+      carrier: '京东',
+      sender: { ...pickup.sender, address: '浙江省杭州市西湖区测试路1号' },
+      receiver: { ...pickup.receiver, address: '广东省深圳市南山区测试路2号' },
+    };
+    const r = await f.pickup('A', input);
+    expect(r.data).toMatchObject({ state: 'issued', tracking: 'JD12345678' });
+    expect((await f('A')).data.orders[0]).toMatchObject({
+      pickup: { provider: 'yunyang' },
+      shipment: { state: 'queued', carrier: '京东', tracking: 'JD12345678' },
+    });
+    expect((await f.pickup('A', input)).status).toBe(409);
+    expect(send).toHaveBeenCalledOnce();
   } finally {
     vi.unstubAllGlobals();
   }

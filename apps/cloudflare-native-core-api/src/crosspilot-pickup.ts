@@ -1,8 +1,16 @@
 import { authenticateNativeUser } from './auth';
 import { getNativePluginConfig, type PluginSettingsEnv } from './plugin-settings';
-import { borderCallbackToken, buildBorderExtraFields, kuaidi100Settings } from './shipping';
+import {
+  borderCallbackToken,
+  buildBorderExtraFields,
+  kuaidi100Settings,
+  isYunyangReady,
+  yunyang,
+} from './shipping';
 import {
   Kuaidi100NativeProvider,
+  parseChinaAddressParts,
+  YUNYANG_CARRIER_TO_SUBTAG,
   ShippingProviderError,
   extractKuaidi100BorderOrderMeta,
   constantTimeTextEqual,
@@ -17,6 +25,9 @@ const carriers = new Map([
   ['申通', 'shentong'],
   ['韵达', 'yunda'],
   ['EMS', 'ems'],
+  ['极兔', 'jtexpress'],
+  ['京东', 'jd'],
+  ['德邦', 'debangkuaidi'],
 ]);
 const path = '/api/v1/plugins/crosspilot/account/pickup';
 const reply = (status: number, body: Obj = {}) =>
@@ -82,6 +93,12 @@ async function callback(req: Request, env: Env, url: URL) {
   const data = object(event.data);
   const echoed = text(data.thirdOrderId) || text(event.thirdOrderId);
   if (!Object.keys(event).length || (echoed && echoed !== ref)) return reply(400);
+  const match = await env.DB.prepare(
+    "SELECT 1 AS found FROM crosspilot_pickups WHERE reference=? AND provider='kuaidi100'",
+  )
+    .bind(ref)
+    .first();
+  if (!match) return reply(404);
   const saved = await reconcile(env, ref, event);
   return saved ? reply(200, { result: true, returnCode: '200', message: 'accepted' }) : reply(404);
 }
@@ -103,15 +120,51 @@ export async function accountPickup(req: Request, env: Env) {
   if (!browser && !desktop) return reply(403);
   const user = await authenticateNativeUser(req, env);
   if (!user) return reply(401);
-  // Never allow an arbitrary registration to spend the shared carrier account.
-  if (
-    !env.CROSSPILOT_PICKUP_USER_IDS?.split(',')
+  const authorized =
+    env.CROSSPILOT_PICKUP_USER_IDS?.split(',')
       .map((x) => x.trim())
-      .includes(user.id)
-  )
-    return reply(403, { code: 'NOT_AUTHORIZED' });
+      .includes(user.id) === true;
   if (req.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415);
   const input = object(await req.json().catch(() => null));
+  const plugin = await getNativePluginConfig(env, 'shipping');
+  const config = plugin?.config ?? {};
+  const settings = kuaidi100Settings(config);
+  const api = env.PUBLIC_API_BASE_URL;
+  const live = !!plugin?.enabled && settings.environment === 'live';
+  const yyUrl = text(config.yunyangApiBaseUrl, 1024);
+  const options = [
+    {
+      id: 'kuaidi100',
+      label: '快递100',
+      carriers: [...carriers.keys()],
+      available: !!(
+        live &&
+        settings.enabled &&
+        settings.key &&
+        settings.secret &&
+        api?.startsWith('https://') &&
+        (!settings.pollBaseUrl || settings.pollBaseUrl.startsWith('https://'))
+      ),
+    },
+    {
+      id: 'yunyang',
+      label: '云洋聚合',
+      carriers: [...carriers.keys()].filter((c) => Object.values(YUNYANG_CARRIER_TO_SUBTAG).includes(c)),
+      available: live && isYunyangReady(config) && (!yyUrl || yyUrl.startsWith('https://')),
+    },
+  ];
+  if (input.action === 'options')
+    return reply(200, {
+      providers: options.map((o) => ({
+        ...o,
+        enabled: o.available && authorized,
+        reason: !authorized ? '账号未授权' : !live ? '服务未启用或处于测试模式' : !o.available ? '尚未配置' : '',
+      })),
+    });
+  if (!authorized) return reply(403, { code: 'NOT_AUTHORIZED' });
+  const selected = options.find((o) => o.id === input.provider);
+  if (!selected) return reply(400, { code: 'CHOOSE_PROVIDER' });
+  if (!selected.available) return reply(503, { code: 'NOT_CONFIGURED' });
   const store = text(input.store),
     order = text(input.order),
     sub = text(input.sub),
@@ -127,6 +180,7 @@ export async function accountPickup(req: Request, env: Env) {
     typeof input.sub !== 'string' ||
     sub !== input.sub ||
     !code ||
+    !selected.carriers.includes(carrier) ||
     !sender ||
     !receiver ||
     !cargo ||
@@ -137,62 +191,82 @@ export async function accountPickup(req: Request, env: Env) {
     input.confirm !== true
   )
     return reply(400);
-  const plugin = await getNativePluginConfig(env, 'shipping');
-  const settings = kuaidi100Settings(plugin?.config ?? {});
-  const api = env.PUBLIC_API_BASE_URL;
-  if (
-    !plugin?.enabled ||
-    !settings.enabled ||
-    !settings.key ||
-    !settings.secret ||
-    settings.environment !== 'live' ||
-    !api ||
-    !api.startsWith('https://') ||
-    (settings.pollBaseUrl && !settings.pollBaseUrl.startsWith('https://'))
-  )
-    return reply(503, { code: 'NOT_CONFIGURED' });
   const ref = crypto.randomUUID().replaceAll('-', '');
-  const cb = new URL(path + '/callback', api);
-  cb.searchParams.set('ref', ref);
-  cb.searchParams.set('sig', await borderCallbackToken(settings.secret, ref));
-  const provider = new Kuaidi100NativeProvider({
-    key: settings.key,
-    secret: settings.secret,
-    environment: 'live',
-    ...(settings.pollBaseUrl ? { pollBaseUrl: settings.pollBaseUrl } : {}),
-  });
+  const sendParts = parseChinaAddressParts(sender.address);
+  const recParts = parseChinaAddressParts(receiver.address);
+  if (
+    selected.id === 'yunyang' &&
+    [sendParts, recParts].some((p) => !p.province || !p.city || !p.county || !p.location)
+  )
+    return reply(400);
   const reserved = await env.DB.prepare(
-    `INSERT INTO crosspilot_pickups(owner_id,store_id,order_ref,line_ref,reference,carrier,state,updated_at)
- SELECT owner_id,store_id,order_ref,line_ref,?5,?6,'submitting',?7 FROM crosspilot_account_orders
+    `INSERT INTO crosspilot_pickups(owner_id,store_id,order_ref,line_ref,reference,carrier,state,updated_at,provider)
+ SELECT owner_id,store_id,order_ref,line_ref,?5,?6,'submitting',?7,?8 FROM crosspilot_account_orders
  WHERE owner_id=?1 AND store_id=?2 AND order_ref=?3 AND line_ref=?4
  AND json_extract(payload,'$.status')='paid' AND json_extract(payload,'$.writeback')=1
  AND (SELECT COUNT(*) FROM crosspilot_account_orders WHERE owner_id=?1 AND store_id=?2 AND order_ref=?3)=1
  AND NOT EXISTS(SELECT 1 FROM crosspilot_shipment_requests WHERE owner_id=?1 AND store_id=?2 AND order_ref=?3)
  ON CONFLICT(owner_id,store_id,order_ref) DO UPDATE SET state='submitting',reference=excluded.reference,
- carrier=excluded.carrier,provider_task=NULL,tracking=NULL,updated_at=excluded.updated_at
+ provider=excluded.provider,carrier=excluded.carrier,provider_task=NULL,tracking=NULL,updated_at=excluded.updated_at
  WHERE crosspilot_pickups.state='rejected' RETURNING reference`,
   )
-    .bind(user.id, store, order, sub, ref, carrier, Date.now())
+    .bind(user.id, store, order, sub, ref, carrier, Date.now(), selected.id)
     .first();
   if (!reserved) return reply(409, { code: 'CHECK_ORDER' });
   let response: Obj;
   try {
-    response = await provider.createPickup({
-      kuaidicom: code,
-      thirdOrderId: ref,
-      callBackUrl: cb.href,
-      sendManName: sender.name,
-      sendManMobile: sender.mobile,
-      sendManPrintAddr: sender.address,
-      recManName: receiver.name,
-      recManMobile: receiver.mobile,
-      recManPrintAddr: receiver.address,
-      cargo,
-      weight: String(weight),
-      count: 1,
-      payment: 'SHIPPER',
-      ...buildBorderExtraFields(code, {}, weight),
-    });
+    if (selected.id === 'yunyang') {
+      const yy = await yunyang(env);
+      const created = await yy.addBill({
+        channelTag: '智能',
+        channelSubTag: carrier,
+        extendField1: ref,
+        packageCount: 1,
+        itemName: cargo,
+        sender: sender.name,
+        senderMobile: sender.mobile,
+        senderProvince: sendParts.province,
+        senderCity: sendParts.city,
+        senderCounty: sendParts.county,
+        senderLocation: sendParts.location,
+        receiver: receiver.name,
+        receiverMobile: receiver.mobile,
+        receiveProvince: recParts.province,
+        receiveCity: recParts.city,
+        receiveCounty: recParts.county,
+        receiveLocation: recParts.location,
+        weight: Math.max(1, Math.ceil(weight)),
+      });
+      const bill = text(object(created.result).waybill);
+      if (!/^[A-Za-z0-9-]{6,24}$/.test(bill)) throw Error('Missing waybill');
+      response = { waybillCode: bill };
+    } else {
+      const cb = new URL(path + '/callback', api!);
+      cb.searchParams.set('ref', ref);
+      cb.searchParams.set('sig', await borderCallbackToken(settings.secret!, ref));
+      const provider = new Kuaidi100NativeProvider({
+        key: settings.key!,
+        secret: settings.secret!,
+        environment: 'live',
+        ...(settings.pollBaseUrl ? { pollBaseUrl: settings.pollBaseUrl } : {}),
+      });
+      response = await provider.createPickup({
+        kuaidicom: code,
+        thirdOrderId: ref,
+        callBackUrl: cb.href,
+        sendManName: sender.name,
+        sendManMobile: sender.mobile,
+        sendManPrintAddr: sender.address,
+        recManName: receiver.name,
+        recManMobile: receiver.mobile,
+        recManPrintAddr: receiver.address,
+        cargo,
+        weight: String(weight),
+        count: 1,
+        payment: 'SHIPPER',
+        ...buildBorderExtraFields(code, {}, weight),
+      });
+    }
   } catch (e) {
     const state =
       e instanceof ShippingProviderError &&

@@ -1,6 +1,6 @@
 import { authenticateNativeUser, type NativeAuthEnv } from './auth';
 
-const carriers = ['顺丰', '圆通', '中通', '申通', '韵达', '百世', 'EMS'];
+const carriers = ['顺丰', '圆通', '中通', '申通', '韵达', '百世', 'EMS', '京东', '德邦', '极兔'];
 function reply(status: number, result: unknown = {}) {
   return Response.json(result, { status, headers: { 'cache-control': 'private, no-store' } });
 }

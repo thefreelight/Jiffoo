@@ -1,7 +1,7 @@
 -- Only routing and reconciliation metadata. No contact or address payload.
 CREATE TABLE crosspilot_pickups (
  owner_id TEXT NOT NULL, store_id TEXT NOT NULL, order_ref TEXT NOT NULL, line_ref TEXT NOT NULL,
- reference TEXT NOT NULL UNIQUE, carrier TEXT NOT NULL, provider_task TEXT, tracking TEXT,
+ reference TEXT NOT NULL UNIQUE, provider TEXT NOT NULL CHECK(provider IN ('kuaidi100','yunyang')), carrier TEXT NOT NULL, provider_task TEXT, tracking TEXT,
  state TEXT NOT NULL CHECK(state IN ('submitting','waiting','issued','uncertain','rejected','cancelled')),
  updated_at INTEGER NOT NULL,
  PRIMARY KEY(owner_id,store_id,order_ref),
