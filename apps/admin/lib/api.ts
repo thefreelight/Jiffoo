@@ -228,7 +228,19 @@ export const apiClient = new Proxy({} as ReturnType<typeof createAdminClient>, {
 export { getAdminClient };
 
 // Auth API
+export interface AdminOidcCallback {
+  state: string;
+  binding: string;
+  code: string;
+  iss?: string;
+}
+
 export const authApi = {
+  oidcStatus: () => apiClient.get<{ enabled: boolean }>('/auth/oidc', { timeout: 5000 }),
+  oidcStart: () => apiClient.post<{ authorizationUrl: string; binding: string }>('/auth/oidc/start', {}, { timeout: 10000 }),
+  oidcCallback: (input: AdminOidcCallback) =>
+    apiClient.post<{ access_token: string; refresh_token?: string }>('/auth/oidc/callback', input, { timeout: 20000 }),
+
   invite: async (token: string) => unwrapApiResponse(await apiClient.get<{ email: string; storeName: string }>('/auth/invite?token=' + encodeURIComponent(token))),
   inspectReset: async (token: string) => unwrapApiResponse(await apiClient.get<{ valid: boolean }>('/auth/reset-password?token=' + encodeURIComponent(token))),
   forgotPassword: (email: string): Promise<ApiResponse<void>> =>

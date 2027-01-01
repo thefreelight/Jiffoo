@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthScreen } from '@/components/auth/auth-screen';
@@ -9,6 +9,7 @@ import { selectInstallState } from '@/lib/install-state';
 import { adminAuthMessages } from 'shared/src/i18n/messages/admin-auth';
 
 const mocks = vi.hoisted(() => ({
+  oidcStatus: vi.fn(), oidcStart: vi.fn(),
   token: 'token', push: vi.fn(), replace: vi.fn(), login: vi.fn(), checkAuth: vi.fn(),
   invite: vi.fn(), inspectReset: vi.fn(), forgotPassword: vi.fn(), resetPassword: vi.fn(), acceptInvite: vi.fn(),
   sessionNotice: false,
@@ -26,7 +27,11 @@ vi.mock('@/lib/api', () => ({ authApi: mocks, unwrapApiResponse: (response: { su
 describe('Admin public account screens', () => {
   let container: HTMLDivElement, root: Root;
   beforeEach(() => {
-    vi.resetAllMocks(); mocks.token = 'token'; mocks.sessionNotice = false; mocks.authenticated = false;
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '/en/auth/login');
+    vi.resetAllMocks();
+    mocks.oidcStatus.mockResolvedValue({ success: true, data: { enabled: false } });
+    mocks.token = 'token'; mocks.sessionNotice = false; mocks.authenticated = false;
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     container = document.createElement('div'); document.body.append(container); root = createRoot(container);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { isInstalled: true } }) }));
@@ -58,6 +63,73 @@ describe('Admin public account screens', () => {
     await enter('identifier', 'owner'); await enter('password', 'wrong'); await submit();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en[key]);
     expect(container.querySelector<HTMLInputElement>('#identifier')?.value).toBe('owner');
+  });
+  it('keeps password login available when single sign-on is disabled', async () => {
+    await render('login');
+    expect(container.textContent).not.toContain(adminAuthMessages.en.singleSignOn);
+    expect(container.querySelector('#password')).not.toBeNull();
+  });
+  it('consumes an explicit SSO launch once after restoration and keeps the password fallback on failure', async () => {
+    mocks.oidcStatus.mockResolvedValue({ success: true, data: { enabled: true } });
+    mocks.oidcStart.mockRejectedValue(new Error());
+    let release!: () => void;
+    mocks.checkAuth.mockReturnValue(new Promise<void>(resolve => { release = resolve; }));
+    window.history.replaceState(null, '', '/en/auth/login#sso');
+    const screen = <StrictMode><AuthScreen mode="login" /></StrictMode>;
+    await act(async () => root.render(screen));
+    expect(mocks.oidcStart).not.toHaveBeenCalled();
+    await act(async () => release());
+    await act(async () => root.render(screen));
+    expect(mocks.oidcStart).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('');
+    expect(container.querySelector('#password')).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en.singleSignOnFailed);
+  });
+  it.each([
+    ['', true, false], ['#sso', false, false], ['#sso', true, true], ['#sso-extra', true, false],
+    ['?#sso', true, false], ['?next=other#sso', true, false], ['?state=a&code=c#sso', true, false],
+  ] as const)('does not launch automatically for %s enabled=%s authenticated=%s', async (suffix, enabled, authenticated) => {
+    mocks.oidcStatus.mockResolvedValue({ success: true, data: { enabled } });
+    mocks.authenticated = authenticated;
+    window.history.replaceState(null, '', '/en/auth/login' + suffix);
+    await render('login');
+    expect(mocks.oidcStart).not.toHaveBeenCalled();
+    if (!authenticated) expect(container.querySelector('#password')).not.toBeNull();
+  });
+  it('shows an optional single sign-on action and handles provider failure', async () => {
+    mocks.oidcStatus.mockResolvedValue({ success: true, data: { enabled: true } });
+    mocks.oidcStart.mockRejectedValueOnce(new Error());
+    await render('login');
+    const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === adminAuthMessages.en.singleSignOn);
+    await act(async () => button!.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en.singleSignOnFailed);
+    expect(container.querySelector('#password')).not.toBeNull();
+  });
+  it('reports a throttled callback without retrying the code or exposing the binding', async () => {
+    mocks.login.mockRejectedValueOnce({ code: 'RATE_LIMITED' });
+    sessionStorage.setItem('admin.oidc.transaction', JSON.stringify({ state: 'a', binding: 'private-binding' }));
+    window.history.replaceState(null, '', '/en/auth/login?code=c&state=a');
+    await render('login');
+    expect(mocks.login).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en.rateLimited);
+    expect(container.innerHTML).not.toContain('private-binding');
+    expect(sessionStorage.getItem('admin.oidc.transaction')).toBeNull();
+    expect(window.location.search).toBe('');
+  });
+  it('strips callback parameters, consumes the tab binding once and restores the ordinary session', async () => {
+    sessionStorage.setItem('admin.oidc.transaction', JSON.stringify({ state: 'a', binding: 'b' }));
+    window.history.replaceState(null, '', '/en/auth/login?code=c&state=a&iss=https%3A%2F%2Fid.example.test');
+    await render('login');
+    await render('login');
+    expect(window.location.search).toBe('');
+    expect(sessionStorage.getItem('admin.oidc.transaction')).toBeNull();
+    expect(mocks.login).toHaveBeenCalledExactlyOnceWith({ code: 'c', state: 'a', binding: 'b', iss: 'https://id.example.test' });
+  });
+  it('rejects an unsolicited callback before contacting the server', async () => {
+    window.history.replaceState(null, '', '/en/auth/login?code=c&state=a');
+    await render('login');
+    expect(mocks.login).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en.singleSignOnFailed);
   });
   it('shows the server-session notice from auth state', async () => {
     await render('login'); expect(container.querySelector('[role="status"]')).toBeNull();

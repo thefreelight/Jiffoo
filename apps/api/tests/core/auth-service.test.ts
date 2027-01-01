@@ -378,6 +378,26 @@ describe('AuthService', () => {
   // login
   // -----------------------------------------------------------------------
 
+  describe('loginMappedAdmin', () => {
+    it.each([null, TEST_USER, { ...TEST_USER, role: 'ADMIN', isActive: false },
+      { ...TEST_USER, role: 'ADMIN', removedAt: new Date() }])('rejects unavailable staff %#', async user => {
+      mockPrismaUser.findUnique.mockResolvedValueOnce(user);
+      await expect(AuthService.loginMappedAdmin(TEST_USER.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(mockJwtUtils.sign).not.toHaveBeenCalled();
+      expect(mockPrismaUser.create).not.toHaveBeenCalled();
+    });
+
+    it('uses the existing active administrator and local session version', async () => {
+      mockPrismaUser.findUnique.mockResolvedValueOnce({ ...TEST_USER, role: 'ADMIN', sessionVersion: 4 });
+      mockJwtUtils.sign.mockReturnValueOnce(ACCESS_TOKEN);
+      mockJwtUtils.signRefresh.mockReturnValueOnce(REFRESH_TOKEN);
+      const session = await AuthService.loginMappedAdmin(TEST_USER.id);
+      expect(session.access_token).toBe(ACCESS_TOKEN);
+      expect(mockPrismaUser.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TEST_USER.id } }));
+      expect(mockJwtUtils.signRefresh).toHaveBeenCalledWith({ userId: TEST_USER.id, sv: 4 });
+    });
+  });
+
   describe('login', () => {
     const loginData = { email: 'test@example.com', password: 'password123' };
 

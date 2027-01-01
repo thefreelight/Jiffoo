@@ -9,6 +9,8 @@ const copy = {
   identifier: ['Email or login name', '邮箱或登录名', '電郵或登入名稱'],
   password: ['Password', '密码', '密碼'],
   signIn: ['Sign in', '登录', '登入'],
+  singleSignOn: ['Continue with single sign-on', '使用单点登录', '使用單一登入'],
+  singleSignOnFailed: ['Single sign-on failed. Try again or use your password.', '单点登录失败，请重试或使用密码登录。', '單一登入失敗，請重試或使用密碼登入。'],
   forgotLink: ['Forgot password?', '忘记密码？', '忘記密碼？'],
   invalidLogin: ['Incorrect email or password. Please try again.', '邮箱或密码不对，请重新输入。', '電郵或密碼不正確，請重新輸入。'],
   customer: ['This is a customer account and cannot access Admin. If you administer this store, use your administrator email.', '这是商城的顾客账户，不能登录后台。如果你是店铺管理员，请用管理员邮箱登录。', '這是商城的顧客帳戶，不能登入後台。如果你是店鋪管理員，請用管理員電郵登入。'],

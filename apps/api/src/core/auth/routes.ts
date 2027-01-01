@@ -6,6 +6,7 @@ import { PluginPageService } from "@/core/plugin-pages/service";
  */
 
 import { FastifyInstance } from 'fastify';
+import { registerAdminOidcRoutes } from './admin-oidc-routes';
 import { AuthService } from './service';
 import { authMiddleware, requireAdmin } from './middleware';
 import { prisma } from '@/config/database';
@@ -19,6 +20,7 @@ import { JwtUtils } from '@/utils/jwt';
 import { createSuccessResponseSchema, createTypedUpdateResponses, errorResponseSchema } from '@/types/common-dto';
 
 export async function authRoutes(fastify: FastifyInstance) {
+  registerAdminOidcRoutes(fastify);
   for (const [path, purpose, resultSchema] of [
     ['/invite', 'STAFF_INVITE', { type: 'object', properties: { email: { type: 'string', format: 'email' }, storeName: { type: 'string' } }, required: ['email', 'storeName'], additionalProperties: false }],
     ['/reset-password', 'PASSWORD_RESET', { type: 'object', properties: { valid: { type: 'boolean' } }, required: ['valid'], additionalProperties: false }],

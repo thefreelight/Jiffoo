@@ -86,6 +86,7 @@
     "fastify": "^5.12.10",
     "fastify-plugin": "^5.0.1",
     "ioredis": "^5.6.1",
+    "jose": "^5.10.0",
     "jsonwebtoken": "^9.0.2",
     "module-alias": "^2.2.3",
     "pg": "8.23.1",

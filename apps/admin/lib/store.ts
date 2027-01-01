@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { DashboardStats } from './types'
-import { apiClient, authApi, dashboardApi, unwrapApiResponse } from './api'
+import { type AdminOidcCallback, apiClient, authApi, dashboardApi, unwrapApiResponse } from './api'
 import { type UserProfile } from 'shared'
 
 type AppUser = UserProfile
@@ -17,7 +17,7 @@ interface AuthState {
   isChecking: boolean
   authError: boolean
   sessionNotice: boolean
-  login: (identifier: string, password: string) => Promise<void>
+  login: (...args: [identifier: string, password: string] | [callback: AdminOidcCallback]) => Promise<void>
   logout: (reason?: 'expired') => Promise<void>
   checkAuth: () => Promise<void>
   updateUser: (user: AppUser) => void
@@ -32,12 +32,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authError: false,
   sessionNotice: false,
 
-  login: async (identifier: string, password: string) => {
+  login: async (...args) => {
     identityRevision++;
     restoration = null;
     set({ isLoading: true, authError: false })
     try {
-      const response = await authApi.login(identifier, password);
+      const response = args.length === 1 ? await authApi.oidcCallback(args[0]) : await authApi.login(...args);
       const loginData = unwrapApiResponse(response);
 
       if (!loginData.access_token) {

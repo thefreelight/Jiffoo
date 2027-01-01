@@ -78,6 +78,23 @@ describe('shared request protection', () => {
     expect(rejected.statusCode).toBe(429); expect(rejected.json().error.code).toBe('RATE_LIMITED');
     expect((await value.inject({ method: 'POST', url: '/api/v1/auth/register' })).statusCode).toBe(200);
   });
+  it('applies separate IP limits to OIDC start and callback before either handler runs', async () => {
+    const value = Fastify();
+    const handler = vi.fn(async () => ({ ok: true }));
+    await value.register(rateLimiter, { store: protection, global: { windowMs: 60000, maxRequests: 1000, keyPrefix: namespace + ':oidc' } });
+    const routes = ['/api/v1/auth/oidc/start', '/api/v1/auth/oidc/callback'];
+    for (const route of routes) value.post(route, handler);
+    try {
+      for (const url of routes) {
+        for (let i = 0; i < 20; i++) expect((await value.inject({ method: 'POST', url })).statusCode).toBe(200);
+        const rejected = await value.inject({ method: 'POST', url });
+        expect(rejected.statusCode).toBe(429);
+        expect(rejected.json().error.code).toBe('RATE_LIMITED');
+        expect(rejected.headers['cache-control']).toBe('no-store');
+      }
+      expect(handler).toHaveBeenCalledTimes(40);
+    } finally { await value.close(); }
+  });
   it('E2: forgot-password allows five requests per fifteen minutes and counts each request once', async () => {
     const prefix = `${namespace}:forgot`;
     const value = Fastify();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useT } from 'shared/src/i18n/react';
@@ -47,16 +47,80 @@ export function AuthAlert({ children }: { children: ReactNode }) {
   return <div role="alert" className="rounded-lg border border-destructive-line bg-destructive-soft px-3 py-2.5 leading-[1.6] text-destructive">{children}</div>;
 }
 
+const oidcKey = 'admin.oidc.transaction';
+
 export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'invite' }) {
   const locale = useLocale(), router = useRouter(), params = useSearchParams(), text = useAuthCopy();
   const { login, checkAuth, isAuthenticated, isLoading, isChecking, authError, sessionNotice } = useAuthStore();
   const redirected = useRef(false);
+  const launcherConsumed = useRef(false);
+  const callbackQuery = useRef<URLSearchParams | null>(null);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   const [restored, setRestored] = useState(false);
   const [identifier, setIdentifier] = useState(''), [password, setPassword] = useState(''), [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [mismatch, setMismatch] = useState(false);
   const [done, setDone] = useState(false), [linkState, setLinkState] = useState<'loading' | 'valid' | 'invalid' | 'failed'>('loading');
   const [invitation, setInvitation] = useState<{ email: string; storeName: string } | null>(null);
   const token = params.get('token') || '', loginPath = '/' + locale + '/auth/login';
+  useEffect(() => {
+    if (mode !== 'login') return;
+    let active = true;
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('state') || query.has('code') || query.has('error')) {
+      launcherConsumed.current = true;
+      callbackQuery.current = query;
+      window.history.replaceState(window.history.state, '', loginPath);
+    }
+    void authApi.oidcStatus().then(result => {
+      if (active) setOidcEnabled(result.success && result.data?.enabled === true);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [mode, loginPath]);
+
+  useEffect(() => {
+    if (mode !== 'login' || !restored || isChecking || isLoading || isAuthenticated || authError) return;
+    const query = callbackQuery.current;
+    if (!query) return;
+    callbackQuery.current = null;
+    void (async () => {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(oidcKey) || 'null');
+        const state = query.get('state'), code = query.get('code');
+        if (!state || saved?.state !== state || !saved.binding) throw new Error();
+        sessionStorage.removeItem(oidcKey);
+        if (!code || query.has('error') || ['state', 'code', 'iss'].some(key => query.getAll(key).length > 1)) throw new Error();
+        await login({ state, code, binding: saved.binding, iss: query.get('iss') ?? undefined });
+      } catch (caught) {
+        setError((caught as { code?: string })?.code === 'RATE_LIMITED' ? 'rateLimited' : 'singleSignOnFailed');
+      }
+    })();
+  }, [mode, restored, isChecking, isLoading, isAuthenticated, authError, login]);
+
+  const startOidc = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { authorizationUrl, binding } = unwrapApiResponse(await authApi.oidcStart());
+      const url = new URL(authorizationUrl);
+      const state = url.searchParams.get('state');
+      if (url.protocol !== 'https:' || !state || !binding) throw new Error();
+      sessionStorage.setItem(oidcKey, JSON.stringify({ state, binding }));
+      window.location.assign(url.href);
+    } catch (caught) {
+      setBusy(false);
+      setError((caught as { code?: string })?.code === 'RATE_LIMITED' ? 'rateLimited' : 'singleSignOnFailed');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'login' || !oidcEnabled || !restored || isChecking || isLoading || isAuthenticated ||
+      authError || busy || error || callbackQuery.current || launcherConsumed.current) return;
+    if (window.location.href !== window.location.origin + loginPath + '#sso') return;
+    launcherConsumed.current = true;
+    window.history.replaceState(window.history.state, '', loginPath);
+    void startOidc();
+  }, [mode, oidcEnabled, restored, isChecking, isLoading, isAuthenticated, authError, busy, error, loginPath, startOidc]);
+
   useEffect(() => {
     if (mode !== 'login') return;
     let active = true;
@@ -135,6 +199,7 @@ export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'inv
       {(mode === 'reset' || mode === 'invite') && <div className="space-y-1.5"><Label htmlFor="confirm" className="text-[13px] font-normal">{text('confirm')}</Label><Input id="confirm" type="password" autoComplete="new-password" minLength={8} required value={confirm} onChange={e => setConfirm(e.target.value)} aria-invalid={mismatch} aria-describedby={mismatch ? 'confirm-error' : undefined} className={authInputClass} />{mismatch && <p id="confirm-error" role="alert" className="text-xs text-destructive">{text('mismatch')}</p>}</div>}
       <Button type="submit" disabled={busy || (mode === 'login' && isLoading)} className={authButtonClass}>{text(mode === 'login' ? 'signIn' : mode === 'forgot' ? 'sendReset' : mode === 'invite' ? 'join' : 'savePassword')}</Button>
     </form>
+    {mode === 'login' && oidcEnabled && <Button type="button" variant="outline" disabled={busy || isLoading} onClick={startOidc} className={authButtonClass}>{text('singleSignOn')}</Button>}
     {mode === 'forgot' && back}
   </AuthFrame>;
 }

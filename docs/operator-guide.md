@@ -357,3 +357,64 @@ already converted installation, use the recorded update operation with
 After v2 conversion, independently invoking obsolete management scripts or
 manually changing the project's Docker resources is unsupported. Engine
 administrators remain responsible for access to Docker and to backup data.
+
+## Optional administrator single sign-on
+
+Password sign-in remains available. Leave `ADMIN_OIDC_CONFIG` unset for a
+standalone installation. Enabling OpenID Connect requires Redis 6.2 or later
+and an existing local administrator or active staff account for every person.
+
+Register a confidential client at the trusted issuer. Enable authorization
+code flow, PKCE S256, the `openid` scope, `client_secret_basic` and signed RS256
+ID tokens. Register one exact HTTPS redirect URI on the configured `ADMIN_URL`
+origin. Choose a login path with locale `en`, `zh-Hans` or `zh-Hant`. The same
+callback serves all languages. Disable logging of query strings, referrers,
+authorization headers and request or response bodies at any external proxy.
+
+Pass the following JSON as one secret environment variable named
+`ADMIN_OIDC_CONFIG` to the API replicas. Replace every example value with
+the registered settings. Keep the secret outside version control and browser
+configuration. For Compose, supply the JSON as a single line.
+
+```json
+{
+  "issuer": "https://id.example.org",
+  "authorizationEndpoint": "https://id.example.org/authorize",
+  "tokenEndpoint": "https://id.example.org/token",
+  "jwksUri": "https://id.example.org/jwks",
+  "redirectUri": "https://admin.example.org/en/auth/login",
+  "clientId": "registered-client",
+  "clientSecret": "<registered secret>",
+  "mappings": [
+    {
+      "issuer": "https://id.example.org",
+      "subject": "<exact subject for this client>",
+      "adminId": "<existing local administrator ID>"
+    }
+  ]
+}
+```
+
+Use the exact case-sensitive issuer and subject from the provider. Duplicate
+subjects, inconsistent issuers, invalid URLs and empty mappings disable SSO.
+No accounts are created. Email and provider roles cannot grant access.
+The local account must be active, have the ADMIN role and have no removal
+timestamp. Its existing permissions and session revocation rules still apply.
+
+After restarting the API replicas, check `GET /api/v1/auth/oidc` for
+`data.enabled`, then use the single sign-on button in Admin. Complete the
+redirect in the same tab within five minutes. The browser posts the code
+and tab binding to the API. Only a local session is returned. A failed
+transaction requires a fresh attempt. Keep a tested local recovery login.
+
+To start sign-in from a trusted launcher, link to the Admin login page with
+the exact fragment `#sso`, for example `https://admin.example.org/en/auth/login#sso`.
+Use no query parameters. Keep the registered callback URI free of fragments.
+After session restoration, an enabled instance starts sign-in once for a
+signed-out visitor. Ordinary login links keep the password form. If the
+provider fails, the visitor can retry manually or sign in locally.
+
+To disable SSO, remove the variable and restart the API replicas. Removing a
+mapping blocks future sign-ins after restart. Revoke existing sessions using
+local account controls when withdrawing access. Signing out of Admin does
+not sign the user out of the identity provider.

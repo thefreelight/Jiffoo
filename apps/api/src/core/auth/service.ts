@@ -10,7 +10,7 @@ import { PasswordUtils } from '@/utils/password';
 import { JwtUtils } from '@/utils/jwt';
 import { LoginRequest, RegisterRequest } from './types';
 import { EmailVerificationService } from '@/core/auth/email-verification.service';
-import { findAuthUserByEmail, findAuthUserById, findAuthUserByIdentifier, findLockedRequestAdmin } from './identity';
+import { findAuthIdentityById, findAuthUserByEmail, findAuthUserById, findAuthUserByIdentifier, findLockedRequestAdmin } from './identity';
 import { negotiateNotificationLocale, normalizeNotificationLocale } from '@/core/notifications/service';
 import { emitEvent } from '@/infra/events/emit';
 import { customerSnapshot } from '@/infra/events/snapshots';
@@ -178,6 +178,18 @@ export class AuthService {
       if (!user.isActive) throw new ApiError('ACCOUNT_INACTIVE');
     }
 
+    return this.issueSession(user);
+  }
+
+  static async loginMappedAdmin(id: string): Promise<AuthResponse> {
+    const user = await findAuthIdentityById(id);
+    if (!user || user.role !== 'ADMIN' || !user.isActive || user.removedAt) {
+      throw new ApiError('FORBIDDEN');
+    }
+    return this.issueSession(user);
+  }
+
+  private static issueSession(user: NonNullable<Awaited<ReturnType<typeof findAuthIdentityById>>>): AuthResponse {
     const token = JwtUtils.sign({
       userId: user.id,
       email: user.email,
