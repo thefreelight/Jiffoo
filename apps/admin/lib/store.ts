@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { loginWithPasskey } from './passkeys'
 import { persist } from 'zustand/middleware'
 import { DashboardStats } from './types'
 import { type AdminOidcCallback, apiClient, authApi, dashboardApi, unwrapApiResponse } from './api'
@@ -17,7 +18,7 @@ interface AuthState {
   isChecking: boolean
   authError: boolean
   sessionNotice: boolean
-  login: (...args: [identifier: string, password: string] | [callback: AdminOidcCallback]) => Promise<void>
+  login: (...args: [identifier: string, password: string] | [callback: AdminOidcCallback] | [input: { passkey: true }]) => Promise<void>
   logout: (reason?: 'expired') => Promise<void>
   checkAuth: () => Promise<void>
   updateUser: (user: AppUser) => void
@@ -37,7 +38,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     restoration = null;
     set({ isLoading: true, authError: false })
     try {
-      const response = args.length === 1 ? await authApi.oidcCallback(args[0]) : await authApi.login(...args);
+      const response = args.length === 2 ? await authApi.login(...args)
+        : 'passkey' in args[0] ? await loginWithPasskey()
+        : await authApi.oidcCallback(args[0]);
       const loginData = unwrapApiResponse(response);
 
       if (!loginData.access_token) {

@@ -61,6 +61,19 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   const upstreamPath = guestCartRead || guestPayment || digitalDelivery ? path : `${path}${request.nextUrl.search}`;
   const payload = request.method === 'GET' ? undefined : await request.text();
   const init: RequestInit = { method: request.method, ...(payload ? { body: payload, headers: { 'Content-Type': 'application/json' } } : {}) };
+  const passkey = path.startsWith('/auth/passkeys/');
+  const passkeyLogin = path.startsWith('/auth/passkeys/login/');
+  const passkeyVerified = path === '/auth/passkeys/login/verify';
+  if (passkey) {
+    try {
+      const data = JSON.parse(payload || '{}') as unknown;
+      if (!data || typeof data !== 'object' || Array.isArray(data) || request.nextUrl.search) throw new Error('Invalid body');
+      init.body = JSON.stringify({ ...data, surface: 'shop' });
+      init.headers = { 'Content-Type': 'application/json', Origin: storefrontOrigin() };
+    } catch {
+      return NextResponse.json({ success: false, error: { code: 'VALIDATION_ERROR' } }, { status: 400 });
+    }
+  }
   const guestCheckout = guestCookie(GUEST_SESSION_COOKIE, request.cookies.get(GUEST_SESSION_COOKIE)?.value);
   const guestOrder = guestCookie(GUEST_ACCESS_COOKIE, request.cookies.get(GUEST_ACCESS_COOKIE)?.value);
   const guestOnly = guestCartRead || guestPayment || guestDelivery || path.startsWith('/checkout/guest/') || path.endsWith('/guest');
@@ -155,7 +168,7 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     init.body = JSON.stringify({ refresh_token: refresh });
     init.headers = { 'Content-Type': 'application/json' };
   }
-  const send = (token?: string) => shopApi(upstreamPath, identityIntent === 'login' || guestOnly ? undefined : token, init);
+  const send = (token?: string) => shopApi(upstreamPath, identityIntent === 'login' || passkeyLogin || guestOnly ? undefined : token, init);
   if (path === '/auth/logout') {
     const upstream = await send(access);
     const unavailable = await classifyAvailability(upstream);
@@ -165,7 +178,7 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     clearTokens(response);
     return response;
   }
-  const authenticated = !guestOnly && (path.startsWith('/account') || path === '/auth/change-password' ||
+  const authenticated = !guestOnly && ((passkey && !passkeyLogin) || path.startsWith('/account') || path === '/auth/change-password' ||
     path === '/auth/identity/connections' || identityConnectionPath(path) || identityIntent === 'link' || path === '/auth/identity/exchange' && Boolean(access || refresh) ||
     ((cartRoute && path !== '/cart/merge') || quoteRoute || paymentRoute ? Boolean(access || refresh) || !guestCheckout && !(paymentRoute && guestOrder) : false) ||
     path === '/cart/merge' || path.startsWith('/orders') || path.startsWith('/plugin-pages/') && Boolean(access || refresh));
@@ -200,6 +213,9 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   }
   const refreshRejected = path === '/auth/refresh' && await coreAuthRejection(upstream);
   const body = await upstream.json();
+  if (passkeyVerified && upstream.ok && (body.success !== true || !validTokens(body.data))) {
+    return NextResponse.json({ success: false, error: { code: 'INVALID_SESSION' } }, { status: 502 });
+  }
   const socialLogin = path === '/auth/identity/exchange' && upstream.ok && body.data?.intent === 'login';
   if (path === '/auth/identity/exchange' && upstream.ok &&
     (body.success !== true || typeof body.data?.returnTo !== 'string' ||
@@ -256,11 +272,11 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     }
   }
   if (refreshRejected) clearTokens(response);
-  if (upstream.ok && ['/auth/login', '/auth/register'].includes(path)) {
+  if (upstream.ok && (passkeyVerified || ['/auth/login', '/auth/register'].includes(path))) {
     response.cookies.set(PURCHASE_ORIGIN_COOKIE, '', cookieOptions(storefrontOrigin(), 0));
     response.cookies.set(IDENTITY_BINDING_COOKIE, '', cookieOptions(storefrontOrigin(), 0));
   }
-  if (upstream.ok && ['/auth/login', '/auth/register', '/auth/refresh', '/auth/change-password'].includes(path)) {
+  if (upstream.ok && (passkeyVerified || ['/auth/login', '/auth/register', '/auth/refresh', '/auth/change-password'].includes(path))) {
     const tokens = (body as { data: Tokens | PasswordTokens }).data;
     setTokens(response, { ...tokens, expires_in: 'expires_in' in tokens ? tokens.expires_in : REFRESH_SECONDS });
   } else if (renewed && !socialLogin) setTokens(response, renewed);
@@ -282,7 +298,7 @@ async function guardedHandle(request: NextRequest, context: Params): Promise<Nex
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('Referrer-Policy', 'no-referrer');
     response.headers.set('X-Content-Type-Options', 'nosniff');
-  } else if (pathname.startsWith('/bff/auth/identity')) {
+  } else if (pathname.startsWith('/bff/auth/identity') || pathname.startsWith('/bff/auth/passkeys/')) {
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('Referrer-Policy', 'no-referrer');
   }

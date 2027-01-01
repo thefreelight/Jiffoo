@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import type { ShopLocale } from '@/lib/locale';
 import { storefrontMessages } from '@/lib/storefront-messages';
 import { availabilityFetch, useShopAvailability } from '@/lib/client-availability';
+import { PasskeySettings } from './passkey-settings';
 import { SocialLogin } from './social-login';
 
 type Profile = { username: string; email: string; locale: string | null; emailVerified: boolean; hasPassword: boolean };
@@ -101,6 +102,7 @@ export function AccountManagement({ locale, profile: initial, labels, locales, n
         <button disabled={availability.blocked} className="rounded-shop bg-action px-4 py-2 text-action-ink">{labels.submit}</button>
       </form>
     </section></details>
+    {profile.hasPassword && <PasskeySettings locale={locale} />}
     {profile.hasPassword ? <><details className="border-t border-line pt-5"><summary className="cursor-pointer font-medium">{labels.changeEmail}</summary><section aria-label={labels.changeEmail} className="mt-4">
       <h2 className="mb-4 text-lg font-semibold">{labels.changeEmail}</h2>
       <p className="mb-4 text-sm text-subtle">{profile.email}</p>

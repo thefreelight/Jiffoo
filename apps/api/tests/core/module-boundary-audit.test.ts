@@ -183,7 +183,7 @@ const LEGAL_EDGES: Record<string, string> = {
   'admin/user-management -> plugin-pages': 'the admin user module revokes the plugin-page sessions of a removed account through the public plugin-page session service.',
   'admin/user-management -> settings': 'the admin user module reads system settings through the public settings service.',
   'auth -> audit': 'the auth module records staff-audit rows through the single audit write outlet.',
-  'auth -> cache': 'the auth module reserves expiring administrator OIDC transactions and consumes them once across replicas through the public CacheService Redis client.',
+  'auth -> cache': 'the auth module reserves expiring administrator OIDC and passkey transactions and consumes them once across replicas through the public CacheService Redis client.',
   'auth -> extensions/host-capabilities': 'the owning action authorization service records access-policy audit evidence through the composition-root public audit adapter.',
   'plugin-storage -> extensions/host-capabilities': 'the file owner requires fine-grained action authorization through the composition-root public authorization adapter.',
   'auth -> infra/events/emit': 'the auth module publishes its events through the public outbox.',
@@ -540,6 +540,7 @@ const TABLE_OWNERS: Record<string, string> = {
   users: 'auth',
   external_identities: 'auth',
   identity_transactions: 'auth',
+  passkey_credentials: 'auth',
   auth_tokens: 'auth',
   api_tokens: 'auth',
   // platform

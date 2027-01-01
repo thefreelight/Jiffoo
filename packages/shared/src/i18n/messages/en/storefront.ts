@@ -1,4 +1,15 @@
 export const storefront = {
+  passkeys: {
+    login: 'Sign in with a passkey', title: 'Passkeys', add: 'Create a passkey', remove: 'Remove', cancel: 'Cancel',
+    hint: 'Use Bitwarden or your device to save a passkey for this store. Next time, choose “Sign in with a passkey” without entering your password.',
+    confirm: 'Confirm your current password to make this change.',
+    removeHint: 'This passkey will no longer work for this store. You can also delete its saved copy in your password manager.',
+    empty: 'No passkeys for this store yet.', created: 'Created', added: 'Passkey saved.', removed: 'Passkey removed.',
+    loading: 'Loading passkeys…', retry: 'Reload passkeys', waiting: 'Follow the prompts on your device.',
+    unsupported: 'Passkeys require a secure connection and a compatible browser. You can still use your password.',
+    failed: 'Could not complete this passkey request. Try again or use your password.',
+    loadFailed: 'Could not load your passkeys. Try again.',
+  },
   socialAuth: {"signIn": "Other sign-in options", "connections": "Connected accounts", "continueWith": "Continue with {provider}", "linkProvider": "Connect {provider}", "unlink": "Disconnect from this store", "unavailable": "Sign-in is temporarily unavailable. Please try again.", "unlinkFailed": "Could not disconnect this account. Keep another sign-in method available.", "linkHint": "Connect a provider only after signing in to this account. Matching email addresses do not merge accounts.", "lastMethod": "Keep at least one currently available sign-in method. Set a password through email recovery or ask the store to enable another connected method before disconnecting the last available one.", "setPassword": "Set a password", "finishing": "Completing sign-in…", "failed": "Sign-in could not be completed. Please start again.", "existingAccount": "This email already has an account. Sign in using the original method, then connect this provider from your account.", "backLogin": "Back to sign in", "cancelled": "Authorization was cancelled. You can choose another sign-in method.", "accountPasswordHint": "This account uses external sign-in. Set a password through email recovery before changing the email address, changing the password or deleting the account.", "connectionUnavailable": "Not currently configured for sign-in"},
   s4: {
     manualBody: 'Pay using the instructions below. Your order will update after payment is confirmed.',

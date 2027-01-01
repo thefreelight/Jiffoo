@@ -38,6 +38,11 @@ export function isProtectionExempt(request: FastifyRequest): boolean {
 }
 const authPolicies: Record<string, ScopedPolicy> = {
   '/api/v1/auth/login': RateLimitPresets.login,
+  '/api/v1/auth/passkeys/login/options': RateLimitPresets.login,
+  '/api/v1/auth/passkeys/login/verify': RateLimitPresets.login,
+  '/api/v1/auth/passkeys/register/options': { ...RateLimitPresets.login, scope: 'user' },
+  '/api/v1/auth/passkeys/register/verify': { ...RateLimitPresets.login, scope: 'user' },
+  '/api/v1/auth/passkeys/remove': { ...RateLimitPresets.login, scope: 'user' },
   '/api/v1/auth/oidc/start': RateLimitPresets.login,
   '/api/v1/auth/oidc/callback': RateLimitPresets.login,
   '/api/v1/auth/register': RateLimitPresets.register,

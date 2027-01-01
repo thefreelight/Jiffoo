@@ -5,6 +5,7 @@
  * Supports OAuth2-compliant token responses with JWT-based authentication.
  */
 
+import { verifyPasskey } from './passkeys';
 import { prisma } from '@/config/database';
 import { PasswordUtils } from '@/utils/password';
 import { JwtUtils } from '@/utils/jwt';
@@ -178,6 +179,15 @@ export class AuthService {
       if (!user.isActive) throw new ApiError('ACCOUNT_INACTIVE');
     }
 
+    return this.issueSession(user);
+  }
+
+  static async loginPasskey(...input: Parameters<typeof verifyPasskey>): Promise<AuthResponse> {
+    const { id, version } = await verifyPasskey(...input);
+    const user = await findAuthIdentityById(id);
+    if (!user || user.sessionVersion !== version || user.role !== (input[0].surface === 'admin' ? 'ADMIN' : 'USER') || !user.isActive || user.removedAt) {
+      throw new ApiError('FORBIDDEN');
+    }
     return this.issueSession(user);
   }
 

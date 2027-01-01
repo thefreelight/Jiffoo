@@ -206,7 +206,7 @@ export class AuthIdentityService {
     const now = new Date();
     await tx.user.update({
       where: { id: userId, role: 'USER', closedAt: null },
-      data: { isActive: false, closedAt: now, sessionVersion: { increment: 1 } },
+      data: { isActive: false, closedAt: now, sessionVersion: { increment: 1 }, passkeys: { deleteMany: {} } },
     });
     await tx.authToken.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: now } });
   }
@@ -293,7 +293,7 @@ export class AuthIdentityService {
   static async removeStaff(tx: AuthIdentityTx, userId: string, now: Date = new Date()): Promise<void> {
     await tx.user.update({
       where: { id: userId },
-      data: { removedAt: now, isActive: false, sessionVersion: { increment: 1 } },
+      data: { removedAt: now, isActive: false, sessionVersion: { increment: 1 }, passkeys: { deleteMany: {} } },
     });
   }
 

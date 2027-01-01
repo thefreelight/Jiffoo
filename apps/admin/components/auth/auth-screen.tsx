@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { passkeyError } from '@/lib/passkeys';
 import { SessionLoading } from './session-loading';
 
 export const authInputClass = 'h-9 rounded-[7px] border-border bg-transparent px-2.5 text-[13px] shadow-none';
@@ -55,6 +56,7 @@ export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'inv
   const redirected = useRef(false);
   const launcherConsumed = useRef(false);
   const callbackQuery = useRef<URLSearchParams | null>(null);
+  const [usingPasskey, setUsingPasskey] = useState(false);
   const [oidcEnabled, setOidcEnabled] = useState(false);
   const [restored, setRestored] = useState(false);
   const [identifier, setIdentifier] = useState(''), [password, setPassword] = useState(''), [confirm, setConfirm] = useState('');
@@ -95,6 +97,20 @@ export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'inv
       }
     })();
   }, [mode, restored, isChecking, isLoading, isAuthenticated, authError, login]);
+
+  const startPasskey = async () => {
+    setUsingPasskey(true);
+    setBusy(true);
+    setError('');
+    try {
+      await login({ passkey: true });
+    } catch (caught) {
+      setError(passkeyError(caught, 'passkeyLoginFailed'));
+    } finally {
+      setUsingPasskey(false);
+      setBusy(false);
+    }
+  };
 
   const startOidc = useCallback(async () => {
     setBusy(true);
@@ -157,7 +173,9 @@ export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'inv
   }, [mode, token]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setMismatch(false);
+    event.preventDefault();
+    if (busy || (mode === 'login' && isLoading)) return;
+    setError(''); setMismatch(false);
     if ((mode === 'reset' || mode === 'invite') && password !== confirm) { setMismatch(true); return; }
     setBusy(true);
     try {
@@ -177,7 +195,7 @@ export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'inv
   if (mode === 'login' && authError) return <AuthFrame title={text('failed')}>
     <Button type="button" onClick={() => void checkAuth()} className={authButtonClass}>{text('retry')}</Button>
   </AuthFrame>;
-  if (mode === 'login' && (!restored || isLoading || isChecking || isAuthenticated)) return <SessionLoading />;
+  if (mode === 'login' && (!restored || (isLoading && !usingPasskey) || isChecking || isAuthenticated)) return <SessionLoading />;
   if (mode === 'invite' || mode === 'reset') {
     if (linkState === 'loading') return <AuthFrame title={text('loading')} />;
     if (linkState === 'failed') return <AuthFrame title={text('failed')} />;
@@ -199,6 +217,8 @@ export function AuthScreen({ mode }: { mode: 'login' | 'forgot' | 'reset' | 'inv
       {(mode === 'reset' || mode === 'invite') && <div className="space-y-1.5"><Label htmlFor="confirm" className="text-[13px] font-normal">{text('confirm')}</Label><Input id="confirm" type="password" autoComplete="new-password" minLength={8} required value={confirm} onChange={e => setConfirm(e.target.value)} aria-invalid={mismatch} aria-describedby={mismatch ? 'confirm-error' : undefined} className={authInputClass} />{mismatch && <p id="confirm-error" role="alert" className="text-xs text-destructive">{text('mismatch')}</p>}</div>}
       <Button type="submit" disabled={busy || (mode === 'login' && isLoading)} className={authButtonClass}>{text(mode === 'login' ? 'signIn' : mode === 'forgot' ? 'sendReset' : mode === 'invite' ? 'join' : 'savePassword')}</Button>
     </form>
+    {mode === 'login' && <Button type="button" variant="outline" disabled={busy || isLoading} onClick={startPasskey} className={authButtonClass}>{text('passkeyLogin')}</Button>}
+    {usingPasskey && <p role="status" className="text-xs text-muted-foreground">{text('passkeyPending')}</p>}
     {mode === 'login' && oidcEnabled && <Button type="button" variant="outline" disabled={busy || isLoading} onClick={startOidc} className={authButtonClass}>{text('singleSignOn')}</Button>}
     {mode === 'forgot' && back}
   </AuthFrame>;

@@ -64,6 +64,20 @@ describe('Admin public account screens', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en[key]);
     expect(container.querySelector<HTMLInputElement>('#identifier')?.value).toBe('owner');
   });
+  it('allows passkey login without a username and keeps password and SSO after cancellation', async () => {
+    mocks.oidcStatus.mockResolvedValue({ success: true, data: { enabled: true } });
+    mocks.login.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+    await render('login');
+    const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === adminAuthMessages.en.passkeyLogin);
+    await act(async () => button!.click());
+    expect(mocks.login).toHaveBeenCalledExactlyOnceWith({ passkey: true });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(adminAuthMessages.en.passkeyCancelled);
+    expect(container.textContent).toContain(adminAuthMessages.en.singleSignOn);
+    await enter('identifier', 'owner');
+    await enter('password', 'current');
+    await submit();
+    expect(mocks.login).toHaveBeenLastCalledWith('owner', 'current');
+  });
   it('keeps password login available when single sign-on is disabled', async () => {
     await render('login');
     expect(container.textContent).not.toContain(adminAuthMessages.en.singleSignOn);

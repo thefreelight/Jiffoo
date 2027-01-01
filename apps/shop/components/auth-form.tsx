@@ -15,6 +15,8 @@ import { authSchema, serverFieldIssues, type AuthValues } from '@/lib/form-valid
 import { SocialLogin } from './social-login';
 import { recoveryNavigation } from '@/lib/auth-contract';
 import { PasswordRecoveryLinks } from './password-recovery-links';
+import { KeyRound } from 'lucide-react';
+import { loginWithPasskey } from '@/lib/passkeys';
 import { useHydrated } from '@/lib/use-hydrated';
 
 type Mode = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'verify-email';
@@ -32,12 +34,28 @@ export function AuthForm({ mode, locale, labels, next, token }: {
     event.preventDefault();
     startNavigation(() => router.push(href));
   };
-  const t = storefrontMessages(locale).s4;
+  const { passkeys, s4: t } = storefrontMessages(locale);
   const recovery = recoveryNavigation(locale, next);
   const form = useForm<AuthValues>({ resolver: zodResolver(authSchema(mode, t)), shouldFocusError: true,
     defaultValues: { email: '', username: '', password: '', newPassword: '', confirmPassword: '', code: '' } });
   const availability = useShopAvailability(locale);
   const disabled = !hydrated || busy || navigating || availability.blocked;
+  const handlePasskey = async () => {
+    if (disabled) return;
+    availability.clear();
+    form.clearErrors();
+    setBusy(true);
+    setMessage(passkeys.waiting);
+    try {
+      await loginWithPasskey();
+      window.location.assign(next);
+    } catch (error) {
+      if (!availability.capture(error)) {
+        setMessage(error instanceof Error && error.message === 'PASSKEY_UNSUPPORTED' ? passkeys.unsupported : passkeys.failed);
+      }
+      setBusy(false);
+    }
+  };
   const submit = async (data: AuthValues) => {
     if (availability.blocked) return;
     availability.clear();
@@ -104,6 +122,10 @@ export function AuthForm({ mode, locale, labels, next, token }: {
       </fieldset>
       <button type="submit" disabled={disabled} className="h-12 w-full rounded-md bg-action px-6 text-[15px] font-medium text-action-ink disabled:opacity-45">{mode === 'forgot-password' ? labels.sendReset : mode === 'reset-password' ? t.savePassword : mode === 'register' ? t.registerAction : title}</button>
     </form>
+    {mode === 'login' && <button type="button" disabled={disabled} onClick={handlePasskey}
+      className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-md border border-[var(--shop-border-strong)] px-4 text-[15px] font-medium hover:bg-highlight disabled:opacity-45">
+      <KeyRound aria-hidden="true" size={18} />{passkeys.login}
+    </button>}
     {(availability.message || message) && <p role="status" className="mt-5 rounded-lg bg-highlight p-3.5 text-[13px]">{availability.message || message}</p>}
     {mode === 'reset-password' && <PasswordRecoveryLinks locale={locale} next={next} sendReset={labels.sendReset} />}
     {(mode === 'login' || mode === 'register') && <SocialLogin locale={locale} next={next} />}

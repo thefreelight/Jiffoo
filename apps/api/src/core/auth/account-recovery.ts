@@ -43,7 +43,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
     const row = await consumeAuthToken(tx, token, 'PASSWORD_RESET');
     const account = await tx.user.findUniqueOrThrow({ where: { id: row.userId }, select: { role: true } });
     if (account.role === 'ADMIN' && newPassword.length < 8) throw new ApiError('VALIDATION_ERROR');
-    await tx.user.update({ where: { id: row.userId }, data: { password, sessionVersion: { increment: 1 } } });
+    await tx.user.update({ where: { id: row.userId }, data: { password, sessionVersion: { increment: 1 }, passkeys: { deleteMany: {} } } });
     await PluginPageService.revokePrincipalSessions(tx, row.userId);
     await tx.authToken.updateMany({
       where: { userId: row.userId, purpose: 'PASSWORD_RESET', consumedAt: null },

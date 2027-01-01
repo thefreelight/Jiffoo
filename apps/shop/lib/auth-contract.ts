@@ -89,6 +89,9 @@ export function allowedBffRoute(method: string, path: string): boolean {
   if (/^\/payments\/verify\/c[a-z0-9]{24}$/.test(path)) return method === 'GET';
   return new Set([
     'POST /auth/login', 'POST /auth/register', 'POST /auth/refresh',
+    'POST /auth/passkeys/login/options', 'POST /auth/passkeys/login/verify',
+    'POST /auth/passkeys/register/options', 'POST /auth/passkeys/register/verify',
+    'POST /auth/passkeys/list', 'POST /auth/passkeys/remove',
     'POST /auth/logout', 'POST /auth/forgot-password', 'POST /auth/reset-password',
     'POST /auth/resend-verification', 'POST /auth/verify-email/code',
     'GET /auth/verify-email', 'GET /account/profile',

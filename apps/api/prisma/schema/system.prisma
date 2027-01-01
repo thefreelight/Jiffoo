@@ -51,6 +51,7 @@ model User {
   authTokens    AuthToken[]
   externalIdentities ExternalIdentity[]
   identityTransactions IdentityTransaction[]
+  passkeys PasskeyCredential[]
 
   // Admin list preferences
   adminListViews           AdminListView[]
@@ -62,6 +63,22 @@ model User {
   @@index([role, createdAt])
   @@index([isActive])
   @@map("users")
+  @@schema("public")
+}
+
+model PasskeyCredential {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  surface String
+  origin String
+  credentialId String @unique
+  publicKey String
+  counter BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, surface, origin])
+  @@map("passkey_credentials")
   @@schema("public")
 }
 

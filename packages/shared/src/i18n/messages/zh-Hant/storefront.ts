@@ -1,4 +1,15 @@
 export const storefront = {
+  passkeys: {
+    login: '使用通行密鑰登入', title: '通行密鑰', add: '建立通行密鑰', remove: '移除', cancel: '取消',
+    hint: '使用 Bitwarden 或目前的裝置儲存此商城的通行密鑰。下次選擇「使用通行密鑰登入」，就不用再輸入密碼。',
+    confirm: '請輸入目前密碼以確認操作。',
+    removeHint: '移除後，這把通行密鑰將無法再登入此商城。你也可以在密碼管理器中刪除已儲存的副本。',
+    empty: '此商城尚未綁定通行密鑰。', created: '建立於', added: '通行密鑰已儲存。', removed: '通行密鑰已移除。',
+    loading: '正在載入通行密鑰…', retry: '重新載入通行密鑰', waiting: '請按照裝置上的提示操作。',
+    unsupported: '通行密鑰需要安全連線和相容的瀏覽器。你仍可使用密碼登入。',
+    failed: '本次通行密鑰操作未完成，請重試或使用密碼登入。',
+    loadFailed: '無法載入通行密鑰，請重試。',
+  },
   socialAuth: {"signIn": "其他登入方式", "connections": "已綁定登入方式", "continueWith": "使用 {provider} 繼續", "linkProvider": "綁定 {provider}", "unlink": "解除本站綁定", "unavailable": "暫時無法使用第三方登入，請稍後重試。", "unlinkFailed": "無法解除綁定，請保留其他可用登入方式。", "linkHint": "請先登入目前帳號後再綁定。相同信箱不會自動合併帳號。", "lastMethod": "至少保留一種目前可用的登入方式。解除最後一種可用方式前，請透過郵件復原設定密碼，或聯絡商店啟用其他已綁定方式。", "setPassword": "設定密碼", "finishing": "正在完成登入…", "failed": "無法完成登入，請重新開始。", "existingAccount": "該信箱已有帳號，請先使用原方式登入，再於帳號中綁定。", "backLogin": "返回登入", "cancelled": "授權已取消，你可以選擇其他登入方式。", "accountPasswordHint": "此帳號使用第三方登入。修改信箱、設定密碼或刪除帳號前，請先透過郵件復原流程設定密碼。", "connectionUnavailable": "目前未設定為可用登入方式"},
   s4: {
     manualBody: '請按以下說明付款。付款確認後，訂單狀態會自動更新。',

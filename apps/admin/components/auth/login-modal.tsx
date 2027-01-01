@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { passkeyError } from '@/lib/passkeys';
 import { useAuthStore } from '@/lib/store';
 import { toast } from 'sonner';
 import { Eye, EyeOff, Lock, Mail, Loader2 } from 'lucide-react';
@@ -66,6 +67,17 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
     }
   };
 
+  const handlePasskey = async () => {
+    setError('');
+    try {
+      await login({ passkey: true });
+      onClose();
+      onSuccess?.();
+    } catch (caught) {
+      setError(t('merchant.authFlow.' + passkeyError(caught, 'passkeyLoginFailed')));
+    }
+  };
+
   if (!isOpen) return null;
 
   const modalTitle = getText('merchant.auth.welcomeBackTitle', 'Welcome Back');
@@ -76,7 +88,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-overlay/50 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={isLoading ? undefined : onClose}
       />
 
       {/* Modal */}
@@ -98,7 +110,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
 
             {/* Error Message */}
             {error && (
-              <div className="bg-destructive-soft border border-destructive-soft text-destructive px-4 py-3 rounded-lg text-sm">
+              <div role="alert" className="bg-destructive-soft border border-destructive-soft text-destructive px-4 py-3 rounded-lg text-sm">
                 {error}
               </div>
             )}
@@ -159,6 +171,10 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               ) : (
                 getText('merchant.auth.signIn', 'Sign In')
               )}
+            </Button>
+
+            <Button type="button" variant="outline" className="w-full" onClick={handlePasskey} disabled={isLoading}>
+              {t('merchant.authFlow.passkeyLogin')}
             </Button>
 
             {/* Cancel Button */}

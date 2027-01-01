@@ -6,6 +6,7 @@ import { PluginPageService } from "@/core/plugin-pages/service";
  */
 
 import { FastifyInstance } from 'fastify';
+import { registerPasskeyRoutes } from './passkey-routes';
 import { registerAdminOidcRoutes } from './admin-oidc-routes';
 import { AuthService } from './service';
 import { authMiddleware, requireAdmin } from './middleware';
@@ -21,6 +22,7 @@ import { createSuccessResponseSchema, createTypedUpdateResponses, errorResponseS
 
 export async function authRoutes(fastify: FastifyInstance) {
   registerAdminOidcRoutes(fastify);
+  registerPasskeyRoutes(fastify);
   for (const [path, purpose, resultSchema] of [
     ['/invite', 'STAFF_INVITE', { type: 'object', properties: { email: { type: 'string', format: 'email' }, storeName: { type: 'string' } }, required: ['email', 'storeName'], additionalProperties: false }],
     ['/reset-password', 'PASSWORD_RESET', { type: 'object', properties: { valid: { type: 'boolean' } }, required: ['valid'], additionalProperties: false }],

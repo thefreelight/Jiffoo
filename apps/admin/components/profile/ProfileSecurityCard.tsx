@@ -4,6 +4,7 @@ import { useT } from 'shared/src/i18n/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ProfilePasskeys } from './ProfilePasskeys';
 import { resolveApiErrorMessage } from '@/lib/error-utils';
 
 interface ProfileSecurityCardProps {
@@ -22,6 +23,7 @@ export function ProfileSecurityCard({ initialEmail, isProfileLoading, isUpdating
   return <section aria-labelledby="profile-security" className="overflow-hidden rounded-lg border border-border"><h2 id="profile-security" className="border-b border-border px-4 py-3 font-semibold">{c('security')}</h2><dl className="px-4 py-1">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3"><dt className="w-24 text-muted-foreground">{c('email')}</dt><dd className="min-w-0 flex-[1_1_200px] break-all">{initialEmail}<p className="mt-0.5 text-xs text-faint">{c('emailHint')}</p></dd><Button variant="outline" size="sm" className="h-7 px-2.5 text-xs" disabled={isProfileLoading || busy} onClick={() => open('email')}>{c('changeEmail')}</Button></div>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"><dt className="w-24 text-muted-foreground">{c('password')}</dt><dd className="flex-[1_1_200px]"><span className="tracking-[2px]">••••••••</span><p className="mt-0.5 text-xs text-faint">{c('passwordHint')}</p></dd><Button ref={passwordTrigger} variant="outline" size="sm" className="h-7 px-2.5 text-xs" disabled={isProfileLoading || busy} onClick={() => open('password')}>{c('changePassword')}</Button></div>
+    <ProfilePasskeys disabled={isProfileLoading || busy} />
   </dl><Dialog open={dialog !== null} onOpenChange={value => { if (!value && !busy) close(); }}><DialogContent onCloseAutoFocus={event => {
     if (!restorePasswordFocus.current) return;
     restorePasswordFocus.current = false;
