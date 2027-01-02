@@ -24,6 +24,8 @@ import {
   clearSelectedCartItemIds,
   persistSelectedCartItemIds,
   readSelectedCartItemIds,
+  reviewedCheckoutItems,
+  type ReviewedLine,
 } from '@/lib/checkout-selection';
 import { StripeCheckoutModal } from '@/components/stripe-checkout-modal';
 import { guestCheckoutAllowed, paymentFailureText, takesNoPayment, type PaymentAnswer } from '@/lib/checkout-payment';
@@ -405,14 +407,15 @@ export default function CheckoutPage() {
 
       const normalizedEmail = data.email.trim();
 
+      const reviewed = (data as CheckoutFormData & { quotedItems?: ReviewedLine[] }).quotedItems;
+      const lines = reviewedCheckoutItems(checkoutItems, reviewed);
+      if (!lines) {
+        throw new Error(nav.locale.startsWith('zh') ? '商品或数量已变动，请重新确认。' : 'Review the updated items before paying.');
+      }
       // 1. Create order
       orderAttempted = true;
       const orderResponse = await ordersApi.createOrder({
-        items: checkoutItems.map(item => ({
-          productId: item.productId,
-          quantity: item.quantity,
-          variantId: item.variantId,
-        })),
+        items: lines,
         shippingAddress: hasShippingAddress
           ? {
             firstName: data.firstName.trim(),

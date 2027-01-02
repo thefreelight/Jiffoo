@@ -9,6 +9,7 @@
 
 import * as React from 'react';
 import { useShopTheme } from '@/lib/themes/provider';
+import { persistSelectedCartItemIds } from '@/lib/checkout-selection';
 import { useCartStore } from '@/store/cart';
 import { useToast } from '@/hooks/use-toast';
 import { ShopProductDetailDTO } from '@/services/product.service';
@@ -60,7 +61,9 @@ export default function ProductDetailClient({ product, locale }: ProductDetailCl
   };
 
   // Handle add to cart
+  const checkoutLine = React.useRef<string | undefined>(undefined);
   const handleAddToCart = async () => {
+    checkoutLine.current = undefined;
     if (product.variants && product.variants.length > 0 && !selectedVariant) {
       toast({
         title: getText('shop.product.selectVariant', 'Please select an option'),
@@ -72,6 +75,9 @@ export default function ProductDetailClient({ product, locale }: ProductDetailCl
 
     try {
       await addToCart(product.id, quantity, selectedVariant as string);
+      checkoutLine.current = useCartStore.getState().cart.items.find(
+        item => item.productId === product.id && item.variantId === selectedVariant
+      )?.id;
       toast({
         title: getText('shop.cart.addedToCart', 'Added to cart'),
         description: `${product.name} ${getText('shop.cart.addedToCart', 'added to cart')}`,
@@ -178,7 +184,12 @@ export default function ProductDetailClient({ product, locale }: ProductDetailCl
       onVariantChange={handleVariantChange}
       onQuantityChange={handleQuantityChange}
       onAddToCart={handleAddToCart}
-      onNavigateToCheckout={() => nav.push('/checkout')}
+      onNavigateToCheckout={() => {
+        // Never turn a failed add or a missing line into a purchase of the old basket.
+        if (!checkoutLine.current) return nav.push('/cart');
+        persistSelectedCartItemIds([checkoutLine.current]);
+        nav.push('/checkout');
+      }}
       onBack={handleBack}
     />
   );

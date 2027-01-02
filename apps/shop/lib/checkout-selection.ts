@@ -35,3 +35,28 @@ export function handSelectionToCheckout(itemIds: string[], signedIn: boolean): v
 
   clearSelectedCartItemIds();
 }
+
+type CheckoutLine = { productId: string; variantId: string; quantity: number };
+export type ReviewedLine = CheckoutLine & { expectedUnitPrice: number };
+
+// A theme may confirm current prices for a persisted guest basket. The cart still
+// determines the order lines. The server verifies each expected price independently.
+export function reviewedCheckoutItems(items: CheckoutLine[], reviewed?: ReviewedLine[]) {
+  if (reviewed !== undefined && (!Array.isArray(reviewed) || reviewed.length !== items.length)) {
+    return null;
+  }
+  const result: (CheckoutLine & { expectedUnitPrice?: number })[] = [];
+  for (const [index, { productId, quantity, variantId }] of items.entries()) {
+    if (reviewed === undefined) {
+      result.push({ productId, quantity, variantId });
+      continue;
+    }
+    const row = reviewed[index];
+    if (!row || row.productId !== productId || row.variantId !== variantId ||
+        row.quantity !== quantity || !Number.isFinite(row.expectedUnitPrice) || row.expectedUnitPrice < 0) {
+      return null;
+    }
+    result.push({ productId, quantity, variantId, expectedUnitPrice: row.expectedUnitPrice });
+  }
+  return result;
+}

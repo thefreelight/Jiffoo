@@ -244,6 +244,7 @@ export const ordersApi = {
       productId: string;
       quantity: number;
       variantId: string;
+      expectedUnitPrice?: number;
     }>;
     shippingAddress?: {
       firstName: string;
