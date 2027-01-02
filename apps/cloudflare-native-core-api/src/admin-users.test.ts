@@ -222,6 +222,7 @@ function seedEveryTable(sqlite: DatabaseSync, userId: string, staffId: string, o
       if (column.notnull && column.dflt_value === null) row[column.name] = candidateValues(schema, table, column)[0];
     }
     if (table === 'native_promotion_holds') row.state = 'redeemed';
+    if (table === 'crosspilot_personal_carriers') row.provider = 'kuaidi100';
     const write = () => {
       const names = Object.keys(row);
       sqlite.prepare(`INSERT INTO "${table}" (${names.map((name) => `"${name}"`).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)

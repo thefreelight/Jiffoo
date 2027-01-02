@@ -1,14 +1,10 @@
 import { authenticateNativeUser } from './auth';
-import { getNativePluginConfig, type PluginSettingsEnv } from './plugin-settings';
-import {
-  borderCallbackToken,
-  buildBorderExtraFields,
-  kuaidi100Settings,
-  isYunyangReady,
-  yunyang,
-} from './shipping';
+import { changeCarrier, personalCarriers } from './crosspilot-credentials';
+import { type PluginSettingsEnv } from './plugin-settings';
+import { borderCallbackToken, buildBorderExtraFields, kuaidi100Settings, isYunyangReady } from './shipping';
 import {
   Kuaidi100NativeProvider,
+  YunyangNativeProvider,
   parseChinaAddressParts,
   YUNYANG_CARRIER_TO_SUBTAG,
   ShippingProviderError,
@@ -78,7 +74,13 @@ async function callback(req: Request, env: Env, url: URL) {
   const ref = url.searchParams.get('ref') ?? '',
     sig = url.searchParams.get('sig') ?? '';
   if (!/^[a-f0-9]{32}$/.test(ref) || sig.length !== 32) return reply(401);
-  const settings = kuaidi100Settings((await getNativePluginConfig(env, 'shipping'))?.config ?? {});
+  const recipient = await env.DB.prepare(
+    "SELECT owner_id FROM crosspilot_pickups WHERE reference=? AND provider='kuaidi100'",
+  )
+    .bind(ref)
+    .first<{ owner_id: string }>();
+  if (!recipient) return reply(401);
+  const settings = kuaidi100Settings(await personalCarriers(env, recipient.owner_id));
   if (!settings.secret || !constantTimeTextEqual(await borderCallbackToken(settings.secret, ref), sig))
     return reply(401);
   const raw = await req.text();
@@ -93,12 +95,6 @@ async function callback(req: Request, env: Env, url: URL) {
   const data = object(event.data);
   const echoed = text(data.thirdOrderId) || text(event.thirdOrderId);
   if (!Object.keys(event).length || (echoed && echoed !== ref)) return reply(400);
-  const match = await env.DB.prepare(
-    "SELECT 1 AS found FROM crosspilot_pickups WHERE reference=? AND provider='kuaidi100'",
-  )
-    .bind(ref)
-    .first();
-  if (!match) return reply(404);
   const saved = await reconcile(env, ref, event);
   return saved ? reply(200, { result: true, returnCode: '200', message: 'accepted' }) : reply(404);
 }
@@ -126,11 +122,14 @@ export async function accountPickup(req: Request, env: Env) {
       .includes(user.id) === true;
   if (req.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415);
   const input = object(await req.json().catch(() => null));
-  const plugin = await getNativePluginConfig(env, 'shipping');
-  const config = plugin?.config ?? {};
+  if (input.action === 'saveCredentials' || input.action === 'removeCredentials') {
+    const status = await changeCarrier(env, user.id, input);
+    return reply(status, { saved: status === 200 });
+  }
+  const config = await personalCarriers(env, user.id);
   const settings = kuaidi100Settings(config);
   const api = env.PUBLIC_API_BASE_URL;
-  const live = !!plugin?.enabled && settings.environment === 'live';
+  const live = settings.environment === 'live';
   const yyUrl = text(config.yunyangApiBaseUrl, 1024);
   const options = [
     {
@@ -155,8 +154,10 @@ export async function accountPickup(req: Request, env: Env) {
   ];
   if (input.action === 'options')
     return reply(200, {
+      credentialScope: 'personal',
       providers: options.map((o) => ({
         ...o,
+        configured: o.id === 'kuaidi100' ? !!settings.key : isYunyangReady(config),
         enabled: o.available && authorized,
         reason: !authorized ? '账号未授权' : !live ? '服务未启用或处于测试模式' : !o.available ? '尚未配置' : '',
       })),
@@ -216,7 +217,10 @@ export async function accountPickup(req: Request, env: Env) {
   let response: Obj;
   try {
     if (selected.id === 'yunyang') {
-      const yy = await yunyang(env);
+      const yy = new YunyangNativeProvider({
+        appId: String(config.yunyangAppId),
+        appKey: String(config.yunyangAppKey),
+      });
       const created = await yy.addBill({
         channelTag: '智能',
         channelSubTag: carrier,

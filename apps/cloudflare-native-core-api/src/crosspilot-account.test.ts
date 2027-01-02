@@ -7,7 +7,10 @@ const identity = vi.hoisted(() => vi.fn());
 vi.mock('./auth', () => ({ authenticateNativeUser: identity, authenticateNativeAdmin: vi.fn() }));
 
 const config = vi.hoisted(() => vi.fn());
-vi.mock('./plugin-settings', () => ({ getNativePluginConfig: config }));
+vi.mock('./plugin-settings', async (load) => ({
+  ...(await load<typeof import('./plugin-settings')>()),
+  getNativePluginConfig: config,
+}));
 function fixture() {
   const db = new DatabaseSync(':memory:');
   db.exec(
@@ -16,7 +19,9 @@ function fixture() {
   db.exec(readFileSync(new URL('../migrations/0101_crosspilot_accounts.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0102_crosspilot_shipments.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0103_crosspilot_pickups.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0104_crosspilot_personal_carriers.sql', import.meta.url), 'utf8'));
   const env = {
+    PLUGIN_CONFIG_KEY: { get: async () => 'fixture-only-key' },
     PUBLIC_API_BASE_URL: 'https://api.example.test',
     CROSSPILOT_PICKUP_USER_IDS: 'A,B',
     DB: {
@@ -202,18 +207,18 @@ const liveFixture = {
 };
 test('requires approved account, enabled provider, explicit confirmation and a scoped paid order', async () => {
   const f = fixture();
-  config.mockResolvedValue(liveFixture);
+  await f.pickup('A', { action: 'saveCredentials', provider: 'kuaidi100', ...liveFixture.config });
   await f('A', [{ ...sample, writeback: true }]);
   expect((await f.pickup('C', pickup)).status).toBe(403);
   expect((await f.pickup('A', { ...pickup, confirm: false })).status).toBe(400);
-  expect((await f.pickup('B', pickup)).status).toBe(409);
-  config.mockResolvedValue({ enabled: false });
+  expect((await f.pickup('B', pickup)).status).toBe(503);
+  await f.pickup('A', { action: 'removeCredentials', provider: 'kuaidi100' });
   expect((await f.pickup('A', pickup)).status).toBe(503);
   expect(f.db.prepare('select * from crosspilot_pickups').all()).toEqual([]);
 });
 test('immediate waybill goes once to the desktop; no address persistence or double charge', async () => {
   const f = fixture();
-  config.mockResolvedValue(liveFixture);
+  await f.pickup('A', { action: 'saveCredentials', provider: 'kuaidi100', ...liveFixture.config });
   await f('A', [{ ...sample, writeback: true }]);
   const send = vi.fn(async () =>
     Response.json({ result: true, returnCode: '200', data: { taskId: 'task', kuaidinum: 'SF12345678' } }),
@@ -232,7 +237,7 @@ test('immediate waybill goes once to the desktop; no address persistence or doub
 });
 test('delayed signed callback queues once, subsequent callbacks cannot recreate withdrawn jobs', async () => {
   const f = fixture();
-  config.mockResolvedValue(liveFixture);
+  await f.pickup('A', { action: 'saveCredentials', provider: 'kuaidi100', ...liveFixture.config });
   await f('A', [{ ...sample, writeback: true }]);
   let cb = '';
   vi.stubGlobal('fetch', async (_url: string, opts: RequestInit) => {
@@ -263,7 +268,7 @@ test('delayed signed callback queues once, subsequent callbacks cannot recreate 
 });
 test('uncertain network outcome blocks further courier orders', async () => {
   const f = fixture();
-  config.mockResolvedValue(liveFixture);
+  await f.pickup('A', { action: 'saveCredentials', provider: 'kuaidi100', ...liveFixture.config });
   await f('A', [{ ...sample, writeback: true }]);
   const send = vi.fn().mockRejectedValue(new Error('lost reply'));
   vi.stubGlobal('fetch', send);
@@ -277,7 +282,7 @@ test('uncertain network outcome blocks further courier orders', async () => {
 });
 test('a carrier cancellation retracts a queued writeback and a late receipt cannot restore it', async () => {
   const f = fixture();
-  config.mockResolvedValue(liveFixture);
+  await f.pickup('A', { action: 'saveCredentials', provider: 'kuaidi100', ...liveFixture.config });
   await f('A', [{ ...sample, writeback: true }]);
   let cb = '';
   vi.stubGlobal('fetch', async (_url: string, opts: RequestInit) => {
@@ -301,7 +306,7 @@ test('a carrier cancellation retracts a queued writeback and a late receipt cann
 test('provider choices expose no credentials, reject missing providers, never substitute a service', async () => {
   const f = fixture();
   await f('A', [{ ...sample, writeback: true }]);
-  config.mockResolvedValue(liveFixture);
+  await f.pickup('A', { action: 'saveCredentials', provider: 'kuaidi100', ...liveFixture.config });
   const list = await f.pickup('A', { action: 'options' });
   expect(list.data.providers.map((p: { id: string; enabled: boolean }) => [p.id, p.enabled])).toEqual([
     ['kuaidi100', true],
@@ -316,9 +321,11 @@ test('provider choices expose no credentials, reject missing providers, never su
 test('Yunyang books only the selected carrier and hands the issued waybill to the same account', async () => {
   const f = fixture();
   await f('A', [{ ...sample, writeback: true }]);
-  config.mockResolvedValue({
-    enabled: true,
-    config: { mode: 'live', yunyangEnabled: true, yunyangAppId: 'fixture', yunyangAppKey: 'test-only' },
+  await f.pickup('A', {
+    action: 'saveCredentials',
+    provider: 'yunyang',
+    yunyangAppId: 'fixture',
+    yunyangAppKey: 'test-only',
   });
   const send = vi.fn(async (_url: string, init: RequestInit) => {
     const order = JSON.parse(String(init.body));
@@ -346,4 +353,21 @@ test('Yunyang books only the selected carrier and hands the issued waybill to th
   } finally {
     vi.unstubAllGlobals();
   }
+});
+test('shared configuration cannot fund personal bookings or leak into another customer', async () => {
+  const f = fixture();
+  config.mockResolvedValue(liveFixture);
+  const options = (id: string) => f.pickup(id, { action: 'options' });
+  expect((await options('A')).data.providers.every((p: { enabled: boolean }) => !p.enabled)).toBe(true);
+  expect(
+    (await f.pickup('A', { action: 'saveCredentials', owner: 'B', provider: 'kuaidi100', ...liveFixture.config }))
+      .status,
+  ).toBe(200);
+  expect((await options('A')).data.providers[0].enabled).toBe(true);
+  expect((await options('B')).data.providers[0].configured).toBe(false);
+  expect(JSON.stringify(f.db.prepare('SELECT * FROM crosspilot_personal_carriers').all())).not.toContain(
+    'test-only',
+  );
+  expect((await f.pickup('B', { action: 'removeCredentials', provider: 'kuaidi100' })).status).toBe(409);
+  expect((await options('A')).data.providers[0].enabled).toBe(true);
 });
