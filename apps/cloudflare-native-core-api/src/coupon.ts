@@ -480,6 +480,12 @@ async function redeemProductCode(
     console.error(JSON.stringify({ message: 'native product redemption failed', error: error instanceof Error ? error.message : String(error), codeId: codeRow.id }));
     return reply({ code: 'REDEMPTION_FAILED', message: 'The redeemed order could not be created' }, 500);
   }
+  try {
+    const { flushCheckoutOutboxBestEffort } = await import('./outbox');
+    await flushCheckoutOutboxBestEffort(env);
+  } catch {
+    // Scheduled cron will still flush the outbox event.
+  }
   return reply({ code: codeRow.code, grantKind: 'product', orderId, productId: product.id, productName: product.name, quantity, status: 'PAID' }, 201);
 }
 

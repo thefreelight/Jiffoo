@@ -11,6 +11,7 @@ import { allocateOrderNumber, type OrderNumberEnv } from './order-numbers';
 import { applyModuleRefundNotice } from './admin-writes';
 import { linkOrderToVisit } from './traffic';
 import { NativePaymentError, nativePaymentModule, type NativePaymentModule, type NativePaymentNotice } from './native-plugin-modules/payments';
+import { flushCheckoutOutboxBestEffort } from './outbox';
 
 type CheckoutEnv = Pick<Cloudflare.Env,
   'DB' | 'JWT_SECRET' | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET' | 'NATIVE_CHECKOUT_ENABLED'> & OrderNumberEnv & {
@@ -978,6 +979,7 @@ async function handleStripeWebhook(request: Request, env: CheckoutEnv): Promise<
     if (!await recordReleasedPayment(env, error, orderId, 'stripe', event.id, now)) throw error;
     return success({ received: true, handled: true, applied: false, duplicate: false, normalizedStatus: 'review' });
   }
+  if (paid) await flushCheckoutOutboxBestEffort(env);
   return success({ received: true, handled: true, applied: paid && Boolean(orderId), duplicate: false, normalizedStatus: paid ? 'succeeded' : 'ignored' });
 }
 
@@ -1164,6 +1166,7 @@ export async function settleModulePayment(
     if (error instanceof Error && /UNIQUE constraint failed: .*native_payment_events/.test(error.message)) return 'duplicate';
     throw error;
   }
+  await flushCheckoutOutboxBestEffort(env);
   return 'settled';
 }
 
@@ -1481,7 +1484,9 @@ async function handleEpayNotify(request: Request, env: CheckoutEnv): Promise<Res
     ]);
   } catch (error) {
     if (!await recordReleasedPayment(env, error, orderId, 'epay', `epay:${tradeNo}:${orderId}`, now)) throw error;
+    return new Response('success');
   }
+  await flushCheckoutOutboxBestEffort(env);
   return new Response('success');
 }
 

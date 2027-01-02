@@ -273,3 +273,22 @@ export async function processCheckoutOutbox(env: OutboxEnv, limit = 25): Promise
   }
   return result;
 }
+
+/**
+ * Triggers immediate fulfillment after a payment is confirmed so digital codes
+ * and order notifications do not wait for the next scheduled cron tick.
+ * Any transient failure is logged and left for the scheduled cron to retry.
+ */
+export async function flushCheckoutOutboxBestEffort(
+  env: Pick<Cloudflare.Env, 'DB'> & Partial<Omit<OutboxEnv, 'DB'>>,
+  limit = 5,
+): Promise<void> {
+  try {
+    await processCheckoutOutbox(env as OutboxEnv, limit);
+  } catch (error: unknown) {
+    console.error(JSON.stringify({
+      message: 'immediate checkout outbox flush failed; scheduled cron will retry',
+      error: errorMessage(error),
+    }));
+  }
+}
